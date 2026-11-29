@@ -16,6 +16,7 @@ import { documentToolbarI18n } from './document-toolbar.i18n';
 import { uiBlocksI18n } from './ui-blocks.i18n';
 import { updateDialogCanaryI18n } from './update-dialog-canary.i18n'; import { updateIdleI18n } from './update-idle.i18n';
 import { aboutReleaseNotesI18n } from './about-release-notes.i18n';
+import { connectionUnavailableI18n } from './connection-unavailable.i18n';
 import { updateCheckErrorsI18n } from './update-check-errors.i18n';
 import { secretRequestI18n } from './secret-request.i18n';
 import { questionsInChatI18n } from './questions-in-chat.i18n';
@@ -227,6 +228,7 @@ export const dict = {
   ...uiBlocksI18n.de,
   ...updateDialogCanaryI18n.de, ...updateIdleI18n.de,
   ...aboutReleaseNotesI18n.de,
+  ...connectionUnavailableI18n.de,
   ...updateCheckErrorsI18n.de,
   ...secretRequestI18n.de,
   ...questionsInChatI18n.de,
@@ -797,6 +799,7 @@ export const dict = {
   'sessions.sidebar.session.export.dialog.confirm': 'Exportieren',
   'sessions.sidebar.session.status.active': 'Sitzung aktiv',
   'sessions.sidebar.session.status.unread': 'Ungelesene Updates',
+  'sessions.sidebar.session.status.failed': 'Letzter Durchlauf fehlgeschlagen',
   'sessions.sidebar.session.status.backgroundSubagent': 'Subagent läuft im Hintergrund',
   'sessions.sidebar.session.status.backgroundCommand': 'Befehl läuft im Hintergrund',
   'sessions.sidebar.session.status.backgroundImage': 'Bild wird im Hintergrund erstellt',
@@ -1432,6 +1435,7 @@ export const dict = {
   'contextPanel.browser.crashed': 'Diese Seite reagiert nicht mehr',
   'contextPanel.browser.crashedHint': 'Die Seite ist mehrfach abgestürzt. Lade neu, um es erneut zu versuchen.',
   'contextPanel.browser.devServers.title': 'Laufende Dev-Server',
+  'contextPanel.browser.devServers.otherFolders': 'Andere',
   'projectActions.toast.multipleServers': 'Mehrere Server gestartet — wähle einen im Browser-Panel',
   'contextPanel.browser.devServers.justStarted': 'Gerade gestartet',
   'contextPanel.browser.devServers.unavailable': 'Laufende Dev-Server konnten nicht geprüft werden.',

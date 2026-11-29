@@ -16,6 +16,7 @@ import { documentToolbarI18n } from './document-toolbar.i18n';
 import { uiBlocksI18n } from './ui-blocks.i18n';
 import { updateDialogCanaryI18n } from './update-dialog-canary.i18n'; import { updateIdleI18n } from './update-idle.i18n';
 import { aboutReleaseNotesI18n } from './about-release-notes.i18n';
+import { connectionUnavailableI18n } from './connection-unavailable.i18n';
 import { updateCheckErrorsI18n } from './update-check-errors.i18n';
 import { secretRequestI18n } from './secret-request.i18n';
 import { questionsInChatI18n } from './questions-in-chat.i18n';
@@ -800,6 +801,7 @@ export const dict: Record<I18nKey, string> = {
   'sessions.sidebar.session.export.dialog.confirm': 'ייצא',
   'sessions.sidebar.session.status.active': 'ההפעלה פעילה',
   'sessions.sidebar.session.status.unread': 'עדכונים שלא נקראו',
+  'sessions.sidebar.session.status.failed': 'התור האחרון נכשל',
   'sessions.sidebar.session.status.backgroundSubagent': 'סוכן משנה פועל ברקע',
   'sessions.sidebar.session.status.backgroundCommand': 'פקודה פועלת ברקע',
   'sessions.sidebar.session.status.backgroundImage': 'תמונה נוצרת ברקע',
@@ -1601,6 +1603,7 @@ export const dict: Record<I18nKey, string> = {
   'contextPanel.browser.crashed': 'הדף הזה הפסיק להגיב',
   'contextPanel.browser.crashedHint': 'הדף קרס שוב ושוב. אפשר לטעון מחדש כדי לנסות שוב.',
   'contextPanel.browser.devServers.title': 'שרתי פיתוח פעילים',
+  'contextPanel.browser.devServers.otherFolders': 'אחרים',
   'projectActions.toast.multipleServers': 'כמה שרתים הופעלו — יש לבחור אחד בחלונית הדפדפן',
   'contextPanel.browser.devServers.justStarted': 'הופעל זה עתה',
   'contextPanel.browser.devServers.unavailable': 'לא ניתן היה לבדוק אם יש שרתי פיתוח פעילים.',
@@ -4018,6 +4021,7 @@ export const dict: Record<I18nKey, string> = {
   ...uiBlocksI18n.he,
   ...updateDialogCanaryI18n.he, ...updateIdleI18n.he,
   ...aboutReleaseNotesI18n.he,
+  ...connectionUnavailableI18n.he,
   ...updateCheckErrorsI18n.he,
   ...secretRequestI18n.he,
   ...questionsInChatI18n.he,

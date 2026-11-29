@@ -16,6 +16,7 @@ import { documentToolbarI18n } from './document-toolbar.i18n';
 import { uiBlocksI18n } from './ui-blocks.i18n';
 import { updateDialogCanaryI18n } from './update-dialog-canary.i18n'; import { updateIdleI18n } from './update-idle.i18n';
 import { aboutReleaseNotesI18n } from './about-release-notes.i18n';
+import { connectionUnavailableI18n } from './connection-unavailable.i18n';
 import { updateCheckErrorsI18n } from './update-check-errors.i18n';
 import { secretRequestI18n } from './secret-request.i18n';
 import { questionsInChatI18n } from './questions-in-chat.i18n';
@@ -166,6 +167,7 @@ export const dict = {
   ...uiBlocksI18n.tr,
   ...updateDialogCanaryI18n.tr, ...updateIdleI18n.tr,
   ...aboutReleaseNotesI18n.tr,
+  ...connectionUnavailableI18n.tr,
   ...updateCheckErrorsI18n.tr,
   ...secretRequestI18n.tr,
   ...questionsInChatI18n.tr,
@@ -807,6 +809,7 @@ export const dict = {
   'sessions.sidebar.session.export.dialog.confirm': 'Dışa aktar',
   'sessions.sidebar.session.status.active': 'Session aktif',
   'sessions.sidebar.session.status.unread': 'Okunmamış güncellemeler',
+  'sessions.sidebar.session.status.failed': 'Son tur başarısız oldu',
   'sessions.sidebar.session.status.backgroundSubagent': 'Alt ajan arka planda çalışıyor',
   'sessions.sidebar.session.status.backgroundCommand': 'Komut arka planda çalışıyor',
   'sessions.sidebar.session.status.backgroundImage': 'Görsel arka planda oluşturuluyor',
@@ -1569,6 +1572,7 @@ export const dict = {
   'contextPanel.browser.crashed': 'Bu sayfa yanıt vermeyi bıraktı',
   'contextPanel.browser.crashedHint': 'Sayfa tekrar tekrar çöktü. Tekrar denemek için yeniden yükle.',
   'contextPanel.browser.devServers.title': 'Çalışan dev server\'lar',
+  'contextPanel.browser.devServers.otherFolders': 'Diğer',
   'projectActions.toast.multipleServers': 'Birden fazla server başlatıldı — tarayıcı panelinden birini seç',
   'contextPanel.browser.devServers.justStarted': 'Az önce başlatıldı',
   'contextPanel.browser.devServers.unavailable': 'Çalışan dev server\'lar kontrol edilemedi.',

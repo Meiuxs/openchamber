@@ -93,6 +93,7 @@ export const createInitialUIState = (): Pick<UIStore,
   | 'sessionRecapEnabled'
   | 'sessionSuggestionEnabled'
   | 'sessionWorkEnabled'
+  | 'sessionWorkAutoDoneDays'
   | 'sessionReviewOfferEnabled'
   | 'sessionGoalEnabled'
   | 'sessionGoalChecker'
@@ -192,7 +193,6 @@ export const createInitialUIState = (): Pick<UIStore,
   | 'agentScheduleToolEnabled'
   | 'agentWebToolEnabled'
   | 'messageSearchEnabled'
-  | 'messageSearchReasoningEnabled'
   | 'browserProvider'
   | 'agentMemoryToolEnabled'
   | 'agentKnowledgeToolEnabled'
@@ -337,6 +337,7 @@ export const createInitialUIState = (): Pick<UIStore,
   sessionRecapEnabled: true,
   sessionSuggestionEnabled: true,
   sessionWorkEnabled: true,
+  sessionWorkAutoDoneDays: 0,
   sessionReviewOfferEnabled: false,
   sessionGoalEnabled: true,
   sessionGoalChecker: 'small-model',
@@ -441,7 +442,6 @@ export const createInitialUIState = (): Pick<UIStore,
   agentScheduleToolEnabled: true,
   agentWebToolEnabled: true,
   messageSearchEnabled: false,
-  messageSearchReasoningEnabled: false,
   browserProvider: 'builtin',
   agentMemoryToolEnabled: false,
   agentKnowledgeToolEnabled: true,

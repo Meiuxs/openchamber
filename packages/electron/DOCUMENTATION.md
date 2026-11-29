@@ -92,12 +92,27 @@ Electron owns native windows, privileged IPC, desktop host credentials, browser-
 - Network-published SSH servers require a password. Bind changes are checked in both directions so disabling publication cannot leave an old all-interface daemon running. A pinned port must be freed before replacement; unregistered pinned-port servers still receive the reuse probe. Daemon stop uses CLI lifecycle ownership because the HTTP shutdown endpoint requires UI authentication.
 - Default SSH startup opens its tunnel before probing the host entry, with a deadline and teardown on failure. A timed-out attempt is disconnected so it cannot later appear connected after Local fallback.
 - A reachable local SSH tunnel is sufficient evidence of liveness when no tracked forwarding process exists. ControlMaster probing is necessary only when that tunnel is unreachable.
-- Diagnostics persist the embedded server's console output through electron-log. Repeated browser-panel load failures are demoted within the warning window so a waiting dev server cannot bury genuine errors. Startup target diagnostics log origins only because paths and queries can contain credentials.
+- Diagnostics persist the embedded server's console output through electron-log. Repeated browser-panel load failures are demoted within the warning window so a waiting dev server cannot bury genuine errors. Startup target diagnostics log origins only because paths and queries can contain credentials. `entry.mjs` starts Electron's local `crashReporter` (`uploadToServer: false`) after the single-instance lock so native and V8 crashes leave minidumps in `crashDumps` even when Windows Error Reporting is disabled, and logs non-clean `child-process-gone` and unrecovered `render-process-gone` exits.
 - Renderer recovery counts crashes in a row, drops the saved layout on its safe-start reload, and eventually stops reloading. A short per-minute reload budget can reset between repeated layout-induced crashes and loop indefinitely; settings and the active chat remain intact.
 - Packaged HTML bypasses cache because it names versioned assets; otherwise a newly installed app can keep loading the previous UI. HMR startup clears HTTP cache because regenerated dependency filenames can change under the same immutable cache key. V8 bytecode caching remains independent of that HTTP cache.
 - Unpackaged Dock branch badges take precedence over unread counts so worktree copies remain distinguishable. The window's development tape ignores pointer input and is reapplied on document readiness because inserted CSS lasts only until reload.
 
 ## Decisions
+
+### Why the local window gets its token from main and never asks for the password
+
+The UI password guards the server against browsers and other devices on the
+network. Main starts that server and holds the password in its own settings, so
+the window main opens on it proves nothing by typing it. At each launch main
+issues a random client token in memory
+(`packages/web/server/lib/client-auth/desktop-local-token.ts`) and gives it to the
+local window with the rest of its runtime values. The server accepts it only
+from a loopback peer and never through the relay, does not store it, and does
+not list it among trusted devices. A token stored by an older build's password
+login stays in settings for the local server of a skipped-server launch, which
+main does not start and whose token it cannot issue. Because the token is known
+before the server starts, the window paints its cached state at once; the lock
+screen is for remote hosts, the web and mobile.
 
 ### When macOS updates use Squirrel's direct-Contents mode
 
@@ -142,6 +157,24 @@ Installed-app discovery shares in-flight scans and awaits bounded subprocess loo
 ### Why a small renderer young generation
 
 Streaming turns create short-lived objects, and macOS compression keeps the renderer's peak footprint charged after V8 returns memory. The 4 MB semi-space cap reduces that retained footprint; an explicit command-line V8 configuration still wins for measurement.
+
+### Why the main process runs without Sparkplug
+
+`entry.mjs` sets `--no-sparkplug` through `v8.setFlagsFromString` before the server's modules load. Baseline (Sparkplug) code was over half of this process's machine code: without it the code space holds about 7 MB less (7.1 to 2.8 MB) and the JS heap about 5 MB less, and the startup peak is lower, while startup CPU time stays within noise. The server here is mostly idle I/O, so the faster tier buys little. A runtime flag is enough for this one, unlike the young generation's limit, because V8 reads it each time it decides whether to compile a function with Sparkplug.
+
+### Why the main process trims its heap when it goes quiet
+
+Startup and an agent turn grow this process's heap far past what it keeps: right after launch the young generation is about 58 MB and the old generation holds about 20 MB of the burst's garbage, 140 MB in all against about 57 MB live. V8's memory reducer gives that back on its own, but only about 30 seconds later, and on a Mac that swaps the pages sit untouched long enough to be compressed and stay charged to the process after V8 frees them (`performance-engineering` skill, `references/desktop-memory.md`, *The figure follows the peak*). `idle-heap-trim.mjs` watches the process's garbage collections and, once none has run for 3 seconds and the heap holds more than 16 MB it does not use, runs the collection V8 runs on a low-memory signal (`gc({ flavor: 'last-resort' })`), at most every 30 seconds. The quiet check runs after pending callbacks and first takes the observer's pending records, so a collection that ran just before the timer and was not reported yet still counts as activity. Slack that a trim could not return does not count toward the next one (the baseline drops when a later check sees less), so a heap that keeps some unused space is not trimmed every 30 seconds. The `gc` function is taken from a `vm` context with `--expose-gc` on and the flag is turned off again, so neither the main context nor later contexts and workers (the workflow sandbox) get a `gc` global. It takes about 30 ms of an idle main thread. Measured on a packaged build with 5,652 sessions, six launches each, interleaved: the footprint 60 seconds after launch went from 149 to 216 MB (median 170) to 144 to 152 MB (median 146), and two minutes after an agent turn from 151 to 207 MB (median 173) to 149 to 162 MB (median 153). Without the trim the figure depends on how much memory the rest of the machine was using during those 30 seconds; with it, it hardly moves.
+
+Capping the young generation instead does not work here: `--max-semi-space-size` set at runtime changes nothing, and `--semi-space-growth-factor=1` keeps the young generation at 2 MB but promotes the burst into the old generation, which reached 97 MB at 10 seconds with the same peak.
+
+### Why zod is external to the main bundle
+
+The server imports zod from `node_modules`. Bundled into `main.mjs`, the main process held a second copy of zod's code and its module-level objects. Both resolve to the same patched package in the app's `node_modules`, which `zod` in this package's `dependencies` keeps there.
+
+### Why the bundles are rewritten to one byte per character
+
+V8 keeps a script's source for the life of the process and stores it at two bytes per character when one character is above U+00FF. The translated menu, tray and update texts put `main.mjs` there: 1.6 M characters held as 3.2 MB. `bundle-main.mjs` rewrites such characters as `\uXXXX` escapes with `packages/web/scripts/one-byte-source.mjs` (its *Decisions* entry in `packages/web/DOCUMENTATION.md` says where an escape is safe and how the result is checked), and the bundle is held as 1.4 MB.
 
 ### Why a reduced tray animation cadence
 

@@ -17,6 +17,7 @@ import { documentToolbarI18n } from './document-toolbar.i18n';
 import { uiBlocksI18n } from './ui-blocks.i18n';
 import { updateDialogCanaryI18n } from './update-dialog-canary.i18n'; import { updateIdleI18n } from './update-idle.i18n';
 import { aboutReleaseNotesI18n } from './about-release-notes.i18n';
+import { connectionUnavailableI18n } from './connection-unavailable.i18n';
 import { updateCheckErrorsI18n } from './update-check-errors.i18n';
 import { secretRequestI18n } from './secret-request.i18n';
 import { questionsInChatI18n } from './questions-in-chat.i18n';
@@ -238,6 +239,7 @@ export const dict: Record<I18nKey, string> = {
   ...uiBlocksI18n.es,
   ...updateDialogCanaryI18n.es, ...updateIdleI18n.es,
   ...aboutReleaseNotesI18n.es,
+  ...connectionUnavailableI18n.es,
   ...updateCheckErrorsI18n.es,
   ...secretRequestI18n.es,
   ...questionsInChatI18n.es,
@@ -898,6 +900,7 @@ export const dict: Record<I18nKey, string> = {
   "sessions.sidebar.session.export.dialog.confirm": "Exportar",
   "sessions.sidebar.session.status.active": "Sesión activa",
   "sessions.sidebar.session.status.unread": "Actualizaciones no leídas",
+  'sessions.sidebar.session.status.failed': 'El último turno falló',
   "sessions.sidebar.session.status.backgroundSubagent": "Subagente en ejecución en segundo plano",
   "sessions.sidebar.session.status.backgroundCommand": "Comando en ejecución en segundo plano",
   "sessions.sidebar.session.status.backgroundImage": "Imagen generándose en segundo plano",
@@ -1686,6 +1689,7 @@ export const dict: Record<I18nKey, string> = {
   "contextPanel.browser.crashed": "Esta página dejó de responder",
   "contextPanel.browser.crashedHint": "La página falló varias veces seguidas. Recarga para volver a intentarlo.",
   "contextPanel.browser.devServers.title": "Servidores de desarrollo activos",
+  "contextPanel.browser.devServers.otherFolders": "Otros",
   "projectActions.toast.multipleServers": "Se iniciaron varios servidores: elige uno en el panel del navegador",
   "contextPanel.browser.devServers.justStarted": "Recién iniciados",
   "contextPanel.browser.devServers.unavailable": "No se pudieron comprobar los servidores de desarrollo activos.",

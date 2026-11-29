@@ -14,6 +14,7 @@ const enterprisePolicySchema = z.object({
   // Whether the model catalog address is pinned, as a boolean; the address itself stays on
   // the server. Servers from before the pin report nothing.
   modelsDevUrlPinned: z.boolean().default(false),
+  doNotTrack: z.boolean().default(false),
 });
 
 type EnterprisePolicy = z.infer<typeof enterprisePolicySchema>;
@@ -26,6 +27,7 @@ const NO_POLICY: EnterprisePolicy = {
   networkAccessBlocked: false,
   opencodeBinary: null,
   modelsDevUrlPinned: false,
+  doNotTrack: false,
 };
 
 const fetchEnterprisePolicy = async (): Promise<EnterprisePolicy | null> => {

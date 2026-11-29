@@ -41,7 +41,7 @@ export const AgentSelector: React.FC<AgentSelectorProps> = ({
 }) => {
     const { t } = useI18n();
     const emptyLabel = placeholder ?? t('settings.commands.agentSelector.notSelected');
-    const { isReady, isUnavailable } = useOpenCodeReadiness('agents', directory);
+    const { isReady, isUnavailable } = useOpenCodeReadiness('agents', directory, true);
     const configAgents = useConfigStore((state) => selectConfigAgentsForDirectory(state, directory));
     const agentsStoreAgents = useAgentsStore((state) => state.agents);
     const loadAgentsStore = useAgentsStore((state) => state.loadAgents);

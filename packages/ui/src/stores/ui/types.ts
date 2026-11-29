@@ -40,7 +40,7 @@ export type LargeTextPasteBehavior = 'ask' | 'attach' | 'inline' | 'inline-doubl
 
 export type DocumentAttachBehavior = 'ask' | 'save' | 'convert';
 
-export type ChatWidth = 'default' | 'wider' | 'full';
+export type ChatWidth = 'default' | 'wider';
 
 export type SessionGoalChecker = 'classifier' | 'small-model';
 
@@ -197,6 +197,7 @@ export interface UIStore {
   sessionRecapEnabled: boolean;
   sessionSuggestionEnabled: boolean;
   sessionWorkEnabled: boolean;
+  sessionWorkAutoDoneDays: number;
   sessionReviewOfferEnabled: boolean;
   sessionGoalEnabled: boolean;
   sessionGoalChecker: SessionGoalChecker;
@@ -310,7 +311,6 @@ export interface UIStore {
   agentScheduleToolEnabled: boolean;
   agentWebToolEnabled: boolean;
   messageSearchEnabled: boolean;
-  messageSearchReasoningEnabled: boolean;
   browserProvider: string;
   agentMemoryToolEnabled: boolean;
   agentKnowledgeToolEnabled: boolean;
@@ -482,6 +482,7 @@ export interface UIStore {
   setSessionRecapEnabled: (value: boolean) => void;
   setSessionSuggestionEnabled: (value: boolean) => void;
   setSessionWorkEnabled: (value: boolean) => void;
+  setSessionWorkAutoDoneDays: (days: number) => void;
   setSessionReviewOfferEnabled: (value: boolean) => void;
   setSessionGoalEnabled: (value: boolean) => void;
   setSessionGoalChecker: (value: SessionGoalChecker) => void;
@@ -596,7 +597,6 @@ export interface UIStore {
   setAgentScheduleToolEnabled: (value: boolean) => void;
   setAgentWebToolEnabled: (value: boolean) => void;
   setMessageSearchEnabled: (value: boolean) => void;
-  setMessageSearchReasoningEnabled: (value: boolean) => void;
   setBrowserProvider: (value: string) => void;
   setAgentMemoryToolEnabled: (value: boolean) => void;
   setAgentKnowledgeToolEnabled: (value: boolean) => void;

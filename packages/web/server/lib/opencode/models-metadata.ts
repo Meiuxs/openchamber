@@ -7,15 +7,14 @@ export interface ModelsMetadataOptions {
   ttlMs?: number;
   timeoutMs?: number;
 }
-export type ModelsMetadataCatalog = object;
 
 const MODELS_DEV_API_URL = 'https://models.dev/api.json';
 const DEFAULT_TTL_MS = 10 * 60 * 1000;
 const DEFAULT_TIMEOUT_MS = 8000;
 
-let cachedMetadata: ModelsMetadataCatalog | null = null;
+let cachedJson: string | null = null;
 let cachedAt = 0;
-let inflight: Promise<ModelsMetadataCatalog> | null = null;
+let inflight: Promise<string> | null = null;
 
 const fetchCatalog = async (url: string, timeoutMs: number) => {
   const response = await fetch(url, {
@@ -29,21 +28,21 @@ const fetchCatalog = async (url: string, timeoutMs: number) => {
   if (!isCatalog(metadata)) {
     throw new Error('models.dev returned an unexpected payload');
   }
-  return metadata;
+  return JSON.stringify(toClientModelsMetadata(metadata));
 };
 
 export const resolveModelsDevUrl = (fallback = MODELS_DEV_API_URL, policyOptions?: EnterprisePolicyOptions) => readPinnedModelsDevUrl(policyOptions) ?? fallback;
 
 export const isModelsDevUrlPinned = (policyOptions?: EnterprisePolicyOptions) => readPinnedModelsDevUrl(policyOptions) !== null;
 
-export async function getModelsMetadata({
+export async function getModelsMetadataJson({
   url = resolveModelsDevUrl(),
   ttlMs = DEFAULT_TTL_MS,
   timeoutMs = DEFAULT_TIMEOUT_MS,
 }: ModelsMetadataOptions = {}) {
   const now = Date.now();
-  if (cachedMetadata && now - cachedAt < ttlMs) {
-    return { metadata: cachedMetadata, fromCache: true };
+  if (cachedJson && now - cachedAt < ttlMs) {
+    return { json: cachedJson, fromCache: true };
   }
 
   if (!inflight) {
@@ -53,16 +52,22 @@ export async function getModelsMetadata({
   }
 
   try {
-    const metadata = await inflight;
-    cachedMetadata = metadata;
+    const json = await inflight;
+    cachedJson = json;
     cachedAt = Date.now();
-    return { metadata, fromCache: false };
+    return { json, fromCache: false };
   } catch (error) {
-    if (cachedMetadata) {
-      return { metadata: cachedMetadata, fromCache: true, stale: true };
+    if (cachedJson) {
+      return { json: cachedJson, fromCache: true, stale: true };
     }
     throw error;
   }
+}
+
+export async function getModelsMetadata(options: ModelsMetadataOptions = {}) {
+  const { json, fromCache, stale } = await getModelsMetadataJson(options);
+  const metadata: unknown = JSON.parse(json);
+  return { metadata: isCatalog(metadata) ? metadata : {}, fromCache, stale };
 }
 
 const CLIENT_MODEL_FIELDS = [
@@ -82,7 +87,7 @@ const CLIENT_MODEL_FIELDS = [
 ] as const;
 
 const isObject = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value);
-const isCatalog = (value: unknown): value is ModelsMetadataCatalog => Boolean(value && typeof value === 'object');
+const isCatalog = (value: unknown): value is object => Boolean(value && typeof value === 'object');
 
 export interface ClientModelMetadata {
   id?: unknown;
@@ -100,12 +105,9 @@ export interface ClientModelMetadata {
   last_updated?: unknown;
 }
 export type ClientModelsMetadata = Record<string, { id?: string; models: Record<string, ClientModelMetadata> }>;
-const projections = new WeakMap<object, ClientModelsMetadata>();
 
 export function toClientModelsMetadata<Metadata>(metadata: Metadata) {
   if (!isObject(metadata)) return {};
-  const cached = projections.get(metadata);
-  if (cached) return cached;
   const result: ClientModelsMetadata = {};
   for (const [providerKey, provider] of Object.entries(metadata)) {
     if (!isObject(provider) || !isObject(provider.models)) continue;
@@ -120,6 +122,5 @@ export function toClientModelsMetadata<Metadata>(metadata: Metadata) {
     }
     result[providerKey] = isString(provider.id) ? { id: provider.id, models } : { models };
   }
-  projections.set(metadata, result);
   return result;
 }

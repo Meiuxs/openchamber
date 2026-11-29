@@ -406,7 +406,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, forceMobile
         oauthRedirectUri: '',
         oauthCallbackPort: '',
         oauthAuthServerMetadataUrl: '',
-        protocol: 'legacy',
+        protocol: 'auto',
         timeoutStartup: '',
         timeoutCatalog: '',
         timeoutExecution: '',
