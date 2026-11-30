@@ -154,7 +154,7 @@ import { attachWindowNavigationGuards } from './window-navigation-guards.mjs';
 import { createRelayDevTunnelBridge } from './relay-dev-tunnel.mjs';
 import { parsePairingDeepLink } from './pairing-deep-link.mjs';
 import { attachRendererRecovery, takeSafeStart } from './renderer-recovery.mjs';
-import { createLoadFailureWarningFilter } from './load-failure-warnings.mjs';
+import { initializeMainProcessLog } from './main-process-log.mjs';
 import { mintOutsideFileGrant } from '@openchamber/web/server/lib/fs/routes.js';
 import { openWindowsFolder } from '@openchamber/web/server/lib/fs/windows-shell-open.js';
 import { fetchUpdateNotes } from '@openchamber/web/server/lib/changelog/update-notes.js';
@@ -163,7 +163,7 @@ import { applyConnectAttemptTimeout } from '@openchamber/web/server/lib/network-
 import { isNetworkAccessBlocked, policyFilePaths } from '@openchamber/web/server/lib/enterprise-mode.js';
 import { assignInjectedEnv } from '@openchamber/web/server/lib/injected-env.js';
 import { issueDesktopLocalClientToken } from '@openchamber/web/server/lib/client-auth/desktop-local-token.js';
-import { createLocalRuntimePreflight } from './local-runtime-preflight.mjs';
+import { createLocalRuntimePreflight, desktopManagedProcessRegistryId } from './local-runtime-preflight.mjs';
 
 const execFileAsync = promisify(execFile);
 
@@ -177,10 +177,7 @@ try {
 } catch {
 }
 
-log.initialize();
-log.transports.file.maxSize = 5 * 1024 * 1024;
-log.transports.file.level = 'info';
-log.transports.console.level = isDev ? 'debug' : 'warn';
+initializeMainProcessLog({ app, log, isDev });
 try {
   if (readSettingsRoot().logLevel === 'debug') {
     log.transports.file.level = 'debug';
@@ -188,18 +185,6 @@ try {
   }
 } catch {
   void 0;
-}
-
-Object.assign(console, log.functions);
-
-const printProcessWarning = process.listeners('warning').find((listener) => listener.name === 'onWarning');
-if (printProcessWarning) {
-  const shouldReportWarning = createLoadFailureWarningFilter();
-  process.off('warning', printProcessWarning);
-  process.on('warning', (warning) => {
-    if (shouldReportWarning(warning)) printProcessWarning(warning);
-    else log.debug(`electron: ${warning.message}`);
-  });
 }
 
 const STARTUP_PERF_ENABLED_VALUES = new Set(['1', 'true']);
@@ -541,6 +526,7 @@ const performConfirmedQuit = async ({ relaunch = false, installOnQuit = true } =
   }
   if (state.quitInProgress) return;
   state.quitInProgress = true;
+  log.info('[electron] quit started', { pid: process.pid, relaunch, installOnQuit });
 
   try {
     await prepareForQuit();
@@ -559,6 +545,7 @@ const performConfirmedQuit = async ({ relaunch = false, installOnQuit = true } =
 
 for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) {
   process.on(signal, () => {
+    log.info('[electron] quit signal received', { pid: process.pid, signal });
     void performConfirmedQuit({ installOnQuit: false });
   });
 }
@@ -1424,6 +1411,7 @@ const spawnLocalServer = async () => {
       : lanAccessBlockedByMissingPassword ? 'missing-password' : undefined,
     OPENCHAMBER_DIST_DIR: resolveWebDistDir(),
     OPENCHAMBER_RUNTIME: 'desktop',
+    OPENCHAMBER_DESKTOP_REGISTRY_ID: desktopManagedProcessRegistryId(app),
     OPENCHAMBER_OPENCODE_CWD: resolveManagedOpenCodeCwd({
       env: process.env,
       homedir: () => os.homedir(),
@@ -5454,6 +5442,7 @@ app.on('before-quit', (event) => {
 });
 
 const handleSecondInstance = (argv) => {
+  log.info('[electron] second instance requested activation', { pid: process.pid });
   if (process.platform === 'win32' && Array.isArray(argv) && argv.includes('--mark-all-read')) {
     pendingMarkAllRead = true;
     if (mainWindowTrayActionsReady) {
@@ -5525,6 +5514,7 @@ app.whenReady().then(async () => {
   const isBackgroundStart = shouldStartInBackground(loginItemSettings);
   const mainWindowShown = isBackgroundStart ? null : showMainWindowWithSplash();
   log.info('[electron] app starting', {
+    pid: process.pid,
     version: APP_VERSION,
     packaged: app.isPackaged,
     platform: process.platform,
