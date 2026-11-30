@@ -222,11 +222,11 @@ describe('managed OpenCode config file', () => {
     const readConfig = async () => JSON.parse(await fs.readFile(path.join(dataDir, MANAGED_CONFIG_FILE_NAME), 'utf8'));
 
     await runtime.buildManagedChildEnv();
-    expect((await readConfig()).plugins).toEqual(['-opencode.browser', titleDirectory]);
+    expect((await readConfig()).plugins).toEqual(['-opencode.browser', '-opencode.tool.codemode-agents', titleDirectory]);
 
     gateEnabled = true;
     await runtime.refreshManagedConfigFile();
-    expect((await readConfig()).plugins).toEqual(['-opencode.browser', rateGateDirectory, titleDirectory]);
+    expect((await readConfig()).plugins).toEqual(['-opencode.browser', '-opencode.tool.codemode-agents', rateGateDirectory, titleDirectory]);
   });
 
   it('keeps the callback token in the child env while every tool is off', async () => {

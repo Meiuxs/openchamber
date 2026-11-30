@@ -6,6 +6,8 @@ const hiddenRecordSchema = z.union([
   z.object({ metadata: z.object({ openchamber: z.object({ kind: z.literal('ephemeral-generation') }) }) }),
 ]);
 
+export const isHiddenSessionRecord = (record: unknown) => hiddenRecordSchema.safeParse(record).success;
+
 const wireSessionSchema = z.object({
   type: z.string().catch(''),
   data: z.object({
@@ -28,7 +30,7 @@ const optionalSession = <Session>(value: Session) => hasSessionFields(value) ? v
 export const createHiddenSessionRegistry = () => {
   const ids = new Set<unknown>();
 
-  const isHiddenRecord = <Record>(record: Record) => hiddenRecordSchema.safeParse(record).success;
+  const isHiddenRecord = isHiddenSessionRecord;
   const has = <SessionID, Record>(sessionID: SessionID, record?: Record) => ids.has(sessionID) || isHiddenRecord(record);
   const learn = <Session>(sessions: Session[]) => {
     for (const session of sessions) {

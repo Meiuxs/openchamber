@@ -62,8 +62,10 @@ chain from it without holding the children's records.
   OpenCode event.
 - Hidden sessions: the hub drops their events before any server subscriber sees
   them, so the index learns hidden ids from the records it reads (each entry, as
-  the pages arrive) and the route also leaves out every id the hidden-session
-  registry knows, which covers a session hidden after the walk.
+  the pages arrive; either kind of hidden record counts, `metadata.hidden` and
+  the ephemeral-generation helper alike) and the route also leaves out every id
+  the hidden-session registry knows, which covers a session hidden after the
+  walk.
 - The activity time is `idle || updated || created`, the sidebar's ordering
   baseline (`getSessionActivityTime` in `packages/ui/src/sync/session-ordering.ts`).
 

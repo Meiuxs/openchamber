@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { isHiddenSessionRecord } from '../opencode/hidden-sessions.js';
 import { sessionParentId } from '../session-lineage.js';
 import type { JsonValue } from '../shared/json-values.js';
 
@@ -77,7 +78,7 @@ export const toIndexedSession = (value: JsonValue, overlay: ArchiveOverlay): Ind
     archived: overlaid === undefined ? recordArchived : overlaid,
     pinned: Boolean(record.metadata?.openchamber?.pinned),
     inWork: record.metadata?.openchamber?.work?.state === 'open',
-    hidden: record.metadata?.hidden === true,
+    hidden: isHiddenSessionRecord(record),
   };
 };
 
