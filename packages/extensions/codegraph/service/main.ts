@@ -11,8 +11,15 @@ const LIMIT_DEFAULT = 12;
 const LIMIT_MAX = 40;
 const GRAPH_LIMIT = 20;
 const TIMEOUT_MS = 20_000;
+const LONG_TIMEOUT_MS = 60_000;
 const MAX_BUFFER = 8 * 1024 * 1024;
 const TEXT_MAX = 200;
+
+const timeoutFor = (long: boolean): number => {
+  const override = Number.parseInt(process.env.OPENCHAMBER_CODEGRAPH_TIMEOUT_MS ?? '', 10);
+  if (Number.isInteger(override) && override > 0) return override;
+  return long ? LONG_TIMEOUT_MS : TIMEOUT_MS;
+};
 
 type CliCommand = { nodeBinary: string; cliPath: string };
 
@@ -63,11 +70,11 @@ export const locateLocalCodeGraph = () => locateCodeGraph(process.platform, proc
 
 type CliAnswer = { failed: boolean; stdout: string; stderr: string };
 
-export const runCodeGraph = (command: CliCommand, args: string[]): Promise<CliAnswer> => new Promise((resolve) => {
+export const runCodeGraph = (command: CliCommand, args: string[], timeoutMs: number = TIMEOUT_MS): Promise<CliAnswer> => new Promise((resolve) => {
   execFile(command.nodeBinary, [command.cliPath, ...args], {
-    timeout: TIMEOUT_MS,
+    timeout: timeoutMs,
     maxBuffer: MAX_BUFFER,
-    env: { ...process.env, DO_NOT_TRACK: '1', NO_COLOR: '1' },
+    env: { ...process.env, DO_NOT_TRACK: '1', CODEGRAPH_TELEMETRY: '0', NO_COLOR: '1' },
   }, (error, stdout, stderr) => {
     resolve({ failed: Boolean(error), stdout, stderr });
   });
@@ -121,6 +128,39 @@ const filesSchema = z.array(z.object({
   nodeCount: z.number().optional(),
   size: z.number().optional(),
 }));
+
+const nodeDetailSchema = z.object({
+  node: symbolSchema.nullable().optional(),
+  source: z.string().optional(),
+  callers: z.array(symbolSchema).optional(),
+  callees: z.array(symbolSchema).optional(),
+});
+
+const cyclesSchema = z.union([
+  z.array(z.array(z.string())),
+  z.object({ cycles: z.array(z.array(z.string())) }).transform((value) => value.cycles),
+]);
+
+const implementationsSchema = z.union([
+  z.array(symbolSchema),
+  z.object({ implementations: z.array(symbolSchema) }).transform((value) => value.implementations),
+  z.object({ results: z.array(symbolSchema) }).transform((value) => value.results),
+]);
+
+const TEST_FLAGS = { include: '--tests', exclude: '--no-tests', only: '--tests' } as const;
+type TestsFilter = keyof typeof TEST_FLAGS;
+
+const testsFilter = (value: string | null): TestsFilter | null | 'invalid' => {
+  if (!value) return null;
+  if (value === 'include' || value === 'exclude' || value === 'only') return value;
+  return 'invalid';
+};
+
+const isTestPath = (filePath: string): boolean => [
+  /(^|\/)(__tests__|tests?)\//,
+  /\.(test|spec)\.[^./]+$/,
+  /(^|\/)[^/]*[._-](test|spec)\.[^./]+$/,
+].some((pattern) => pattern.test(filePath));
 
 const boundedText = (value: string | null | undefined) => {
   if (!value) return null;
@@ -190,13 +230,21 @@ const parseLimit = (value: string | null, max: number) => {
 
 type Deps = { locate: () => CliCommand | null; run: typeof runCodeGraph };
 
+const NOT_INDEXED = /no codegraph index|not (?:yet )?initiali[sz]ed|run .{0,40}init/i;
+
 const handleStatus = async (deps: Deps, directory: string): Promise<Answer> => {
   const command = deps.locate();
-  if (!command) return fail(NO_CLI);
-  const answer = await deps.run(command, ['status', '--json', directory]);
-  if (answer.failed) return ok({ initialized: false, reason: printable(answer.stderr) || printable(answer.stdout) || 'not-indexed' });
+  if (!command) return ok({ availability: 'no-cli', initialized: false });
+  const answer = await deps.run(command, ['status', '--json', directory], timeoutFor(false));
+  if (answer.failed) {
+    const reason = printable(answer.stderr) || printable(answer.stdout) || 'not-indexed';
+    if (NOT_INDEXED.test(reason)) return ok({ availability: 'not-indexed', initialized: false, reason });
+    return fail(cliFailure(answer));
+  }
   const parsed = parseJson(answer.stdout, statusSchema);
-  return parsed ? ok({ ...parsed, initialized: parsed.initialized !== false }) : fail(cliFailure(answer));
+  if (!parsed) return fail(cliFailure(answer));
+  const initialized = parsed.initialized !== false;
+  return ok({ ...parsed, availability: initialized ? 'ready' : 'not-indexed', initialized });
 };
 
 const handleQuery = async (deps: Deps, directory: string, search: string, limit: number): Promise<Answer> => {
@@ -241,13 +289,53 @@ const handleImpact = async (deps: Deps, directory: string, symbol: string): Prom
   });
 };
 
-const handleFiles = async (deps: Deps, directory: string): Promise<Answer> => {
+const handleFiles = async (deps: Deps, directory: string, tests: TestsFilter | null): Promise<Answer> => {
   const command = deps.locate();
   if (!command) return fail(NO_CLI);
-  const answer = await deps.run(command, ['files', '--json', '-p', directory]);
+  const args = ['files', '--json', '-p', directory];
+  if (tests) args.push(TEST_FLAGS[tests]);
+  const answer = await deps.run(command, args, timeoutFor(false));
   if (answer.failed) return fail(cliFailure(answer));
   const parsed = parseJson(answer.stdout, filesSchema);
-  return parsed ? ok(parsed) : fail(cliFailure(answer));
+  if (!parsed) return fail(cliFailure(answer));
+  if (tests === 'only') return ok(parsed.filter((file) => isTestPath(file.path)));
+  return ok(parsed);
+};
+
+const handleNode = async (deps: Deps, directory: string, symbol: string, file: string | null): Promise<Answer> => {
+  const command = deps.locate();
+  if (!command) return fail(NO_CLI);
+  const args = ['node', symbol, '--json', '-p', directory];
+  if (file) args.push('-f', file);
+  const answer = await deps.run(command, args, timeoutFor(false));
+  if (answer.failed) return fail(cliFailure(answer));
+  const parsed = parseJson(answer.stdout, nodeDetailSchema);
+  if (!parsed) return fail(cliFailure(answer));
+  return ok({
+    node: parsed.node ?? null,
+    source: parsed.source ?? null,
+    callers: parsed.callers ?? [],
+    callees: parsed.callees ?? [],
+  });
+};
+
+const handleCycles = async (deps: Deps, directory: string): Promise<Answer> => {
+  const command = deps.locate();
+  if (!command) return fail(NO_CLI);
+  const answer = await deps.run(command, ['cycles', '--json', '-p', directory], timeoutFor(true));
+  const parsed = parseJson(answer.stdout, cyclesSchema);
+  if (!parsed) return fail(cliFailure(answer));
+  return ok({ cycles: parsed });
+};
+
+const handleImplementations = async (deps: Deps, directory: string, symbol: string): Promise<Answer> => {
+  const command = deps.locate();
+  if (!command) return fail(NO_CLI);
+  const answer = await deps.run(command, ['implementations', symbol, '--json', '-p', directory], timeoutFor(true));
+  if (answer.failed) return fail(cliFailure(answer));
+  const parsed = parseJson(answer.stdout, implementationsSchema);
+  if (!parsed) return fail(cliFailure(answer));
+  return ok({ symbol, implementations: parsed });
 };
 
 type Route = { path: string; params: URLSearchParams };
@@ -258,7 +346,21 @@ const route = async (deps: Deps, { path: routePath, params }: Route): Promise<An
   const directoryFailure = requireDirectory(directory);
   if (!directory || directoryFailure) return fail(directoryFailure ?? INTERNAL);
   if (routePath === '/status') return handleStatus(deps, directory);
-  if (routePath === '/files') return handleFiles(deps, directory);
+  if (routePath === '/files') {
+    const tests = testsFilter(params.get('tests'));
+    if (tests === 'invalid') return fail({ status: 400, code: 'bad-tests', message: 'tests must be include, exclude or only' });
+    return handleFiles(deps, directory, tests);
+  }
+  if (routePath === '/cycles') return handleCycles(deps, directory);
+  if (routePath === '/node' || routePath === '/implementations') {
+    const symbol = params.get('symbol');
+    const symbolFailure = boundedSymbol(symbol);
+    if (!symbol || symbolFailure) return fail(symbolFailure ?? INTERNAL);
+    if (routePath === '/implementations') return handleImplementations(deps, directory, symbol);
+    const file = (params.get('file') ?? '').trim();
+    if (file.length > TEXT_MAX) return fail({ status: 400, code: 'bad-file', message: 'file is too long' });
+    return handleNode(deps, directory, symbol, file || null);
+  }
   if (routePath === '/query') {
     const search = (params.get('search') ?? '').trim();
     if (!search) return fail({ status: 400, code: 'bad-search', message: 'search is required' });

@@ -167,7 +167,7 @@ import { createJevClient } from './lib/routing/jev.js';
 import { createSessionWorkRuntime } from './lib/session-work/runtime.js';
 import { createSessionLineage } from './lib/session-lineage.js';
 import { createGracefulShutdownRuntime } from './lib/server-frame/shutdown-runtime.js';
-import { beginGuestServiceHost, beginGuestServiceShutdown, getServiceStatus, holdGuestService, onGuestServiceEnded, proxyGuestServiceRequest, stopAllGuestServices } from './lib/guests/service.js';
+import { beginGuestServiceHost, beginGuestServiceShutdown, getServiceStatus, holdGuestService, onGuestServiceEnded, proxyGuestServiceRequest, stopAllGuestServices, stopGuestService } from './lib/guests/service.js';
 import { guestMarks } from './lib/guests/marks.js';
 import { guestServiceRegistryDir } from './lib/guests/service-registry.js';
 import { findInstalledGuest, listInstalledGuests, setGuestConfigurationNote } from './lib/guests/catalog.js';
@@ -175,6 +175,7 @@ import { createExtensionSessionEvents } from './lib/guests/session-events.js';
 import { createGuestAgentContext } from './lib/guests/agent-context.js';
 import { getGuestAuth, guestAuthPersistPath } from './lib/guests/auth-store.js';
 import { createGuestInstructions } from './lib/guests/instructions.js';
+import { createCodeGraphInstructions, withCodeGraphInstruction } from './lib/codegraph/instructions.js';
 import { createServiceHostApi } from './lib/guests/service-host-api.js';
 import { createServiceLifetime } from './lib/guests/service-lifetime.js';
 import { extensionsPersistPath } from './lib/guests/persist.js';
@@ -801,6 +802,9 @@ let lastOpenCodeRestartDiagnostics: OpenCodeLifecycleState['lastOpenCodeRestartD
 let isOpenCodeReady = false;
 let openCodeNotReadySince = 0;
 let isExternalOpenCode = false;
+const BUILTIN_CODEGRAPH_GUEST_ID = 'openchamber-builtin-codegraph';
+let codeGraphInstructions: ((directory: string) => Promise<string>) | null = null;
+let codeGraphServiceEnv: () => Record<string, string> = () => ({});
 let exitOnShutdown = true;
 let uiAuthController: BootstrapResult['uiAuthController'] | null = null;
 let spacesHost: Awaited<ReturnType<typeof createSpacesHost>> | null = null;
@@ -1167,7 +1171,16 @@ const quietCompaction = createQuietCompaction({ client: () => openCodeSessionCli
 const guestInstructions = createGuestInstructions({ dataDir: OPENCHAMBER_DATA_DIR });
 const guestAgentContext = createGuestAgentContext({
   persistPath: extensionsPersistPath(OPENCHAMBER_DATA_DIR),
-  instructions: guestInstructions,
+  instructions: {
+    forDirectory: async (directory, guestIds) => {
+      const base = await guestInstructions.forDirectory(directory, guestIds);
+      const readCodeGraph = codeGraphInstructions;
+      if (!directory || !readCodeGraph || !guestIds.has(BUILTIN_CODEGRAPH_GUEST_ID)) return base;
+      const text = await readCodeGraph(directory);
+      if (!text) return base;
+      return withCodeGraphInstruction(base, BUILTIN_CODEGRAPH_GUEST_ID, text);
+    },
+  },
 });
 
 const sessionLead = createSessionLeadServer({
@@ -1909,6 +1922,22 @@ const getOpenCodeUpgradeCapability = () => {
 };
 
 const restartOpenCode = async (...args: Parameters<typeof openCodeLifecycleRuntime.restartOpenCode>): Promise<void> => { await openCodeLifecycleRuntime.restartOpenCode(...args); };
+let codeGraphRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+let codeGraphRefreshChain: Promise<void> = Promise.resolve();
+const scheduleCodeGraphRuntimeChange = () => {
+  if (codeGraphRefreshTimer) clearTimeout(codeGraphRefreshTimer);
+  codeGraphRefreshTimer = setTimeout(() => {
+    codeGraphRefreshTimer = null;
+    codeGraphRefreshChain = codeGraphRefreshChain.then(async () => {
+      await managedConfigRuntime?.refreshManagedConfigFile();
+      await stopGuestService(BUILTIN_CODEGRAPH_GUEST_ID);
+      if (!isExternalOpenCode && !ENV_SKIP_OPENCODE_START) await restartOpenCode('codegraph-install');
+    }).catch((error) => {
+      console.warn('[codegraph] applying the new runtime failed:', error);
+    });
+  }, 500);
+  codeGraphRefreshTimer.unref?.();
+};
 const waitForOpenCodeReady: typeof openCodeLifecycleRuntime.waitForOpenCodeReady = (...args) => openCodeLifecycleRuntime.waitForOpenCodeReady(...args);
 const refreshOpenCodeAfterConfigChange: typeof openCodeLifecycleRuntime.refreshOpenCodeAfterConfigChange = (...args) => openCodeLifecycleRuntime.refreshOpenCodeAfterConfigChange(...args);
 const startHealthMonitoring = () => openCodeLifecycleRuntime.startHealthMonitoring(HEALTH_CHECK_INTERVAL);
@@ -2383,7 +2412,10 @@ const gracefulShutdownRuntime = createGracefulShutdownRuntime({
 const gracefulShutdown: typeof gracefulShutdownRuntime.gracefulShutdown = (...args) => gracefulShutdownRuntime.gracefulShutdown(...args);
 
 async function main(options: WebUiServerOptions = {}) {
-  beginGuestServiceHost({ registryDir: guestServiceRegistryDir(OPENCHAMBER_DATA_DIR) });
+  beginGuestServiceHost({
+    registryDir: guestServiceRegistryDir(OPENCHAMBER_DATA_DIR),
+    extraEnv: ({ id }) => (id === BUILTIN_CODEGRAPH_GUEST_ID ? codeGraphServiceEnv() : {}),
+  });
   applyOutboundProxyFromEnv();
   const port = isNumber(options.port) && Number.isFinite(options.port) && options.port >= 0 ? Math.trunc(options.port) : DEFAULT_PORT;
   const host = isString(options.host) && options.host.length > 0 ? options.host : undefined;
@@ -2436,7 +2468,9 @@ async function main(options: WebUiServerOptions = {}) {
     },
     broadcast: (status) => broadcastOpenChamberUiEvent({ type: 'openchamber:rate-gate', properties: status }),
   });
-  const getOpenCodePluginDelivery = () => openCodePluginDelivery({ external: isExternalOpenCode || ENV_SKIP_OPENCODE_START, origin: ENV_CONFIGURED_OPENCODE_HOST?.origin || openCodeBaseUrl || null, ownsConfigFile: managedConfigRuntime?.ownsConfigFile() ?? true }); const codeGraph = createCodeGraphWiring({ moduleDirectory: import.meta.dirname, dataDirectory: OPENCHAMBER_DATA_DIR, readSettings: () => readSettingsFromDiskMigrated(), readPolicy: () => readEnterprisePolicy(), onStatusChange: (directory) => broadcastOpenChamberUiEvent({ type: 'openchamber:codegraph-status', properties: { directory } }) });
+  const getOpenCodePluginDelivery = () => openCodePluginDelivery({ external: isExternalOpenCode || ENV_SKIP_OPENCODE_START, origin: ENV_CONFIGURED_OPENCODE_HOST?.origin || openCodeBaseUrl || null, ownsConfigFile: managedConfigRuntime?.ownsConfigFile() ?? true }); const codeGraph = createCodeGraphWiring({ moduleDirectory: import.meta.dirname, dataDirectory: OPENCHAMBER_DATA_DIR, readSettings: () => readSettingsFromDiskMigrated(), readPolicy: () => readEnterprisePolicy(), onStatusChange: (directory) => broadcastOpenChamberUiEvent({ type: 'openchamber:codegraph-status', properties: { directory } }), broadcastUiEvent: (event) => broadcastOpenChamberUiEvent(event), onRuntimeChanged: async () => { scheduleCodeGraphRuntimeChange(); } });
+  codeGraphServiceEnv = () => codeGraph.serviceEnv();
+  codeGraphInstructions = createCodeGraphInstructions({}).text;
   managedConfigRuntime = createManagedConfigRuntime({
     fsPromises,
     path,
