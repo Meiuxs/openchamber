@@ -17,7 +17,7 @@ import type {
 import { z } from "zod"
 import type { FilesAPI } from "../api/types"
 import { getDesktopHomeDirectory } from "../desktop"
-import { isAmbiguousTransportFailure, isDefiniteTransportFailure, markAmbiguousTransportFailure, markDefiniteTransportFailure } from "@/lib/relay/transport-error"
+import { isAmbiguousTransportFailure, isDefiniteTransportFailure, markAmbiguousTransportFailure, markDefiniteTransportFailure, markUndeliveredTransportFailure } from "@/lib/relay/transport-error"
 import { FilesystemError, parseFilesystemErrorReason } from "@/lib/api/files-errors"
 import type { ContextPartMetadata } from "@/lib/messages/contextParts"
 import { getRuntimeUrlResolver } from "@/lib/runtime-url"
@@ -70,6 +70,7 @@ import { withZenName } from "./providerDisplayName"
 import { readMessageThroughAncestors } from "./message-ownership"
 import { isEphemeralGenerationSession } from "@/lib/sessionEphemeralMetadata"
 import { isEventStreamUrl, isUsageStatsUrl, requestMethodOf, requestUrlOf, toOpenCodeDirectory, toOpencodeClientRoot } from "./requestHelpers"
+import { resendWhileUndelivered, stopPendingResends } from "./prompt-resend"
 import {
   deniesAnyProvider,
   mergeConfigDocuments,
@@ -145,17 +146,22 @@ export { AgentUnavailableError }
 const taggedErrorSchema = z.object({ _tag: z.string(), message: z.string().optional(), ref: z.string().optional() })
 
 class RuntimeRoutingResponseError extends Error {
-  constructor(readonly status: number, message: string) {
+  constructor(readonly status: number, message: string, readonly undelivered = false) {
     super(message)
     this.name = 'RuntimeRoutingResponseError'
   }
 }
 
+const OPENCODE_UNREACHABLE = 'opencode-unreachable'
+
 const validateRuntimeResponse = (response: Response): Response => {
-  const unavailable = response.headers.get('x-openchamber-error') === 'runtime-unavailable'
+  const routingError = response.headers.get('x-openchamber-error')
+  const unavailable = routingError === 'runtime-unavailable'
+  const unreachable = routingError === OPENCODE_UNREACHABLE
   const html = response.ok && (response.headers.get('content-type') ?? '').toLowerCase().includes('text/html')
-  if (!unavailable && !html) return response
+  if (!unavailable && !unreachable && !html) return response
   void response.body?.cancel().catch(() => undefined)
+  if (unreachable) throw new RuntimeRoutingResponseError(response.status, 'OpenCode could not be reached', true)
   throw new RuntimeRoutingResponseError(response.status, unavailable
     ? 'runtime_unavailable'
     : 'the runtime returned a web page instead of an API response')
@@ -166,9 +172,10 @@ export function normalizeOpencodeError(operation: string, error: unknown): Openc
   const routingError = error instanceof RuntimeRoutingResponseError ? error
     : error instanceof ClientError && error.cause instanceof RuntimeRoutingResponseError ? error.cause : null
   if (routingError) {
-    return markDefiniteTransportFailure(new OpencodeApiError(operation, routingError.message, {
+    const wrapped = new OpencodeApiError(operation, routingError.message, {
       status: routingError.status, cause: error,
-    }))
+    })
+    return routingError.undelivered ? markUndeliveredTransportFailure(wrapped) : markDefiniteTransportFailure(wrapped)
   }
   if (error instanceof ClientError) {
     if (error.reason === "UnexpectedStatus") {
@@ -1293,7 +1300,7 @@ class OpencodeService {
     const prompt = (skills: readonly SkillAttachmentRef[]) => {
       this.assertRuntimeUnchanged(params.runtimeKey)
       params.beforeSend?.()
-      return call("session.prompt", () =>
+      return resendWhileUndelivered(params.id, () => call("session.prompt", () =>
         this.clientFor(params.directory).session.prompt({
           sessionID: params.id,
           id: messageId,
@@ -1304,7 +1311,7 @@ class OpencodeService {
           metadata: params.metadata,
           delivery: params.delivery,
         }),
-      )
+      ), () => this.assertRuntimeUnchanged(params.runtimeKey))
     }
 
     try {
@@ -1384,6 +1391,7 @@ class OpencodeService {
   }
 
   async abortSession(id: string, directory?: string | null): Promise<boolean> {
+    stopPendingResends(id)
     const result = await call("session.interrupt", () => this.clientFor(directory).session.interrupt({ sessionID: id }))
     return result.interrupted
   }
