@@ -26,6 +26,10 @@ let runtimeKey = "test-runtime"
 const json = (value: unknown, status = 200) =>
   new Response(JSON.stringify(value), { status, headers: { "content-type": "application/json" } })
 const noContent = () => new Response(null, { status: 204 })
+const undelivered = () => new Response(JSON.stringify({ error: "unreachable" }), {
+  status: 503,
+  headers: { "content-type": "application/json", "x-openchamber-error": "opencode-unreachable" },
+})
 const agentList = (...ids: string[]) => json({ data: ids.map((id) => ({ id })) })
 const activatedPlugins = () => json({ location: {}, data: [{ source: { type: "builtin" }, features: {}, state: { status: "active" } }] })
 // OpenCode 2.4 lists a location's plugins once they activated; reads wait on that list, which answers here unless a test sets another.
@@ -590,6 +594,22 @@ describe("sendMessage", () => {
       "POST /api/session/ses_1/agent",
       "POST /api/session/ses_1/prompt",
     ])
+  })
+
+  test("resends a prompt only when the server proves OpenCode never received it", async () => {
+    responses.push(agentList(), noContent(), undelivered(), undelivered(), json({ id: "msg_20" }))
+    await opencodeClient.sendMessage({ id: "ses_1", providerID: "openai", agent: "build", text: "hello", messageId: "msg_20" })
+    const prompts = requests.filter((r) => r.url.pathname === "/api/session/ses_1/prompt")
+    expect(prompts).toHaveLength(3)
+    expect(prompts.map((r) => r.body)).toEqual([prompts[0].body, prompts[0].body, prompts[0].body])
+  })
+
+  test("a plain 503 stays outcome-unknown and is not resent", async () => {
+    responses.push(agentList(), noContent(), json({ error: "unavailable" }, 503))
+    await expect(
+      opencodeClient.sendMessage({ id: "ses_1", providerID: "openai", agent: "build", text: "hello", messageId: "msg_21" }),
+    ).rejects.toBeInstanceOf(OpencodeApiError)
+    expect(requests.filter((r) => r.url.pathname === "/api/session/ses_1/prompt")).toHaveLength(1)
   })
 
   test("stops between context messages when the runtime changes", async () => {
