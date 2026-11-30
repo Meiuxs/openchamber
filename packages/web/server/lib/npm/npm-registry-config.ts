@@ -103,6 +103,44 @@ function authFor(registry: URL, values: ReadonlyMap<string, string>): NpmRegistr
   return {};
 }
 
+export type NpmRegistryInfoSource = 'policy' | 'env' | 'profile' | 'npmrc' | 'default';
+
+export type NpmRegistryInfo = { url: string | null; source: NpmRegistryInfoSource };
+
+const firstConfigured = (...values: Array<string | null | undefined>): string | null => {
+  for (const value of values) {
+    const trimmed = (value ?? '').trim();
+    if (trimmed) return trimmed;
+  }
+  return null;
+};
+
+export function resolveNpmRegistryInfo({
+  policyRegistry,
+  profileRegistry,
+  env = process.env,
+  npmrcRegistry,
+}: {
+  policyRegistry?: string | null;
+  profileRegistry?: string | null;
+  env?: NodeJS.ProcessEnv;
+  npmrcRegistry?: string | null;
+} = {}): NpmRegistryInfo {
+  const fromPolicy = firstConfigured(policyRegistry);
+  if (fromPolicy) return { url: fromPolicy, source: 'policy' };
+
+  const fromEnvironment = firstConfigured(env.npm_config_registry, env.NPM_CONFIG_REGISTRY);
+  if (fromEnvironment) return { url: fromEnvironment, source: 'env' };
+
+  const fromProfile = firstConfigured(profileRegistry);
+  if (fromProfile) return { url: fromProfile, source: 'profile' };
+
+  const fromNpmrc = firstConfigured(npmrcRegistry === undefined ? configValues().get('registry') : npmrcRegistry);
+  if (fromNpmrc) return { url: fromNpmrc, source: 'npmrc' };
+
+  return { url: null, source: 'default' };
+}
+
 export function resolveNpmRegistryRequest(packageName: string, metadataPath?: string): NpmRegistryRequest {
   const values = configValues();
   let registry;

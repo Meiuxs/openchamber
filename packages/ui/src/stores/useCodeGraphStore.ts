@@ -1,27 +1,78 @@
 import { create } from 'zustand';
 
-import { fetchCodeGraphStatus, requestCodeGraphIndex, saveCodeGraphDecision } from '@/lib/codegraph/api';
-import type { CodeGraphDecision, CodeGraphStatus } from '@/lib/codegraph/types';
+import {
+  cancelCodeGraphInstall,
+  fetchCodeGraphRuntime,
+  fetchCodeGraphStatus,
+  requestCodeGraphCleanup,
+  requestCodeGraphIndex,
+  requestCodeGraphInstall,
+  requestCodeGraphReindex,
+  requestCodeGraphUninstall,
+  saveCodeGraphDecision,
+} from '@/lib/codegraph/api';
+import type {
+  CodeGraphDecision,
+  CodeGraphInstallInfo,
+  CodeGraphManagedInfo,
+  CodeGraphNpmInfo,
+  CodeGraphPolicyInfo,
+  CodeGraphRuntimeInfo,
+  CodeGraphRuntimePayload,
+  CodeGraphStatus,
+} from '@/lib/codegraph/types';
 
 type CodeGraphStore = {
   statusByDirectory: Record<string, CodeGraphStatus>;
+  runtime: CodeGraphRuntimeInfo | null;
+  install: CodeGraphInstallInfo | null;
+  npm: CodeGraphNpmInfo | null;
+  managed: CodeGraphManagedInfo | null;
+  policy: CodeGraphPolicyInfo | null;
   applyStatus: (status: CodeGraphStatus) => void;
+  applyRuntimeEvent: (payload: CodeGraphRuntimePayload) => void;
+  refreshRuntime: () => Promise<void>;
   refresh: (directory: string) => Promise<void>;
   index: (directory: string, targets: string[]) => Promise<void>;
+  reindex: (directory: string, root: string) => Promise<void>;
+  cleanup: (directory: string, root: string) => Promise<void>;
+  startInstall: (version?: string) => Promise<void>;
+  cancelInstall: () => Promise<void>;
+  uninstall: (version?: string) => Promise<void>;
   decide: (directory: string, decision: CodeGraphDecision) => Promise<void>;
 };
 
-export const useCodeGraphStore = create<CodeGraphStore>((set) => ({
+export const useCodeGraphStore = create<CodeGraphStore>((set, get) => ({
   statusByDirectory: {},
+  runtime: null,
+  install: null,
+  npm: null,
+  managed: null,
+  policy: null,
 
   applyStatus: (status) => set((state) => ({
     statusByDirectory: { ...state.statusByDirectory, [status.directory]: status },
   })),
 
+  applyRuntimeEvent: (payload) => set({
+    runtime: payload.runtime,
+    install: payload.install,
+    npm: payload.npm,
+    managed: payload.managed,
+    policy: payload.policy,
+  }),
+
+  refreshRuntime: async () => {
+    try {
+      get().applyRuntimeEvent(await fetchCodeGraphRuntime());
+    } catch {
+      return;
+    }
+  },
+
   refresh: async (directory) => {
     try {
-      const status = await fetchCodeGraphStatus(directory);
-      set((state) => ({ statusByDirectory: { ...state.statusByDirectory, [directory]: status } }));
+      get().applyStatus(await fetchCodeGraphStatus(directory));
     } catch {
       return;
     }
@@ -29,15 +80,36 @@ export const useCodeGraphStore = create<CodeGraphStore>((set) => ({
 
   index: async (directory, targets) => {
     try {
-      const status = await requestCodeGraphIndex(directory, targets);
-      set((state) => ({ statusByDirectory: { ...state.statusByDirectory, [directory]: status } }));
+      get().applyStatus(await requestCodeGraphIndex(directory, targets));
     } catch {
       return;
     }
   },
 
+  reindex: async (directory, root) => {
+    get().applyStatus(await requestCodeGraphReindex(directory, root));
+  },
+
+  cleanup: async (directory, root) => {
+    get().applyStatus(await requestCodeGraphCleanup(directory, root));
+  },
+
+  startInstall: async (version) => {
+    await requestCodeGraphInstall(version);
+    await get().refreshRuntime();
+  },
+
+  cancelInstall: async () => {
+    await cancelCodeGraphInstall();
+    await get().refreshRuntime();
+  },
+
+  uninstall: async (version) => {
+    await requestCodeGraphUninstall(version);
+    await get().refreshRuntime();
+  },
+
   decide: async (directory, decision) => {
-    const status = await saveCodeGraphDecision(directory, decision);
-    set((state) => ({ statusByDirectory: { ...state.statusByDirectory, [directory]: status } }));
+    get().applyStatus(await saveCodeGraphDecision(directory, decision));
   },
 }));

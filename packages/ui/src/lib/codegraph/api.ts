@@ -1,5 +1,5 @@
 import { runtimeFetch } from '../runtime-fetch';
-import type { CodeGraphDecision, CodeGraphStatus } from './types';
+import type { CodeGraphDecision, CodeGraphRuntimePayload, CodeGraphStatus } from './types';
 
 const BASE_PATH = '/api/codegraph';
 
@@ -30,4 +30,50 @@ export const saveCodeGraphDecision = async (directory: string, decision: CodeGra
     body: JSON.stringify({ directory, decision }),
   });
   return readJson<CodeGraphStatus>(response);
+};
+
+type JsonBody = Record<string, string | boolean>;
+
+type CodeGraphInstallStart = {
+  jobId: string;
+  state: 'installing';
+  version: string;
+  registry: { url: string | null; source: string };
+};
+
+type CodeGraphCancelResult = { state: 'cancelled' | 'installing' | 'idle' };
+
+type CodeGraphUninstallResult = Pick<CodeGraphRuntimePayload, 'runtime' | 'managed'>;
+
+const postJson = async <T>(path: string, body: JsonBody): Promise<T> => {
+  const response = await runtimeFetch(`${BASE_PATH}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+  return readJson<T>(response);
+};
+
+export const fetchCodeGraphRuntime = async (): Promise<CodeGraphRuntimePayload> => {
+  return readJson<CodeGraphRuntimePayload>(await runtimeFetch(`${BASE_PATH}/runtime`, { method: 'GET' }));
+};
+
+export const requestCodeGraphReindex = (directory: string, root: string): Promise<CodeGraphStatus> => {
+  return postJson<CodeGraphStatus>('/reindex', { directory, root });
+};
+
+export const requestCodeGraphCleanup = (directory: string, root: string): Promise<CodeGraphStatus> => {
+  return postJson<CodeGraphStatus>('/cleanup', { directory, root, confirm: true });
+};
+
+export const requestCodeGraphInstall = (version?: string): Promise<CodeGraphInstallStart> => {
+  return postJson<CodeGraphInstallStart>('/install', version ? { version } : {});
+};
+
+export const cancelCodeGraphInstall = (): Promise<CodeGraphCancelResult> => {
+  return postJson<CodeGraphCancelResult>('/install/cancel', {});
+};
+
+export const requestCodeGraphUninstall = (version?: string): Promise<CodeGraphUninstallResult> => {
+  return postJson<CodeGraphUninstallResult>('/uninstall', version ? { version } : {});
 };

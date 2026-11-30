@@ -15,6 +15,7 @@
       },
       "page": true,
       "capabilities": ["sessions"],
+      "instructions": true,
       "service": {
         "entry": "service/main.js",
         "runtime": "host",

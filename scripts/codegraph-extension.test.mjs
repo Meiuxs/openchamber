@@ -41,6 +41,15 @@ const ANSWER = {
   query: [{ node: { name: 'add', kind: 'function', filePath: 'src/math.ts', startLine: 1, endLine: 1, signature: '(a: number, b: number)', isExported: true, language: 'typescript' } }],
   graph: { symbol: 'add', callers: [{ name: 'use', kind: 'function', filePath: 'src/math.ts', startLine: 2 }], callees: [] },
   impact: { symbol: 'add', depth: 2, nodeCount: 4, edgeCount: 3, affected: [{ name: 'use', kind: 'function', filePath: 'src/math.ts', startLine: 2 }] },
+  node: {
+    node: { name: 'add', kind: 'function', filePath: 'src/math.ts', startLine: 1, endLine: 1, signature: '(a: number, b: number)' },
+    source: 'export const add = (a: number, b: number) => a + b;',
+    callers: [{ name: 'use', kind: 'function', filePath: 'src/math.ts', startLine: 2 }],
+    callees: [],
+  },
+  cycles: [['src/a.ts', 'src/b.ts']],
+  implementations: [{ name: 'Circle', kind: 'class', filePath: 'src/shape.ts', startLine: 5 }],
+  files: [{ path: 'src/math.ts' }, { path: 'src/math.test.ts' }],
 };
 
 const fakeRun = async (_command, args) => {
@@ -50,6 +59,10 @@ const fakeRun = async (_command, args) => {
   if (subcommand === 'callers') return { failed: false, stdout: JSON.stringify({ symbol: 'add', callers: ANSWER.graph.callers }), stderr: '' };
   if (subcommand === 'callees') return { failed: false, stdout: JSON.stringify({ symbol: 'add', callees: [] }), stderr: '' };
   if (subcommand === 'impact') return { failed: false, stdout: JSON.stringify(ANSWER.impact), stderr: '' };
+  if (subcommand === 'node') return { failed: false, stdout: JSON.stringify(ANSWER.node), stderr: '' };
+  if (subcommand === 'cycles') return { failed: true, stdout: JSON.stringify(ANSWER.cycles), stderr: '' };
+  if (subcommand === 'implementations') return { failed: false, stdout: JSON.stringify(ANSWER.implementations), stderr: '' };
+  if (subcommand === 'files') return { failed: false, stdout: JSON.stringify(ANSWER.files), stderr: '' };
   return { failed: true, stdout: '', stderr: 'unknown command' };
 };
 
@@ -100,7 +113,7 @@ describe('codegraph extension service', () => {
     try {
       const status = await service.call('/status', { directory });
       expect(status.status).toBe(200);
-      expect(status.body.data).toEqual({ initialized: true, nodeCount: 6, fileCount: 2 });
+      expect(status.body.data).toEqual({ availability: 'ready', initialized: true, nodeCount: 6, fileCount: 2 });
 
       const hits = await service.call('/query', { directory, search: 'add' });
       expect(hits.status).toBe(200);
@@ -118,22 +131,59 @@ describe('codegraph extension service', () => {
     }
   });
 
-  test('answers an unindexed project instead of failing', async () => {
+  test('separates no-cli, not-indexed and CLI failures', async () => {
     const directory = await fixture();
-    const service = await start({
+
+    const noCli = await start({ locate: () => null, run: fakeRun });
+    try {
+      const status = await noCli.call('/status', { directory });
+      expect(status.status).toBe(200);
+      expect(status.body).toEqual({ ok: true, data: { availability: 'no-cli', initialized: false } });
+    } finally {
+      await noCli.close();
+    }
+
+    const unindexed = await start({
       locate: fakeLocate,
       run: async () => ({ failed: true, stdout: '', stderr: 'No CodeGraph index found' }),
     });
     try {
-      const status = await service.call('/status', { directory });
+      const status = await unindexed.call('/status', { directory });
       expect(status.status).toBe(200);
-      expect(status.body).toEqual({ ok: true, data: { initialized: false, reason: 'No CodeGraph index found' } });
+      expect(status.body).toEqual({
+        ok: true,
+        data: { availability: 'not-indexed', initialized: false, reason: 'No CodeGraph index found' },
+      });
+    } finally {
+      await unindexed.close();
+    }
+
+    const broken = await start({
+      locate: fakeLocate,
+      run: async () => ({ failed: true, stdout: '', stderr: 'database is locked' }),
+    });
+    try {
+      const status = await broken.call('/status', { directory });
+      expect(status.status).toBe(502);
+      expect(status.body.ok).toBe(false);
+      expect(status.body.error.code).toBe('cli-failed');
+    } finally {
+      await broken.close();
+    }
+  });
+
+  test('marks an initialized index as ready', async () => {
+    const directory = await fixture();
+    const service = await start({ locate: fakeLocate, run: fakeRun });
+    try {
+      const status = await service.call('/status', { directory });
+      expect(status.body.data).toMatchObject({ availability: 'ready', initialized: true, nodeCount: 6 });
     } finally {
       await service.close();
     }
   });
 
-  test('rejects bad input and missing CLI', async () => {
+  test('rejects bad input', async () => {
     const directory = await fixture();
     const service = await start({ locate: fakeLocate, run: fakeRun });
     try {
@@ -141,16 +191,55 @@ describe('codegraph extension service', () => {
       expect((await service.call('/status', { directory: 'relative/path' })).status).toBe(400);
       expect((await service.call('/nope', { directory })).status).toBe(404);
       expect((await service.call('/status', { directory: path.join(directory, 'missing') })).status).toBe(404);
+      expect((await service.call('/node', { directory })).status).toBe(400);
+      expect((await service.call('/implementations', { directory })).status).toBe(400);
+      expect((await service.call('/files', { directory, tests: 'weird' })).status).toBe(400);
     } finally {
       await service.close();
     }
-    const noCli = await start({ locate: () => null, run: fakeRun });
+  });
+
+  test('answers a symbol detail, cycles, implementations and test-filtered files', async () => {
+    const directory = await fixture();
+    const calls = [];
+    const service = await start({
+      locate: fakeLocate,
+      run: async (command, args) => {
+        calls.push(args);
+        return fakeRun(command, args);
+      },
+    });
     try {
-      const answer = await noCli.call('/status', { directory });
-      expect(answer.status).toBe(503);
-      expect(answer.body.error.code).toBe('no-cli');
+      const node = await service.call('/node', { directory, symbol: 'add' });
+      expect(node.status).toBe(200);
+      expect(node.body.data.node).toMatchObject({ name: 'add', filePath: 'src/math.ts' });
+      expect(node.body.data.source).toContain('export const add');
+      expect(node.body.data.callers).toHaveLength(1);
+
+      const cycles = await service.call('/cycles', { directory });
+      expect(cycles.status).toBe(200);
+      expect(cycles.body.data.cycles).toEqual([['src/a.ts', 'src/b.ts']]);
+
+      const implementations = await service.call('/implementations', { directory, symbol: 'Shape' });
+      expect(implementations.status).toBe(200);
+      expect(implementations.body.data.symbol).toBe('Shape');
+      expect(implementations.body.data.implementations).toHaveLength(1);
+
+      const only = await service.call('/files', { directory, tests: 'only' });
+      expect(only.status).toBe(200);
+      expect(only.body.data).toEqual([{ path: 'src/math.test.ts' }]);
+      expect(calls.at(-1)).toContain('--tests');
+
+      const excluded = await service.call('/files', { directory, tests: 'exclude' });
+      expect(excluded.body.data).toHaveLength(2);
+      expect(calls.at(-1)).toContain('--no-tests');
+
+      const included = await service.call('/files', { directory, tests: 'include' });
+      expect(included.body.data).toHaveLength(2);
+      expect(calls.at(-1)).toContain('--tests');
+      expect(calls.at(-1)).not.toContain('--no-tests');
     } finally {
-      await noCli.close();
+      await service.close();
     }
   });
 

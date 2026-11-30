@@ -12,15 +12,30 @@ const buildStatus = (directory) => ({
   error: null,
 });
 
-const createApp = ({ known = true, eligible = false } = {}) => {
+const createApp = ({ known = true, eligible = false, runtimeFound = true } = {}) => {
   const service = {
     status: vi.fn(async (directory) => ({ ...buildStatus(directory), resolution: { kind: 'empty', base: directory, eligible } })),
     setDecision: vi.fn(async () => {}),
     index: vi.fn(async (directory) => buildStatus(directory)),
+    reindex: vi.fn(async (directory) => buildStatus(directory)),
+    cleanup: vi.fn(async (directory) => buildStatus(directory)),
   };
   const app = express();
   app.use(express.json());
-  registerCodeGraphRoutes(app, { service, isKnownDirectory: async () => known });
+  registerCodeGraphRoutes(app, {
+    service,
+    isKnownDirectory: async () => known,
+    runtimeInfo: () => ({
+      found: runtimeFound,
+      source: runtimeFound ? 'managed' : null,
+      version: runtimeFound ? '1.6.7' : null,
+      minVersion: '1.6.3',
+      recommendedVersion: '1.6.7',
+      outdated: false,
+      node: { binary: '/n', version: '24.19.0', source: 'host', supported: true },
+      registry: { url: null, source: 'default', required: false },
+    }),
+  });
   return { app, service };
 };
 
@@ -46,6 +61,13 @@ describe('codegraph routes', () => {
     const response = await statusOf(app, '/project');
     expect(response.status).toBe(200);
     expect(service.index).toHaveBeenCalledWith('/project', ['/project']);
+  });
+
+  it('does not auto-index when no CLI is available', async () => {
+    const { app, service } = createApp({ eligible: true, runtimeFound: false });
+    const response = await statusOf(app, '/project');
+    expect(response.status).toBe(200);
+    expect(service.index).not.toHaveBeenCalled();
   });
 
   it('rejects index targets outside the project directory', async () => {

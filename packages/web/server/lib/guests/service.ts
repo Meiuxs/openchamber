@@ -49,6 +49,7 @@ type ServiceRuntime = {
 type HostLifecycle = {
   accepting: boolean;
   registryDir: string | null;
+  extraEnv: GuestServiceExtraEnv | null;
   orphansReaped: Promise<void | Awaited<ReturnType<typeof reapOrphanedGuestServices>>>;
 };
 type ServiceStart = {
@@ -83,7 +84,7 @@ const runtimes = new Map<string, ServiceRuntime>();
 const startingByGuest = new Map<string, Promise<ServiceRuntime>>();
 const stoppingByGuest = new Map<string, Promise<void>>();
 
-let hostLifecycle: HostLifecycle = { accepting: true, registryDir: null, orphansReaped: Promise.resolve() };
+let hostLifecycle: HostLifecycle = { accepting: true, registryDir: null, extraEnv: null, orphansReaped: Promise.resolve() };
 let openCodeProvider: ReturnType<typeof createGuestOpenCodeProvider> | null = null;
 
 export const configureGuestOpenCodeProvider = (provider: ReturnType<typeof createGuestOpenCodeProvider>) => {
@@ -91,7 +92,15 @@ export const configureGuestOpenCodeProvider = (provider: ReturnType<typeof creat
   openCodeProvider = provider;
 };
 
-export const beginGuestServiceHost = ({ registryDir = null }: { registryDir?: string | null } = {}) => {
+export type GuestServiceExtraEnv = (guest: { id: string }) => Record<string, string>;
+
+export const beginGuestServiceHost = ({
+  registryDir = null,
+  extraEnv = null,
+}: {
+  registryDir?: string | null;
+  extraEnv?: GuestServiceExtraEnv | null;
+} = {}) => {
   if (runtimes.size || startingByGuest.size || stoppingByGuest.size) {
     throw new Error('Guest services must finish stopping before a new host starts.');
   }
@@ -99,6 +108,7 @@ export const beginGuestServiceHost = ({ registryDir = null }: { registryDir?: st
   hostLifecycle = {
     accepting: true,
     registryDir,
+    extraEnv,
     orphansReaped: registryDir
       ? reapOrphanedGuestServices(registryDir, { log: (message) => console.log(message) })
       : Promise.resolve(),
@@ -446,17 +456,15 @@ const startGuestService = async ({
   if (cancelled()) {
     throw stoppedError();
   }
-  const env: NodeJS.ProcessEnv = {
-    ...inheritedServiceEnv(process.env),
-    OPENCHAMBER_SERVICE_PORT: String(port),
-    [SERVICE_TOKEN_ENV]: token,
-    [OPENCHAMBER_SERVICE_DATA_DIR]: dataDir,
-    ELECTRON_RUN_AS_NODE: '1',
-  };
-  if (Object.keys(socketEnv).length > 0) {
-    env.OPENCHAMBER_SERVICE_SOCKETS = JSON.stringify(socketEnv);
-  }
-  env[OPENCHAMBER_HOST_CALLBACK_URL] = await hostCallbackUrl();
+  const env: NodeJS.ProcessEnv = buildGuestServiceEnv({
+    guestId,
+    port,
+    token,
+    dataDir,
+    callbackUrl: await hostCallbackUrl(),
+    socketEnv,
+    extraEnv: lifecycle.extraEnv,
+  });
   if (openCode) {
     if (!openCodeProvider) throw new GuestServiceError('OpenCode access is unavailable on this host.', 'NO_SERVICE');
     Object.assign(env, await openCodeProvider.environmentFor({ guestId, token }));
@@ -537,6 +545,51 @@ const inheritedServiceEnv = (source: NodeJS.ProcessEnv) => {
       env[name] = value;
     }
   }
+  return env;
+};
+
+const RESERVED_SERVICE_ENV_NAMES = new Set([
+  'OPENCHAMBER_SERVICE_PORT',
+  SERVICE_TOKEN_ENV,
+  OPENCHAMBER_SERVICE_DATA_DIR,
+  OPENCHAMBER_HOST_CALLBACK_URL,
+  'OPENCHAMBER_SERVICE_SOCKETS',
+  'ELECTRON_RUN_AS_NODE',
+]);
+
+export const buildGuestServiceEnv = ({
+  sourceEnv = process.env,
+  guestId,
+  port,
+  token,
+  dataDir,
+  callbackUrl,
+  socketEnv = {},
+  extraEnv = null,
+}: {
+  sourceEnv?: NodeJS.ProcessEnv;
+  guestId: string;
+  port: number | string;
+  token: string;
+  dataDir: string;
+  callbackUrl: string;
+  socketEnv?: Record<string, string>;
+  extraEnv?: GuestServiceExtraEnv | null;
+}): NodeJS.ProcessEnv => {
+  const env: NodeJS.ProcessEnv = { ...inheritedServiceEnv(sourceEnv) };
+  const extra = extraEnv?.({ id: guestId }) ?? {};
+  for (const [name, value] of Object.entries(extra)) {
+    if (RESERVED_SERVICE_ENV_NAMES.has(name.toUpperCase())) continue;
+    if (isString(value)) env[name] = value;
+  }
+  env.OPENCHAMBER_SERVICE_PORT = String(port);
+  env[SERVICE_TOKEN_ENV] = token;
+  env[OPENCHAMBER_SERVICE_DATA_DIR] = dataDir;
+  env.ELECTRON_RUN_AS_NODE = '1';
+  if (Object.keys(socketEnv).length > 0) {
+    env.OPENCHAMBER_SERVICE_SOCKETS = JSON.stringify(socketEnv);
+  }
+  env[OPENCHAMBER_HOST_CALLBACK_URL] = callbackUrl;
   return env;
 };
 
