@@ -1,4 +1,33 @@
-OpenChamber 2.10.6（2026-11-26）
+OpenChamber 2.10.7（2026-11-30）
+
+新功能
+  - 代码地图（Code Map）：内置面板可搜索符号并查看调用方、被调用方与深度 2 的影响范围；
+    项目下拉可切换仓库，索引统计与项目列表会缓存，重新打开面板即时显示再后台刷新
+  - 受管 MCP：OpenChamber 自动注入只读的 codegraph MCP 服务器，
+    设置页显示为「由 OpenChamber 自动添加，无法在此修改或移除」，删除/修改请求一律拒绝
+  - 企业模式：policy.json 新增 allowUnlistedExtensionSources 与 codegraph 开关；
+    允许未列明来源后不再限制扩展来源与下载主机（回环/链路本地仍拦截）
+
+改进
+  - 托管配置同时作为 OPENCODE_CONFIG 层时，MCP 列表不再把它当普通用户配置，
+    受管条目优先于同名用户配置
+  - 索引管理器（CodeGraph 索引开关与进度）接入设置与状态事件
+
+内网与低版本 Git 适配（本包定制）
+  - 沿用上一版的内网适配与定制能力，本次无新增变化
+
+说明
+  - 本包同时包含内网定制能力：本地议题系统、企业模式与用户目录 policy.json、
+    内网 Git HTTP 白名单、模型元数据内网地址、企业技能目录与隐藏内置技能库、
+    内网 npm 镜像、Git 2.20.x 低版本兼容、GitLab 老实例探测，
+    以及带中文注释的 policy.example.json 样例
+  - 随包安装的技能为 gitlab-issue-create，安装脚本把它放到用户级 skills 目录
+  - 本包安装脚本（install.ps1 / install.sh）全程无需管理员/root：策略文件与环境变量都写在
+    当前用户目录；npm 全局前缀若指向不可写的系统目录，脚本只复用已有的用户级 npm 目录，
+    不改写 .npmrc 等 npm 配置
+  - 安装、配置与启动命令见 INSTALL.txt。更新后需重启 OpenChamber 服务，旧进程仍运行旧代码
+
+上一版：OpenChamber 2.10.6（2026-11-26）
 
 新功能
   - 变更请求：可查看评审人并执行主机支持的评审动作；回复与解决评审线程；
