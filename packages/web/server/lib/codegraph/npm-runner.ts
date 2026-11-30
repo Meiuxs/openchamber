@@ -65,18 +65,32 @@ export function assertRegistryHosts(lines: string[], registryUrl: string): boole
   if (!expected) return false;
 
   return lines.every((line) => {
-    const match = NPM_FETCH_LINE.exec(line);
-    if (!match) return true;
+    const target = NPM_FETCH_LINE.exec(line)?.[1];
+    if (!target) return true;
     try {
-      return new URL(match[1]).host === expected;
+      return new URL(target).host === expected;
     } catch {
       return false;
     }
   });
 }
 
-const quoteWindowsArg = (value: string): string =>
-  /[\s"]/.test(value) ? `"${value.replace(/"/g, '""')}"` : value;
+const quoteWindowsArg = (value: string): string => `"${value.replace(/"/g, '""')}"`;
+
+export const windowsShellArgs = (switches: string[], shim: string, args: string[]): string[] => [
+  ...switches,
+  `"${[shim, ...args].map(quoteWindowsArg).join(' ')}"`,
+];
+
+export type NpmRunInput = {
+  npm: NpmCommand;
+  args: string[];
+  cwd: string;
+  env: NodeJS.ProcessEnv;
+  timeoutMs: number;
+  onLine: (line: string) => void;
+  signal?: AbortSignal;
+};
 
 export type NpmRunResult = { code: number | null; cancelled: boolean; timedOut: boolean };
 
@@ -88,18 +102,12 @@ export function runNpm({
   timeoutMs,
   onLine,
   signal,
-}: {
-  npm: NpmCommand;
-  args: string[];
-  cwd: string;
-  env: NodeJS.ProcessEnv;
-  timeoutMs: number;
-  onLine: (line: string) => void;
-  signal?: AbortSignal;
-}): Promise<NpmRunResult> {
+}: NpmRunInput): Promise<NpmRunResult> {
   if (signal?.aborted) return Promise.resolve({ code: null, cancelled: true, timedOut: false });
 
-  const spawnArgs = npm.viaShell ? [...npm.prefixArgs, ...args.map(quoteWindowsArg)] : args;
+  const spawnArgs = npm.viaShell
+    ? windowsShellArgs(npm.prefixArgs.slice(0, -1), npm.prefixArgs.at(-1) ?? npm.command, args)
+    : args;
 
   return new Promise<NpmRunResult>((resolve) => {
     const spawnOptions: SpawnOptions = {

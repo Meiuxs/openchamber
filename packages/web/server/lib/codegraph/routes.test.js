@@ -88,6 +88,21 @@ describe('codegraph routes', () => {
     expect(service.index).toHaveBeenCalledWith('/project', ['/project/api']);
   });
 
+  it('accepts an index root above the opened directory', async () => {
+    const { app, service } = createApp();
+    const response = await request(app).post('/api/codegraph/reindex').send({ directory: '/project/packages/app', root: '/project' });
+    expect(response.status).toBe(200);
+    expect(service.reindex).toHaveBeenCalledWith('/project/packages/app', '/project');
+  });
+
+  it('requires a confirmed cleanup with a root', async () => {
+    const { app, service } = createApp();
+    expect((await request(app).post('/api/codegraph/cleanup').send({ directory: '/project', root: '/project' })).status).toBe(400);
+    expect((await request(app).post('/api/codegraph/cleanup').send({ directory: '/project', confirm: true })).status).toBe(400);
+    expect((await request(app).post('/api/codegraph/cleanup').send({ directory: '/project', root: '/project', confirm: true })).status).toBe(200);
+    expect(service.cleanup).toHaveBeenCalledWith('/project', '/project');
+  });
+
   it('rejects an unknown decision value', async () => {
     const { app, service } = createApp();
     const response = await request(app)

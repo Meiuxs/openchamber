@@ -98,10 +98,10 @@ const expandPnpmRoots = (roots: string[]): string[] => roots.flatMap((root) => {
   }
 });
 
-const globalCliCandidates = (root: string) => [
-  path.join(root, 'codegraph', CODEGRAPH_GLOBAL_CLI_RELATIVE),
-  path.join(root, CODEGRAPH_CLI_RELATIVE),
-  path.join(root, CODEGRAPH_MODULE_CLI_RELATIVE),
+const globalCliCandidates = (root: string): Array<{ cliPath: string; installRoot: string }> => [
+  { cliPath: path.join(root, 'codegraph', CODEGRAPH_GLOBAL_CLI_RELATIVE), installRoot: path.join(root, 'codegraph') },
+  { cliPath: path.join(root, CODEGRAPH_CLI_RELATIVE), installRoot: root },
+  { cliPath: path.join(root, CODEGRAPH_MODULE_CLI_RELATIVE), installRoot: root },
 ];
 
 export const pathDerivedRoots = (
@@ -124,7 +124,8 @@ export const pathDerivedRoots = (
       const marker = `${path.sep}@colbymchenry${path.sep}codegraph${path.sep}`;
       const index = resolved.indexOf(marker);
       if (index > 0) {
-        add(resolved.slice(0, index));
+        const prefix = resolved.slice(0, index);
+        add(path.basename(prefix) === 'node_modules' ? path.dirname(prefix) : prefix);
         continue;
       }
       if (path.basename(entry) === 'bin') add(path.dirname(entry));
@@ -133,6 +134,12 @@ export const pathDerivedRoots = (
   }
 
   return roots;
+};
+
+export const installRootOfCli = (cliPath: string): string | null => {
+  const marker = `${path.sep}node_modules${path.sep}`;
+  const index = cliPath.indexOf(marker);
+  return index > 0 ? cliPath.slice(0, index) : null;
 };
 
 export const resolveCodeGraphRuntime = ({
@@ -159,15 +166,15 @@ export const resolveCodeGraphRuntime = ({
 
   const roots = globalInstallRoots({ platform, env, homedir });
   for (const root of [...roots, ...expandPnpmRoots(roots)]) {
-    for (const candidate of globalCliCandidates(root)) {
-      if (exists(candidate)) return { nodeBinary: execPath, cliPath: candidate, source: 'global', installRoot: null };
+    for (const { cliPath, installRoot } of globalCliCandidates(root)) {
+      if (exists(cliPath)) return { nodeBinary: execPath, cliPath, source: 'global', installRoot };
     }
   }
 
   const entries = pathEntries ?? (env.PATH ?? '').split(path.delimiter).filter(Boolean);
   for (const root of pathDerivedRoots(entries, realpath)) {
-    for (const candidate of globalCliCandidates(root)) {
-      if (exists(candidate)) return { nodeBinary: execPath, cliPath: candidate, source: 'path', installRoot: null };
+    for (const { cliPath } of globalCliCandidates(root)) {
+      if (exists(cliPath)) return { nodeBinary: execPath, cliPath, source: 'path', installRoot: root };
     }
   }
 

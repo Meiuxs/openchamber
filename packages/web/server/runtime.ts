@@ -166,7 +166,7 @@ import { createJevClient } from './lib/routing/jev.js';
 import { createSessionWorkRuntime } from './lib/session-work/runtime.js';
 import { createSessionLineage } from './lib/session-lineage.js';
 import { createGracefulShutdownRuntime } from './lib/server-frame/shutdown-runtime.js';
-import { beginGuestServiceHost, beginGuestServiceShutdown, getServiceStatus, holdGuestService, onGuestServiceEnded, proxyGuestServiceRequest, stopAllGuestServices } from './lib/guests/service.js';
+import { beginGuestServiceHost, beginGuestServiceShutdown, getServiceStatus, holdGuestService, onGuestServiceEnded, proxyGuestServiceRequest, stopAllGuestServices, stopGuestService } from './lib/guests/service.js';
 import { guestMarks } from './lib/guests/marks.js';
 import { guestServiceRegistryDir } from './lib/guests/service-registry.js';
 import { findInstalledGuest, listInstalledGuests, setGuestConfigurationNote } from './lib/guests/catalog.js';
@@ -1930,7 +1930,9 @@ const scheduleCodeGraphRuntimeChange = () => {
       await managedConfigRuntime?.refreshManagedConfigFile();
       await stopGuestService(BUILTIN_CODEGRAPH_GUEST_ID);
       if (!isExternalOpenCode && !ENV_SKIP_OPENCODE_START) await restartOpenCode('codegraph-install');
-    }).catch(() => {});
+    }).catch((error) => {
+      console.warn('[codegraph] applying the new runtime failed:', error);
+    });
   }, 500);
   codeGraphRefreshTimer.unref?.();
 };

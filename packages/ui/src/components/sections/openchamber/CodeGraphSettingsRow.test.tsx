@@ -5,7 +5,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { I18nProvider } from '@/lib/i18n';
 import type { CodeGraphRuntimeInfo, CodeGraphStatus } from '@/lib/codegraph/types';
 
-const { CodeGraphSettingsRowBody, CodeGraphInstallControlBody, CodeGraphCleanupControlBody } = await import('./CodeGraphSettingsRow');
+const { CodeGraphSettingsRowBody, CodeGraphInstallControlBody, CodeGraphCleanupControlBody, CodeGraphManagedControlBody } = await import('./CodeGraphSettingsRow');
 
 const runtime = (overrides: Partial<CodeGraphRuntimeInfo> = {}): CodeGraphRuntimeInfo => ({
   found: true,
@@ -141,6 +141,19 @@ describe('CodeGraphSettingsRowBody', () => {
     expect(markup).not.toContain('Clean up index');
   });
 
+  test('offers upgrade and uninstall for a managed install', () => {
+    const markup = render(status({ runtime: runtime({ version: '1.6.3', outdated: true }) }));
+
+    expect(markup).toContain('Upgrade CodeGraph');
+    expect(markup).toContain('Uninstall CodeGraph');
+  });
+
+  test('never offers to uninstall an install OpenChamber does not manage', () => {
+    const markup = render(status({ runtime: runtime({ source: 'global' }) }));
+
+    expect(markup).not.toContain('Uninstall CodeGraph');
+  });
+
   test('lists the paths that were skipped while indexing', () => {
     const markup = render(status({
       health: health({ skippedFiles: ['dist/a.js', 'vendor/b.js'] }),
@@ -170,6 +183,38 @@ describe('CodeGraphCleanupControlBody', () => {
 
     expect(markup).toContain('cannot be undone');
     expect(markup).toContain('Delete the index');
+  });
+});
+
+describe('CodeGraphManagedControlBody', () => {
+  const control = (upgradeAvailable: boolean, confirming = false) => renderToStaticMarkup(
+    <I18nProvider>
+      <CodeGraphManagedControlBody
+        upgradeAvailable={upgradeAvailable}
+        confirming={confirming}
+        onUpgrade={() => {}}
+        onRequestUninstall={() => {}}
+        onConfirmUninstall={() => {}}
+      />
+    </I18nProvider>,
+  );
+
+  test('offers an upgrade when a newer version is recommended', () => {
+    expect(control(true)).toContain('Upgrade CodeGraph');
+  });
+
+  test('does not offer an upgrade when the installed version is current', () => {
+    const markup = control(false);
+
+    expect(markup).not.toContain('Upgrade CodeGraph');
+    expect(markup).toContain('Uninstall CodeGraph');
+  });
+
+  test('asks for confirmation before removing the managed install', () => {
+    const markup = control(true, true);
+
+    expect(markup).toContain('cannot be undone');
+    expect(markup).not.toContain('Upgrade CodeGraph');
   });
 });
 

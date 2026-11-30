@@ -44,7 +44,11 @@ const installCli = (staging: string) => {
   fs.writeFileSync(cli, 'cli');
 };
 
-const stagingOf = (args: string[]) => args[args.indexOf('--prefix') + 1];
+const stagingOf = (args: string[]) => {
+  const staging = args[args.indexOf('--prefix') + 1];
+  if (!staging) throw new Error('--prefix is missing from the npm arguments');
+  return staging;
+};
 
 const setup = (overrides: {
   runner?: (input: NpmRunInput) => Promise<NpmRunResult>;

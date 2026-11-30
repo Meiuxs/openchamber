@@ -139,8 +139,9 @@ export const createCodeGraphService = ({
   };
 
   const runIndex = async (directory: string, targets: string[]): Promise<CodeGraphStatus> => {
-    const runtimeInfo = runtime ? await runtime.refresh() : null;
-    if (!runtimeInfo?.found || !runtime.runtime()) {
+    const activeRuntime = runtime;
+    const runtimeInfo = activeRuntime ? await activeRuntime.refresh() : null;
+    if (!runtimeInfo?.found || !activeRuntime?.runtime()) {
       setPhase(directory, 'failed', 'CodeGraph CLI was not found on this machine.');
       return statusOf(directory);
     }
@@ -164,8 +165,9 @@ export const createCodeGraphService = ({
   const reindex = async (directory: string, root: string): Promise<CodeGraphStatus> => {
     const resolvedDirectory = canonical(directory);
     const target = await assertAllowedRoot(resolvedDirectory, root);
-    const runtimeInfo = runtime ? await runtime.refresh() : null;
-    if (!runtimeInfo?.found || !runtime.runtime()) {
+    const activeRuntime = runtime;
+    const runtimeInfo = activeRuntime ? await activeRuntime.refresh() : null;
+    if (!runtimeInfo?.found || !activeRuntime?.runtime()) {
       setPhase(resolvedDirectory, 'failed', 'CodeGraph CLI was not found on this machine.');
       return statusOf(resolvedDirectory);
     }

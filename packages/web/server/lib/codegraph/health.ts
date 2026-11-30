@@ -20,6 +20,10 @@ const healthSchema = z.object({
   lastIndexed: z.string().optional(),
   stale: z.boolean().optional(),
   indexStale: z.boolean().optional(),
+  index: z.object({
+    builtWithVersion: z.string().optional(),
+    reindexRecommended: z.boolean().optional(),
+  }).passthrough().optional(),
   skippedFiles: z.array(z.union([
     z.string(),
     z.object({ path: z.string() }).transform((entry) => entry.path),
@@ -103,12 +107,12 @@ export const probeIndexHealth = async ({
   const parsed = parseHealth(answer.stdout);
   if (!parsed) return null;
 
-  const stale = parsed.stale ?? parsed.indexStale ?? null;
+  const stale = parsed.stale ?? parsed.indexStale ?? parsed.index?.reindexRecommended ?? null;
 
   return {
     probedAt: now(),
     initialized: parsed.initialized ?? null,
-    indexVersion: parsed.indexVersion ?? parsed.version ?? null,
+    indexVersion: parsed.indexVersion ?? parsed.index?.builtWithVersion ?? parsed.version ?? null,
     stale,
     fileCount: parsed.fileCount ?? null,
     nodeCount: parsed.nodeCount ?? null,

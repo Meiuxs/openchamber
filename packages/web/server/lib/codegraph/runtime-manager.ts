@@ -12,7 +12,7 @@ export type CodeGraphRuntimeManager = {
 
 export type CodeGraphRuntimeManagerDeps = {
   resolve: () => CodeGraphRuntime | null;
-  resolveNode: (runtime: CodeGraphRuntime | null) => NodeRuntimeInfo;
+  resolveNode: (runtime: CodeGraphRuntime | null) => NodeRuntime;
   probeVersion: (runtime: CodeGraphRuntime) => Promise<string | null>;
   registry: () => CodeGraphRuntimeInfo['registry'];
   now?: () => number;
@@ -63,6 +63,7 @@ export const createCodeGraphRuntimeManager = ({
     const base = resolve();
     const node = resolveNode(base);
     const effective = base ? { ...base, nodeBinary: node.binary } : null;
+    runtime = effective;
     let version: string | null = null;
     if (effective) {
       try {
@@ -71,7 +72,6 @@ export const createCodeGraphRuntimeManager = ({
         version = null;
       }
     }
-    runtime = effective;
     probedAt = now();
     return {
       found: base !== null,

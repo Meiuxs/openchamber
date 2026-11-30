@@ -4,12 +4,13 @@ import { execFile, execFileSync, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { z } from 'zod';
 
-import { codeGraphMcpServers, findPackageRoot, resolveCodeGraphRuntime, resolveHostNodeBinary } from './provider.js';
+import { codeGraphMcpServers, findPackageRoot, installRootOfCli, resolveCodeGraphRuntime, resolveHostNodeBinary } from './provider.js';
 import { resolveNodeRuntime } from './node-runtime.js';
 import { createCodeGraphRuntimeManager } from './runtime-manager.js';
 import { probeIndexHealth } from './health.js';
 import { createCodeGraphService } from './service.js';
 import { createCodeGraphInstaller } from './install-service.js';
+import type { CodeGraphInstallerDeps } from './install-service.js';
 import { registerCodeGraphRoutes } from './routes.js';
 import { resolveNpmCommand } from './npm-runner.js';
 import { readEnterprisePolicy, readNpmRegistry } from '../enterprise-mode.js';
@@ -110,6 +111,7 @@ export const createCodeGraphWiring = ({
       policyRegistry: enterpriseMode ? resolved : null,
       profileRegistry: enterpriseMode ? null : resolved,
       env: process.env,
+      required: enterpriseMode,
     });
     return { url: info.url, source: info.source, required: enterpriseMode };
   };
@@ -171,7 +173,7 @@ export const createCodeGraphWiring = ({
     probeHealth: (root) => probeIndexHealth({ root, run: healthRun }),
   });
 
-  const installer = createCodeGraphInstaller({
+  const installerDeps: CodeGraphInstallerDeps = {
     dataDirectory,
     manager,
     registry: registryInfo,
@@ -184,7 +186,7 @@ export const createCodeGraphWiring = ({
         platform: process.platform,
         isBun: Boolean(process.versions.bun),
         isElectron: Boolean(process.versions.electron),
-        codegraphRoots: [packageRoot],
+        codegraphRoots: [installRootOfCli(cliPath), packageRoot].filter((root): root is string => Boolean(root)),
         probeVersion: probeNodeVersion,
       });
       try {
@@ -197,8 +199,9 @@ export const createCodeGraphWiring = ({
         return false;
       }
     },
-    onRuntimeChanged,
-  });
+  };
+  if (onRuntimeChanged) installerDeps.onRuntimeChanged = onRuntimeChanged;
+  const installer = createCodeGraphInstaller(installerDeps);
 
   const broadcastRuntime = (payload: CodeGraphRuntimePayload) => {
     void broadcastUiEvent?.({ type: 'openchamber:codegraph-runtime', properties: payload });

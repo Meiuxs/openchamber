@@ -130,7 +130,6 @@ export const registerCodeGraphRoutes = (
     if (!parsed.success) return sendError(res, 400, 'directory and root are required');
     const { directory, root } = parsed.data;
     if (!(await isKnownDirectory(directory))) return sendError(res, 404, 'unknown project directory');
-    if (!insideBase(directory, [root])) return sendError(res, 400, 'root must stay inside the project directory');
     try {
       res.json(await service.reindex(directory, root));
     } catch (error) {
@@ -143,7 +142,6 @@ export const registerCodeGraphRoutes = (
     if (!parsed.success) return sendError(res, 400, 'directory, root and confirm:true are required');
     const { directory, root } = parsed.data;
     if (!(await isKnownDirectory(directory))) return sendError(res, 404, 'unknown project directory');
-    if (!insideBase(directory, [root])) return sendError(res, 400, 'root must stay inside the project directory');
     try {
       res.json(await service.cleanup(directory, root));
     } catch (error) {

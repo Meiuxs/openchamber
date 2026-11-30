@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { createCodeGraphRuntimeManager } from './runtime-manager.js';
+import type { CodeGraphRuntimeManagerDeps } from './runtime-manager.js';
 import type { CodeGraphRuntime } from './provider.js';
 import type { NodeRuntime } from './contracts.js';
 
@@ -22,7 +23,7 @@ const managerFor = (overrides: {
   probeVersion?: () => Promise<string | null>;
 } = {}) => {
   let probes = 0;
-  const manager = createCodeGraphRuntimeManager({
+  const deps: CodeGraphRuntimeManagerDeps = {
     resolve: overrides.resolve ?? (() => runtime),
     resolveNode: () => hostNode,
     probeVersion: overrides.probeVersion ?? (async () => {
@@ -30,9 +31,10 @@ const managerFor = (overrides: {
       return '1.6.0';
     }),
     registry: () => registry,
-    now: overrides.now,
-    ttlMs: overrides.ttlMs,
-  });
+  };
+  if (overrides.now) deps.now = overrides.now;
+  if (overrides.ttlMs !== undefined) deps.ttlMs = overrides.ttlMs;
+  const manager = createCodeGraphRuntimeManager(deps);
   return { manager, probes: () => probes };
 };
 
@@ -51,6 +53,20 @@ describe('createCodeGraphRuntimeManager', () => {
       registry,
     });
     expect(manager.runtime()).toMatchObject({ cliPath: runtime.cliPath, nodeBinary: '/usr/bin/node' });
+  });
+
+  it('exposes the resolved CLI before the version probe finishes', async () => {
+    let release = () => {};
+    const { manager } = managerFor({
+      probeVersion: () => new Promise<string | null>((resolveProbe) => {
+        release = () => resolveProbe('1.6.7');
+      }),
+    });
+
+    const pending = manager.refresh();
+    expect(manager.runtime()).toMatchObject({ cliPath: runtime.cliPath, nodeBinary: '/usr/bin/node' });
+    release();
+    await pending;
   });
 
   it('does not probe again inside the ttl', async () => {

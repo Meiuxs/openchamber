@@ -74,7 +74,7 @@ export const runCodeGraph = (command: CliCommand, args: string[], timeoutMs: num
   execFile(command.nodeBinary, [command.cliPath, ...args], {
     timeout: timeoutMs,
     maxBuffer: MAX_BUFFER,
-    env: { ...process.env, DO_NOT_TRACK: '1', NO_COLOR: '1' },
+    env: { ...process.env, DO_NOT_TRACK: '1', CODEGRAPH_TELEMETRY: '0', NO_COLOR: '1' },
   }, (error, stdout, stderr) => {
     resolve({ failed: Boolean(error), stdout, stderr });
   });

@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { assertRegistryHosts, redactAuth, resolveNpmCommand, runNpm } from './npm-runner.js';
+import { assertRegistryHosts, redactAuth, resolveNpmCommand, runNpm, windowsShellArgs } from './npm-runner.js';
 
 const windowsEnv = {
   PATH: 'C:\\Windows\\System32;C:\\Program Files\\nodejs',
@@ -38,6 +38,24 @@ describe('resolveNpmCommand', () => {
   it('returns null when npm is not on PATH', () => {
     expect(resolveNpmCommand({ platform: 'win32', env: windowsEnv, exists: () => false })).toBeNull();
     expect(resolveNpmCommand({ platform: 'linux', env: { PATH: '/usr/bin' }, exists: () => false })).toBeNull();
+  });
+});
+
+describe('windowsShellArgs', () => {
+  it('quotes the shim and every argument so a path with spaces survives cmd.exe', () => {
+    expect(windowsShellArgs(['/d', '/s', '/c'], npmShim, ['--registry=https://mirror.example/'])).toEqual([
+      '/d',
+      '/s',
+      '/c',
+      '""C:\\Program Files\\nodejs\\npm.CMD" "--registry=https://mirror.example/""',
+    ]);
+  });
+
+  it('quotes arguments that carry cmd metacharacters', () => {
+    const line = windowsShellArgs(['/d', '/s', '/c'], npmShim, ['--prefix=C:\\a&b', '--name=ca^re', '--tag=%PATH%']).at(-1) ?? '';
+    expect(line).toContain('"--prefix=C:\\a&b"');
+    expect(line).toContain('"--name=ca^re"');
+    expect(line).toContain('"--tag=%PATH%"');
   });
 });
 

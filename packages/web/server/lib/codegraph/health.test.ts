@@ -83,6 +83,20 @@ describe('probeIndexHealth', () => {
     expect(health).toMatchObject({ stale: true, skippedFiles: ['huge.ts'] });
   });
 
+  it('reads staleness and the build version from the index object the CLI emits', async () => {
+    const root = makeTempDir();
+    const health = await probeIndexHealth({
+      root,
+      run: async () => answer(JSON.stringify({
+        initialized: true,
+        version: '1.6.7',
+        index: { builtWithVersion: '1.6.5', reindexRecommended: true, state: 'ready' },
+      })),
+    });
+
+    expect(health).toMatchObject({ indexVersion: '1.6.5', stale: true });
+  });
+
   it('returns null for a failed command instead of claiming the index is absent', async () => {
     const root = makeTempDir();
     expect(await probeIndexHealth({

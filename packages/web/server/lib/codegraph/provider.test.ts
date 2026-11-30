@@ -7,6 +7,7 @@ import {
   CODEGRAPH_GLOBAL_CLI_RELATIVE,
   findPackageRoot,
   globalInstallRoots,
+  installRootOfCli,
   pathDerivedRoots,
   resolveCodeGraphRuntime,
   resolveHostNodeBinary,
@@ -76,7 +77,7 @@ describe('resolveCodeGraphRuntime', () => {
     expect(resolveCodeGraphRuntime(runtimeLookup({
       platform: 'linux',
       exists: (candidate) => candidate === installed,
-    }))).toMatchObject({ cliPath: installed, source: 'global', installRoot: null });
+    }))).toMatchObject({ cliPath: installed, source: 'global', installRoot: path.join('/home/user', '.local', 'share', 'codegraph') });
   });
 
   it('finds the Windows per-user install', () => {
@@ -103,7 +104,7 @@ describe('resolveCodeGraphRuntime', () => {
       platform: 'win32',
       env: { ProgramFiles: 'C:\\Program Files' },
       exists: (candidate) => candidate === installed,
-    }))).toMatchObject({ cliPath: installed, source: 'global' });
+    }))).toMatchObject({ cliPath: installed, source: 'global', installRoot: path.join('C:\\Program Files', 'nodejs') });
   });
 
   it('finds an npm global install under the roaming AppData prefix', () => {
@@ -146,7 +147,7 @@ describe('resolveCodeGraphRuntime', () => {
         throw new Error('missing');
       },
       exists: (candidate) => candidate === cli,
-    }))).toMatchObject({ cliPath: cli, source: 'path' });
+    }))).toMatchObject({ cliPath: cli, source: 'path', installRoot: path.dirname(path.join('/custom/lib', 'node_modules')) });
   });
 
   it('never probes a relative root when the home directory is unknown', () => {
@@ -202,13 +203,22 @@ describe('globalInstallRoots', () => {
   });
 });
 
+describe('installRootOfCli', () => {
+  it('derives the install prefix a staged or managed CLI lives in', () => {
+    const prefix = path.join('/data', 'tools', 'codegraph', 'versions', '1.6.7');
+    const cli = path.join(prefix, CODEGRAPH_CLI_RELATIVE);
+    expect(installRootOfCli(cli)).toBe(prefix);
+    expect(installRootOfCli(path.join('/opt', 'codegraph', 'dist', 'bin', 'codegraph.js'))).toBeNull();
+  });
+});
+
 describe('pathDerivedRoots', () => {
   it('returns the package root a bin shim resolves into', () => {
     const real = path.join('/usr/local/lib', 'node_modules', '@colbymchenry', 'codegraph', 'dist', 'bin', 'codegraph.js');
     expect(pathDerivedRoots(['/usr/local/bin'], (candidate) => {
       if (candidate === path.join('/usr/local/bin', 'codegraph')) return real;
       throw new Error('missing');
-    })).toEqual([path.join('/usr/local/lib', 'node_modules')]);
+    })).toEqual([path.join('/usr/local/lib')]);
   });
 
   it('falls back to the prefix of a bin directory for a non-symlinked shim', () => {

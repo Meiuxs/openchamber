@@ -14,8 +14,9 @@ export const isExactVersion = (value: string): boolean => EXACT_VERSION.test(val
 export const isSupportedNodeVersion = (version: string | null): boolean => {
   if (!version) return false;
   const match = NODE_MAJOR.exec(version.trim());
-  if (!match) return false;
-  const major = Number.parseInt(match[1], 10);
+  const digits = match?.[1];
+  if (!digits) return false;
+  const major = Number.parseInt(digits, 10);
   return Number.isInteger(major) && major >= 20 && major < 25;
 };
 

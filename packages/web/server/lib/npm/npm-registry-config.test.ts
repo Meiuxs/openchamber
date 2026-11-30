@@ -33,6 +33,28 @@ describe('resolveNpmRegistryInfo', () => {
       .toEqual({ url: 'https://npmrc.example/', source: 'npmrc' });
   });
 
+  it('fails closed in enterprise mode when the policy pins no registry', () => {
+    expect(resolveNpmRegistryInfo({
+      required: true,
+      env: { npm_config_registry: 'https://registry.npmjs.org/', OPENCHAMBER_NPM_REGISTRY: 'https://public.example/' },
+      npmrcRegistry: 'https://registry.npmjs.org/',
+    })).toEqual({ url: null, source: 'default' });
+  });
+
+  it('prefers OPENCHAMBER_NPM_REGISTRY over the generic npm environment', () => {
+    expect(resolveNpmRegistryInfo({
+      env: { OPENCHAMBER_NPM_REGISTRY: 'https://openchamber.example/', npm_config_registry: 'https://npm.example/' },
+      npmrcRegistry: null,
+    })).toEqual({ url: 'https://openchamber.example/', source: 'env' });
+  });
+
+  it('rejects a registry URL that is not a plain http(s) origin', () => {
+    expect(resolveNpmRegistryInfo({ policyRegistry: 'ftp://mirror.example/', env: {}, npmrcRegistry: null }))
+      .toEqual({ url: null, source: 'default' });
+    expect(resolveNpmRegistryInfo({ policyRegistry: 'https://user:secret@mirror.example/', env: {}, npmrcRegistry: null }))
+      .toEqual({ url: null, source: 'default' });
+  });
+
   it('reports no registry when nothing is configured', () => {
     expect(resolveNpmRegistryInfo({ env: {}, npmrcRegistry: null })).toEqual({ url: null, source: 'default' });
   });

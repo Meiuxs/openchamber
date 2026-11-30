@@ -60,6 +60,79 @@ const CodeGraphInstallControl = () => {
   );
 };
 
+export const CodeGraphManagedControlBody = ({
+  upgradeAvailable,
+  confirming,
+  onUpgrade,
+  onRequestUninstall,
+  onConfirmUninstall,
+}: {
+  upgradeAvailable: boolean;
+  confirming: boolean;
+  onUpgrade: () => void;
+  onRequestUninstall: () => void;
+  onConfirmUninstall: () => void;
+}) => {
+  const { t } = useI18n();
+  if (confirming) {
+    return (
+      <div className="space-y-1">
+        <p>{t('codegraph.runtime.uninstallConfirm')}</p>
+        <button
+          type="button"
+          className="typography-meta underline underline-offset-2"
+          onClick={onConfirmUninstall}
+        >
+          {t('codegraph.runtime.uninstall')}
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-3">
+      {upgradeAvailable ? (
+        <button
+          type="button"
+          className="typography-meta underline underline-offset-2"
+          onClick={onUpgrade}
+        >
+          {t('codegraph.runtime.upgrade')}
+        </button>
+      ) : null}
+      <button
+        type="button"
+        className="typography-meta underline underline-offset-2"
+        onClick={onRequestUninstall}
+      >
+        {t('codegraph.runtime.uninstall')}
+      </button>
+    </div>
+  );
+};
+
+const CodeGraphManagedControl = ({ upgradeAvailable }: { upgradeAvailable: boolean }) => {
+  const uninstall = useCodeGraphStore((state) => state.uninstall);
+  const [confirming, setConfirming] = React.useState(false);
+  const [open, setOpen] = React.useState(false);
+
+  return (
+    <>
+      <CodeGraphManagedControlBody
+        upgradeAvailable={upgradeAvailable}
+        confirming={confirming}
+        onUpgrade={() => setOpen(true)}
+        onRequestUninstall={() => setConfirming(true)}
+        onConfirmUninstall={() => {
+          setConfirming(false);
+          void uninstall();
+        }}
+      />
+      <CodeGraphInstallDialog open={open} onClose={() => setOpen(false)} />
+    </>
+  );
+};
+
 export const CodeGraphCleanupControlBody = ({
   confirming,
   onRequest,
@@ -146,6 +219,11 @@ export const CodeGraphSettingsRowBody = ({
           source: t(`codegraph.runtime.source.${runtime.source ?? 'global'}`),
         })}
       </p>
+      {runtime.source === 'managed' ? (
+        <CodeGraphManagedControl
+          upgradeAvailable={runtime.version !== null && runtime.version !== runtime.recommendedVersion}
+        />
+      ) : null}
       {runtime.node.supported ? null : (
         <p className="text-destructive">{t('codegraph.runtime.nodeUnsupported', { version: runtime.node.version ?? '—' })}</p>
       )}

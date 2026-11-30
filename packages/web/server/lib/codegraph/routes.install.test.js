@@ -4,8 +4,6 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { registerCodeGraphRoutes } from './routes.js';
 import { CodeGraphInstallError } from './install-service.js';
-import type { CodeGraphInstaller } from './install-service.js';
-import type { CodeGraphRuntimePayload } from './contracts.js';
 
 const runtime = {
   found: false,
@@ -14,11 +12,11 @@ const runtime = {
   minVersion: '1.6.3',
   recommendedVersion: '1.6.7',
   outdated: false,
-  node: { binary: '/node', version: '24.1.0', source: 'host' as const, supported: true },
-  registry: { url: 'https://mirror.example/', source: 'policy' as const, required: true },
+  node: { binary: '/node', version: '24.1.0', source: 'host', supported: true },
+  registry: { url: 'https://mirror.example/', source: 'policy', required: true },
 };
 
-const payload = (): CodeGraphRuntimePayload => ({
+const payload = () => ({
   runtime,
   install: { state: 'idle', jobId: null, version: null, startedAt: null, finishedAt: null, error: null, lines: [] },
   npm: { found: true, command: 'npm' },
@@ -27,18 +25,18 @@ const payload = (): CodeGraphRuntimePayload => ({
 });
 
 const buildService = () => ({
-  status: vi.fn(async (directory: string) => ({
+  status: vi.fn(async (directory) => ({
     directory,
-    resolution: { kind: 'empty' as const, base: directory, eligible: true },
-    phase: 'idle' as const,
+    resolution: { kind: 'empty', base: directory, eligible: true },
+    phase: 'idle',
     decision: null,
     error: null,
   })),
   setDecision: vi.fn(async () => {}),
-  index: vi.fn(async (directory: string) => ({
+  index: vi.fn(async (directory) => ({
     directory,
-    resolution: { kind: 'empty' as const, base: directory, eligible: true },
-    phase: 'idle' as const,
+    resolution: { kind: 'empty', base: directory, eligible: true },
+    phase: 'idle',
     decision: null,
     error: null,
   })),
@@ -46,25 +44,15 @@ const buildService = () => ({
   cleanup: vi.fn(),
 });
 
-type InstallerStub = Pick<CodeGraphInstaller, 'info' | 'install' | 'cancel' | 'uninstall'>;
-
-const buildInstaller = (overrides: Partial<InstallerStub> = {}): InstallerStub => ({
+const buildInstaller = (overrides = {}) => ({
   info: vi.fn(() => payload()),
-  install: vi.fn(() => ({ jobId: 'job-1', state: 'installing' as const, version: '1.6.7', registry: { url: 'https://mirror.example/', source: 'policy' as const } })),
-  cancel: vi.fn(() => ({ state: 'installing' as const })),
+  install: vi.fn(() => ({ jobId: 'job-1', state: 'installing', version: '1.6.7', registry: { url: 'https://mirror.example/', source: 'policy' } })),
+  cancel: vi.fn(() => ({ state: 'installing' })),
   uninstall: vi.fn(async () => ({ runtime, managed: { activeVersion: null, versions: [] } })),
   ...overrides,
 });
 
-const createApp = ({
-  installer = buildInstaller(),
-  installState,
-  runtimeFound = true,
-}: {
-  installer?: InstallerStub | null;
-  installState?: () => 'idle' | 'installing' | 'done' | 'failed' | 'cancelled';
-  runtimeFound?: boolean;
-} = {}) => {
+const createApp = ({ installer = buildInstaller(), installState, runtimeFound = true } = {}) => {
   const service = buildService();
   const app = express();
   app.use(express.json());
