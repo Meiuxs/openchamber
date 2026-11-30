@@ -1692,12 +1692,22 @@ under a running child.
   built-in browser tools need OpenCode's own desktop app to attach a browser;
   OpenChamber does not, so they would always fail with `browser.disconnected`
   and steer agents away from `openchamber_web`. A project config listing
-  `opencode.browser` re-enables it. While `openchamber_image` is on,
+  `opencode.browser` re-enables it. `-opencode.tool.codemode-agents` always
+  follows: OpenCode 2.4.3's `agent()` and `llm()` in Code Mode (behind its
+  `codemode_agents` flag) start agents from a script, a second way to fan work
+  out beside `openchamber_workflow` that OpenChamber does not show or approve.
+  An OpenCode without that plugin ignores the entry. While `openchamber_image` is on,
   `-opencode.tool.image-generate` follows it: OpenCode's own opt-in image tool
   would give the agent a second image tool on a model the user did not pick
-  in Settings. While `openchamber_schedule` is on, `-opencode.tool.automation`
-  follows it the same way: OpenCode's opt-in automations (2.3.1) would be a
-  second scheduler that OpenChamber's Scheduled tasks do not show. The fallback path merges the same entries. Its layer sits above the user's
+  in Settings. While `openchamber_schedule` or the `openchamber` tool is on,
+  `-opencode.tool.automation` is in the list too: OpenCode's opt-in automations
+  (2.3.1) would be a second scheduler that OpenChamber's Scheduled tasks do not
+  show, and a second way for an agent to wake its own session that skips
+  `wait.start` (`../extension-waits`): such a wake writes into the session past
+  OpenChamber's delivery, and the composer shows no wait with a Stop. An agent
+  that had both tools set its overnight wakes as automations. Only the tool
+  goes: script waits run on OpenCode's automation engine over HTTP, which stays.
+  The fallback path merges the same entries. Its layer sits above the user's
   global `opencode.json` and below their project config.
 - `OPENCODE_CONFIG_CONTENT` is passed through untouched, so whatever the user
   put there still applies.

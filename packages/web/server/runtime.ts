@@ -127,6 +127,7 @@ import { createServerStartupRuntime } from './lib/server-frame/server-startup-ru
 import { createTunnelWiringRuntime, type TunnelWiringDependencies } from './lib/tunnels/tunnel-wiring-runtime.js';
 import { createStartupPipelineRuntime } from './lib/server-frame/startup-pipeline-runtime.js';
 import { createHiddenSessionRegistry } from './lib/opencode/hidden-sessions.js';
+import { createSessionIndexRuntime } from './lib/session-index/runtime.js';
 import { createQuietCompaction } from './lib/event-stream/quiet-compaction.js';
 import { runCliEntryIfMain } from './lib/server-frame/cli-entry-runtime.js';
 import { registerNotificationRoutes } from './lib/notifications/routes.js';
@@ -1251,6 +1252,7 @@ const globalMessageStreamHub = createGlobalMessageStreamHub({
   deltaCoalesceWindowMs: resolveDeltaCoalesceWindowMs(),
 });
 
+const sessionIndexRuntime = createSessionIndexRuntime({ buildOpenCodeUrl, getOpenCodeAuthHeaders, globalEventHub: globalMessageStreamHub, hiddenSessions, readArchiveOverlay: () => openChamberSessionService.archiveStore.getAll() });
 const routingRuntime = createRoutingRuntime({
   dataDir: OPENCHAMBER_DATA_DIR,
   buildOpenCodeUrl,
@@ -1428,6 +1430,7 @@ const messageSearchRuntime = createMessageSearchRuntime({
   getOpenCodeAuthHeaders,
   globalEventHub: globalMessageStreamHub,
   getArchivedSessions: () => openChamberSessionService.archiveStore.getAll(),
+  listRootSessions: sessionIndexRuntime.listRootSessions,
   applyOwnedArchiveState,
   readSettings: async () => {
     const settings = await readSettingsFromDisk();
@@ -1452,6 +1455,7 @@ const chatDirectoryCleanupRuntime = createChatDirectoryCleanupRuntime({
   roots: [OPENCHAMBER_CHATS_DIR, path.join(OPENCHAMBER_DEFAULT_CONFIG_ROOT, 'chats')],
   createClient: () => openCodeSessionClient(''),
   getOwner: () => ENV_SKIP_OPENCODE_START || isExternalOpenCode || isShuttingDown ? null : openCodeProcess,
+  readIndexedInventory: sessionIndexRuntime.readInventory,
 });
 
 const desktopUpdateSessions = createDesktopUpdateActiveSessionReadiness({
@@ -1465,7 +1469,7 @@ const openCodeWatcherRuntime = createOpenCodeWatcherRuntime({
   getOpenCodeAuthHeaders,
   globalEventHub: globalMessageStreamHub,
   onWirePayload: (payload, { spaceId }) => {
-    if (!spaceId) chatDirectoryCleanupRuntime.observeWirePayload(payload);
+    if (!spaceId) { chatDirectoryCleanupRuntime.observeWirePayload(payload); sessionIndexRuntime.observeWirePayload(payload); }
   },
   onDisconnect: () => { desktopUpdateSessions.disconnect(); chatDirectoryCleanupRuntime.onDisconnected(); },
   onPayload: (payload, { spaceId }) => {
@@ -1489,11 +1493,6 @@ globalMessageStreamHub.subscribeStatus((status) => {
     quietCompaction.reset();
     void sessionGoalRuntime.recoverActiveGoals();
     void sessionLead.resumeSleep();
-    void hiddenSessions.seed(async (cursor): Promise<JsonValue> => {
-      const query = cursor ? `?limit=200&cursor=${encodeURIComponent(cursor)}` : '?limit=200';
-      const response = await fetch(buildOpenCodeUrl(`/api/session${query}`, ''), { headers: getOpenCodeAuthHeaders() });
-      return response.ok ? response.json() : null;
-    }).catch(() => {});
   } else if (status?.type === 'disconnect' || status?.type === 'error') openCodeTrust.followLocations(false);
 });
 
@@ -2047,10 +2046,10 @@ const scheduledTaskService = createScheduledTaskService({
 });
 const openChamberSessionService = createOpenChamberSessionService({
   getSessionDirectoryCanonicalizer,
-  onSessionArchived: (sessionID, archivedAt) => extensionSessionEvents.processPayload({
-    type: 'openchamber:session-archived',
-    properties: { sessionID, archivedAt },
-  }),
+  onSessionArchived: (sessionID, archivedAt) => {
+    sessionIndexRuntime.noteArchiveChange(sessionID);
+    extensionSessionEvents.processPayload({ type: 'openchamber:session-archived', properties: { sessionID, archivedAt } });
+  },
   chatsScope: scheduledChatsScope,
   readSettingsFromDiskMigrated,
   sanitizeProjects: sanitizeProjectList,
@@ -2890,6 +2889,7 @@ async function main(options: WebUiServerOptions = {}) {
   });
 
   quietCompaction.registerRoutes(app);
+  sessionIndexRuntime.registerRoutes(app);
   registerSessionProjectRoutes(app, {
     validateDirectoryPath,
     openCodeTrust,
