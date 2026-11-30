@@ -7,6 +7,7 @@ export const createAgentActions: UIStoreSlice<
   | 'setMessageSearchEnabled'
   | 'setBrowserProvider'
   | 'setAgentMemoryToolEnabled'
+  | 'setCodegraphEnabled'
   | 'setAgentKnowledgeToolEnabled'
   | 'setIsolatedSpacesEnabled'
   | 'setPermissionDefaultMode'
@@ -53,6 +54,10 @@ export const createAgentActions: UIStoreSlice<
 
   setAgentMemoryToolEnabled: (value) => {
     set({ agentMemoryToolEnabled: value });
+  },
+
+  setCodegraphEnabled: (value) => {
+    set({ codegraphEnabled: value });
   },
 
   setAgentKnowledgeToolEnabled: (value) => {

@@ -2023,6 +2023,7 @@ export const settingsDict = {
   'settings.mcp.page.auth.callbackInputPlaceholder': '粘贴回调 URL 或授权代码',
   'settings.mcp.page.auth.waitingForOpenCode': '正在等待 OpenCode 识别浏览器中已完成的授权流程...',
   'settings.mcp.page.server.title': '服务器',
+  'settings.mcp.page.server.managedNotice': '此服务器由 OpenChamber 自动添加，无法在此修改或移除。',
   'settings.mcp.page.server.name': '服务器名称',
   'settings.mcp.page.server.namePlaceholder': 'my-mcp-server',
   'settings.mcp.page.server.importJson': '从 JSON 片段导入',

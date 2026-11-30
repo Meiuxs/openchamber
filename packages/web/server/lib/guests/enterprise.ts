@@ -38,9 +38,10 @@ const isAllowedRepository = (gitUrl: string | undefined, allowed: string[]) => {
 
 export const enterpriseBlockedCapabilities = (guest: Partial<OpenChamberManifest['contributes']>, { source, gitUrl }: { source?: string; gitUrl?: string | undefined } = {}, policy = readEnterprisePolicy()) => {
   if (!policy.enterpriseMode) return [];
+  if (source === 'zip' || source === 'bundled') return [];
+  if (policy.allowUnlistedExtensionSources === true) return [];
   const gated = requestedGuestCapabilities(guest).filter((capability) => ENTERPRISE_GATED_CAPABILITIES.includes(capability));
   if (gated.length === 0) return [];
-  if (source === 'zip') return [];
   if (source === 'git' && isAllowedRepository(gitUrl, policy.allowedExtensions)) return [];
   if (source === 'path' && policy.allowLocalExtensions) return [];
   return gated;

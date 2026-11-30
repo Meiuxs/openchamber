@@ -27,3 +27,12 @@
 3. Add source type-check/lint coverage to the root checks when introducing executable package source. Run the build command in the README and the focused build/catalog/route tests.
 4. Check Enable/Disable, retained data, automatic grants, and account placement. A newly requested capability should appear in the server's granted set without an approval dialog.
 5. Verify the web tarball includes the registry and built files. Native services also need the unpacked Electron resource path.
+
+## The codegraph built-in
+
+`codegraph/` is the first shipped package: a rail panel (and full page) that shows symbols, callers, callees and the impact set for the open project.
+
+- It reads the index through a **local service**, not core routes: the panel can only reach its own loopback proxy (`host.serviceRequest`), and the index lives in `.codegraph/` next to the project. The service runs `codegraph status|query|callers|callees|impact|files --json` and answers bounded JSON.
+- The CLI is resolved, never installed: `OPENCHAMBER_CODEGRAPH_CLI`, then the per-user launcher, then the npm prefixes and the machine-wide roots (`ProgramData`, `Program Files`, `/usr/local/lib`, `/opt`), all read-only. `OPENCHAMBER_NODE_BINARY` overrides the runtime.
+- The service spawns a real `node` binary on purpose: bun's Node compatibility layer reports a major CodeGraph refuses, and the host may run the service under bun on web/dev. `DO_NOT_TRACK=1` and `NO_COLOR=1` are set for every call.
+- The panel is translated in every host locale and never shows English as a fallback for a covered language. It renders the project's index state instead of an empty list when the project has no index, so "not indexed" never reads as "not found".

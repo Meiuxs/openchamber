@@ -12,7 +12,7 @@ import type { createGitCredentialResolver } from '../git/credential-resolver.js'
 import type { GitIdentityAccount } from '../git/identity-storage.js';
 import { isString } from './input-guards.js';
 
-import { allowedInsecureGitOrigins, isEnterpriseMode } from '../enterprise-mode.js';
+import { allowUnlistedExtensionSources, allowedInsecureGitOrigins, isEnterpriseMode } from '../enterprise-mode.js';
 
 const CLONE_TIMEOUT_MS = 60_000;
 export type ResolvedAddress = { address: string; family: 4 | 6 };
@@ -131,7 +131,7 @@ export const installTrust = (policyOptions?: InstallPolicyOptions): InstallTrust
   // public host, a private-network host or an ssh alias is fine, and only
   // link-local/metadata addresses are refused. Enterprise mode opts into the
   // strict model below, where a host must be named in the policy file.
-  if (!isEnterpriseMode(policyOptions)) {
+  if (!isEnterpriseMode(policyOptions) || allowUnlistedExtensionSources(policyOptions)) {
     return { mode: 'open', origins: new Set(), hosts: new Set() };
   }
   const origins = allowedInsecureGitOrigins(policyOptions);

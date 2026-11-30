@@ -11,6 +11,11 @@ export type ManagedCommand = {
   description: string;
   template: string;
 };
+export type ManagedMcpServer = {
+  type: 'local';
+  command: string[];
+  environment?: Record<string, string>;
+};
 
 const isJsonObject = (value: JsonValue | undefined): value is JsonObject => value !== null && value !== undefined && Object.getPrototypeOf(value) === Object.prototype;
 
@@ -79,6 +84,22 @@ export const appendManagedCommand = (rawConfig: string | undefined, name: string
     throw new Error('OPENCODE_CONFIG_CONTENT commands must be an object before OpenChamber can inject its managed commands');
   }
   parsed.commands = { [name]: command, ...parsed.commands };
+  return JSON.stringify(parsed);
+};
+
+export const appendManagedMcp = (rawConfig: string | undefined, servers: Record<string, ManagedMcpServer>) => {
+  if (Object.keys(servers).length === 0) return rawConfig ?? JSON.stringify({});
+  const parsed = parseConfigContent(rawConfig, 'managed MCP servers');
+  if (parsed.mcp !== undefined && !isJsonObject(parsed.mcp)) {
+    throw new Error('OPENCODE_CONFIG_CONTENT mcp must be an object before OpenChamber can inject its managed MCP servers');
+  }
+  const mcp = isJsonObject(parsed.mcp) ? parsed.mcp : {};
+  if (mcp.servers !== undefined && !isJsonObject(mcp.servers)) {
+    throw new Error('OPENCODE_CONFIG_CONTENT mcp.servers must be an object before OpenChamber can inject its managed MCP servers');
+  }
+  const configured = isJsonObject(mcp.servers) ? mcp.servers : {};
+  mcp.servers = { ...configured, ...servers };
+  parsed.mcp = mcp;
   return JSON.stringify(parsed);
 };
 

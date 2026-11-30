@@ -1,0 +1,86 @@
+import express from 'express';
+import request from 'supertest';
+import { describe, expect, it, vi } from 'vitest';
+
+import { registerCodeGraphRoutes } from './routes.js';
+
+const buildStatus = (directory) => ({
+  directory,
+  resolution: { kind: 'empty', base: directory, eligible: false },
+  phase: 'idle',
+  decision: null,
+  error: null,
+});
+
+const createApp = ({ known = true, eligible = false } = {}) => {
+  const service = {
+    status: vi.fn(async (directory) => ({ ...buildStatus(directory), resolution: { kind: 'empty', base: directory, eligible } })),
+    setDecision: vi.fn(async () => {}),
+    index: vi.fn(async (directory) => buildStatus(directory)),
+  };
+  const app = express();
+  app.use(express.json());
+  registerCodeGraphRoutes(app, { service, isKnownDirectory: async () => known });
+  return { app, service };
+};
+
+const statusOf = (app, directory) => request(app).get('/api/codegraph/status').query({ directory });
+
+describe('codegraph routes', () => {
+  it('rejects an unknown project directory', async () => {
+    const { app, service } = createApp({ known: false });
+    const response = await statusOf(app, '/unknown');
+    expect(response.status).toBe(404);
+    expect(service.status).not.toHaveBeenCalled();
+  });
+
+  it('returns the status for a known directory', async () => {
+    const { app } = createApp();
+    const response = await statusOf(app, '/project');
+    expect(response.status).toBe(200);
+    expect(response.body).toMatchObject({ directory: '/project', phase: 'idle' });
+  });
+
+  it('builds an index for a Git project that has none, without asking', async () => {
+    const { app, service } = createApp({ eligible: true });
+    const response = await statusOf(app, '/project');
+    expect(response.status).toBe(200);
+    expect(service.index).toHaveBeenCalledWith('/project', ['/project']);
+  });
+
+  it('rejects index targets outside the project directory', async () => {
+    const { app, service } = createApp();
+    const response = await request(app)
+      .post('/api/codegraph/index')
+      .send({ directory: '/project', targets: ['/etc'] });
+    expect(response.status).toBe(400);
+    expect(service.index).not.toHaveBeenCalled();
+  });
+
+  it('accepts index targets inside the project directory', async () => {
+    const { app, service } = createApp();
+    const response = await request(app)
+      .post('/api/codegraph/index')
+      .send({ directory: '/project', targets: ['/project/api'] });
+    expect(response.status).toBe(200);
+    expect(service.index).toHaveBeenCalledWith('/project', ['/project/api']);
+  });
+
+  it('rejects an unknown decision value', async () => {
+    const { app, service } = createApp();
+    const response = await request(app)
+      .post('/api/codegraph/decision')
+      .send({ directory: '/project', decision: 'maybe' });
+    expect(response.status).toBe(400);
+    expect(service.setDecision).not.toHaveBeenCalled();
+  });
+
+  it('stores a skipped decision', async () => {
+    const { app, service } = createApp();
+    const response = await request(app)
+      .post('/api/codegraph/decision')
+      .send({ directory: '/project', decision: 'skipped' });
+    expect(response.status).toBe(200);
+    expect(service.setDecision).toHaveBeenCalledWith('/project', 'skipped');
+  });
+});

@@ -34,6 +34,8 @@ export interface EnterprisePolicy {
   allowNetworkAccess: boolean;
   allowedExtensions: string[];
   allowLocalExtensions: boolean;
+  allowUnlistedExtensionSources: boolean;
+  codegraph: boolean;
   opencodeBinary: string | null;
   hideBuiltinSkillCatalogs: boolean;
   allowedInsecureGitOrigins: string[];
@@ -105,6 +107,8 @@ const policyFileSchema = z.object({
   allowNetworkAccess: z.boolean().optional(),
   allowedExtensions: z.array(z.string().trim().min(1)).max(200).optional(),
   allowLocalExtensions: z.boolean().optional(),
+  allowUnlistedExtensionSources: z.boolean().optional(),
+  codegraph: z.boolean().optional(),
   jev: z.object({ url: optionalText, model: optionalText, apiKey: optionalText }).optional(),
   opencodeBinary: optionalText,
   hideBuiltinSkillCatalogs: z.boolean().optional(),
@@ -155,7 +159,7 @@ const parsePolicyFile = (text: string) => {
     const field = issue.path.length > 0 ? `"${issue.path.join('.')}": ` : '';
     throw new Error(`${field}${issue.message}`);
   }
-  const { enterpriseMode, organization, relayUrl, allowNetworkAccess, allowedExtensions, allowLocalExtensions, jev, opencodeBinary, hideBuiltinSkillCatalogs, allowedInsecureGitOrigins, modelsDevUrl, npmRegistry, skillsCatalogSources, modelRateLimit } = parsed.data;
+  const { enterpriseMode, organization, relayUrl, allowNetworkAccess, allowedExtensions, allowLocalExtensions, allowUnlistedExtensionSources, codegraph, jev, opencodeBinary, hideBuiltinSkillCatalogs, allowedInsecureGitOrigins, modelsDevUrl, npmRegistry, skillsCatalogSources, modelRateLimit } = parsed.data;
   return {
     enterpriseMode: enterpriseMode === true,
     organization: organization ?? null,
@@ -163,6 +167,8 @@ const parsePolicyFile = (text: string) => {
     allowNetworkAccess,
     allowedExtensions,
     allowLocalExtensions,
+    allowUnlistedExtensionSources,
+    codegraph,
     jev: jev?.url ? { url: jev.url, model: jev.model ?? null, apiKey: jev.apiKey ?? null } : undefined,
     opencodeBinary: opencodeBinary ?? null,
     hideBuiltinSkillCatalogs: hideBuiltinSkillCatalogs === true,
@@ -250,6 +256,8 @@ export const readEnterprisePolicy = (options: EnterprisePolicyOptions = {}): Ent
       allowNetworkAccess: false,
       allowedExtensions: [],
       allowLocalExtensions: false,
+      allowUnlistedExtensionSources: false,
+      codegraph: false,
       opencodeBinary: null,
       allowedInsecureGitOrigins: [],
       hideBuiltinSkillCatalogs: true,
@@ -275,6 +283,8 @@ export const readEnterprisePolicy = (options: EnterprisePolicyOptions = {}): Ent
     ?? (fileGoverns ? [] : envList(env, 'OPENCHAMBER_ALLOWED_EXTENSIONS'));
   const allowLocalExtensions = fromFile?.allowLocalExtensions
     ?? (fileGoverns ? false : envFlag(env, 'OPENCHAMBER_ALLOW_LOCAL_EXTENSIONS'));
+  const allowUnlistedExtensionSources = fromFile?.allowUnlistedExtensionSources
+    ?? (fileGoverns ? false : envFlag(env, 'OPENCHAMBER_ALLOW_UNLISTED_EXTENSION_SOURCES'));
 
   const policy: EnterprisePolicy = {
     enterpriseMode,
@@ -286,6 +296,8 @@ export const readEnterprisePolicy = (options: EnterprisePolicyOptions = {}): Ent
     allowNetworkAccess,
     allowedExtensions,
     allowLocalExtensions,
+    allowUnlistedExtensionSources,
+    codegraph: fromFile?.codegraph !== false,
     opencodeBinary: fromFile?.opencodeBinary ?? null,
     hideBuiltinSkillCatalogs: fromFile?.hideBuiltinSkillCatalogs === true,
     allowedInsecureGitOrigins: fromFile?.allowedInsecureGitOrigins
@@ -384,6 +396,10 @@ export const normalizeInsecureGitOrigin = (raw: string): string | null => {
   if (!url.hostname || url.hostname.includes('*')) return null;
   return url.origin;
 };
+
+export const allowUnlistedExtensionSources = (options?: EnterprisePolicyOptions) => (
+  readEnterprisePolicy(options).allowUnlistedExtensionSources
+);
 
 export const allowedInsecureGitOrigins = (options?: EnterprisePolicyOptions): Set<string> => {
   const policy = readEnterprisePolicy(options);

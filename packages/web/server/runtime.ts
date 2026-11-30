@@ -81,7 +81,7 @@ import {
 import { registerOpenChamberRoutes } from './lib/self-update/openchamber-routes.js';
 import { createServerUtilsRuntime } from './lib/server-frame/server-utils-runtime.js';
 import { createMcpOAuthSignIn } from './lib/opencode/mcp-oauth.js';
-import { getMcpConfig, listMcpConfigs, updateMcpConfig } from './lib/opencode/mcp.js';
+import { getMcpConfig, listMcpConfigs, setManagedMcpConfigPath, updateMcpConfig } from './lib/opencode/mcp.js';
 import { createOpenCodeTrust } from './lib/opencode-trust/index.js';
 import { registerSessionProjectRoutes } from './lib/projects/session-directory.js';
 import { guardOpenCodeFetch } from './lib/opencode-trust/fetch-guard.js';
@@ -195,7 +195,7 @@ import { permissionDefaultOf, readSpacePermissionDefault } from './lib/spaces/sp
 import { createInsideSpaceTaskNaming, SPACE_TASK_TITLE_ROUTE } from './lib/spaces/task-title.js';
 import { dockerHostOf } from './lib/spaces/places/ssh-host.js';
 import { SPACE_IDLE_EXIT_CODE } from './lib/spaces/layout.js';
-import { createSwitchController, registerSpaceRoutes } from './lib/spaces/routes.js';
+import { createSwitchController, registerSpaceRoutes } from './lib/spaces/routes.js'; import { createCodeGraphWiring, registerCodeGraphProjectRoutes } from './lib/codegraph/wiring.js';
 import { getCheckedOutBranch, getWorktreeBootstrapGateStatus, getWorktrees, isWorktreeDirectoryPinned, readRenameableGeneratedBranch, renameGeneratedWorktreeBranch, resolvePrimaryWorktreeRoot } from './lib/git/service.js';
 import { followRenamedSession, setLinkedTaskTitle } from './lib/git/task-title-session.js';
 import { createEnvironmentStore } from './lib/environment/store.js';
@@ -219,7 +219,7 @@ import { createDevServerScanner } from './lib/dev-servers/routes.js';
 import { createDevTunnelRuntime } from './lib/dev-tunnel/runtime.js';
 import { registerBrowserControlRoutes } from './lib/browser-control/routes.js';
 import { createUploadStore, registerUploadRoute } from './lib/browser-control/uploads.js';
-import { createManagedConfigRuntime, retireClaudePlugin } from './lib/opencode/managed-config-file.js';
+import { createManagedConfigRuntime, MANAGED_CONFIG_FILE_NAME, retireClaudePlugin } from './lib/opencode/managed-config-file.js';
 import { createSharedOpenCodeServiceConnector, resolveServiceCliBinary } from './lib/opencode/shared-service.js';
 import { createAdaptivePluginSwitchStore, createGlobalConfigPluginSwitchStore } from './lib/opencode/global-plugin-switches.js';
 import { openCodePluginDelivery } from './lib/guests/opencode-plugin.js';
@@ -2392,7 +2392,7 @@ async function main(options: WebUiServerOptions = {}) {
     || (isString(process.env.OPENCHAMBER_HOST) && process.env.OPENCHAMBER_HOST.trim().length > 0
       ? process.env.OPENCHAMBER_HOST.trim()
       : '127.0.0.1');
-  const instanceDir = await prepareInstanceDir({ fsPromises, path, dataDir: OPENCHAMBER_DATA_DIR });
+  const instanceDir = await prepareInstanceDir({ fsPromises, path, dataDir: OPENCHAMBER_DATA_DIR }); setManagedMcpConfigPath(path.join(instanceDir, MANAGED_CONFIG_FILE_NAME));
   agentToolRuntime = createAgentToolRuntime({
     crypto,
     fsPromises,
@@ -2437,7 +2437,7 @@ async function main(options: WebUiServerOptions = {}) {
     },
     broadcast: (status) => broadcastOpenChamberUiEvent({ type: 'openchamber:rate-gate', properties: status }),
   });
-  const getOpenCodePluginDelivery = () => openCodePluginDelivery({ external: isExternalOpenCode || ENV_SKIP_OPENCODE_START, origin: ENV_CONFIGURED_OPENCODE_HOST?.origin || openCodeBaseUrl || null, ownsConfigFile: managedConfigRuntime?.ownsConfigFile() ?? true });
+  const getOpenCodePluginDelivery = () => openCodePluginDelivery({ external: isExternalOpenCode || ENV_SKIP_OPENCODE_START, origin: ENV_CONFIGURED_OPENCODE_HOST?.origin || openCodeBaseUrl || null, ownsConfigFile: managedConfigRuntime?.ownsConfigFile() ?? true }); const codeGraph = createCodeGraphWiring({ moduleDirectory: import.meta.dirname, dataDirectory: OPENCHAMBER_DATA_DIR, readSettings: () => readSettingsFromDiskMigrated(), readPolicy: () => readEnterprisePolicy(), onStatusChange: (directory) => broadcastOpenChamberUiEvent({ type: 'openchamber:codegraph-status', properties: { directory } }) });
   managedConfigRuntime = createManagedConfigRuntime({
     fsPromises,
     path,
@@ -2452,7 +2452,7 @@ async function main(options: WebUiServerOptions = {}) {
     listExtensionPluginDirectories: guestAgentContext.pluginDirectories,
     openchamberVersion: OPENCHAMBER_VERSION,
     readPluginDenials: () => pluginSwitchStore.denials(),
-    getOpenCodePluginDelivery,
+    getOpenCodePluginDelivery, listManagedMcpServers: codeGraph.mcpServers,
   });
   stopEnterprisePolicyWatch = watchEnterprisePolicy({
     onChange: () => {
@@ -2827,7 +2827,7 @@ async function main(options: WebUiServerOptions = {}) {
     if (!insideSpaceTaskNaming) return res.status(404).json({ error: 'This server is not inside an isolated space.' });
     res.json(await insideSpaceTaskNaming.read());
   });
-  realtimeProxyRuntime = attachRealtimeProxy({
+  registerCodeGraphProjectRoutes(codeGraph, app, { path, listConfiguredProjects: () => listConfiguredProjects() }); realtimeProxyRuntime = attachRealtimeProxy({
     app,
     server,
     getDesktopRuntimeConfig,

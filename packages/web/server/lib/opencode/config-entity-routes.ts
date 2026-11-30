@@ -250,6 +250,8 @@ export const registerConfigEntityRoutes = <Snippet>(app: Application, dependenci
     }
   });
 
+  const isManagedMcpError = <Value>(error: Value) => messageIncludes(error, 'is managed by OpenChamber');
+
   app.get('/api/config/mcp', async (req, res) => {
     try {
       const { directory, error } = await resolveOptionalProjectDirectory(req);
@@ -295,6 +297,9 @@ export const registerConfigEntityRoutes = <Snippet>(app: Application, dependenci
       await completeMcpMutation(res, 'create', name, () => createMcpConfig(name, config, directory, agentScope(scope)));
     } catch (error) {
       console.error('[API:POST /api/config/mcp/:name] Failed:', error);
+      if (isManagedMcpError(error)) {
+        return res.status(409).json({ error: errorFields(error).message });
+      }
       res.status(500).json({ error: errorFields(error).message || 'Failed to create MCP server' });
     }
   });
@@ -312,6 +317,9 @@ export const registerConfigEntityRoutes = <Snippet>(app: Application, dependenci
       await completeMcpMutation(res, 'update', name, () => updateMcpConfig(name, updates, directory));
     } catch (error) {
       console.error('[API:PATCH /api/config/mcp/:name] Failed:', error);
+      if (isManagedMcpError(error)) {
+        return res.status(409).json({ error: errorFields(error).message });
+      }
       if (optionalErrorFields(error)?.message === `MCP server "${req.params.name}" not found`) {
         return res.status(404).json({ error: errorFields(error).message });
       }
@@ -331,6 +339,9 @@ export const registerConfigEntityRoutes = <Snippet>(app: Application, dependenci
       await completeMcpMutation(res, 'delete', name, () => deleteMcpConfig(name, directory));
     } catch (error) {
       console.error('[API:DELETE /api/config/mcp/:name] Failed:', error);
+      if (isManagedMcpError(error)) {
+        return res.status(409).json({ error: errorFields(error).message });
+      }
       res.status(500).json({ error: errorFields(error).message || 'Failed to delete MCP server' });
     }
   });

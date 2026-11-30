@@ -1,4 +1,4 @@
-import { appendManagedCommand, appendManagedPermissions, appendManagedPolicies, appendManagedPlugin, appendManagedSkills } from './managed-plugin-config.js';
+import { appendManagedCommand, appendManagedMcp, appendManagedPermissions, appendManagedPolicies, appendManagedPlugin, appendManagedSkills } from './managed-plugin-config.js';
 import { managedPermissionRules } from '../agent-tool/runtime.js';
 import { isLimitFailoverConfigured } from '../limit-failover/policy.js';
 import { isSharingAvailable } from '../share-pages/relay-client.js';
@@ -7,6 +7,7 @@ export { retireClaudePlugin } from './retired-plugins.js';
 import { collectSkillEntriesFromRoots, createExternalPluginBridgeRuntime, registerExternalPluginBridgeRoutes } from './external-plugin-bridge.js';
 import { EXTENSION_AUTHORING_COMMAND, materializeAuthoringSkill } from '../guests/agent-context.js';
 import type { OpenCodePluginDelivery } from '../guests/opencode-plugin.js';
+import type { ManagedMcpServer } from './managed-plugin-config.js';
 import type { Application } from '../shared/http-contracts.js';
 import type { createAgentToolRuntime } from '../agent-tool/runtime.js';
 import type { LimitFailoverConfigurationInput } from '../limit-failover/policy.js';
@@ -42,6 +43,7 @@ export interface ManagedConfigDependencies {
   openchamberVersion?: string;
   readPluginDenials?: () => Array<{ action: string; resource: string; effect: string }>;
   getOpenCodePluginDelivery?: () => OpenCodePluginDelivery;
+  listManagedMcpServers?: () => Promise<Record<string, ManagedMcpServer>>;
 }
 
 interface ManagedConfigFile {
@@ -50,9 +52,11 @@ interface ManagedConfigFile {
   commands: Record<string, Awaited<ReturnType<typeof materializeAuthoringSkill>>['command']>;
   permissions?: ReturnType<typeof managedPermissionRules>;
   policies?: Parameters<typeof appendManagedPolicies>[1];
+  mcp?: { servers: Record<string, ManagedMcpServer> };
 }
 
-export const MANAGED_CONFIG_FILE_NAME = 'opencode.managed.json';
+import { MANAGED_CONFIG_FILE_NAME } from './managed-config-location.js';
+export { MANAGED_CONFIG_FILE_NAME };
 
 const DISABLED_BUILTIN_PLUGINS = ['-opencode.browser'];
 
@@ -75,6 +79,7 @@ export const createManagedConfigRuntime = ({
   openchamberVersion,
   readPluginDenials = () => [],
   getOpenCodePluginDelivery,
+  listManagedMcpServers = async () => ({}),
 }: ManagedConfigDependencies) => {
   const filePath = path.join(instanceDir, MANAGED_CONFIG_FILE_NAME);
   const externalBridge = dataDir && getOpenCodePluginDelivery && agentToolRuntime?.ensureBridgeCredentials
@@ -97,11 +102,12 @@ export const createManagedConfigRuntime = ({
 
   const ownsConfigFile = () => (env.OPENCODE_CONFIG ?? '').trim().length === 0;
 
-  const writeConfigFile = async ({ disabled, directories, extensionPlugins, permissions, policies, skills, commands }: Awaited<ReturnType<typeof materializeEnabledPlugins>>) => {
+  const writeConfigFile = async ({ disabled, directories, extensionPlugins, permissions, policies, skills, commands, mcp }: Awaited<ReturnType<typeof materializeEnabledPlugins>>) => {
     await fsPromises.mkdir(instanceDir, { recursive: true });
     const config: ManagedConfigFile = { plugins: [...disabled, ...directories, ...extensionPlugins], skills, commands };
     if (policies.length > 0) config.policies = policies;
     if (permissions.length > 0) config.permissions = permissions;
+    if (Object.keys(mcp).length > 0) config.mcp = { servers: mcp };
     const text = `${JSON.stringify(config, null, 2)}\n`;
     const tmp = `${filePath}.tmp-${process.pid}-${Date.now()}`;
     try {
@@ -151,7 +157,8 @@ export const createManagedConfigRuntime = ({
     const authoring = await materializeAuthoringSkill({ fsPromises, instanceDir, openchamberVersion });
     const skills = [authoring.skillsRoot, ...await listExtensionSkillDirectories()];
     const extensionPlugins = await listExtensionPluginDirectories();
-    return { disabled, directories, extensionPlugins, permissions, policies: readPluginDenials(), skills, commands: { [EXTENSION_AUTHORING_COMMAND]: authoring.command } };
+    const mcp = await listManagedMcpServers().catch(() => ({}));
+    return { disabled, directories, extensionPlugins, permissions, policies: readPluginDenials(), skills, commands: { [EXTENSION_AUTHORING_COMMAND]: authoring.command }, mcp };
   };
 
   let writing: Promise<void> | null = null;
@@ -187,6 +194,7 @@ export const createManagedConfigRuntime = ({
     if (enabled.permissions.length > 0) content = appendManagedPermissions(content, enabled.permissions);
     content = appendManagedSkills(content, enabled.skills);
     for (const [name, command] of Object.entries(enabled.commands)) content = appendManagedCommand(content, name, command);
+    content = appendManagedMcp(content, enabled.mcp);
     return { ...childEnv, OPENCODE_CONFIG_CONTENT: content };
   };
 

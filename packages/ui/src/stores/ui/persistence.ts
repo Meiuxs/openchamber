@@ -412,6 +412,7 @@ const uiStorePersistOptions = {
     messageSearchEnabled: state.messageSearchEnabled,
     browserProvider: state.browserProvider,
     agentMemoryToolEnabled: state.agentMemoryToolEnabled,
+    codegraphEnabled: state.codegraphEnabled,
     agentKnowledgeToolEnabled: state.agentKnowledgeToolEnabled,
     agentNotifyToolEnabled: state.agentNotifyToolEnabled,
     agentUsageToolEnabled: state.agentUsageToolEnabled,

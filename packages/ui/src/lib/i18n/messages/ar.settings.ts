@@ -2044,6 +2044,7 @@ export const settingsDict = {
   'settings.mcp.page.auth.callbackInputPlaceholder': 'الصق عنوان URL لرد الاتصال أو رمز التفويض',
   'settings.mcp.page.auth.waitingForOpenCode': 'بانتظار أن يرصد OpenCode اكتمال التفويض في المتصفح…',
   'settings.mcp.page.server.title': 'الخادم',
+  'settings.mcp.page.server.managedNotice': 'يضيف OpenChamber هذا الخادم، لذا لا يمكن تعديله أو حذفه من هنا.',
   'settings.mcp.page.server.name': 'اسم الخادم',
   'settings.mcp.page.server.namePlaceholder': 'my-mcp-server',
   'settings.mcp.page.server.importJson': 'استيراد من مقتطف JSON',

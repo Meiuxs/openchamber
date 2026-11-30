@@ -1994,6 +1994,7 @@ export const settingsDict = {
   'settings.mcp.page.auth.callbackInputPlaceholder': 'Fügen Sie die Callback-URL oder den Autorisierungscode ein',
   'settings.mcp.page.auth.waitingForOpenCode': 'Warten auf OpenCode, um den abgeschlossenen Browser-Autorisierungsfluss zu beobachten...',
   'settings.mcp.page.server.title': 'Server',
+  'settings.mcp.page.server.managedNotice': 'Dieser Server wird von OpenChamber hinzugefügt und kann hier nicht bearbeitet oder entfernt werden.',
   'settings.mcp.page.server.name': 'Servername',
   'settings.mcp.page.server.namePlaceholder': 'mein-mcp-server',
   'settings.mcp.page.server.importJson': 'Aus JSON-Snippet importieren',

@@ -2023,6 +2023,7 @@ export const settingsDict = {
   'settings.mcp.page.auth.callbackInputPlaceholder': 'callback URL 또는 authorization code 붙여넣기',
   'settings.mcp.page.auth.waitingForOpenCode': 'OpenCode가 브라우저 인증 flow 완료를 감지하기를 기다리는 중...',
   'settings.mcp.page.server.title': '서버',
+  'settings.mcp.page.server.managedNotice': '이 서버는 OpenChamber가 추가하며 여기서 편집하거나 삭제할 수 없습니다.',
   'settings.mcp.page.server.name': '서버 이름',
   'settings.mcp.page.server.namePlaceholder': 'my-mcp-server',
   'settings.mcp.page.server.importJson': 'JSON snippet에서 가져오기',

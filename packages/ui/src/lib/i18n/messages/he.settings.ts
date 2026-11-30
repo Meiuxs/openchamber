@@ -2044,6 +2044,7 @@ export const settingsDict = {
   'settings.mcp.page.auth.callbackInputPlaceholder': 'הדבק את ה-URL החוזר או את קוד ההרשאה',
   'settings.mcp.page.auth.waitingForOpenCode': 'ממתין ש-OpenCode יזהה שתהליך ההרשאה בדפדפן הושלם…',
   'settings.mcp.page.server.title': 'שרת',
+  'settings.mcp.page.server.managedNotice': 'השרת הזה מתווסף על ידי OpenChamber ולכן אינו ניתן לעריכה או להסרה כאן.',
   'settings.mcp.page.server.name': 'שם השרת',
   'settings.mcp.page.server.namePlaceholder': 'my-mcp-server',
   'settings.mcp.page.server.importJson': 'ייבא מקטע JSON',

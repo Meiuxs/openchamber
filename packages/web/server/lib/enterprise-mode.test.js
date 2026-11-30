@@ -74,6 +74,8 @@ describe('enterprise policy', () => {
       allowNetworkAccess: false,
       allowedExtensions: [],
       allowLocalExtensions: false,
+      allowUnlistedExtensionSources: false,
+      codegraph: true,
       opencodeBinary: null,
       hideBuiltinSkillCatalogs: false,
       allowedInsecureGitOrigins: [],
@@ -109,6 +111,8 @@ describe('enterprise policy', () => {
       allowNetworkAccess: false,
       allowedExtensions: [],
       allowLocalExtensions: false,
+      allowUnlistedExtensionSources: false,
+      codegraph: true,
       opencodeBinary: null,
       hideBuiltinSkillCatalogs: false,
       allowedInsecureGitOrigins: ['http://gitlab.acme.test'],
@@ -116,6 +120,20 @@ describe('enterprise policy', () => {
       npmRegistry: null,
       skillsCatalogSources: [],
     });
+  });
+
+  it('opens unlisted extension sources only when the file or environment allows it', () => {
+    const fromFile = readEnterprisePolicy(machine({
+      [LINUX_POLICY]: JSON.stringify({ enterpriseMode: true, allowUnlistedExtensionSources: true }),
+    }));
+    expect(fromFile.allowUnlistedExtensionSources).toBe(true);
+
+    const fromEnv = readEnterprisePolicy(machine({}, {
+      env: { OPENCHAMBER_ENTERPRISE_MODE: '1', OPENCHAMBER_ALLOW_UNLISTED_EXTENSION_SOURCES: '1' },
+    }));
+    expect(fromEnv.allowUnlistedExtensionSources).toBe(true);
+
+    expect(readEnterprisePolicy(machine({ [LINUX_POLICY]: JSON.stringify({ enterpriseMode: true }) })).allowUnlistedExtensionSources).toBe(false);
   });
 
   it('supports single-line, multi-line comments and trailing commas in policy.json', () => {
@@ -233,6 +251,18 @@ describe('enterprise policy', () => {
       const policy = readEnterprisePolicy(machine({ [LINUX_POLICY]: JSON.stringify({ skillsCatalogSources: [{ id: 'corp' }] }) }));
       expect(policy.skillsCatalogSources).toEqual([]);
       expect(policy.hideBuiltinSkillCatalogs).toBe(true);
+    });
+  });
+
+  describe('codegraph', () => {
+    it('is allowed unless the policy file turns it off', () => {
+      expect(readEnterprisePolicy(machine({})).codegraph).toBe(true);
+      expect(readEnterprisePolicy(machine({ [LINUX_POLICY]: '{"codegraph": false}' })).codegraph).toBe(false);
+      expect(readEnterprisePolicy(machine({ [LINUX_POLICY]: '{"codegraph": true}' })).codegraph).toBe(true);
+    });
+
+    it('is off when the policy file is invalid', () => {
+      expect(readEnterprisePolicy(machine({ [LINUX_POLICY]: '{ not json' })).codegraph).toBe(false);
     });
   });
 

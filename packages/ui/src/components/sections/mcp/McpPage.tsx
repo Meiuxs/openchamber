@@ -22,7 +22,7 @@ import {
   applyImportedMcpToDraft,
 } from './mcpImport';
 import { useMcpStore } from '@/stores/useMcpStore';
-import { McpOAuthSignIn } from './McpOAuthSignIn';
+import { McpOAuthSignIn } from './McpOAuthSignIn'; import { ManagedMcpServerDetails } from './ManagedMcpServerDetails';
 import { getMcpOAuthMethods } from './mcpOAuthIntegration';
 import { useMcpOAuthIntegration } from './useMcpOAuthIntegration';
 import { useMcpSavedOAuthReconnect } from '@/hooks/useMcpSavedOAuthReconnect';
@@ -504,7 +504,7 @@ export const McpPage: React.FC = () => {
 
   const mcpServers = useMcpConfigStore((state) => selectMcpServersForDirectory(state, currentDirectory));
   const selectedServer = selectedMcpName ? getMcpByName(selectedMcpName, currentDirectory) : null;
-  const isNewServer = Boolean(mcpDraft && mcpDraft.name === selectedMcpName && !selectedServer);
+  const isNewServer = Boolean(mcpDraft && mcpDraft.name === selectedMcpName && !selectedServer); const isManagedServer = selectedServer?.managed === true;
 
   const [draftName, setDraftName] = React.useState('');
   const [draftScope, setDraftScope] = React.useState<McpScope>('user');
@@ -1166,8 +1166,7 @@ export const McpPage: React.FC = () => {
 
         {!isNewServer && selectedServer && (
           <SettingsLegacyFormatNote legacy={selectedServer.legacy === true} path={selectedServer.path} />
-        )}
-
+        )}{!isNewServer && isManagedServer && selectedServer && <ManagedMcpServerDetails server={selectedServer} />}
         {!isNewServer && (shouldShowFullStatusCard(effectiveStatusName) || signInAgainRun > 0 || oauthSignInActive) && (
           <SettingsSection>
             <div className={cn('rounded-lg p-3', statusCardClass(effectiveStatusName))}>
@@ -1214,7 +1213,7 @@ export const McpPage: React.FC = () => {
           </SettingsSection>
         )}
 
-        <SettingsSection
+        {!isManagedServer && (<><SettingsSection
           title={t('settings.mcp.page.server.title')}
           settingsItem="mcp.server"
           contentClassName="space-y-0"
@@ -1570,6 +1569,7 @@ export const McpPage: React.FC = () => {
             )}
         </SettingsSection>
         )}
+        </>)}
 
         <div className="flex items-center gap-2 border-t border-border/40 pt-5 pb-8">
           {isNewServer && (
@@ -1593,7 +1593,7 @@ export const McpPage: React.FC = () => {
               </Button>
             </>
           )}
-          {!isNewServer && (
+          {!isNewServer && !isManagedServer && (
             <Button
               variant="destructive"
               size="xs"

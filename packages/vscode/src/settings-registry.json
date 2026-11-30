@@ -196,6 +196,9 @@
     "agentMemoryToolEnabled": {
       "scope": "instance"
     },
+    "codegraphEnabled": {
+      "scope": "instance"
+    },
     "agentMemoryDreamingEnabled": {
       "scope": "instance"
     },

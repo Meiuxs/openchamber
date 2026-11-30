@@ -14,6 +14,22 @@ const temporary = async () => {
 };
 
 describe('built-in extension build', () => {
+  test('builds the shipped codegraph built-in and validates the packaged entries', async () => {
+    const outDir = path.join(await temporary(), 'bundle');
+    const registry = await buildBuiltInExtensions({ outDir });
+    expect(registry.extensions.map((entry) => entry.id)).toContain('openchamber-builtin-codegraph');
+    const shipped = await readBuiltInRegistry(outDir);
+    expect(shipped.extensions.map((entry) => entry.directory)).toContain('codegraph');
+    const pkg = JSON.parse(await fs.readFile(path.join(outDir, 'codegraph', 'package.json'), 'utf8'));
+    const app = JSON.parse(await fs.readFile(new URL('../package.json', import.meta.url), 'utf8'));
+    expect(pkg.version).toBe(app.version);
+    expect(pkg.openchamber.contributes.panel.entry).toBe('panel/index.html');
+    expect(pkg.openchamber.contributes.service.entry).toBe('service/main.js');
+    await fs.access(path.join(outDir, 'codegraph', 'panel', 'index.html'));
+    await fs.access(path.join(outDir, 'codegraph', 'panel', 'main.js'));
+    await fs.access(path.join(outDir, 'codegraph', 'service', 'main.js'));
+  });
+
   test.skipIf(process.platform === 'win32')('publishes a traversable catalog when build and runtime users differ', async () => {
     const root = await temporary();
     const sourceRoot = path.join(root, 'source');

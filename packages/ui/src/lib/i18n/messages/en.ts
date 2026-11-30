@@ -67,6 +67,7 @@ import { dbBindingsI18n } from './db-bindings.i18n';
 import { pluginsGridI18n } from './plugins-grid.i18n';
 import { integrationsCatalogI18n } from './integrations-catalog.i18n';
 import { diffFindI18n } from './diff-find.i18n';
+import { codegraphI18n } from './codegraph.i18n';
 import { gitlabIssueI18n } from './gitlab-issue.i18n';
 import { gitlabRunsI18n } from './gitlab-runs.i18n';
 import { diffReviewedI18n } from './diff-reviewed.i18n';
@@ -278,6 +279,7 @@ export const dict = {
   ...pluginsGridI18n.en,
   ...integrationsCatalogI18n['en'],
   ...diffFindI18n['en'],
+  ...codegraphI18n['en'],
   ...gitlabIssueI18n['en'],
   ...gitlabRunsI18n['en'],
   ...diffReviewedI18n['en'],

@@ -13,12 +13,12 @@ import {
 const LINUX_POLICY = '/etc/openchamber/policy.json';
 
 /** A machine whose policy file lists `origins` as the trusted plain-HTTP Git origins. */
-const policyWith = (origins) => ({
+const policyWith = (origins, extra = {}) => ({
   platform: 'linux',
   env: {},
   readFile: (filePath) => {
     if (filePath !== LINUX_POLICY) throw Object.assign(new Error('no such file'), { code: 'ENOENT' });
-    return JSON.stringify({ enterpriseMode: true, allowedInsecureGitOrigins: origins });
+    return JSON.stringify({ enterpriseMode: true, allowedInsecureGitOrigins: origins, ...extra });
   },
 });
 
@@ -36,6 +36,13 @@ describe('installTrust', () => {
   it('keeps the exact origins and the bare hosts of the list', () => {
     expect([...trusted.origins]).toEqual(['http://gitlab.corp.internal:8080']);
     expect([...trusted.hosts]).toEqual(['gitlab.corp.internal']);
+  });
+
+  it('opens every source when the policy allows unlisted extension sources', () => {
+    const open = installTrust(policyWith([], { allowUnlistedExtensionSources: true }));
+    expect(open).toEqual({ mode: 'open', origins: new Set(), hosts: new Set() });
+    expect(isInstallableZipUrl('https://downloads.example.test/panel.zip', open)).toBe(true);
+    expect(isInstallableUrl('https://gitlab.corp.internal/team/panel.git', open)).toBe(true);
   });
 });
 

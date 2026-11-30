@@ -105,6 +105,7 @@ export type McpServerWithScope = McpServerConfig & {
   scope?: McpScope | null;
   path?: string | null;
   legacy?: boolean;
+  managed?: boolean;
 };
 
 export interface McpDraft {

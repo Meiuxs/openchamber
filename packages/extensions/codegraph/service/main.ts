@@ -1,0 +1,300 @@
+import { execFile } from 'node:child_process';
+import fs from 'node:fs';
+import http from 'node:http';
+import os from 'node:os';
+import path from 'node:path';
+import { z } from 'zod';
+
+const CLI_LAUNCHER = path.join('codegraph', 'current', 'lib', 'dist', 'bin', 'codegraph.js');
+const CLI_NPM = path.join('node_modules', '@colbymchenry', 'codegraph', 'dist', 'bin', 'codegraph.js');
+const LIMIT_DEFAULT = 12;
+const LIMIT_MAX = 40;
+const GRAPH_LIMIT = 20;
+const TIMEOUT_MS = 20_000;
+const MAX_BUFFER = 8 * 1024 * 1024;
+const TEXT_MAX = 200;
+
+type CliCommand = { nodeBinary: string; cliPath: string };
+
+const trimmed = (value: string | undefined) => (value ?? '').trim();
+
+export const installRoots = (platform: NodeJS.Platform, env: NodeJS.ProcessEnv, homedir: string): string[] => {
+  if (platform === 'win32') {
+    const appData = trimmed(env.APPDATA);
+    const programFiles = trimmed(env.ProgramFiles);
+    return [
+      trimmed(env.LOCALAPPDATA),
+      appData ? path.join(appData, 'npm') : '',
+      trimmed(env.ProgramData),
+      programFiles,
+      programFiles ? path.join(programFiles, 'nodejs') : '',
+    ].filter(Boolean);
+  }
+  const home = trimmed(homedir);
+  return [home ? path.join(home, '.local', 'share') : '', '/usr/local/lib', '/opt'].filter(Boolean);
+};
+
+export const locateCodeGraph = (
+  platform: NodeJS.Platform,
+  env: NodeJS.ProcessEnv,
+  homedir: string,
+  exists: (candidate: string) => boolean,
+): CliCommand | null => {
+  const nodeBinary = trimmed(env.OPENCHAMBER_NODE_BINARY) || 'node';
+  const override = trimmed(env.OPENCHAMBER_CODEGRAPH_CLI);
+  if (override && exists(override)) return { nodeBinary, cliPath: override };
+  for (const root of installRoots(platform, env, homedir)) {
+    for (const candidate of [path.join(root, CLI_LAUNCHER), path.join(root, CLI_NPM)]) {
+      if (exists(candidate)) return { nodeBinary, cliPath: candidate };
+    }
+  }
+  return null;
+};
+
+const fileExists = (candidate: string) => {
+  try {
+    return fs.statSync(candidate).isFile();
+  } catch {
+    return false;
+  }
+};
+
+export const locateLocalCodeGraph = () => locateCodeGraph(process.platform, process.env, os.homedir(), fileExists);
+
+type CliAnswer = { failed: boolean; stdout: string; stderr: string };
+
+export const runCodeGraph = (command: CliCommand, args: string[]): Promise<CliAnswer> => new Promise((resolve) => {
+  execFile(command.nodeBinary, [command.cliPath, ...args], {
+    timeout: TIMEOUT_MS,
+    maxBuffer: MAX_BUFFER,
+    env: { ...process.env, DO_NOT_TRACK: '1', NO_COLOR: '1' },
+  }, (error, stdout, stderr) => {
+    resolve({ failed: Boolean(error), stdout, stderr });
+  });
+});
+
+const statusSchema = z.object({
+  initialized: z.boolean().optional(),
+  version: z.string().optional(),
+  projectPath: z.string().optional(),
+  fileCount: z.number().optional(),
+  nodeCount: z.number().optional(),
+  edgeCount: z.number().optional(),
+  lastIndexed: z.string().optional(),
+  languages: z.array(z.string()).optional(),
+  nodesByKind: z.record(z.string(), z.number()).optional(),
+});
+
+const symbolSchema = z.object({
+  name: z.string(),
+  kind: z.string(),
+  filePath: z.string(),
+  startLine: z.number().optional(),
+});
+
+const querySchema = z.array(z.object({
+  node: z.object({
+    name: z.string(),
+    kind: z.string(),
+    filePath: z.string(),
+    startLine: z.number(),
+    endLine: z.number().optional(),
+    signature: z.string().nullable().optional(),
+    isExported: z.boolean().optional(),
+    language: z.string().optional(),
+  }).nullable().optional(),
+}));
+
+const edgesSchema = z.object({
+  symbol: z.string().optional(),
+  callers: z.array(symbolSchema).optional(),
+  callees: z.array(symbolSchema).optional(),
+  affected: z.array(symbolSchema).optional(),
+  depth: z.number().optional(),
+  nodeCount: z.number().optional(),
+  edgeCount: z.number().optional(),
+});
+
+const filesSchema = z.array(z.object({
+  path: z.string(),
+  language: z.string().optional(),
+  nodeCount: z.number().optional(),
+  size: z.number().optional(),
+}));
+
+const boundedText = (value: string | null | undefined) => {
+  if (!value) return null;
+  const flat = value.replace(/\s+/g, ' ').trim();
+  return flat.length > TEXT_MAX ? `${flat.slice(0, TEXT_MAX)}…` : flat;
+};
+
+const queryHits = (value: z.infer<typeof querySchema>) => value.flatMap((entry) => {
+  if (!entry.node) return [];
+  return [{
+    name: entry.node.name,
+    kind: entry.node.kind,
+    filePath: entry.node.filePath,
+    startLine: entry.node.startLine,
+    endLine: entry.node.endLine ?? null,
+    signature: boundedText(entry.node.signature),
+    isExported: entry.node.isExported === true,
+    language: entry.node.language ?? null,
+  }];
+});
+
+const parseJson = <Schema extends z.ZodType>(text: string, schema: Schema): z.infer<Schema> | null => {
+  const start = text.search(/[[{]/);
+  if (start < 0) return null;
+  try {
+    const parsed = schema.safeParse(JSON.parse(text.slice(start)));
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
+};
+
+type Failure = { status: number; code: string; message: string };
+type Answer = { status: number; body: string };
+
+const ok = <Value>(value: Value): Answer => ({ status: 200, body: JSON.stringify({ ok: true, data: value }) });
+const fail = ({ status, code, message }: Failure): Answer => ({ status, body: JSON.stringify({ ok: false, error: { code, message } }) });
+
+const NO_CLI: Failure = { status: 503, code: 'no-cli', message: 'CodeGraph CLI was not found on this machine.' };
+const INTERNAL: Failure = { status: 500, code: 'internal', message: 'The CodeGraph service could not answer.' };
+
+const printable = (value: string) => boundedText(value) ?? '';
+
+const cliFailure = (answer: CliAnswer): Failure => ({
+  status: 502,
+  code: 'cli-failed',
+  message: printable(answer.stderr) || printable(answer.stdout) || 'CodeGraph returned no result.',
+});
+
+const requireDirectory = (value: string | null): Failure | null => {
+  if (!value) return { status: 400, code: 'bad-directory', message: 'directory is required' };
+  if (!path.isAbsolute(value)) return { status: 400, code: 'bad-directory', message: 'directory must be absolute' };
+  if (!fs.existsSync(value)) return { status: 404, code: 'unknown-directory', message: 'directory does not exist' };
+  return null;
+};
+
+const boundedSymbol = (value: string | null): Failure | null => {
+  if (!value || value.trim().length === 0) return { status: 400, code: 'bad-symbol', message: 'symbol is required' };
+  if (value.length > TEXT_MAX) return { status: 400, code: 'bad-symbol', message: 'symbol is too long' };
+  return null;
+};
+
+const parseLimit = (value: string | null, max: number) => {
+  const parsed = Number.parseInt(value ?? '', 10);
+  return Number.isInteger(parsed) && parsed > 0 ? Math.min(parsed, max) : Math.min(LIMIT_DEFAULT, max);
+};
+
+type Deps = { locate: () => CliCommand | null; run: typeof runCodeGraph };
+
+const handleStatus = async (deps: Deps, directory: string): Promise<Answer> => {
+  const command = deps.locate();
+  if (!command) return fail(NO_CLI);
+  const answer = await deps.run(command, ['status', '--json', directory]);
+  if (answer.failed) return ok({ initialized: false, reason: printable(answer.stderr) || printable(answer.stdout) || 'not-indexed' });
+  const parsed = parseJson(answer.stdout, statusSchema);
+  return parsed ? ok({ ...parsed, initialized: parsed.initialized !== false }) : fail(cliFailure(answer));
+};
+
+const handleQuery = async (deps: Deps, directory: string, search: string, limit: number): Promise<Answer> => {
+  const command = deps.locate();
+  if (!command) return fail(NO_CLI);
+  const answer = await deps.run(command, ['query', search, '--json', '-p', directory, '-l', String(limit)]);
+  if (answer.failed) return fail(cliFailure(answer));
+  const parsed = parseJson(answer.stdout, querySchema);
+  return parsed ? ok(queryHits(parsed)) : fail(cliFailure(answer));
+};
+
+const handleGraph = async (deps: Deps, directory: string, symbol: string): Promise<Answer> => {
+  const command = deps.locate();
+  if (!command) return fail(NO_CLI);
+  const [callers, callees] = await Promise.all([
+    deps.run(command, ['callers', symbol, '--json', '-p', directory, '-l', String(GRAPH_LIMIT)]),
+    deps.run(command, ['callees', symbol, '--json', '-p', directory, '-l', String(GRAPH_LIMIT)]),
+  ]);
+  const callerEdges = parseJson(callers.stdout, edgesSchema);
+  const calleeEdges = parseJson(callees.stdout, edgesSchema);
+  if (!callerEdges && !calleeEdges) return fail(cliFailure(callers.failed ? callers : callees));
+  return ok({
+    symbol,
+    callers: callerEdges?.callers ?? [],
+    callees: calleeEdges?.callees ?? [],
+  });
+};
+
+const handleImpact = async (deps: Deps, directory: string, symbol: string): Promise<Answer> => {
+  const command = deps.locate();
+  if (!command) return fail(NO_CLI);
+  const answer = await deps.run(command, ['impact', symbol, '--json', '-p', directory]);
+  if (answer.failed) return fail(cliFailure(answer));
+  const parsed = parseJson(answer.stdout, edgesSchema);
+  if (!parsed) return fail(cliFailure(answer));
+  return ok({
+    symbol,
+    depth: parsed.depth ?? 0,
+    nodeCount: parsed.nodeCount ?? 0,
+    edgeCount: parsed.edgeCount ?? 0,
+    affected: parsed.affected ?? [],
+  });
+};
+
+const handleFiles = async (deps: Deps, directory: string): Promise<Answer> => {
+  const command = deps.locate();
+  if (!command) return fail(NO_CLI);
+  const answer = await deps.run(command, ['files', '--json', '-p', directory]);
+  if (answer.failed) return fail(cliFailure(answer));
+  const parsed = parseJson(answer.stdout, filesSchema);
+  return parsed ? ok(parsed) : fail(cliFailure(answer));
+};
+
+type Route = { path: string; params: URLSearchParams };
+
+const route = async (deps: Deps, { path: routePath, params }: Route): Promise<Answer> => {
+  if (routePath === '/health') return ok({ ok: true });
+  const directory = params.get('directory');
+  const directoryFailure = requireDirectory(directory);
+  if (!directory || directoryFailure) return fail(directoryFailure ?? INTERNAL);
+  if (routePath === '/status') return handleStatus(deps, directory);
+  if (routePath === '/files') return handleFiles(deps, directory);
+  if (routePath === '/query') {
+    const search = (params.get('search') ?? '').trim();
+    if (!search) return fail({ status: 400, code: 'bad-search', message: 'search is required' });
+    if (search.length > TEXT_MAX) return fail({ status: 400, code: 'bad-search', message: 'search is too long' });
+    return handleQuery(deps, directory, search, parseLimit(params.get('limit'), LIMIT_MAX));
+  }
+  if (routePath === '/graph' || routePath === '/impact') {
+    const symbol = params.get('symbol');
+    const symbolFailure = boundedSymbol(symbol);
+    if (!symbol || symbolFailure) return fail(symbolFailure ?? INTERNAL);
+    return routePath === '/graph' ? handleGraph(deps, directory, symbol) : handleImpact(deps, directory, symbol);
+  }
+  return fail({ status: 404, code: 'not-found', message: 'unknown route' });
+};
+
+export const createService = (token: string, deps: Deps) => http.createServer((req, res) => {
+  const send = (answer: Answer) => {
+    res.writeHead(answer.status, { 'Content-Type': 'application/json' });
+    res.end(answer.body);
+  };
+  if (!token || req.headers.authorization !== `Bearer ${token}`) {
+    send(fail({ status: 401, code: 'unauthorized', message: 'bearer token required' }));
+    return;
+  }
+  if (req.method !== 'GET') {
+    send(fail({ status: 405, code: 'method-not-allowed', message: 'GET only' }));
+    return;
+  }
+  const url = new URL(req.url ?? '/', 'http://127.0.0.1');
+  void route(deps, { path: url.pathname, params: url.searchParams })
+    .catch(() => fail(INTERNAL))
+    .then(send);
+});
+
+const port = Number.parseInt(process.env.OPENCHAMBER_SERVICE_PORT ?? '', 10);
+const bootToken = (process.env.OPENCHAMBER_SERVICE_TOKEN ?? '').trim();
+if (Number.isInteger(port) && port > 0 && bootToken) {
+  createService(bootToken, { locate: locateLocalCodeGraph, run: runCodeGraph }).listen(port, '127.0.0.1');
+}

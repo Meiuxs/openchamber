@@ -2056,6 +2056,7 @@ export const settingsDict = {
   'settings.mcp.page.auth.callbackInputPlaceholder': 'コールバック URL または認可コードを貼り付け',
   'settings.mcp.page.auth.waitingForOpenCode': 'OpenCode がブラウザの認可フロー完了を検出するのを待っています...',
   'settings.mcp.page.server.title': 'サーバー',
+  'settings.mcp.page.server.managedNotice': 'このサーバーは OpenChamber が追加するため、ここでは編集・削除できません。',
   'settings.mcp.page.server.name': 'サーバー名',
   'settings.mcp.page.server.namePlaceholder': 'my-mcp-server',
   'settings.mcp.page.server.importJson': 'JSON Snippet からインポート',

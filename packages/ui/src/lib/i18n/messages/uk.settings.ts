@@ -2023,6 +2023,7 @@ export const settingsDict = {
   "settings.mcp.page.auth.callbackInputPlaceholder": "Вставте callback URL або код авторизації",
   "settings.mcp.page.auth.waitingForOpenCode": "Очікуємо, поки OpenCode помітить завершення авторизації в браузері...",
   "settings.mcp.page.server.title": "Сервер",
+  "settings.mcp.page.server.managedNotice": "Цей сервер додає OpenChamber, тому його не можна змінити чи видалити тут.",
   "settings.mcp.page.server.name": "Назва сервера",
   "settings.mcp.page.server.namePlaceholder": "мій-mcp-сервер",
   "settings.mcp.page.server.importJson": "Імпортувати з фрагмента JSON",

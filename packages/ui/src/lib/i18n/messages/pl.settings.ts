@@ -555,6 +555,7 @@ export const settingsDict = {
   'settings.mcp.page.server.name': 'Nazwa serwera',
   'settings.mcp.page.server.namePlaceholder': 'moj-serwer-mcp',
   'settings.mcp.page.server.title': 'Serwer',
+  'settings.mcp.page.server.managedNotice': 'Ten serwer jest dodawany przez OpenChamber i nie można go tutaj edytować ani usuwać.',
   'settings.mcp.page.server.transportMode': 'Tryb transportu',
   'settings.mcp.page.status.activeProject': 'aktywnego projektu',
   'settings.mcp.page.status.description.connected': 'Połączono i gotowy do odkrywania narzędzi i zasobów przez OpenCode.',

@@ -107,3 +107,28 @@ describe('config entity names', () => {
     ]);
   });
 });
+
+describe('MCP servers managed by OpenChamber', () => {
+  const createManagedApp = () => {
+    const app = express();
+    app.use(express.json());
+    const managed = () => {
+      throw new Error('MCP server "codegraph" is managed by OpenChamber and cannot be changed from the settings page');
+    };
+    registerConfigEntityRoutes(app, {
+      resolveProjectDirectory: async () => ({ directory: '/work/project' }),
+      resolveOptionalProjectDirectory: async () => ({ directory: '/work/project' }),
+      createMcpConfig: managed,
+      updateMcpConfig: managed,
+      deleteMcpConfig: managed,
+    });
+    return app;
+  };
+
+  it.each(['post', 'patch', 'delete'])('answers 409 when a %s targets a managed server', async (method) => {
+    const app = createManagedApp();
+    const answer = await request(app)[method]('/api/config/mcp/codegraph').send({ type: 'local', command: ['node'] });
+    expect(answer.status).toBe(409);
+    expect(answer.body.error).toContain('is managed by OpenChamber');
+  });
+});

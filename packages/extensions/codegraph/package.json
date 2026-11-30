@@ -1,0 +1,31 @@
+{
+  "name": "@openchamber/builtin-codegraph",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "openchamber": {
+    "apiVersion": 1,
+    "engines": { "openchamber": ">=2.10.0" },
+    "contributes": {
+      "panel": {
+        "id": "openchamber-builtin-codegraph",
+        "name": "Code Map",
+        "icon": "node-tree",
+        "entry": "panel/index.html"
+      },
+      "page": true,
+      "capabilities": ["sessions"],
+      "service": {
+        "entry": "service/main.js",
+        "runtime": "host",
+        "permissions": {
+          "exec": ["node", "codegraph"]
+        }
+      }
+    }
+  },
+  "dependencies": {
+    "@openchamber/sdk": "workspace:*",
+    "zod": "^4.6.7"
+  }
+}

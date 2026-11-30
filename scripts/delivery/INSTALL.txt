@@ -129,6 +129,7 @@ B. 预填 npm 缓存
    支持的键包括：enterpriseMode、organization、npmRegistry（内网 npm 镜像）、
    allowedInsecureGitOrigins、modelsDevUrl、skillsCatalogSources、
    allowNetworkAccess、allowedExtensions、allowLocalExtensions、
+   allowUnlistedExtensionSources（不限制扩展来源与下载主机，默认 false）、
    relayUrl、jev { url, ... }、opencodeBinary、hideBuiltinSkillCatalogs。
    文件采用标准 JSON 格式（使用 _comment* 字段提供中文配置说明与示例，同时兼容 // 与 /* */ 注释），
    可选字段留空（"" 或 []）即表示不启用；每次使用时重新读取（改完不用重启），内容损坏时按“全部关闭”处理。

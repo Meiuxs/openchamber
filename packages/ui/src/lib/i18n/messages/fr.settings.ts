@@ -1926,6 +1926,7 @@ export const settingsDict = {
   'settings.mcp.page.auth.callbackInputPlaceholder': 'Collez l’URL de rappel ou le code d\'autorisation',
   'settings.mcp.page.auth.waitingForOpenCode': 'En attente de la détection par OpenCode du flux d\'autorisation terminé dans le navigateur...',
   'settings.mcp.page.server.title': 'Serveur',
+  'settings.mcp.page.server.managedNotice': 'Ce serveur est ajouté par OpenChamber ; il ne peut pas être modifié ni supprimé ici.',
   'settings.mcp.page.server.name': 'Nom du serveur',
   'settings.mcp.page.server.namePlaceholder': 'mon-serveur-mcp',
   'settings.mcp.page.server.importJson': 'Importer à partir de l\'extrait de code JSON',

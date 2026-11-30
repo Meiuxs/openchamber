@@ -2046,6 +2046,7 @@ export const settingsDict = {
   'settings.mcp.page.auth.callbackInputPlaceholder': 'Paste the callback URL or authorization code',
   'settings.mcp.page.auth.waitingForOpenCode': 'Waiting for OpenCode to observe the completed browser authorization flow...',
   'settings.mcp.page.server.title': 'Server',
+  'settings.mcp.page.server.managedNotice': 'This server is added by OpenChamber and cannot be edited or removed here.',
   'settings.mcp.page.server.name': 'Server name',
   'settings.mcp.page.server.namePlaceholder': 'my-mcp-server',
   'settings.mcp.page.server.importJson': 'Import from JSON snippet',

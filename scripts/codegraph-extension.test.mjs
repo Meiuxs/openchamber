@@ -1,0 +1,204 @@
+import { afterEach, describe, expect, test } from 'bun:test';
+import fsSync from 'node:fs';
+import fs from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+import { createService, installRoots, locateCodeGraph, runCodeGraph } from '../packages/extensions/codegraph/service/main.ts';
+
+const TOKEN = 'service-token';
+const directories = [];
+
+afterEach(async () => {
+  await Promise.all(directories.splice(0).map((directory) => fs.rm(directory, { recursive: true, force: true })));
+});
+
+const fixture = async () => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), 'codegraph-extension-'));
+  directories.push(directory);
+  return directory;
+};
+
+const start = async (deps) => {
+  const server = createService(TOKEN, deps);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  const port = server.address().port;
+  return {
+    base: `http://127.0.0.1:${port}`,
+    call: async (route, params = {}) => {
+      const query = new URLSearchParams(params).toString();
+      const response = await fetch(`http://127.0.0.1:${port}${route}${query ? `?${query}` : ''}`, {
+        headers: { authorization: `Bearer ${TOKEN}` },
+      });
+      return { status: response.status, body: await response.json() };
+    },
+    close: () => new Promise((resolve) => server.close(resolve)),
+  };
+};
+
+const ANSWER = {
+  status: { initialized: true, nodeCount: 6, fileCount: 2 },
+  query: [{ node: { name: 'add', kind: 'function', filePath: 'src/math.ts', startLine: 1, endLine: 1, signature: '(a: number, b: number)', isExported: true, language: 'typescript' } }],
+  graph: { symbol: 'add', callers: [{ name: 'use', kind: 'function', filePath: 'src/math.ts', startLine: 2 }], callees: [] },
+  impact: { symbol: 'add', depth: 2, nodeCount: 4, edgeCount: 3, affected: [{ name: 'use', kind: 'function', filePath: 'src/math.ts', startLine: 2 }] },
+};
+
+const fakeRun = async (_command, args) => {
+  const [subcommand] = args;
+  if (subcommand === 'status') return { failed: false, stdout: JSON.stringify(ANSWER.status), stderr: '' };
+  if (subcommand === 'query') return { failed: false, stdout: JSON.stringify(ANSWER.query), stderr: '' };
+  if (subcommand === 'callers') return { failed: false, stdout: JSON.stringify({ symbol: 'add', callers: ANSWER.graph.callers }), stderr: '' };
+  if (subcommand === 'callees') return { failed: false, stdout: JSON.stringify({ symbol: 'add', callees: [] }), stderr: '' };
+  if (subcommand === 'impact') return { failed: false, stdout: JSON.stringify(ANSWER.impact), stderr: '' };
+  return { failed: true, stdout: '', stderr: 'unknown command' };
+};
+
+const fakeLocate = () => ({ nodeBinary: 'node', cliPath: '/fake/codegraph.js' });
+
+describe('installRoots', () => {
+  test('prefers user-scoped installs on Windows and drops blank values', () => {
+    expect(installRoots('win32', { LOCALAPPDATA: 'C:\\Local', APPDATA: 'C:\\Roaming', ProgramData: 'C:\\ProgramData', ProgramFiles: 'C:\\Program Files' }, 'C:\\Users\\u')).toEqual([
+      'C:\\Local',
+      path.join('C:\\Roaming', 'npm'),
+      'C:\\ProgramData',
+      'C:\\Program Files',
+      path.join('C:\\Program Files', 'nodejs'),
+    ]);
+    expect(installRoots('win32', { ProgramData: '  ' }, '')).toEqual([]);
+  });
+
+  test('covers the system-wide locations on POSIX hosts', () => {
+    expect(installRoots('linux', {}, '/home/u')).toEqual([path.join('/home/u', '.local', 'share'), '/usr/local/lib', '/opt']);
+    expect(installRoots('linux', {}, '')).toEqual(['/usr/local/lib', '/opt']);
+  });
+});
+
+describe('locateCodeGraph', () => {
+  test('uses an explicit CLI override first', () => {
+    expect(locateCodeGraph('linux', { OPENCHAMBER_CODEGRAPH_CLI: '/custom/cli.js' }, '/home/u', (candidate) => candidate === '/custom/cli.js'))
+      .toEqual({ nodeBinary: 'node', cliPath: '/custom/cli.js' });
+  });
+
+  test('finds the per-user launcher, then an npm prefix', () => {
+    const launcher = path.join('/home/u', '.local', 'share', 'codegraph', 'current', 'lib', 'dist', 'bin', 'codegraph.js');
+    expect(locateCodeGraph('linux', {}, '/home/u', (candidate) => candidate === launcher)).toEqual({ nodeBinary: 'node', cliPath: launcher });
+    const npm = path.join('/usr/local/lib', 'node_modules', '@colbymchenry', 'codegraph', 'dist', 'bin', 'codegraph.js');
+    expect(locateCodeGraph('linux', {}, '/home/u', (candidate) => candidate === npm)).toEqual({ nodeBinary: 'node', cliPath: npm });
+  });
+
+  test('honours OPENCHAMBER_NODE_BINARY and reports absence', () => {
+    expect(locateCodeGraph('linux', { OPENCHAMBER_NODE_BINARY: '/opt/node22/bin/node', OPENCHAMBER_CODEGRAPH_CLI: '/c.js' }, '', (candidate) => candidate === '/c.js'))
+      .toEqual({ nodeBinary: '/opt/node22/bin/node', cliPath: '/c.js' });
+    expect(locateCodeGraph('linux', {}, '/home/u', () => false)).toBeNull();
+  });
+});
+
+describe('codegraph extension service', () => {
+  test('reports index status, search hits, the call graph and impact', async () => {
+    const directory = await fixture();
+    const service = await start({ locate: fakeLocate, run: fakeRun });
+    try {
+      const status = await service.call('/status', { directory });
+      expect(status.status).toBe(200);
+      expect(status.body.data).toEqual({ initialized: true, nodeCount: 6, fileCount: 2 });
+
+      const hits = await service.call('/query', { directory, search: 'add' });
+      expect(hits.status).toBe(200);
+      expect(hits.body.data[0]).toMatchObject({ name: 'add', kind: 'function', isExported: true, signature: '(a: number, b: number)' });
+
+      const graph = await service.call('/graph', { directory, symbol: 'add' });
+      expect(graph.body.data.callers).toEqual([{ name: 'use', kind: 'function', filePath: 'src/math.ts', startLine: 2 }]);
+      expect(graph.body.data.callees).toEqual([]);
+
+      const impact = await service.call('/impact', { directory, symbol: 'add' });
+      expect(impact.body.data).toMatchObject({ depth: 2, nodeCount: 4, edgeCount: 3 });
+      expect(impact.body.data.affected).toHaveLength(1);
+    } finally {
+      await service.close();
+    }
+  });
+
+  test('answers an unindexed project instead of failing', async () => {
+    const directory = await fixture();
+    const service = await start({
+      locate: fakeLocate,
+      run: async () => ({ failed: true, stdout: '', stderr: 'No CodeGraph index found' }),
+    });
+    try {
+      const status = await service.call('/status', { directory });
+      expect(status.status).toBe(200);
+      expect(status.body).toEqual({ ok: true, data: { initialized: false, reason: 'No CodeGraph index found' } });
+    } finally {
+      await service.close();
+    }
+  });
+
+  test('rejects bad input and missing CLI', async () => {
+    const directory = await fixture();
+    const service = await start({ locate: fakeLocate, run: fakeRun });
+    try {
+      expect((await service.call('/query', { directory, search: '' })).status).toBe(400);
+      expect((await service.call('/status', { directory: 'relative/path' })).status).toBe(400);
+      expect((await service.call('/nope', { directory })).status).toBe(404);
+      expect((await service.call('/status', { directory: path.join(directory, 'missing') })).status).toBe(404);
+    } finally {
+      await service.close();
+    }
+    const noCli = await start({ locate: () => null, run: fakeRun });
+    try {
+      const answer = await noCli.call('/status', { directory });
+      expect(answer.status).toBe(503);
+      expect(answer.body.error.code).toBe('no-cli');
+    } finally {
+      await noCli.close();
+    }
+  });
+
+  test('never answers without the bearer token', async () => {
+    const directory = await fixture();
+    const service = await start({ locate: fakeLocate, run: fakeRun });
+    try {
+      const anonymous = await fetch(`${service.base}/status?directory=${encodeURIComponent(directory)}`);
+      expect(anonymous.status).toBe(401);
+      const wrong = await fetch(`${service.base}/status?directory=${encodeURIComponent(directory)}`, { headers: { authorization: 'Bearer nope' } });
+      expect(wrong.status).toBe(401);
+    } finally {
+      await service.close();
+    }
+  });
+});
+
+describe('runCodeGraph', () => {
+  test('runs the CLI with telemetry disabled and survives a missing binary', async () => {
+    const directory = await fixture();
+    const answer = await runCodeGraph({ nodeBinary: 'node-does-not-exist-openchamber', cliPath: path.join(directory, 'cli.js') }, ['status', '--json', directory]);
+    expect(answer.failed).toBe(true);
+  });
+});
+
+describe('codegraph extension against the real CLI', () => {
+  const cli = locateCodeGraph(process.platform, process.env, os.homedir(), (candidate) => fsSync.existsSync(candidate));
+  test.skipIf(cli === null)('indexes a project and answers from the real index', async () => {
+    const directory = await fixture();
+    await fs.writeFile(path.join(directory, 'package.json'), JSON.stringify({ name: 'codegraph-extension-fixture', version: '1.0.0' }));
+    await fs.mkdir(path.join(directory, 'src'), { recursive: true });
+    await fs.writeFile(path.join(directory, 'src', 'math.ts'), ['export const add = (a: number, b: number) => a + b;', 'export const use = () => add(1, 2);', ''].join('\n'));
+    const init = await runCodeGraph(cli, ['init', directory, '--yes']);
+    expect(init.failed).toBe(false);
+
+    const service = await start({ locate: () => cli, run: runCodeGraph });
+    try {
+      const status = await service.call('/status', { directory });
+      expect(status.body.data.initialized).toBe(true);
+      expect(status.body.data.nodeCount).toBeGreaterThan(0);
+
+      const hits = await service.call('/query', { directory, search: 'add' });
+      expect(hits.body.data.some((hit) => hit.name === 'add')).toBe(true);
+
+      const graph = await service.call('/graph', { directory, symbol: 'add' });
+      expect(graph.body.data.callers.some((caller) => caller.name === 'use')).toBe(true);
+    } finally {
+      await service.close();
+    }
+  }, 120_000);
+});

@@ -1,0 +1,136 @@
+import fs from 'node:fs/promises';
+import syncFs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+
+import {
+  CODEGRAPH_DIR_NAME,
+  MAX_SUBPROJECT_CANDIDATES,
+  MAX_SUBPROJECT_DEPTH,
+  SUBPROJECT_SCAN_SKIP,
+  WORKSPACE_MANIFESTS,
+} from './contracts.js';
+import type { CodeGraphCandidate, CodeGraphResolution } from './contracts.js';
+
+const isDirectory = async (target: string) => {
+  try {
+    return (await fs.stat(target)).isDirectory();
+  } catch {
+    return false;
+  }
+};
+
+const isAnything = async (target: string) => {
+  try {
+    await fs.stat(target);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+const readDirectoryNames = async (target: string) => {
+  try {
+    return await fs.readdir(target);
+  } catch {
+    return [];
+  }
+};
+
+const canonicalPath = (target: string) => {
+  try {
+    return syncFs.realpathSync.native(target);
+  } catch {
+    return path.resolve(target);
+  }
+};
+
+export type SearchBoundary = {
+  stopAt?: string;
+};
+
+export const findNearestIndexRoot = async (directory: string, options: SearchBoundary = {}): Promise<string | null> => {
+  const start = canonicalPath(directory);
+  const root = path.parse(start).root;
+  const stopAt = options.stopAt ? canonicalPath(options.stopAt) : null;
+  let current = start;
+  for (;;) {
+    if (await isDirectory(path.join(current, CODEGRAPH_DIR_NAME))) return current;
+    if (stopAt && current === stopAt) return null;
+    if (current === root) return null;
+    const parent = path.dirname(current);
+    if (parent === current) return null;
+    current = parent;
+  }
+};
+
+const hasWorkspaceManifest = async (directory: string) => {
+  for (const manifest of WORKSPACE_MANIFESTS) {
+    if (await isAnything(path.join(directory, manifest))) return true;
+  }
+  return false;
+};
+
+const isEligibleForSubprojectScan = async (base: string) =>
+  (await isAnything(path.join(base, '.git'))) || (await hasWorkspaceManifest(base));
+
+const collectIndexedSubprojects = async (base: string) => {
+  const found: string[] = [];
+  const queue: Array<{ directory: string; depth: number }> = [{ directory: base, depth: 0 }];
+  while (queue.length > 0 && found.length < MAX_SUBPROJECT_CANDIDATES) {
+    const entry = queue.shift();
+    if (!entry) break;
+    for (const name of await readDirectoryNames(entry.directory)) {
+      if (found.length >= MAX_SUBPROJECT_CANDIDATES) break;
+      if (SUBPROJECT_SCAN_SKIP.has(name) || name.startsWith('.')) continue;
+      const child = path.join(entry.directory, name);
+      if (!(await isDirectory(child))) continue;
+      if (await isDirectory(path.join(child, CODEGRAPH_DIR_NAME))) {
+        found.push(child);
+        continue;
+      }
+      if (entry.depth + 1 < MAX_SUBPROJECT_DEPTH) {
+        queue.push({ directory: child, depth: entry.depth + 1 });
+      }
+    }
+  }
+  return found;
+};
+
+const collectManifestCandidates = async (base: string) => {
+  const found: string[] = [];
+  for (const name of await readDirectoryNames(base)) {
+    if (SUBPROJECT_SCAN_SKIP.has(name) || name.startsWith('.')) continue;
+    const child = path.join(base, name);
+    if (!(await isDirectory(child))) continue;
+    if (!(await hasWorkspaceManifest(child))) continue;
+    found.push(child);
+  }
+  return found;
+};
+
+const toCandidates = (base: string, targets: string[], reason: CodeGraphCandidate['reason']): CodeGraphCandidate[] =>
+  targets.map((target) => ({ path: target, relativePath: path.relative(base, target), reason }));
+
+export const resolveCodeGraphProject = async (directory: string, options: SearchBoundary = {}): Promise<CodeGraphResolution> => {
+  const base = canonicalPath(directory);
+  if (base === path.parse(base).root) return { kind: 'refused', base, reason: 'filesystem-root' };
+  if (base === canonicalPath(os.homedir())) return { kind: 'refused', base, reason: 'home' };
+
+  const nearest = await findNearestIndexRoot(base, options);
+  if (nearest) return { kind: 'indexed', root: nearest, viaSubScan: false };
+
+  if (await isEligibleForSubprojectScan(base)) {
+    const indexed = await collectIndexedSubprojects(base);
+    const [only] = indexed;
+    if (indexed.length === 1 && only) return { kind: 'indexed', root: only, viaSubScan: true };
+    if (indexed.length > 1) return { kind: 'candidates', base, candidates: toCandidates(base, indexed, 'indexed') };
+    return { kind: 'empty', base, eligible: true };
+  }
+
+  const manifestCandidates = await collectManifestCandidates(base);
+  if (manifestCandidates.length > 0) {
+    return { kind: 'candidates', base, candidates: toCandidates(base, manifestCandidates, 'manifest') };
+  }
+  return { kind: 'empty', base, eligible: false };
+};

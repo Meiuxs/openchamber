@@ -53,6 +53,9 @@
   "_comment_8_allowLocalExtensions": "8.【是否允许从本地文件夹安装/加载扩展】(可选，布尔值，默认 false) 适合内网插件开发调试，设为 true 时可在设置页面通过本地文件夹路径加载扩展（离线 ZIP 包默认已放行）。",
   "allowLocalExtensions": true,
 
+  "_comment_8b_allowUnlistedExtensionSources": "8b.【是否允许来自未列明来源的扩展】(可选，布尔值，默认 false) 企业模式下扩展/技能的网络下载地址默认为白名单制（见第 6、7 项）；设为 true 时关闭该来源限制，任意 HTTPS 来源的 Git 仓库与 ZIP 包均可安装，仅保留回环/链路本地地址的拦截。",
+  "allowUnlistedExtensionSources": false,
+
   "_comment_9_hideBuiltinSkillCatalogs": "9.【隐藏官方内置公开技能库】(可选，布尔值，默认 false) 设为 true 后隐藏官方自带的 Anthropic、OpenAI、Cursor 等外网公开技能库。",
   "hideBuiltinSkillCatalogs": true,
 

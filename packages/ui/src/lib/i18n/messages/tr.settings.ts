@@ -1880,6 +1880,7 @@ export const settingsDict = {
   'settings.mcp.page.auth.callbackInputPlaceholder': 'Callback URL\'sini veya yetkilendirme kodunu yapıştırın',
   'settings.mcp.page.auth.waitingForOpenCode': 'OpenCode\'un tamamlanan tarayıcı yetkilendirme akışını gözlemlemesi bekleniyor...',
   'settings.mcp.page.server.title': 'Sunucu',
+  'settings.mcp.page.server.managedNotice': 'Bu sunucu OpenChamber tarafından eklenir; burada düzenlenemez veya kaldırılamaz.',
   'settings.mcp.page.server.name': 'Sunucu Adı',
   'settings.mcp.page.server.namePlaceholder': 'my-mcp-server',
   'settings.mcp.page.server.importJson': 'JSON Parçasından İçe Aktar',

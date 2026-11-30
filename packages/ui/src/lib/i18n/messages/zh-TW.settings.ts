@@ -1901,6 +1901,7 @@ export const settingsDict = {
   'settings.mcp.page.auth.callbackInputPlaceholder': '貼上回呼 URL 或授權程式碼',
   'settings.mcp.page.auth.waitingForOpenCode': '正在等待 OpenCode 識別瀏覽器中已完成的授權流程...',
   'settings.mcp.page.server.title': '伺服器',
+  'settings.mcp.page.server.managedNotice': '此伺服器由 OpenChamber 自動加入，無法在此修改或移除。',
   'settings.mcp.page.server.name': '伺服器名稱',
   'settings.mcp.page.server.namePlaceholder': 'my-mcp-server',
   'settings.mcp.page.server.importJson': '從 JSON 片段匯入',

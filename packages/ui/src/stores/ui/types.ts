@@ -313,6 +313,7 @@ export interface UIStore {
   messageSearchEnabled: boolean;
   browserProvider: string;
   agentMemoryToolEnabled: boolean;
+  codegraphEnabled: boolean;
   agentKnowledgeToolEnabled: boolean;
   agentNotifyToolEnabled: boolean;
   agentUsageToolEnabled: boolean;
@@ -599,6 +600,7 @@ export interface UIStore {
   setMessageSearchEnabled: (value: boolean) => void;
   setBrowserProvider: (value: string) => void;
   setAgentMemoryToolEnabled: (value: boolean) => void;
+  setCodegraphEnabled: (value: boolean) => void;
   setAgentKnowledgeToolEnabled: (value: boolean) => void;
   setAgentNotifyToolEnabled: (value: boolean) => void;
   setAgentUsageToolEnabled: (value: boolean) => void;

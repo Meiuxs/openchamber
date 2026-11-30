@@ -31,6 +31,18 @@ describe('enterpriseBlockedCapabilities', () => {
     expect(enterpriseBlockedCapabilities({ origins: withOrigins.origins }, { source: 'zip' }, { enterpriseMode: false, allowedExtensions: [] })).toEqual([]);
   });
 
+  test('trusts the extensions that ship with OpenChamber', () => {
+    const guest = { service: { entry: 'service/main.js', runtime: 'host' }, sessionControl: {}, opencodePlugin: 'plugin' };
+    expect(enterpriseBlockedCapabilities(guest, { source: 'bundled' }, enterprise())).toEqual([]);
+  });
+
+  test('treats every source as approved when the policy allows unlisted sources', () => {
+    const policy = { enterpriseMode: true, allowedExtensions: [], allowUnlistedExtensionSources: true };
+    expect(enterpriseBlockedCapabilities({ skills: 'skills' }, { source: 'path' }, policy)).toEqual([]);
+    expect(enterpriseBlockedCapabilities({ origins: ['https://api.acme.test'] }, { source: 'git', gitUrl: 'https://github.com/other/ext' }, policy)).toEqual([]);
+    expect(enterpriseBlockedCapabilities({ sessionControl: {} }, { source: 'git', gitUrl: 'https://github.com/other/ext' }, policy)).toEqual([]);
+  });
+
   test('refuses what could send data out from unapproved git or path, while allowing offline zip', () => {
     const guest = { origins: ['https://api.acme.test'] };
     expect(enterpriseBlockedCapabilities(guest, { source: 'zip' }, enterprise())).toEqual([]);

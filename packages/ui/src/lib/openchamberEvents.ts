@@ -21,6 +21,7 @@ import { isJsonValue, type JsonValue } from '@openchamber/sdk';
 import { z } from 'zod';
 import { trackedItemRecordsSchema } from './trackedItems/model';
 import { rateGateStatusSchema, type RateGateStatus } from './rate-gate/status';
+import { dispatchCodeGraphStatusEvent, type CodeGraphStatusEvent } from './codegraph/events';
 import { limitFailoverSchema, type LimitFailoverEvent } from './limitFailoverEvent';
 import type { SyncEvent } from './opencode/events';
 import { classifyStreamPayload } from '@/sync/event-pipeline';
@@ -217,6 +218,7 @@ type OpenChamberEvent =
   | GuestServiceEvent
   | LimitFailoverEvent
   | RateGateEvent
+  | CodeGraphStatusEvent
   | ProjectContextChangedEvent
   | SharePageChangedEvent
   | ReceivedPageChangedEvent
@@ -586,6 +588,10 @@ const dispatchFromEnvelope = (envelope: { type: string; properties: unknown }) =
     if (parsed.success) for (const listener of listeners) listener({ type: 'rate-gate', status: parsed.data });
     return;
   }
+
+  if (dispatchCodeGraphStatusEvent(envelope, (event) => {
+    for (const listener of listeners) listener(event);
+  })) return;
 
   if (envelope.type === 'openchamber:project-context-changed') {
     const parsed = projectContextChangedSchema.safeParse(envelope.properties);

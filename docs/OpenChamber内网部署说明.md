@@ -139,6 +139,7 @@
 - `opencodeBinary`：必须与镜像里预装的路径一致。设置后同时关闭 v2 自动安装与自动升级两条公网出口。
 - `allowedInsecureGitOrigins`：每项是精确 origin，无路径、无凭据。**只有 HTTPS 的内网 GitLab 也要把它的主机写进来**（例如 `http://gitlab.corp.internal`，主机名部分才是信任依据），这是为了让安装路径放行内网域名。已有 TLS 且主机是公网可解析名的，不需要。
 - `allowedExtensions`：仓库 URL **前缀**（不是包 id）。带 `service`、`network`、`origins`、`transcript` 能力的插件，在企业模式下只从这些仓库安装；ZIP 恒关；本地文件夹需 `allowLocalExtensions`。
+- `allowUnlistedExtensionSources`：默认 `false`。设为 `true` 时整体关闭来源限制：任意 HTTPS 来源的 Git 仓库与 ZIP 链接都可安装（回环/链路本地地址仍被拦截），适合内部测试或临时放宽；等价于同时信任所有 `allowedInsecureGitOrigins` 主机。
 - `modelsDevUrl`：见 4.4。
 - `skillsCatalogSources`：见 4.5。
 

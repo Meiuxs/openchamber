@@ -20,6 +20,8 @@ import { useGuestsStore } from '@/lib/guests/store';
 import { opencodeClient } from '@/lib/opencode/client';
 import { updateDesktopSettings } from '@/lib/persistence';
 import { useAgentMemoryStore } from '@/stores/useAgentMemoryStore';
+import { useCodeGraphStore } from '@/stores/useCodeGraphStore';
+import { useDirectoryStore } from '@/stores/useDirectoryStore';
 import { useConfigStore } from '@/stores/useConfigStore';
 import { listModelVariantIds } from '@/lib/modelVariants';
 import { parseModelIdentifier } from '@/lib/modelIdentifier';
@@ -85,6 +87,10 @@ export const OpenChamberToolsSettings: React.FC = () => {
   const setAgentBrowserSharesLogins = useUIStore((state) => state.setAgentBrowserSharesLogins);
   const guests = useGuestsStore((state) => state.guests);
   const agentMemoryToolEnabled = useUIStore((state) => state.agentMemoryToolEnabled);
+  const codegraphEnabled = useUIStore((state) => state.codegraphEnabled);
+  const setCodegraphEnabled = useUIStore((state) => state.setCodegraphEnabled);
+  const currentProjectDirectory = useDirectoryStore((state) => state.currentDirectory);
+  const codeGraphStatus = useCodeGraphStore((state) => (currentProjectDirectory ? state.statusByDirectory[currentProjectDirectory] : undefined));
   const agentMemoryAvailable = useUIStore((state) => state.agentMemoryFeatureAvailable);
   const setAgentMemoryToolEnabled = useUIStore((state) => state.setAgentMemoryToolEnabled);
   const agentMemoryDreamingEnabled = useUIStore((state) => state.agentMemoryDreamingEnabled);
@@ -224,6 +230,11 @@ export const OpenChamberToolsSettings: React.FC = () => {
         }
       });
   }, [setAgentMemoryToolEnabled]);
+
+  const handleCodegraphChange = React.useCallback((enabled: boolean) => {
+    setCodegraphEnabled(enabled);
+    void updateDesktopSettings({ codegraphEnabled: enabled });
+  }, [setCodegraphEnabled]);
 
   const handleDreamingChange = React.useCallback((enabled: boolean) => {
     setAgentMemoryDreamingEnabled(enabled);
@@ -467,6 +478,24 @@ export const OpenChamberToolsSettings: React.FC = () => {
           summary={t('settings.openchamber.tools.field.agentNotifyToolSummary')}
           ariaLabel={t('settings.openchamber.tools.field.agentNotifyToolAria')}
         />
+      </SettingsControlGroup>
+
+      <SettingsControlGroup title={t('codegraph.settings.title')} contentClassName={TOOL_LIST_CLASS}>
+        <ToolRow
+          icon="node-tree"
+          settingsItem="sessions.codegraph"
+          checked={codegraphEnabled}
+          onChange={handleCodegraphChange}
+          title={t('codegraph.settings.title')}
+          summary={t('codegraph.settings.description')}
+          ariaLabel={t('codegraph.settings.title')}
+        >
+          {codeGraphStatus?.phase === 'failed' ? (
+            <p data-settings-item="sessions.codegraph-status" className="mt-2 min-w-0 ps-7 typography-meta text-muted-foreground">
+              {t('codegraph.failed', { message: codeGraphStatus.error ?? '' })}
+            </p>
+          ) : null}
+        </ToolRow>
       </SettingsControlGroup>
 
       <SettingsControlGroup title={t('settings.openchamber.tools.group.knowledge')} contentClassName={TOOL_LIST_CLASS}>

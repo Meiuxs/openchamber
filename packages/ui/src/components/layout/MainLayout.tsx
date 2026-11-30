@@ -22,6 +22,7 @@ import { subscribeRuntimeEndpointChanged } from '@/lib/runtime-switch';
 import { ErrorBoundary } from '../ui/ErrorBoundary';
 import { SessionSidebar } from '@/components/session/SessionSidebar';
 import { SessionDialogs } from '@/components/session/SessionDialogs';
+import { CodeGraphIndexDialogHost } from '@/components/codegraph/CodeGraphIndexDialogHost';
 import { SpaceActionsSheet, SpaceDeleteDialog } from '@/components/session/spaces/SpaceActions';
 import { DiffWorkerProvider } from '@/contexts/DiffWorkerProvider';
 import { ProjectActionsProvider } from './ProjectActionsProvider';
@@ -309,6 +310,7 @@ export const MainLayout: React.FC = () => {
                 {MotionTuningPanel ? (
                     <React.Suspense fallback={null}><MotionTuningPanel /></React.Suspense>
                 ) : null}
+                <CodeGraphIndexDialogHost />
             </div>
             </ProjectActionsProvider>
         </DiffWorkerProvider></DiagnosticDialogAvailableContext.Provider>
