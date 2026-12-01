@@ -46,6 +46,7 @@ type PartWithText = Part & { text?: string; content?: string; value?: string };
 
 type UserTextPartProps = {
     part: Part;
+    sessionId?: string;
     messageId?: string;
     isMobile: boolean;
     agentMention?: AgentMentionInfo;
@@ -74,6 +75,7 @@ const normalizeUserMessageRenderingMode = (mode: unknown): 'markdown' | 'plain' 
 
 const UserTextPart: React.FC<UserTextPartProps> = ({
     part,
+    sessionId,
     messageId,
     agentMention,
     messageExpanded,
@@ -373,6 +375,7 @@ const UserTextPart: React.FC<UserTextPartProps> = ({
                     <SessionMentionChipsContext.Provider value={sessionMentionChips}>
                         <ReferenceLinkChipsContext.Provider value={referenceLinkChips}>
                             <SimpleMarkdownRenderer
+                                sessionId={sessionId}
                                 messageId={messageId}
                                 singleTilde={false}
                                 content={processedMarkdownContent}

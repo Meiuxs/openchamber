@@ -29,7 +29,10 @@ type McpServerWithScope = import('@/stores/useMcpConfigStore').McpServerWithScop
 
 const originalFetch = globalThis.fetch;
 let fetchCalls: Array<{ url: string; init: RequestInit }> = [];
-let nextPayload: unknown = { ok: true, statements: [{ sql: 'SELECT 1 AS n;', rows: [{ n: 1 }], count: 1 }] };
+type ExecutePayload =
+  | { ok: true; statements: Array<{ sql: string; rows: Array<{ n: number }>; count: number }> }
+  | { ok: false; error: string; code: string };
+let nextPayload: ExecutePayload = { ok: true, statements: [{ sql: 'SELECT 1 AS n;', rows: [{ n: 1 }], count: 1 }] };
 globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
   fetchCalls.push({ url: String(input), init: init ?? {} });
   return new Response(JSON.stringify(nextPayload), { status: 200, headers: { 'Content-Type': 'application/json' } });
@@ -66,7 +69,14 @@ beforeEach(() => {
 const render = async (ui: React.ReactNode) => {
   await act(() => root.render(<I18nProvider>{ui}</I18nProvider>));
   await act(async () => {});
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+};
+
+const waitFor = async (predicate: () => boolean) => {
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    if (predicate()) return;
+    await act(async () => { await Promise.resolve(); });
+  }
+  throw new Error('The UI did not reach the expected state');
 };
 
 const executeButton = () => host.querySelector<HTMLElement>('[data-sql-execute]');
@@ -127,14 +137,14 @@ test('a read-only binding runs without confirmation and records the result for A
   const button = executeButton();
   if (!button) throw new Error('Run action is missing');
   await act(async () => { button.click(); });
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  await waitFor(() => host.querySelector('[data-sql-result]') !== null);
 
-  expect(fetchCalls).toHaveLength(1);
-  expect(fetchCalls[0]?.url.endsWith('/api/db/execute')).toBe(true);
-  expect(JSON.parse(String(fetchCalls[0]?.init.body))).toEqual({
+  const executeCalls = fetchCalls.filter((call) => call.url.endsWith('/api/db/execute'));
+  expect(executeCalls).toHaveLength(1);
+  expect(JSON.parse(String(executeCalls[0]?.init.body))).toEqual({
     alias: 'orders', sql: 'SELECT 1 AS n;', dbhubVersion: '2.1.0',
   });
-  expect(new Headers(fetchCalls[0]?.init.headers).get('x-opencode-directory')).toBe('/repo');
+  expect(new Headers(executeCalls[0]?.init.headers).get('x-opencode-directory')).toBe('/repo');
   expect(document.querySelector('[data-sql-confirm]')).toBeNull();
 
   const panel = host.querySelector('[data-sql-result]');
@@ -157,14 +167,14 @@ test('a read/write binding asks for confirmation first', async () => {
   await act(async () => {});
 
   expect(document.querySelector('[data-sql-confirm]')).not.toBeNull();
-  expect(fetchCalls).toHaveLength(0);
+  expect(fetchCalls.filter((call) => call.url.endsWith('/api/db/execute'))).toHaveLength(0);
 
   const confirm = document.querySelector<HTMLElement>('[data-sql-confirm-action]');
   if (!confirm) throw new Error('Confirm action is missing');
   await act(async () => { confirm.click(); });
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  await waitFor(() => host.querySelector('[data-sql-result]') !== null);
 
-  expect(fetchCalls).toHaveLength(1);
+  expect(fetchCalls.filter((call) => call.url.endsWith('/api/db/execute'))).toHaveLength(1);
 });
 
 test('a rejected write on a read-only binding is localized and still reaches the AI context', async () => {
@@ -174,7 +184,7 @@ test('a rejected write on a read-only binding is localized and still reaches the
   const button = executeButton();
   if (!button) throw new Error('Run action is missing');
   await act(async () => { button.click(); });
-  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+  await waitFor(() => host.querySelector('[data-sql-result]') !== null);
 
   const panel = host.querySelector('[data-sql-result]');
   expect(panel?.textContent).toContain('This binding is read-only, so the statement was rejected.');

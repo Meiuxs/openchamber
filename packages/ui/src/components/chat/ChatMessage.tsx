@@ -629,6 +629,7 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
                                         >
                                             {showSteerWait ? <SteerWaitOutline /> : null}
                                             <MessageBody
+                                                sessionId={message.info.sessionID}
                                                 messageId={message.info.id}
                                                 parts={visibleParts}
                                                 isUser={isUser}
@@ -668,6 +669,7 @@ const ChatMessage: React.FC<ChatMessageProps> = ({
                                         </div>
                                     </div>
                                     <MessageBody
+                                        sessionId={message.info.sessionID}
                                         messageId={message.info.id}
                                         parts={visibleParts}
                                         isUser={isUser}
