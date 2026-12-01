@@ -270,9 +270,9 @@ describe('session binding choice', () => {
 
   test('announces once per binding', () => {
     const bindings = listDbBindings([srv('dbhub-orders', 'db.a')]);
-    const input = { bindings, primaryName: null, selectedEntry: null, announcedEntry: null };
-    expect(dbBindingPromptFor(input)?.entryName).toBe('dbhub-orders');
-    expect(dbBindingPromptFor({ ...input, announcedEntry: 'dbhub-orders' })).toBeNull();
+    const input = { bindings, primaryName: null, selectedEntry: null, announcedKey: null };
+    expect(dbBindingPromptFor(input)?.key).toBe('dbhub-orders|ro|');
+    expect(dbBindingPromptFor({ ...input, announcedKey: 'dbhub-orders|ro|' })).toBeNull();
     expect(dbBindingPromptFor({ ...input, bindings: [] })).toBeNull();
   });
 
@@ -282,7 +282,7 @@ describe('session binding choice', () => {
       bindings,
       primaryName: null,
       selectedEntry: null,
-      announcedEntry: null,
+      announcedKey: null,
       template: 'Session DB: {name} ({entry}) at {target} [{mode}]',
       modeLabel: { readonly: 'read-only', readwrite: 'read-write' },
     });
