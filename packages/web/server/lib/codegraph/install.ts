@@ -17,6 +17,14 @@ export const installPaths = (dataDirectory: string): InstallPaths => {
 
 export const stagingPrefix = (paths: InstallPaths, suffix: string): string => path.join(paths.versions, `${STAGING_PREFIX}${suffix}`);
 
+export const cleanupStaging = async (dataDirectory: string): Promise<void> => {
+  const { versions } = installPaths(dataDirectory);
+  const entries = await fs.readdir(versions).catch(() => []);
+  await Promise.all(entries
+    .filter((name) => name.startsWith(STAGING_PREFIX))
+    .map((name) => fs.rm(path.join(versions, name), { recursive: true, force: true }).catch(() => {})));
+};
+
 export const buildIsolatedNpmrc = (registry: string): string => [
   `registry=${registry}`,
   `@colbymchenry:registry=${registry}`,

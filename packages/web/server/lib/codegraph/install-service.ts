@@ -10,7 +10,7 @@ import type {
   CodeGraphRuntimeInfo,
   CodeGraphRuntimePayload,
 } from './contracts.js';
-import { buildInstallArgs, buildIsolatedNpmrc, commitManagedInstall, installPaths, stagingPrefix } from './install.js';
+import { buildInstallArgs, buildIsolatedNpmrc, cleanupStaging, commitManagedInstall, installPaths, stagingPrefix } from './install.js';
 import { listManagedVersions, managedCliPath, readManagedInstall, removeManagedVersion, writeManagedPointer } from './managed.js';
 import { assertRegistryHosts, redactAuth, resolveNpmCommand, runNpm } from './npm-runner.js';
 import type { NpmCommand, NpmRunInput, NpmRunResult } from './npm-runner.js';
@@ -111,6 +111,7 @@ export const createCodeGraphInstaller = ({
   lineLimit = DEFAULT_LINE_LIMIT,
   exists = defaultExists,
 }: CodeGraphInstallerDeps): CodeGraphInstaller => {
+  void cleanupStaging(dataDirectory);
   let state: CodeGraphInstallInfo['state'] = 'idle';
   let jobId: string | null = null;
   let jobVersion: string | null = null;

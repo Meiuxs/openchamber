@@ -35,9 +35,10 @@ const render = (
   value: CodeGraphStatus,
   onReindex?: () => void,
   cleanupScope?: { directory: string; root: string },
+  actionError?: string | null,
 ) => renderToStaticMarkup(
   <I18nProvider>
-    <CodeGraphSettingsRowBody status={value} onReindex={onReindex} cleanupScope={cleanupScope} />
+    <CodeGraphSettingsRowBody status={value} onReindex={onReindex} cleanupScope={cleanupScope} actionError={actionError} />
   </I18nProvider>,
 );
 
@@ -152,6 +153,20 @@ describe('CodeGraphSettingsRowBody', () => {
     const markup = render(status({ runtime: runtime({ source: 'global' }) }));
 
     expect(markup).not.toContain('Uninstall CodeGraph');
+  });
+
+  test('shows the failure of a settings action', () => {
+    const markup = render(status(), undefined, undefined, 'CodeGraph request failed: 400');
+
+    expect(markup).toContain('Could not apply the change');
+    expect(markup).toContain('CodeGraph request failed: 400');
+  });
+
+  test('reports an empty index as zero bytes', () => {
+    const markup = render(status({ health: health({ sizeBytes: 0 }) }));
+
+    expect(markup).toContain('0 B');
+    expect(markup).not.toContain('1 KB');
   });
 
   test('lists the paths that were skipped while indexing', () => {

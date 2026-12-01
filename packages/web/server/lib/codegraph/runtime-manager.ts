@@ -19,7 +19,7 @@ export type CodeGraphRuntimeManagerDeps = {
   ttlMs?: number;
 };
 
-const DEFAULT_TTL_MS = 60_000;
+const DEFAULT_TTL_MS = 30_000;
 
 const idleNode = (): NodeRuntime => ({ binary: '', version: null, source: 'host', supported: false });
 

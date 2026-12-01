@@ -29,6 +29,7 @@ type CodeGraphStore = {
   npm: CodeGraphNpmInfo | null;
   managed: CodeGraphManagedInfo | null;
   policy: CodeGraphPolicyInfo | null;
+  actionError: string | null;
   applyStatus: (status: CodeGraphStatus) => void;
   applyRuntimeEvent: (payload: CodeGraphRuntimePayload) => void;
   refreshRuntime: () => Promise<void>;
@@ -42,6 +43,17 @@ type CodeGraphStore = {
   decide: (directory: string, decision: CodeGraphDecision) => Promise<void>;
 };
 
+type StoreSet = (partial: Partial<CodeGraphStore>) => void;
+
+const runAction = async (set: StoreSet, action: () => Promise<void>): Promise<void> => {
+  try {
+    await action();
+    set({ actionError: null });
+  } catch (error) {
+    set({ actionError: error instanceof Error ? error.message : String(error) });
+  }
+};
+
 export const useCodeGraphStore = create<CodeGraphStore>((set, get) => ({
   statusByDirectory: {},
   runtime: null,
@@ -49,6 +61,7 @@ export const useCodeGraphStore = create<CodeGraphStore>((set, get) => ({
   npm: null,
   managed: null,
   policy: null,
+  actionError: null,
 
   applyStatus: (status) => set((state) => ({
     statusByDirectory: { ...state.statusByDirectory, [status.directory]: status },
@@ -87,26 +100,32 @@ export const useCodeGraphStore = create<CodeGraphStore>((set, get) => ({
   },
 
   reindex: async (directory, root) => {
-    get().applyStatus(await requestCodeGraphReindex(directory, root));
+    await runAction(set, async () => get().applyStatus(await requestCodeGraphReindex(directory, root)));
   },
 
   cleanup: async (directory, root) => {
-    get().applyStatus(await requestCodeGraphCleanup(directory, root));
+    await runAction(set, async () => get().applyStatus(await requestCodeGraphCleanup(directory, root)));
   },
 
   startInstall: async (version) => {
-    await requestCodeGraphInstall(version);
-    await get().refreshRuntime();
+    await runAction(set, async () => {
+      await requestCodeGraphInstall(version);
+      await get().refreshRuntime();
+    });
   },
 
   cancelInstall: async () => {
-    await cancelCodeGraphInstall();
-    await get().refreshRuntime();
+    await runAction(set, async () => {
+      await cancelCodeGraphInstall();
+      await get().refreshRuntime();
+    });
   },
 
   uninstall: async (version) => {
-    await requestCodeGraphUninstall(version);
-    await get().refreshRuntime();
+    await runAction(set, async () => {
+      await requestCodeGraphUninstall(version);
+      await get().refreshRuntime();
+    });
   },
 
   decide: async (directory, decision) => {

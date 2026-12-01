@@ -6,7 +6,7 @@ import { PANEL_CSS } from './styles';
 
 import { COPY, copyFor, type Copy } from './copy';
 import {
-  cyclesSchema, failureSchema, filesSchema, graphSchema, impactSchema, nodeSchema, querySchema, statusSchema,
+  createLatestOnly, cyclesSchema, errorMessage, filesSchema, graphSchema, impactSchema, nodeSchema, querySchema, statusSchema,
   type Availability, type Graph, type Hit, type Impact, type PanelView, type Selected, type SymbolNode, type TestsChoice, type View,
 } from './contracts';
 
@@ -174,11 +174,7 @@ const answerBody = async (path: string, params: Record<string, string>, at: stri
   return result.body;
 };
 
-const explain = (text: string | null): string | null => {
-  if (!text) return null;
-  const failure = failureSchema.safeParse(JSON.parse(text));
-  return failure.success ? failure.data.error.message : null;
-};
+const explain = errorMessage;
 
 const readStatus = async (dir: string): Promise<IndexState | null> => {
   let text: string | null = null;
@@ -206,20 +202,27 @@ const readStatus = async (dir: string): Promise<IndexState | null> => {
   };
 };
 
+const queryRuns = createLatestOnly();
+
 const loadQuery = async (text: string) => {
+  const run = queryRuns.start();
   busy = true;
   errorText = null;
   render();
   try {
     const answer = await answerBody('/query', { search: text, limit: '20' });
+    if (!queryRuns.isCurrent(run)) return;
     const parsed = answer ? querySchema.safeParse(JSON.parse(answer)) : null;
     hits = parsed?.success ? parsed.data.data : [];
     errorText = parsed?.success ? null : explain(answer);
   } catch {
+    if (!queryRuns.isCurrent(run)) return;
     errorText = locale.failed;
   } finally {
-    busy = false;
-    render();
+    if (queryRuns.isCurrent(run)) {
+      busy = false;
+      render();
+    }
   }
 };
 

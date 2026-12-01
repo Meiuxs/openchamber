@@ -77,11 +77,13 @@ export const createCodeGraphService = ({
   const startHealthProbe = (root: string): Promise<CodeGraphIndexHealth | null> => {
     const existing = healthProbes.get(root);
     if (existing) return existing;
+    const previous = healthCache.get(root)?.value ?? null;
     const pending = (probeHealth ? probeHealth(root) : Promise.resolve(null))
       .catch(() => null)
       .then((value) => {
-        healthCache.set(root, { at: now(), value });
-        return value;
+        const kept = value ?? previous;
+        healthCache.set(root, { at: now(), value: kept });
+        return kept;
       })
       .finally(() => {
         healthProbes.delete(root);

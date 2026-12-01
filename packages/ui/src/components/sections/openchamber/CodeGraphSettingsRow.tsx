@@ -8,6 +8,7 @@ import { useCodeGraphStore } from '@/stores/useCodeGraphStore';
 import type { CodeGraphNpmInfo, CodeGraphPolicyInfo, CodeGraphStatus } from '@/lib/codegraph/types';
 
 const formatBytes = (bytes: number): string => {
+  if (bytes <= 0) return '0 B';
   if (bytes >= 1024 ** 3) return `${(bytes / 1024 ** 3).toFixed(1)} GB`;
   if (bytes >= 1024 ** 2) return `${(bytes / 1024 ** 2).toFixed(0)} MB`;
   return `${Math.max(1, Math.round(bytes / 1024))} KB`;
@@ -189,10 +190,12 @@ export const CodeGraphSettingsRowBody = ({
   status,
   onReindex,
   cleanupScope,
+  actionError,
 }: {
   status?: CodeGraphStatus;
   onReindex?: () => void;
   cleanupScope?: { directory: string; root: string };
+  actionError?: string | null;
 }) => {
   const { t } = useI18n();
   if (!status) return null;
@@ -213,6 +216,7 @@ export const CodeGraphSettingsRowBody = ({
     : null;
   return (
     <div data-settings-item="sessions.codegraph-status" className="mt-2 min-w-0 space-y-1 ps-7 typography-meta text-muted-foreground">
+      {actionError ? <p className="text-destructive">{t('codegraph.actionFailed', { message: actionError })}</p> : null}
       <p>
         {t('codegraph.runtime.version', {
           version: runtime.version ?? '—',
