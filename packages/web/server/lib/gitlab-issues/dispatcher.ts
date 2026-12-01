@@ -500,7 +500,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
       (bindingRead.repository?.remotes ?? []).flatMap((entry) => [entry?.push?.displayUrl, entry?.fetch?.displayUrl]),
       new URL(normalizeGitLabInstance(provider.instance)).hostname.toLowerCase(),
     );
-    const parsed = parseGitLabRemoteUrl(remoteUrl, provider.instance, sshHosts);
+    const parsed = parseGitLabRemoteUrl(remoteUrl, provider.instance, { sshHosts });
     if (!parsed) return null;
     const endpoint = endpointForRemote(remoteUrl);
     const grant = (binding.remotes ?? []).find((entry) => entry?.name === primaryRemote

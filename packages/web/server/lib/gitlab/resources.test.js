@@ -1231,7 +1231,7 @@ describe('GitLab comments and reviews', () => {
       });
       const state = await service.reviewState('/repo', 5);
       expect(state.threads).toHaveLength(1);
-      expect(state.threads[0]).toMatchObject({ id: 'thread-one', canReply: true, canResolve: false });
+      expect(state.threads[0]).toMatchObject({ id: 'thread-one', outdated: true, canReply: false, canResolve: false });
     });
 
     it('turns a missing approvals route into a clear refusal', async () => {

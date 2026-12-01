@@ -128,7 +128,7 @@ export const registerGitlabIssueRoutes = (app: Application, dependencies: Gitlab
       (bindingRead?.repository?.remotes ?? []).flatMap((entry) => [entry?.push?.displayUrl, entry?.fetch?.displayUrl]),
       new URL(normalizeGitLabInstance(provider.instance)).hostname.toLowerCase(),
     );
-    const parsed = parseGitLabRemoteUrl(remoteUrl, provider.instance, sshHosts);
+    const parsed = parseGitLabRemoteUrl(remoteUrl, provider.instance, { sshHosts });
     if (!parsed) return { error: 'not-gitlab-project' };
     if (!config.botAccountId) return { error: 'bot-account-missing' };
     const account = await resolveAccount(authStore, provider.instance, config.botAccountId);
@@ -240,7 +240,7 @@ export const registerGitlabIssueRoutes = (app: Application, dependencies: Gitlab
       (bindingRead?.repository?.remotes ?? []).flatMap((entry) => [entry?.push?.displayUrl, entry?.fetch?.displayUrl]),
       new URL(normalizeGitLabInstance(provider.instance)).hostname.toLowerCase(),
     );
-    const parsed = parseGitLabRemoteUrl(remoteUrl, provider.instance, sshHosts);
+    const parsed = parseGitLabRemoteUrl(remoteUrl, provider.instance, { sshHosts });
     if (!parsed) return null;
     return { instance: provider.instance, projectPath: parsed.projectPath };
   };
