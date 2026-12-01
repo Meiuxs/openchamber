@@ -20,4 +20,5 @@ export type ToolRowHeader = {
     label?: 'background' | 'stopped';
     durationUnknown?: boolean;
     stop?: { onStop: () => void; ariaLabel: string };
+    explain?: { onExplain: () => void; ariaLabel: string };
 };

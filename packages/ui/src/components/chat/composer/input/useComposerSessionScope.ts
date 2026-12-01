@@ -91,7 +91,7 @@ export function useComposerSessionScope({
 
     const isBtwPanelVisible = btwHoldsDock(btwPanel, hasPendingForm);
 
-    const immediateBtwSubmitRef = React.useRef<{ identity: ChatDraftIdentity; text: string } | null>(null);
+    const immediateBtwSubmitRef = React.useRef<{ identity: ChatDraftIdentity; text: string; keepComposerDraft?: boolean } | null>(null);
 
     const draftCaretModeRef = React.useRef({ btw: isBtwActive, atEnd: isBtwActive });
 

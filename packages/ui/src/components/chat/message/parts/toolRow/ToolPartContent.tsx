@@ -335,6 +335,21 @@ export const ToolPartContent: React.FC<ToolPartProps & { header?: ToolRowHeader;
                                 <DiffCount added={writeLineCount} removed={0} hideZero className="typography-meta" />
                             )}
                         </div>
+                        {header?.explain ? (
+                            <HoverTooltip label={header.explain.ariaLabel}>
+                                <Button
+                                    type="button"
+                                    variant="ghost"
+                                    size="xs"
+                                    data-explain-tool
+                                    onClick={(event) => { event.stopPropagation(); header.explain?.onExplain(); }}
+                                    className="-my-0.5 flex-shrink-0 opacity-0 transition-opacity group-hover/tool:opacity-100 group-focus-within/tool:opacity-100 [@media(hover:none)]:opacity-100"
+                                    aria-label={header.explain.ariaLabel}
+                                >
+                                    <Icon name="chat-ai-3" className="size-3" />
+                                </Button>
+                            </HoverTooltip>
+                        ) : null}
                         {header?.stop ? (
                             <HoverTooltip label={header.stop.ariaLabel}>
                                 <Button

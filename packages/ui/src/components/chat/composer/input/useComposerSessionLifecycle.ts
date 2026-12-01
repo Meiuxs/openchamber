@@ -78,9 +78,13 @@ export function useComposerSessionLifecycle({
         if (!chatDraftIdentity) return;
         const consumed = consumePendingBtwComposerRequest(currentSessionId);
         if (!consumed) return;
+        if (consumed.submit) {
+            immediateBtwSubmitRef.current = { identity: chatDraftIdentity, text: consumed.text, keepComposerDraft: true };
+            return;
+        }
         restoreDraft(chatDraftIdentity, consumed.text, new Set());
         queueMicrotask(() => focusColumnInput());
-    }, [btwSessionId, chatDraftIdentity, consumePendingBtwComposerRequest, currentSessionId, focusColumnInput, isBtwActive, pendingBtwComposerRequest, restoreDraft]);
+    }, [btwSessionId, chatDraftIdentity, consumePendingBtwComposerRequest, currentSessionId, focusColumnInput, immediateBtwSubmitRef, isBtwActive, pendingBtwComposerRequest, restoreDraft]);
 
     const prevNewSessionDraftOpenRef = React.useRef(newSessionDraftOpen);
 

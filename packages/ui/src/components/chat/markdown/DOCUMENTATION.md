@@ -22,6 +22,7 @@ This module owns shared Markdown parsing, sanitization, presentation, code highl
 - Disclosure scanning identifies boundaries and reparses the summary and body with the same CommonMark parser, including nested disclosures and container-relative quote markers. Heading tags inside summaries become heading nodes without their attributes so titles render with raw HTML enabled or disabled.
 - Static rendering drops only invisible top-level blocks and preserves inline joiners. Offline export shares the on-screen parser, policy and components, and awaits diagram loading before synchronous rendering.
 - Highlights import failure leaves code plain for that runtime because the import compiles WebAssembly requiring SIMD. ANSI display strips escapes and uses plain-text lexing because ANSI tokens merge text and invalidate source offsets; copying retains the original fence source.
+- A settled assistant code block in the default chat surface offers Explain beside Copy; a diff, an unfinished fence, an export render, a peek surface, a read-only chat or a block outside a settled reply does not. The prompt carries the fence source quoted with a fence longer than any backtick run inside it, and only the start of a long block, because the side chat already inherits the full message.
 - Highlight colors use Markdown CSS variables, so cached results remain valid across theme changes. Syntax-variable resolution stays independent of highlighter registration so eager consumers do not load a renderer or diff stack.
 - Highlight-cache keys include result kind and language and use content length plus 2 independent 32-bit hashes. Fingerprints avoid duplicating large sources as keys; a single 32-bit hash risks returning another source's rendered HTML at realistic cache sizes.
 - Highlight-cache byte estimates are recorded once at insertion, with UTF-16 string estimates avoiding encoder allocations. Reads and eviction never rescan payloads, and a single oversized entry remains cacheable after other entries are evicted.
@@ -211,6 +212,10 @@ The tool row is the one place that already turns terminal bytes into text (`rend
 ### Why the output of a stopped command comes from the live view
 
 OpenCode drops the output when the shell is removed and records "output is no longer available". The block keeps what it had read, and after a reload shows the status alone.
+
+### Why Explain sends a bounded excerpt through the BTW panel
+
+The side chat already owns a forked child with the parent's inherited history, so a second panel or a new session would duplicate that identity and its cleanup. The question can therefore quote only the start of a long block: the fork can read the rest of the message, and repeating a whole file would spend context on text the model already has. The fence is widened past any backtick run in the source so a block that itself shows a fence closes the quote where it should, and the action stays on settled replies in the default surface because a peek or export render has no composer to answer into, and a read-only chat has none either.
 
 # SVG fences in document previews
 

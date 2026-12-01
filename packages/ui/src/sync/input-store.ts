@@ -261,6 +261,7 @@ export type SyntheticContextPart = {
 type PendingBtwComposerRequest = {
   parentSessionId: string
   text: string
+  submit?: boolean
 }
 
 export type VSCodeActiveEditorFile = {

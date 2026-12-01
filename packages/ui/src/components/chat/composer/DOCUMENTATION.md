@@ -2053,6 +2053,21 @@ session, and the unsent panel's own key is cleared, so the next `/btw` in that
 parent opens on Plan and the main composer's model again. Normal and BTW
 drafts remain independent, including in memory when persistence is disabled.
 
+An Explain action on a code block or a shell row hands the parent's composer a
+prepared BTW question and submits it, so the panel opens on the answer. The
+request is a send, not a draft: `useComposerSessionLifecycle` turns it into an
+immediate submit for that parent. The send is isolated from the reader's work
+(`keepComposerDraft`): it leaves the composer text, queued messages, attached
+files, synthetic parts, inline drafts and input history untouched. Without that
+isolation, explaining a row while a draft waits would consume or clear the draft
+the reader was writing. A failure is isolated the same way: it reports through a
+toast but restores no prompt into the composer and never hands off or clears the
+side chat's stored draft. The action is offered only where a column has an
+editable composer, so a read-only chat cannot leave a request no composer will
+take. A request that arrives while a fork is being created stays on the
+composer and is retried once creation settles; one made against a pending BTW
+draft moves to the fork's draft identity when that fork appears.
+
 Both modes reuse `ComposerEditor` and `ModelControls`; BTW transitions put the
 caret at the end. BTW copies its chat's model/effort once, including explicit
 Default (in a chat pinned in the side panel, that chat's, never the main
