@@ -1,8 +1,10 @@
 import { stat } from 'node:fs/promises';
+import path from 'node:path';
 
 import { z } from 'zod';
 
 import type { JsonValue } from '../event-stream/contracts.js';
+import { getMcpConfig } from '../opencode/mcp.js';
 import { bindingConfigPathOf } from './binding-config.js';
 import { packageSpecFor, runDbhubSession } from './dbhub-session.js';
 
@@ -120,19 +122,59 @@ export const parseDbhubToolEnvelope = (text: string, isError: boolean): DbExecut
     : { ok: true, statements };
 };
 
+const legacyConfigPathOf = async (directory: string, alias: string): Promise<string | null> => {
+  const configPath = bindingConfigPathOf(directory, alias);
+  if (!configPath) return null;
+  try {
+    const info = await stat(configPath);
+    return info.isFile() ? configPath : null;
+  } catch {
+    return null;
+  }
+};
+
+/**
+ * The TOML a project's dbhub entry actually runs with. Shared bindings point at
+ * an absolute path outside the project, so the path has to come from the entry
+ * instead of being recomputed from the alias. Older/local entries that carry no
+ * `--config` keep resolving through the project's dbhub directory.
+ */
+export const dbConfigPathOf = async (directory: string, alias: string): Promise<string | null> => {
+  if (!path.isAbsolute(directory)) return null;
+  let entry: ReturnType<typeof getMcpConfig>;
+  try {
+    entry = getMcpConfig(`dbhub-${alias}`, directory);
+  } catch {
+    entry = null;
+  }
+  const command = entry && entry.type === 'local' ? entry.command : undefined;
+  if (!command || !command.some((part) => part.includes('@bytebase/dbhub'))) {
+    return legacyConfigPathOf(directory, alias);
+  }
+  const at = command.indexOf('--config');
+  const candidate = at >= 0 ? command[at + 1] : undefined;
+  if (!candidate || !path.isAbsolute(candidate)) {
+    return legacyConfigPathOf(directory, alias);
+  }
+  try {
+    const info = await stat(candidate);
+    return info.isFile() ? candidate : legacyConfigPathOf(directory, alias);
+  } catch {
+    return legacyConfigPathOf(directory, alias);
+  }
+};
+
 export const executeDbSql = async (input: {
   directory: string;
   alias: string;
   sql: string;
   dbhubVersion: string;
 }): Promise<DbExecuteResult> => {
-  const configPath = bindingConfigPathOf(input.directory, input.alias);
-  if (!configPath) {
+  if (!path.isAbsolute(input.directory)) {
     return { ok: false, kind: 'request', error: 'A valid project directory and binding name are required' };
   }
-  try {
-    await stat(configPath);
-  } catch {
+  const configPath = await dbConfigPathOf(input.directory, input.alias);
+  if (!configPath) {
     return { ok: false, kind: 'request', error: 'That database binding does not exist' };
   }
   const spec = packageSpecFor(input.dbhubVersion);
