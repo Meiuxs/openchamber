@@ -21,6 +21,7 @@ import { opencodeClient } from '@/lib/opencode/client';
 import { updateDesktopSettings } from '@/lib/persistence';
 import { useAgentMemoryStore } from '@/stores/useAgentMemoryStore';
 import { useCodeGraphStore } from '@/stores/useCodeGraphStore';
+import { CodeGraphSettingsRowBody } from './CodeGraphSettingsRow';
 import { useDirectoryStore } from '@/stores/useDirectoryStore';
 import { useConfigStore } from '@/stores/useConfigStore';
 import { listModelVariantIds } from '@/lib/modelVariants';
@@ -91,6 +92,9 @@ export const OpenChamberToolsSettings: React.FC = () => {
   const setCodegraphEnabled = useUIStore((state) => state.setCodegraphEnabled);
   const currentProjectDirectory = useDirectoryStore((state) => state.currentDirectory);
   const codeGraphStatus = useCodeGraphStore((state) => (currentProjectDirectory ? state.statusByDirectory[currentProjectDirectory] : undefined));
+  const reindexCodeGraph = useCodeGraphStore((state) => state.reindex);
+  const codeGraphActionError = useCodeGraphStore((state) => state.actionError);
+  const codeGraphRoot = codeGraphStatus?.resolution.kind === 'indexed' ? codeGraphStatus.resolution.root : null;
   const agentMemoryAvailable = useUIStore((state) => state.agentMemoryFeatureAvailable);
   const setAgentMemoryToolEnabled = useUIStore((state) => state.setAgentMemoryToolEnabled);
   const agentMemoryDreamingEnabled = useUIStore((state) => state.agentMemoryDreamingEnabled);
@@ -490,10 +494,17 @@ export const OpenChamberToolsSettings: React.FC = () => {
           summary={t('codegraph.settings.description')}
           ariaLabel={t('codegraph.settings.title')}
         >
-          {codeGraphStatus?.phase === 'failed' ? (
-            <p data-settings-item="sessions.codegraph-status" className="mt-2 min-w-0 ps-7 typography-meta text-muted-foreground">
-              {t('codegraph.failed', { message: codeGraphStatus.error ?? '' })}
-            </p>
+          {codeGraphStatus ? (
+            <CodeGraphSettingsRowBody
+              status={codeGraphStatus}
+              actionError={codeGraphActionError}
+              onReindex={currentProjectDirectory && codeGraphRoot
+                ? () => { void reindexCodeGraph(currentProjectDirectory, codeGraphRoot); }
+                : undefined}
+              cleanupScope={currentProjectDirectory && codeGraphRoot
+                ? { directory: currentProjectDirectory, root: codeGraphRoot }
+                : undefined}
+            />
           ) : null}
         </ToolRow>
       </SettingsControlGroup>

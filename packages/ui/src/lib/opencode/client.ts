@@ -1,7 +1,9 @@
 
 import { AgentUnavailableError } from "./agent-unavailable-error"
-import { isLocationNotFoundError } from "./location-errors"
+import { isWindowedChildSession } from "@/lib/windowedChildSession"
+import { PART_SHELLS_CAPABILITY, ROOTS_ONLY_CAPABILITY, ROOTS_ONLY_HEADER, ServerCapabilities } from "./server-capabilities"
 import { requireLocationPlugins } from "./location-plugins"
+import { isLocationNotFoundError } from "./location-errors"
 import { ClientError, OpenCode, type OpenCodeClient } from "@opencode/client"
 import type {
   FileDiffInfo,
@@ -15,7 +17,7 @@ import type {
 import { z } from "zod"
 import type { FilesAPI } from "../api/types"
 import { getDesktopHomeDirectory } from "../desktop"
-import { isAmbiguousTransportFailure, isDefiniteTransportFailure, markAmbiguousTransportFailure, markDefiniteTransportFailure } from "@/lib/relay/transport-error"
+import { isAmbiguousTransportFailure, isDefiniteTransportFailure, markAmbiguousTransportFailure, markDefiniteTransportFailure, markUndeliveredTransportFailure } from "@/lib/relay/transport-error"
 import { FilesystemError, parseFilesystemErrorReason } from "@/lib/api/files-errors"
 import type { ContextPartMetadata } from "@/lib/messages/contextParts"
 import { getRuntimeUrlResolver } from "@/lib/runtime-url"
@@ -68,6 +70,7 @@ import { withZenName } from "./providerDisplayName"
 import { readMessageThroughAncestors } from "./message-ownership"
 import { isEphemeralGenerationSession } from "@/lib/sessionEphemeralMetadata"
 import { isEventStreamUrl, isUsageStatsUrl, requestMethodOf, requestUrlOf, toOpenCodeDirectory, toOpencodeClientRoot } from "./requestHelpers"
+import { resendWhileUndelivered, stopPendingResends } from "./prompt-resend"
 import {
   deniesAnyProvider,
   mergeConfigDocuments,
@@ -143,17 +146,22 @@ export { AgentUnavailableError }
 const taggedErrorSchema = z.object({ _tag: z.string(), message: z.string().optional(), ref: z.string().optional() })
 
 class RuntimeRoutingResponseError extends Error {
-  constructor(readonly status: number, message: string) {
+  constructor(readonly status: number, message: string, readonly undelivered = false) {
     super(message)
     this.name = 'RuntimeRoutingResponseError'
   }
 }
 
+const OPENCODE_UNREACHABLE = 'opencode-unreachable'
+
 const validateRuntimeResponse = (response: Response): Response => {
-  const unavailable = response.headers.get('x-openchamber-error') === 'runtime-unavailable'
+  const routingError = response.headers.get('x-openchamber-error')
+  const unavailable = routingError === 'runtime-unavailable'
+  const unreachable = routingError === OPENCODE_UNREACHABLE
   const html = response.ok && (response.headers.get('content-type') ?? '').toLowerCase().includes('text/html')
-  if (!unavailable && !html) return response
+  if (!unavailable && !unreachable && !html) return response
   void response.body?.cancel().catch(() => undefined)
+  if (unreachable) throw new RuntimeRoutingResponseError(response.status, 'OpenCode could not be reached', true)
   throw new RuntimeRoutingResponseError(response.status, unavailable
     ? 'runtime_unavailable'
     : 'the runtime returned a web page instead of an API response')
@@ -164,9 +172,10 @@ export function normalizeOpencodeError(operation: string, error: unknown): Openc
   const routingError = error instanceof RuntimeRoutingResponseError ? error
     : error instanceof ClientError && error.cause instanceof RuntimeRoutingResponseError ? error.cause : null
   if (routingError) {
-    return markDefiniteTransportFailure(new OpencodeApiError(operation, routingError.message, {
+    const wrapped = new OpencodeApiError(operation, routingError.message, {
       status: routingError.status, cause: error,
-    }))
+    })
+    return routingError.undelivered ? markUndeliveredTransportFailure(wrapped) : markDefiniteTransportFailure(wrapped)
   }
   if (error instanceof ClientError) {
     if (error.reason === "UnexpectedStatus") {
@@ -284,9 +293,7 @@ type RuntimeOpencodeClientConfig = {
   requestTimeoutMs?: number
 }
 
-const PART_SHELLS_CAPABILITY = "api.message-part-shells.v1"
-const serverCapabilitiesSchema = z.object({ compatibility: z.object({ capabilities: z.array(z.string()) }) })
-const PART_SHELLS_CHECK_WAIT_MS = 5_000
+// external: https://github.com/anomalyco/opencode/tree/v2.3.0/packages/client The generated client appends /api routes to the base path, so it receives the mount parent.
 
 export const createRuntimeOpencodeClient = (config: RuntimeOpencodeClientConfig): OpenCodeClient => {
   const requestTimeoutMs = config.requestTimeoutMs ?? OPENCODE_REQUEST_TIMEOUT_MS
@@ -426,6 +433,7 @@ export type SessionListOptions = {
   search?: string
   cursor?: string
   parentID?: string | null
+  rootsOnly?: boolean
 }
 
 export type ProviderCatalog = {
@@ -573,8 +581,7 @@ class OpencodeService {
   private client: OpenCodeClient
   private baseUrl: string
   private scopedClients: Map<string, OpenCodeClient> = new Map()
-  private partShellsSupport = new Map<string, boolean>()
-  private partShellsChecks = new Map<string, Promise<void>>()
+  private capabilities = new ServerCapabilities()
   private currentDirectory: string | undefined = undefined
   private directoryContextQueue: Promise<void> = Promise.resolve()
   private listDirectoryInFlight: Map<string, Promise<FilesystemEntry[]>> = new Map()
@@ -903,22 +910,35 @@ class OpencodeService {
   async listSessionsPage(options: SessionListOptions = {}): Promise<SessionPage> {
     const directory = options.global ? undefined : this.resolveDirectory(options.directory)
     const client = directory ? this.getScopedSdkClient(directory) : this.client
-    const response = await call("session.list", () =>
+    const rootsOnly = options.rootsOnly === true && !isSpaceDirectory(directory)
+    const list = (headers?: Record<string, string>) => call("session.list", () =>
       client.session.list({
         directory: directory ? toOpenCodeDirectory(directory) : undefined,
         limit: options.limit ?? DEFAULT_SESSION_PAGE_LIMIT,
         order: options.order,
         search: options.search,
         cursor: options.cursor,
-        parentID: options.parentID,
-      }),
+        parentID: rootsOnly ? null : options.parentID,
+      }, headers ? { headers } : undefined),
     )
+    let response: Awaited<ReturnType<typeof list>>
+    if (rootsOnly && this.capabilities.has(ROOTS_ONLY_CAPABILITY)) {
+      try {
+        response = await list({ [ROOTS_ONLY_HEADER]: "1" })
+      } catch (error) {
+        if (isRelayModeActive()) throw error
+        response = await list().catch(() => { throw error })
+      }
+    } else {
+      response = await list()
+    }
     const spaces = options.global ? sessionPageSpacesSchema.safeParse(response).data?.spaces : undefined
     const projected = response.data.map(projectSession)
-    const sessions = projected.filter((session) => !isEphemeralGenerationSession(session))
+    const visible = rootsOnly ? projected.filter((session) => !isWindowedChildSession(session)) : projected
+    const sessions = visible.filter((session) => !isEphemeralGenerationSession(session))
     const hiddenCountResult = sessionPageHiddenCountSchema.safeParse(response)
     const upstreamHidden = hiddenCountResult.success ? hiddenCountResult.data.hiddenCount ?? 0 : 0
-    const hiddenCount = upstreamHidden + (projected.length - sessions.length)
+    const hiddenCount = upstreamHidden + (visible.length - sessions.length)
     const page: SessionPage = {
       sessions,
       cursor: pageCursor(response.cursor),
@@ -1014,7 +1034,7 @@ class OpencodeService {
     let shelled = false
     if (options?.partShells) {
       const isCurrent = captureRuntimeInstance()
-      shelled = await this.serverShellsMessagePages()
+      shelled = await this.capabilities.supports(PART_SHELLS_CAPABILITY)
       if (!isCurrent()) throw new Error("Runtime instance changed")
     }
     let response: Awaited<ReturnType<typeof list>>
@@ -1024,7 +1044,7 @@ class OpencodeService {
       } catch (error) {
         if (isRelayModeActive()) throw error
         response = await list().catch(() => { throw error })
-        this.partShellsSupport.set(getRuntimeKey(), false)
+        this.capabilities.deny(PART_SHELLS_CAPABILITY)
       }
     } else {
       response = await list()
@@ -1051,35 +1071,11 @@ class OpencodeService {
   }
 
   learnMessagePageShellsSupport(): void {
-    const runtimeKey = getRuntimeKey()
-    if (!this.partShellsSupport.has(runtimeKey)) void this.checkPartShellsSupport(runtimeKey)
+    this.capabilities.learn()
   }
 
-  private async serverShellsMessagePages(): Promise<boolean> {
-    const runtimeKey = getRuntimeKey()
-    const known = this.partShellsSupport.get(runtimeKey)
-    if (known !== undefined) return known
-    await this.checkPartShellsSupport(runtimeKey)
-    return this.partShellsSupport.get(runtimeKey) ?? false
-  }
-
-  private checkPartShellsSupport(runtimeKey: string): Promise<void> {
-    const pending = this.partShellsChecks.get(runtimeKey)
-    if (pending) return pending
-    let timer: ReturnType<typeof setTimeout> | undefined
-    const check = runtimeFetch("/api/version", { headers: { Accept: "application/json" }, cache: "no-store" })
-      .then(async (response) => {
-        const parsed = serverCapabilitiesSchema.safeParse(response.ok ? await response.json().catch(() => null) : null)
-        this.partShellsSupport.set(runtimeKey, parsed.success && parsed.data.compatibility.capabilities.includes(PART_SHELLS_CAPABILITY))
-      })
-      .catch(() => undefined)
-      .finally(() => {
-        clearTimeout(timer)
-        this.partShellsChecks.delete(runtimeKey)
-      })
-    const bounded = Promise.race([check, new Promise<void>((resolve) => { timer = setTimeout(resolve, PART_SHELLS_CHECK_WAIT_MS) })])
-    this.partShellsChecks.set(runtimeKey, bounded)
-    return bounded
+  supportsSessionWindow(): Promise<boolean> {
+    return this.capabilities.supports(ROOTS_ONLY_CAPABILITY)
   }
 
   async getSessionMessage(id: string, messageID: string, directory?: string | null): Promise<{ info: Message; parts: Part[] }> {
@@ -1304,7 +1300,7 @@ class OpencodeService {
     const prompt = (skills: readonly SkillAttachmentRef[]) => {
       this.assertRuntimeUnchanged(params.runtimeKey)
       params.beforeSend?.()
-      return call("session.prompt", () =>
+      return resendWhileUndelivered(params.id, () => call("session.prompt", () =>
         this.clientFor(params.directory).session.prompt({
           sessionID: params.id,
           id: messageId,
@@ -1315,7 +1311,7 @@ class OpencodeService {
           metadata: params.metadata,
           delivery: params.delivery,
         }),
-      )
+      ), () => this.assertRuntimeUnchanged(params.runtimeKey))
     }
 
     try {
@@ -1395,6 +1391,7 @@ class OpencodeService {
   }
 
   async abortSession(id: string, directory?: string | null): Promise<boolean> {
+    stopPendingResends(id)
     const result = await call("session.interrupt", () => this.clientFor(directory).session.interrupt({ sessionID: id }))
     return result.interrupted
   }

@@ -53,10 +53,88 @@ export type CodeGraphDecision = 'indexed' | 'skipped' | 'dismissed';
 
 export type CodeGraphPhase = 'idle' | 'indexing' | 'ready' | 'failed';
 
+export type NodeRuntime = {
+  binary: string;
+  version: string | null;
+  source: 'override' | 'host' | 'host-node' | 'codegraph-bundled';
+  supported: boolean;
+};
+
+export type CodeGraphRuntimeSource = 'override' | 'bundled' | 'managed' | 'global' | 'path';
+
+export type CodeGraphRegistrySource = 'policy' | 'env' | 'profile' | 'npmrc' | 'default';
+
+export type CodeGraphRegistryInfo = {
+  url: string | null;
+  source: CodeGraphRegistrySource;
+  required: boolean;
+};
+
+export type CodeGraphRuntimeInfo = {
+  found: boolean;
+  source: CodeGraphRuntimeSource | null;
+  version: string | null;
+  minVersion: string;
+  recommendedVersion: string;
+  outdated: boolean;
+  node: NodeRuntime;
+  registry: CodeGraphRegistryInfo;
+};
+
+export type CodeGraphIndexHealth = {
+  probedAt: number;
+  initialized: boolean | null;
+  indexVersion: string | null;
+  stale: boolean | null;
+  fileCount: number | null;
+  nodeCount: number | null;
+  edgeCount: number | null;
+  lastIndexed: string | null;
+  skippedFiles: string[];
+  sizeBytes: number | null;
+};
+
+export type CodeGraphInstallInfo = {
+  state: 'idle' | 'installing' | 'done' | 'failed' | 'cancelled';
+  jobId: string | null;
+  version: string | null;
+  startedAt: number | null;
+  finishedAt: number | null;
+  error: { code: string; message: string } | null;
+  lines: string[];
+};
+
+export type CodeGraphNpmInfo = {
+  found: boolean;
+  command: string | null;
+};
+
+export type CodeGraphManagedInfo = {
+  activeVersion: string | null;
+  versions: Array<{ version: string; sizeBytes: number | null }>;
+};
+
+export type CodeGraphPolicyInfo = {
+  enterpriseMode: boolean;
+  installAllowed: boolean;
+  reason: 'npm-missing' | 'registry-required' | 'not-allowed' | null;
+};
+
+export type CodeGraphRuntimePayload = {
+  runtime: CodeGraphRuntimeInfo;
+  install: CodeGraphInstallInfo;
+  npm: CodeGraphNpmInfo;
+  managed: CodeGraphManagedInfo;
+  policy: CodeGraphPolicyInfo;
+};
+
 export type CodeGraphStatus = {
   directory: string;
   resolution: CodeGraphResolution;
   phase: CodeGraphPhase;
   decision: CodeGraphDecision | null;
   error: string | null;
+  runtime?: CodeGraphRuntimeInfo | null;
+  health?: CodeGraphIndexHealth | null;
+  healthProbing?: boolean;
 };
