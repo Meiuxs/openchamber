@@ -32,7 +32,7 @@ import { CommandsSidebar } from '@/components/sections/commands/CommandsSidebar'
 import { CommandsPage } from '@/components/sections/commands/CommandsPage';
 import { McpPage } from '@/components/sections/mcp/McpPage';
 import { DatabasePage } from '@/components/sections/database/DatabasePage';
-import { SharedDatabasesPage } from '@/components/sections/database/SharedDatabasesPage';
+import { databaseViewOfSlug } from '@/components/sections/database/databaseView';
 import { PluginsPage } from '@/components/sections/plugins';
 import { usePluginsStore } from '@/stores/usePluginsStore';
 import { SkillsSidebar } from '@/components/sections/skills/SkillsSidebar';
@@ -68,6 +68,7 @@ import { useI18n } from '@/lib/i18n';
 import { Icon } from "@/components/icon/Icon";
 import { McpIcon } from '@/components/icons/McpIcon';
 import { settingsPageTitleKey } from '@/lib/settings/pageTitle';
+import { settingsNavPages, isSettingsNavPageActive } from '@/lib/settings/nav';
 import {
   SETTINGS_PAGE_METADATA,
   getSettingsNavIcon,
@@ -250,8 +251,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, forceMobile
 
   const visiblePages = React.useMemo(() => {
     const allowedPages = visiblePageSlugs ? new Set<SettingsPageSlug>(visiblePageSlugs) : null;
-    return SETTINGS_PAGE_METADATA
-      .filter((page) => page.slug !== 'home')
+    return settingsNavPages(SETTINGS_PAGE_METADATA)
       .filter((page) => !allowedPages || allowedPages.has(page.slug))
       .filter((page) => isPageAvailable(page, runtimeCtx))
       .filter((page) => !(runtimeCtx.isVSCode && page.slug === 'projects'))
@@ -652,9 +652,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, forceMobile
       case 'mcp':
         return <McpPage />;
       case 'databases':
-        return <DatabasePage />;
       case 'shared-databases':
-        return <SharedDatabasesPage />;
+        return <DatabasePage view={databaseViewOfSlug(slug)} />;
       case 'plugins':
         return <PluginsPage />;
       case 'skills.installed':
@@ -949,7 +948,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, forceMobile
                     {t(`settings.view.nav.group.${group}`)}
                   </div>
                   {pages.map((page) => {
-                    const selected = settingsSlug === page.slug && !(isMobile && mobileStage === 'nav');
+                    const selected = isSettingsNavPageActive(page.slug, settingsSlug) && !(isMobile && mobileStage === 'nav');
                     const iconName = getSettingsNavIcon(page.slug);
                     if (!iconName && page.slug !== 'mcp') return null;
 

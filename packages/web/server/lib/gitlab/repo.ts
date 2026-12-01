@@ -1,5 +1,6 @@
 import { getRemotes, getStatus } from '../git/index.js';
 import { sshHostReaches, sshRemoteUrlsReaching } from '../git/ssh-host-alias.js';
+import { sshHostMatches } from '../source-control/ssh-url.js';
 import { normalizeGitLabInstance } from './instance.js';
 
 export interface GitLabRemote {
@@ -28,6 +29,12 @@ export interface GitLabProjectDependencies {
   } | null>;
   exactRemote?: boolean;
   sshHostReaches?: (host: string, hostname: string, user: string | null) => Promise<boolean>;
+  sshUrl?: string | null;
+}
+
+export interface GitLabRemoteOptions {
+  sshHosts?: ReadonlySet<string> | null;
+  sshUrl?: string | null;
 }
 
 const isRemoteString = (value: unknown): value is string => typeof value === 'string';
@@ -47,7 +54,7 @@ const matchScpRemote = (value: string) => {
   return { host, path };
 };
 
-export function parseGitLabRemoteUrl(raw: string | null | undefined, instance: string, sshHosts: ReadonlySet<string> | null = null) {
+export function parseGitLabRemoteUrl(raw: string | null | undefined, instance: string, { sshHosts = null, sshUrl = null }: GitLabRemoteOptions = {}) {
   if (!isRemoteString(raw) || !raw.trim()) return null;
   const origin = normalizeGitLabInstance(instance);
   const originUrl = new URL(origin);
@@ -56,6 +63,9 @@ export function parseGitLabRemoteUrl(raw: string | null | undefined, instance: s
   const instancePath = originUrl.pathname.replace(/\/+$/u, '');
   const value = raw.trim();
   const reachesInstance = sshHosts?.has(value) === true;
+  const matchesInstanceSshHost = (host: string, port: number) => host === expectedHostname
+    || sshHostMatches(sshUrl, host, port)
+    || reachesInstance;
   const projectPathOf = (pathname: string) => (instancePath
     ? (pathname.startsWith(`${instancePath}/`) ? normalizeProjectPath(pathname.slice(instancePath.length)) : null)
     : normalizeProjectPath(pathname));
@@ -67,7 +77,7 @@ export function parseGitLabRemoteUrl(raw: string | null | undefined, instance: s
 
   const scpMatch = matchScpRemote(value);
   if (scpMatch) {
-    if (scpMatch.host.toLowerCase() !== expectedHostname && !reachesInstance) return null;
+    if (!matchesInstanceSshHost(scpMatch.host.toLowerCase(), 22)) return null;
     const projectPath = sshProjectPathOf(scpMatch.path);
     return projectPath ? { projectPath, url: `${origin}/${projectPath}` } : null;
   }
@@ -83,7 +93,7 @@ export function parseGitLabRemoteUrl(raw: string | null | undefined, instance: s
   const isWebRemote = url.protocol === 'http:' || url.protocol === 'https:';
   const hostMatches = isWebRemote
     ? url.host.toLowerCase() === expectedHost
-    : url.hostname.toLowerCase() === expectedHostname || reachesInstance;
+    : matchesInstanceSshHost(url.hostname.toLowerCase(), Number(url.port || 22));
   if (!hostMatches || (isWebRemote && (url.username || url.password))) return null;
   if (url.search || url.hash) return null;
   const projectPath = isWebRemote ? projectPathOf(url.pathname) : sshProjectPathOf(url.pathname);
@@ -141,8 +151,9 @@ export async function resolveGitLabProjectsFromDirectory(
   const parseRemote = async (candidates: GitLabRemote[]) => {
     const sshHosts = await sshRemoteUrlsReaching(candidates.flatMap((remote) => [remote.pushUrl, remote.fetchUrl]),
       hostname, dependencies.sshHostReaches ?? sshHostReaches);
-    return (remote: GitLabRemote) => parseGitLabRemoteUrl(remote.pushUrl || remote.fetchUrl, instance, sshHosts)
-      ?? parseGitLabRemoteUrl(remote.fetchUrl, instance, sshHosts);
+    const options = { sshHosts, sshUrl: dependencies.sshUrl ?? null };
+    return (remote: GitLabRemote) => parseGitLabRemoteUrl(remote.pushUrl || remote.fetchUrl, instance, options)
+      ?? parseGitLabRemoteUrl(remote.fetchUrl, instance, options);
   };
   if (dependencies.exactRemote) {
     const remotes = await loadRemotes(directory);
