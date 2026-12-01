@@ -2,6 +2,9 @@
 export const dbBindingsI18n = {
   en: {
     'settings.page.databases.title': 'Databases',
+    'settings.db.scope.aria': 'Database scope',
+    'settings.db.scope.project': 'This project',
+    'settings.db.scope.shared': 'Shared library',
     'settings.db.grid.empty': 'No database bindings yet. Bind one so sessions in this project can query it through dbhub.',
     'settings.db.grid.addTitle': 'Bind database',
     'settings.db.grid.addHint': 'MySQL or PostgreSQL',
@@ -129,6 +132,9 @@ export const dbBindingsI18n = {
   },
   'zh-CN': {
     'settings.page.databases.title': '数据库',
+    'settings.db.scope.aria': '数据库范围',
+    'settings.db.scope.project': '本项目',
+    'settings.db.scope.shared': '共享库',
     'settings.db.grid.empty': '还没有数据库绑定。绑定后,本项目的会话可通过 dbhub 查询该库。',
     'settings.db.grid.addTitle': '绑定数据库',
     'settings.db.grid.addHint': 'MySQL 或 PostgreSQL',
