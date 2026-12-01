@@ -217,6 +217,7 @@ export const dict = {
   ...environmentI18n.tr,
   ...providersI18n.tr,
   ...mcpGridI18n.tr,
+  ...dbBindingsI18n.en,
   ...dbBindingsI18n.tr,
   ...sqlExecuteI18n.tr,
   ...pluginsGridI18n.tr,
