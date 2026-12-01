@@ -68,7 +68,7 @@ import { useI18n } from '@/lib/i18n';
 import { Icon } from "@/components/icon/Icon";
 import { McpIcon } from '@/components/icons/McpIcon';
 import { settingsPageTitleKey } from '@/lib/settings/pageTitle';
-import { settingsNavPages } from '@/lib/settings/nav';
+import { settingsNavPages, isSettingsNavPageActive } from '@/lib/settings/nav';
 import {
   SETTINGS_PAGE_METADATA,
   getSettingsNavIcon,
@@ -948,7 +948,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, forceMobile
                     {t(`settings.view.nav.group.${group}`)}
                   </div>
                   {pages.map((page) => {
-                    const selected = settingsSlug === page.slug && !(isMobile && mobileStage === 'nav');
+                    const selected = isSettingsNavPageActive(page.slug, settingsSlug) && !(isMobile && mobileStage === 'nav');
                     const iconName = getSettingsNavIcon(page.slug);
                     if (!iconName && page.slug !== 'mcp') return null;
 
