@@ -55,6 +55,89 @@ describe('terminal shell resolver', () => {
     ]));
   });
 
+  it('finds a Git for Windows shell installed outside PATH without changing auto', async () => {
+    const gitBash = 'C:\\Program Files\\Git\\bin\\bash.exe';
+    const gitSh = 'C:\\Program Files\\Git\\bin\\sh.exe';
+    const installed = new Set([gitBash, gitSh]);
+    const resolver = createTerminalShellResolver({
+      platform: 'win32',
+      env: { ProgramFiles: 'C:\\Program Files' },
+      path: { delimiter: ';', join: (...parts) => parts.join('\\') },
+      fs: { promises: { readFile: async () => '' } },
+      buildAugmentedPath: () => 'C:\\Windows\\System32',
+      searchPathFor: () => null,
+      isExecutable: (candidate) => installed.has(candidate),
+    });
+
+    await expect(resolver.resolve('bash')).resolves.toEqual({ id: 'bash', executables: [gitBash] });
+    await expect(resolver.resolve('sh')).resolves.toEqual({ id: 'sh', executables: [gitSh] });
+    await expect(resolver.list()).resolves.toContainEqual({ id: 'bash', name: 'bash', executable: gitBash, supportsLogin: true });
+    const auto = await resolver.resolve('auto');
+    expect(await Array.fromAsync(auto.executables)).toEqual([]);
+  });
+
+  it('finds a per-user Git for Windows install under LOCALAPPDATA', async () => {
+    const gitBash = 'C:\\Users\\me\\AppData\\Local\\Programs\\Git\\bin\\bash.exe';
+    const resolver = createTerminalShellResolver({
+      platform: 'win32',
+      env: { LOCALAPPDATA: 'C:\\Users\\me\\AppData\\Local' },
+      path: { delimiter: ';', join: (...parts) => parts.join('\\') },
+      fs: { promises: { readFile: async () => '' } },
+      buildAugmentedPath: () => 'C:\\Windows\\System32',
+      searchPathFor: () => null,
+      isExecutable: (candidate) => candidate === gitBash,
+    });
+
+    await expect(resolver.resolve('bash')).resolves.toEqual({ id: 'bash', executables: [gitBash] });
+  });
+
+  it('finds a Homebrew shell installed outside PATH', async () => {
+    const brewFish = '/opt/homebrew/bin/fish';
+    const resolver = createTerminalShellResolver({
+      platform: 'darwin',
+      env: {},
+      path: { delimiter: ':', join: (...parts) => parts.join('/') },
+      fs: { promises: { readFile: async () => '' } },
+      buildAugmentedPath: () => '/usr/bin:/bin',
+      searchPathFor: () => null,
+      isExecutable: (candidate) => candidate === brewFish,
+    });
+
+    await expect(resolver.resolve('fish')).resolves.toEqual({ id: 'fish', executables: [brewFish] });
+    await expect(resolver.list()).resolves.toContainEqual({ id: 'fish', name: 'fish', executable: brewFish, supportsLogin: true });
+  });
+
+  it('finds a Git for Windows install on another drive through the git on PATH', async () => {
+    const git = 'D:\\Program Files\\Git\\cmd\\git.exe';
+    const gitBash = 'D:\\Program Files\\Git\\bin\\bash.exe';
+    const resolver = createTerminalShellResolver({
+      platform: 'win32',
+      env: { ProgramFiles: 'C:\\Program Files' },
+      path: { delimiter: ';', join: (...parts) => parts.join('\\') },
+      fs: { promises: { readFile: async () => '' } },
+      buildAugmentedPath: () => 'D:\\Program Files\\Git\\cmd',
+      searchPathFor: (name) => name === 'git' ? git : null,
+      isExecutable: (candidate) => candidate === git || candidate === gitBash,
+    });
+
+    await expect(resolver.resolve('bash')).resolves.toEqual({ id: 'bash', executables: [gitBash] });
+  });
+
+  it('ignores a git that is not installed in a Git for Windows layout', async () => {
+    const shim = 'C:\\Users\\me\\scoop\\shims\\git.exe';
+    const resolver = createTerminalShellResolver({
+      platform: 'win32',
+      env: {},
+      path: { delimiter: ';', join: (...parts) => parts.join('\\') },
+      fs: { promises: { readFile: async () => '' } },
+      buildAugmentedPath: () => 'C:\\Users\\me\\scoop\\shims',
+      searchPathFor: (name) => name === 'git' ? shim : null,
+      isExecutable: (candidate) => candidate === shim || candidate.endsWith('\\Git\\bin\\bash.exe'),
+    });
+
+    await expect(resolver.resolve('bash')).rejects.toThrow('not available');
+  });
+
   it('discovers a Windows PowerShell execution alias that cannot be statted', async () => {
     const alias = 'C:\\WindowsApps\\pwsh.exe';
     const resolver = createTerminalShellResolver({

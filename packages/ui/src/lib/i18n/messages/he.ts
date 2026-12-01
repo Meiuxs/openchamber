@@ -3562,6 +3562,7 @@ export const dict: Record<I18nKey, string> = {
   'markdownRenderer.code.actions.copiedTitle': 'הועתק',
   'markdownRenderer.code.actions.runTitle': 'הרצת הפקודה. הסוכן ימשיך מהפלט שלה',
   'markdownRenderer.code.actions.runInTerminalTitle': 'הרצה במסוף',
+  'markdownRenderer.code.actions.runInTerminalUnavailable': '{shell} אינו מותקן כאן. התקן אותו או הוסף אותו ל-PATH כדי להריץ בלוק זה.',
   'markdownRenderer.code.actions.stopTitle': 'עצירת הפקודה',
   'markdownRenderer.code.run.startFailed': 'לא ניתן היה להפעיל את הפקודה',
   'markdownRenderer.code.run.running': 'פועלת',

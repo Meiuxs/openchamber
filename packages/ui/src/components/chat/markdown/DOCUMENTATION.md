@@ -190,6 +190,7 @@ A `bash`, `sh`, `shell` or `zsh` fence in a finished assistant reply has a run b
 - A run started here is watched from the event stream, because its block can scroll away or its session can close. After a reload the block continues any run still owed one.
 - The block shows the run instead of the shell row. A run whose reply is outside the loaded history keeps its row (`dropReplyCommandRows`).
 - Run controls require a finished reply on a surface with controls because a streaming command could execute an incomplete source.
+- The terminal button is disabled and explains itself when the block's shell is missing from the server's shell list; `auto` always counts as available, and a missing or failed listing leaves the button enabled. `@/lib/terminalShellAvailability` fetches the list once per runtime and fails open.
 
 The separate terminal action (`replyTerminal.ts`) starts a command-mode runtime terminal in the reply's directory. It never adds transcript messages or continues the agent. It is available on web, desktop, hosted mobile and Capacitor; VS Code has no integrated terminal and Mini Chat has no terminal panel, so neither shows it. A `bash`, `sh` or `zsh` fence runs in that shell, and the server refuses one it cannot find, which the action shows as a start error instead of running the text in the wrong shell; a `shell` fence uses the user's terminal shell. Control characters a fence can carry are stripped the way project actions strip them, because the text reaches the shell as an argument.
 

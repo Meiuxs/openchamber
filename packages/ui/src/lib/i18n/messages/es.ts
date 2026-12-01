@@ -3634,6 +3634,7 @@ export const dict: Record<I18nKey, string> = {
   "markdownRenderer.code.actions.copiedTitle": "Copiado",
   "markdownRenderer.code.actions.runTitle": "Ejecutar comando. El agente continuará a partir de su salida",
   "markdownRenderer.code.actions.runInTerminalTitle": "Ejecutar en la terminal",
+  "markdownRenderer.code.actions.runInTerminalUnavailable": "{shell} no está instalado aquí. Instálalo o añádelo al PATH para ejecutar este bloque.",
   "markdownRenderer.code.actions.stopTitle": "Detener comando",
   "markdownRenderer.code.run.startFailed": "No se pudo iniciar el comando",
   "markdownRenderer.code.run.running": "En ejecución",

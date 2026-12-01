@@ -7,6 +7,7 @@ import { HoverTooltip } from '@/components/ui/row-tooltip';
 import { useI18n } from '@/lib/i18n';
 import { toast } from '@/components/ui';
 import { useRuntimeAPIs } from '@/hooks/useRuntimeAPIs';
+import { useTerminalShellAvailability } from '@/hooks/useTerminalShellAvailability';
 import { useThemeSystem } from '@/contexts/useThemeSystem';
 import { useUIStore } from '@/stores/useUIStore';
 import { useSessionUIStore } from '@/sync/session-ui-store';
@@ -49,9 +50,12 @@ function ReplyTerminalButton({ directory, language, source }: { directory: strin
   const [starting, setStarting] = React.useState(false);
   const pending = React.useRef(false);
   const available = !runtime.isVSCode && surface !== 'mini-chat';
+  const terminalShell = useUIStore((state) => state.terminalShell);
+  const shell = replyCommandShell(language, terminalShell);
+  const shellAvailable = useTerminalShellAvailability(shell);
 
   const start = async () => {
-    if (pending.current || !available || !directory.trim() || !source.trim()) return;
+    if (pending.current || !available || !shellAvailable || !directory.trim() || !source.trim()) return;
     pending.current = true;
     setStarting(true);
     const runtimeKey = getRuntimeKey();
@@ -63,7 +67,7 @@ function ReplyTerminalButton({ directory, language, source }: { directory: strin
         terminal,
         directory,
         command: source,
-        shell: replyCommandShell(language, settings.terminalShell),
+        shell,
         loginShells: settings.terminalLoginShells,
         createOptions: {
           cols: 80,
@@ -90,6 +94,18 @@ function ReplyTerminalButton({ directory, language, source }: { directory: strin
   };
 
   if (!available) return null;
+  if (!shellAvailable) {
+    const unavailable = t('markdownRenderer.code.actions.runInTerminalUnavailable', { shell });
+    return (
+      <HoverTooltip label={unavailable}>
+        <span className="inline-flex" data-export-ignore>
+          <Button variant="ghost" size="xs" data-export-ignore data-reply-command-terminal disabled aria-label={unavailable}>
+            <Icon name="terminal" className="size-3.5" />
+          </Button>
+        </span>
+      </HoverTooltip>
+    );
+  }
   const label = t('markdownRenderer.code.actions.runInTerminalTitle');
   return (
     <HoverTooltip label={label}>

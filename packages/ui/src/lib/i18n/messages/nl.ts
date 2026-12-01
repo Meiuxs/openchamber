@@ -3678,6 +3678,7 @@ export const dict = {
   'markdownRenderer.code.actions.copiedTitle': 'Gekopieerd',
   'markdownRenderer.code.actions.runTitle': 'Opdracht uitvoeren. De agent gaat verder met de uitvoer',
   'markdownRenderer.code.actions.runInTerminalTitle': 'Uitvoeren in terminal',
+  'markdownRenderer.code.actions.runInTerminalUnavailable': '{shell} is hier niet geïnstalleerd. Installeer het of voeg het toe aan PATH om dit blok uit te voeren.',
   'markdownRenderer.code.actions.stopTitle': 'Opdracht stoppen',
   'markdownRenderer.code.run.startFailed': 'De opdracht kon niet worden gestart',
   'markdownRenderer.code.run.running': 'Bezig',

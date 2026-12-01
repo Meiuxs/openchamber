@@ -3479,6 +3479,7 @@ export const dict = {
   'markdownRenderer.code.actions.copiedTitle': 'Kopyalandı',
   'markdownRenderer.code.actions.runTitle': 'Komutu çalıştır. Ajan çıktısından devam eder',
   'markdownRenderer.code.actions.runInTerminalTitle': 'Terminalde çalıştır',
+  'markdownRenderer.code.actions.runInTerminalUnavailable': '{shell} burada yüklü değil. Bu bloğu çalıştırmak için kurun veya PATH’e ekleyin.',
   'markdownRenderer.code.actions.stopTitle': 'Komutu durdur',
   'markdownRenderer.code.run.startFailed': 'Komut başlatılamadı',
   'markdownRenderer.code.run.running': 'Çalışıyor',

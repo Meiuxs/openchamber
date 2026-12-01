@@ -3379,6 +3379,7 @@ export const dict = {
   'markdownRenderer.code.actions.copiedTitle': 'Kopiert',
   'markdownRenderer.code.actions.runTitle': 'Befehl ausführen. Der Agent arbeitet mit der Ausgabe weiter',
   'markdownRenderer.code.actions.runInTerminalTitle': 'Im Terminal ausführen',
+  'markdownRenderer.code.actions.runInTerminalUnavailable': '{shell} ist hier nicht installiert. Installiere es oder füge es dem PATH hinzu, um diesen Block auszuführen.',
   'markdownRenderer.code.actions.stopTitle': 'Befehl stoppen',
   'markdownRenderer.code.run.startFailed': 'Der Befehl konnte nicht gestartet werden',
   'markdownRenderer.code.run.running': 'Läuft',

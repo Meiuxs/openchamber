@@ -156,6 +156,31 @@ export const createTerminalShellResolver = ({ fs, path, searchPathFor, isExecuta
     }
   };
 
+  const wellKnownShellCandidates = () => {
+    const directories = platform === 'win32'
+      ? [
+          env.ProgramFiles,
+          env['ProgramFiles(x86)'],
+          env.LOCALAPPDATA ? path.join(env.LOCALAPPDATA, 'Programs') : undefined,
+        ]
+        .filter((root): root is string => Boolean(root?.trim()))
+        .map((root) => path.join(root, 'Git', 'bin'))
+      : ['/usr/local/bin', '/opt/homebrew/bin', '/home/linuxbrew/.linuxbrew/bin', '/snap/bin'];
+    const names = platform === 'win32'
+      ? ['bash.exe', 'sh.exe']
+      : TERMINAL_SHELL_IDS.filter((id) => id !== 'cmd' && id !== 'powershell');
+    return directories.flatMap((directory) => names.map((name) => path.join(directory, name)));
+  };
+
+  const gitForWindowsShellCandidates = () => {
+    if (platform !== 'win32') return [];
+    const git = searchPathFor('git', buildAugmentedPath());
+    if (!git) return [];
+    const root = git.replace(/[\\/](?:cmd|bin)[\\/]git(?:\.exe)?$/i, '');
+    if (root === git) return [];
+    return ['bash.exe', 'sh.exe'].map((name) => path.join(root, 'bin', name));
+  };
+
   const candidatesForList = async () => {
     let configuredShells: string[] = [];
     if (platform !== 'win32') {
@@ -169,8 +194,8 @@ export const createTerminalShellResolver = ({ fs, path, searchPathFor, isExecuta
     }
 
     return platform === 'win32'
-      ? [...defaultCandidates(), ...TERMINAL_SHELL_IDS]
-      : [env.OPENCHAMBER_TERMINAL_SHELL, env.SHELL, ...configuredShells, ...TERMINAL_SHELL_IDS, '/bin/zsh', '/bin/bash', '/bin/sh'];
+      ? [...defaultCandidates(), ...TERMINAL_SHELL_IDS, ...wellKnownShellCandidates(), ...gitForWindowsShellCandidates()]
+      : [env.OPENCHAMBER_TERMINAL_SHELL, env.SHELL, ...configuredShells, ...TERMINAL_SHELL_IDS, '/bin/zsh', '/bin/bash', '/bin/sh', ...wellKnownShellCandidates()];
   };
 
   const list = async () => {

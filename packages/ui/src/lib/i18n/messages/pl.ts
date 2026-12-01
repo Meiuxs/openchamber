@@ -3122,6 +3122,7 @@ export const dict: Record<I18nKey, string> = {
   'markdownRenderer.code.actions.copiedTitle': 'Skopiowano',
   'markdownRenderer.code.actions.runTitle': 'Uruchom polecenie. Agent będzie kontynuować na podstawie jego wyniku',
   'markdownRenderer.code.actions.runInTerminalTitle': 'Uruchom w terminalu',
+  'markdownRenderer.code.actions.runInTerminalUnavailable': '{shell} nie jest tu zainstalowany. Zainstaluj go lub dodaj do PATH, aby uruchomić ten blok.',
   'markdownRenderer.code.actions.stopTitle': 'Zatrzymaj polecenie',
   'markdownRenderer.code.run.startFailed': 'Nie udało się uruchomić polecenia',
   'markdownRenderer.code.run.running': 'Trwa',
