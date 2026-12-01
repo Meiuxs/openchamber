@@ -176,6 +176,7 @@ import { createGuestAgentContext } from './lib/guests/agent-context.js';
 import { getGuestAuth, guestAuthPersistPath } from './lib/guests/auth-store.js';
 import { createGuestInstructions } from './lib/guests/instructions.js';
 import { createCodeGraphInstructions, withCodeGraphInstruction } from './lib/codegraph/instructions.js';
+import { codeGraphRestartHint } from './lib/codegraph/restart-hint.js';
 import { createServiceHostApi } from './lib/guests/service-host-api.js';
 import { createServiceLifetime } from './lib/guests/service-lifetime.js';
 import { extensionsPersistPath } from './lib/guests/persist.js';
@@ -1931,7 +1932,14 @@ const scheduleCodeGraphRuntimeChange = () => {
     codeGraphRefreshChain = codeGraphRefreshChain.then(async () => {
       await managedConfigRuntime?.refreshManagedConfigFile();
       await stopGuestService(BUILTIN_CODEGRAPH_GUEST_ID);
-      if (!isExternalOpenCode && !ENV_SKIP_OPENCODE_START) await restartOpenCode('codegraph-install');
+      if (!isExternalOpenCode && !ENV_SKIP_OPENCODE_START) {
+        await restartOpenCode('codegraph-install');
+      } else {
+        const hint = codeGraphRestartHint({ external: isExternalOpenCode, skipStart: ENV_SKIP_OPENCODE_START });
+        if (hint && setGuestConfigurationNote(BUILTIN_CODEGRAPH_GUEST_ID, hint)) {
+          broadcastOpenChamberUiEvent({ type: 'openchamber:guests-changed', properties: {} });
+        }
+      }
     }).catch((error) => {
       console.warn('[codegraph] applying the new runtime failed:', error);
     });

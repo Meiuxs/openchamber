@@ -93,6 +93,7 @@ export const OpenChamberToolsSettings: React.FC = () => {
   const currentProjectDirectory = useDirectoryStore((state) => state.currentDirectory);
   const codeGraphStatus = useCodeGraphStore((state) => (currentProjectDirectory ? state.statusByDirectory[currentProjectDirectory] : undefined));
   const reindexCodeGraph = useCodeGraphStore((state) => state.reindex);
+  const codeGraphActionError = useCodeGraphStore((state) => state.actionError);
   const codeGraphRoot = codeGraphStatus?.resolution.kind === 'indexed' ? codeGraphStatus.resolution.root : null;
   const agentMemoryAvailable = useUIStore((state) => state.agentMemoryFeatureAvailable);
   const setAgentMemoryToolEnabled = useUIStore((state) => state.setAgentMemoryToolEnabled);
@@ -496,6 +497,7 @@ export const OpenChamberToolsSettings: React.FC = () => {
           {codeGraphStatus ? (
             <CodeGraphSettingsRowBody
               status={codeGraphStatus}
+              actionError={codeGraphActionError}
               onReindex={currentProjectDirectory && codeGraphRoot
                 ? () => { void reindexCodeGraph(currentProjectDirectory, codeGraphRoot); }
                 : undefined}

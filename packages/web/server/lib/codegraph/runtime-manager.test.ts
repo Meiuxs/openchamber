@@ -80,6 +80,20 @@ describe('createCodeGraphRuntimeManager', () => {
     expect(probes()).toBe(1);
   });
 
+  it('expires the default cache after thirty seconds', async () => {
+    let now = 1_000;
+    const { manager, probes } = managerFor({ now: () => now });
+
+    await manager.refresh();
+    now += 29_000;
+    await manager.refresh();
+    expect(probes()).toBe(1);
+    now += 2_000;
+    await manager.refresh();
+
+    expect(probes()).toBe(2);
+  });
+
   it('probes again after invalidate', async () => {
     const { manager, probes } = managerFor();
 

@@ -125,4 +125,13 @@ describe('code graph store', () => {
 
     expect(useCodeGraphStore.getState().statusByDirectory['/project']?.healthProbing).toBe(true);
   });
+
+  test('records a failed action instead of leaving a rejection', async () => {
+    // SAFETY: the stub returns a failed Response; the store only reads status.
+    globalThis.fetch = (async () => new Response(JSON.stringify({ error: { message: 'nope' } }), { status: 400, headers: { 'content-type': 'application/json' } })) as typeof fetch;
+
+    await useCodeGraphStore.getState().reindex('/project', '/project');
+
+    expect(useCodeGraphStore.getState().actionError).toContain('400');
+  });
 });

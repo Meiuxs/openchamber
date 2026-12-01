@@ -156,11 +156,11 @@ const testsFilter = (value: string | null): TestsFilter | null | 'invalid' => {
   return 'invalid';
 };
 
-const isTestPath = (filePath: string): boolean => [
+export const isTestPath = (filePath: string): boolean => [
   /(^|\/)(__tests__|tests?)\//,
   /\.(test|spec)\.[^./]+$/,
   /(^|\/)[^/]*[._-](test|spec)\.[^./]+$/,
-].some((pattern) => pattern.test(filePath));
+].some((pattern) => pattern.test(filePath.replace(/\\/g, '/')));
 
 const boundedText = (value: string | null | undefined) => {
   if (!value) return null;

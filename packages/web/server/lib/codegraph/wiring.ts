@@ -1,12 +1,14 @@
 import os from 'node:os';
 import path from 'node:path';
-import { execFile, execFileSync, spawn } from 'node:child_process';
+import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { z } from 'zod';
 
 import { codeGraphMcpServers, findPackageRoot, installRootOfCli, resolveCodeGraphRuntime, resolveHostNodeBinary } from './provider.js';
 import { resolveNodeRuntime } from './node-runtime.js';
 import { createCodeGraphRuntimeManager } from './runtime-manager.js';
+import { createNodeVersionProbe } from './node-probe.js';
+import { runCodeGraphCli } from './cli-run.js';
 import { probeIndexHealth } from './health.js';
 import { createCodeGraphService } from './service.js';
 import { createCodeGraphInstaller } from './install-service.js';
@@ -21,6 +23,7 @@ import type { CodeGraphMcpServers } from './provider.js';
 import type { Application } from '../shared/http-contracts.js';
 
 const execFileAsync = promisify(execFile);
+const CODEGRAPH_RUN_TIMEOUT_MS = 10 * 60_000;
 
 export type CodeGraphWiringDeps = {
   moduleDirectory: string;
@@ -95,14 +98,7 @@ export const createCodeGraphWiring = ({
     }
   };
 
-  const probeNodeVersion = (binary: string, env: NodeJS.ProcessEnv): string | null => {
-    try {
-      const stdout = execFileSync(binary, ['-p', 'process.versions.node'], { timeout: 5_000, env, encoding: 'utf8' });
-      return stdout.trim() || null;
-    } catch {
-      return null;
-    }
-  };
+  const probeNodeVersion = createNodeVersionProbe({ execPath: process.execPath });
 
   const registryInfo = (): CodeGraphRegistryInfo => {
     const enterpriseMode = readEnterprisePolicy().enterpriseMode;
@@ -131,22 +127,18 @@ export const createCodeGraphWiring = ({
     registry: registryInfo,
   });
 
-  const run = (args: string[], options: { cwd: string; env: NodeJS.ProcessEnv }) => new Promise<{ code: number | null; stderr: string }>((resolveRun) => {
+  const run = async (args: string[], options: { cwd: string; env: NodeJS.ProcessEnv }) => {
     const runtime = manager.runtime();
-    if (!runtime) {
-      resolveRun({ code: null, stderr: 'CodeGraph CLI was not found on this machine.' });
-      return;
-    }
-    const child = spawn(runtime.nodeBinary, [runtime.cliPath, ...args], {
+    if (!runtime) return { code: null, stderr: 'CodeGraph CLI was not found on this machine.' };
+    return runCodeGraphCli({
+      nodeBinary: runtime.nodeBinary,
+      cliPath: runtime.cliPath,
+      args,
       cwd: options.cwd,
       env: { ...options.env, ...extraEnvironment },
-      stdio: ['ignore', 'ignore', 'pipe'],
+      timeoutMs: CODEGRAPH_RUN_TIMEOUT_MS,
     });
-    let stderr = '';
-    child.stderr?.on('data', (chunk) => { stderr += String(chunk); });
-    child.on('error', (error) => resolveRun({ code: null, stderr: `${stderr}${error.message}` }));
-    child.on('close', (code) => resolveRun({ code, stderr }));
-  });
+  };
 
   const healthRun = async (args: string[], root: string) => {
     const runtime = manager.runtime();

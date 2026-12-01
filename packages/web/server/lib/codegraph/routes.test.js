@@ -12,8 +12,8 @@ const buildStatus = (directory) => ({
   error: null,
 });
 
-const createApp = ({ known = true, eligible = false, runtimeFound = true } = {}) => {
-  const service = {
+const createApp = ({ known = true, eligible = false, runtimeFound = true, service: override = null } = {}) => {
+  const service = override ?? {
     status: vi.fn(async (directory) => ({ ...buildStatus(directory), resolution: { kind: 'empty', base: directory, eligible } })),
     setDecision: vi.fn(async () => {}),
     index: vi.fn(async (directory) => buildStatus(directory)),
@@ -86,6 +86,26 @@ describe('codegraph routes', () => {
       .send({ directory: '/project', targets: ['/project/api'] });
     expect(response.status).toBe(200);
     expect(service.index).toHaveBeenCalledWith('/project', ['/project/api']);
+  });
+
+  it('requires a root for reindex and cleanup', async () => {
+    const { app } = createApp();
+    expect((await request(app).post('/api/codegraph/reindex').send({ directory: '/project' })).status).toBe(400);
+    expect((await request(app).post('/api/codegraph/cleanup').send({ directory: '/project', confirm: true })).status).toBe(400);
+  });
+
+  it('reports a root the service refuses', async () => {
+    const service = {
+      status: vi.fn(),
+      setDecision: vi.fn(),
+      index: vi.fn(),
+      reindex: vi.fn(async () => { throw new Error('this root is not part of the project'); }),
+      cleanup: vi.fn(),
+    };
+    const { app } = createApp({ service });
+    const response = await request(app).post('/api/codegraph/reindex').send({ directory: '/project', root: '/elsewhere' });
+    expect(response.status).toBe(400);
+    expect(response.body.error.message).toContain('not part of the project');
   });
 
   it('accepts an index root above the opened directory', async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { runCodeGraph } from './main';
+import { isTestPath, runCodeGraph } from './main';
 
 describe('runCodeGraph', () => {
   test('disables CodeGraph telemetry for every child process', async () => {
@@ -12,5 +12,13 @@ describe('runCodeGraph', () => {
 
     expect(answer.failed).toBe(false);
     expect(answer.stdout).toBe('0');
+  });
+});
+
+describe('isTestPath', () => {
+  test('matches test directories and names on Windows paths', () => {
+    expect(isTestPath('src\\tests\\add.ts')).toBe(true);
+    expect(isTestPath('src\\math.test.ts')).toBe(true);
+    expect(isTestPath('src\\utils\\add.ts')).toBe(false);
   });
 });

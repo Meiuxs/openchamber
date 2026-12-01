@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { buildInstallArgs, buildIsolatedNpmrc, commitManagedInstall, installPaths } from './install.js';
+import { buildInstallArgs, buildIsolatedNpmrc, cleanupStaging, commitManagedInstall, installPaths } from './install.js';
 import { managedCliPath, managedRoot, readManagedInstall } from './managed.js';
 
 const tempDirs: string[] = [];
@@ -57,6 +57,22 @@ describe('buildIsolatedNpmrc', () => {
 
     expect(npmrc).toContain('registry=https://mirror.example/');
     expect(npmrc).toContain('@colbymchenry:registry=https://mirror.example/');
+  });
+});
+
+describe('cleanupStaging', () => {
+  it('removes leftovers from an interrupted install and keeps committed versions', async () => {
+    const dataDirectory = makeDataDir();
+    const versions = installPaths(dataDirectory).versions;
+    const leftover = path.join(versions, '.staging-123-abcd');
+    const committed = path.join(versions, '1.6.7');
+    fs.mkdirSync(leftover, { recursive: true });
+    fs.mkdirSync(committed, { recursive: true });
+
+    await cleanupStaging(dataDirectory);
+
+    expect(fs.existsSync(leftover)).toBe(false);
+    expect(fs.existsSync(committed)).toBe(true);
   });
 });
 

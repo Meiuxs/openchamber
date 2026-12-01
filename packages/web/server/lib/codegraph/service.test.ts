@@ -122,6 +122,35 @@ describe('createCodeGraphService', () => {
     expect(await service.status(directory)).toMatchObject({ health: health(), healthProbing: false });
   });
 
+  it('keeps the last health reading when a later probe fails', async () => {
+    const directory = await project();
+    let now = 1_000;
+    let fail = false;
+    const service = createCodeGraphService({
+      storePath: path.join(directory, 'decisions.json'),
+      runtime: fakeManager(),
+      run: async () => ({ code: 0, stderr: '' }),
+      resolve: indexedResolution(path.join(directory, 'api')),
+      probeHealth: async () => (fail ? null : health()),
+      now: () => now,
+      healthTtlMs: 1_000,
+    });
+
+    await service.status(directory);
+    await vi.waitFor(async () => {
+      expect((await service.status(directory)).healthProbing).toBe(false);
+    });
+
+    now += 5_000;
+    fail = true;
+    await service.status(directory);
+    await vi.waitFor(async () => {
+      expect((await service.status(directory)).healthProbing).toBe(false);
+    });
+
+    expect((await service.status(directory)).health).toEqual(health());
+  });
+
   it('does not report a failed health probe as a missing index', async () => {
     const directory = await project();
     const service = createCodeGraphService({

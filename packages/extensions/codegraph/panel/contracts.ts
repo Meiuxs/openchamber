@@ -56,3 +56,24 @@ export type View = 'calls' | 'impact';
 export type PanelView = 'symbols' | 'files' | 'cycles';
 export type Availability = 'ready' | 'not-indexed' | 'no-cli';
 export type TestsChoice = 'include' | 'exclude' | 'only';
+
+export const errorMessage = (text: string | null): string | null => {
+  if (!text) return null;
+  try {
+    const parsed = failureSchema.safeParse(JSON.parse(text));
+    return parsed.success ? parsed.data.error.message : null;
+  } catch {
+    return null;
+  }
+};
+
+export const createLatestOnly = () => {
+  let latest = 0;
+  return {
+    start: () => {
+      latest += 1;
+      return latest;
+    },
+    isCurrent: (run: number) => run === latest,
+  };
+};
