@@ -2355,3 +2355,11 @@ const useInputStore = create(() => ({ pendingInput: "" }))
 ## Sends before OpenCode is ready
 
 The app shell and composer are usable before OpenCode answers its first health check. `opencode-startup-gate.ts` holds a send made in that window: `sendMessage` and `waitForConnectionOrThrow` await `waitForOpenCodeStartup`, which resolves when the page first connects, and rejects after three minutes or on a runtime switch so the composer restores the text. Only the page's first connection waits this way; after OpenCode has connected once, a disconnect keeps the short reconnect grace and fails a send quickly. `useOpenCodeStartupStore().waitingSends` counts the held sends; while it is above zero the composer footer shows a quiet "Waiting for OpenCode…" note beside the send button. `sendMessage` runs through `runAfterOpenCodeStartup`, which releases held sends one at a time in the order they were made: each starts only after the one before it was handed to OpenCode or failed, and a send made while held sends are still going out queues behind them. Released together, a later message could reach OpenCode first.
+
+## Session-scoped synthetic context
+
+`input-store.ts` has three synthetic slots with different lifetimes. `pendingSyntheticParts` is one global slot used by the active composer; `pinnedSyntheticParts` is keyed by the composer target a pinned column sends to; `sessionSyntheticParts` is keyed by session and outlives both, because a SQL result produced in a session must reach that session's next message even after the reader switches columns.
+
+`appendSessionSyntheticPart` copies the map and appends; `consumeSessionSyntheticParts` returns that session's parts and clears only that key; `restoreSessionSyntheticParts` puts consumed parts back in front of anything appended meanwhile, so a failed or cancelled send loses nothing and does not reorder newer context. None of them touch the pending or pinned slots.
+
+`stores/useSqlExecutionStore.ts` holds the visible result of each SQL run (`running`, then `done` with the parsed result) under `sessionId:messageId:hash(sql)`. It is memory-only: the transcript and the AI context are the durable records, and a reload starts with no panels.

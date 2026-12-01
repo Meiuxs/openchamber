@@ -2614,3 +2614,11 @@ so an unclosed fence runs to the end of the prompt.
 `getOrderedListContinuationEdit` in `text.ts` owns that rule and runs inside the
 same markdown-source branch as auto-pairing, so autocomplete and Alt/Option+Enter
 keep their own handling.
+
+## SQL execution context
+
+A finished SQL run appends a synthetic part to the session it ran in (`useInputStore.appendSessionSyntheticPart`). This slot is separate from `pendingSyntheticParts`: the pending slot belongs to the composer instance that is about to send (or to a pinned column), while this one belongs to the session and must survive switching columns, closing the panel, or typing into another draft.
+
+`useComposerSubmission` consumes the parts of the session it is sending to, adds their text after the pending synthetic parts and before the database binding note, and restores them when the send never left the client: the same early-return paths that restore drafts call `restoreSessionParts`, and `handleComposerSendFailure` calls it on a failed send. A failed automatic BTW send keeps the composer draft and therefore also keeps the session parts, since it never consumed them.
+
+The SQL context is never a reason to send on its own: an empty composer with nothing else to send returns before building an outgoing message, and the parts stay in the store for the next real message.

@@ -236,3 +236,32 @@ An `svg` fence in the Files Markdown preview draws as an image (`MarkdownSvg`). 
 ### Why an image and not inline markup
 
 Inline markup needs a sanitizer, and the app has none for SVG: `rehype-sanitize` strips `svg`, and a hand-written allowlist would be code to keep current against new attack forms. An image load gives the same picture for the case asked for (a static diagram) with no sanitizer, at the cost that the figure does not inherit page fonts or `currentColor`.
+
+# SQL execution from code blocks
+
+## Ownership
+
+`SqlExecute.tsx` owns the Run action and its result panel. `MarkdownCode` only decides where they mount: the action beside Copy, the panel after the block body. `lib/db-bindings/sql-execute.ts` owns response parsing, the JSON/Markdown/CSV copies, the AI context text and the state key; `stores/useSqlExecutionStore.ts` keeps results in memory.
+
+## Invariants
+
+- The action appears only on a settled, non-export, non-peek, writable render of a `sql`/`mysql`/`postgres`/`postgresql` fence whose project has an effective dbhub binding. A streaming reply has no stable message yet, and an export or peek render has no composer to read the result.
+- The binding is the same one the session prompt announces (session pick, then project primary, then first enabled binding). The panel names the binding and its read-only/read-write mode.
+- A read-only binding runs at once; dbhub enforces the mode and a write comes back as `READONLY_VIOLATION`, which the panel shows localized next to the original message. A read/write binding asks every time, showing the binding, the mode and the full SQL.
+- Every finished run, success or failure, appends one synthetic part to the sending session (`appendSessionSyntheticPart`), so the next message from that session carries the SQL and its result. The part is bounded by `SQL_CONTEXT_MAX_CHARS`.
+- The panel shows at most `SQL_DISPLAY_ROW_LIMIT` rows per statement and marks truncation; the copies always use the full payload the server returned.
+- A single statement copies as JSON, Markdown or CSV; the whole result copies as JSON or Markdown, because several statements have no single CSV shape.
+
+## Decisions
+
+### Why results are keyed by session, message and SQL
+
+A code block has no stable index across re-renders of a streaming message, and the same SQL can appear twice in one message. The message identity plus an FNV-1a hash of the source is stable while the message is mounted and survives scrolling the turn out of view and back.
+
+### Why the result panel is not persisted
+
+The server runs one dbhub process per execution and keeps nothing, and the transcript is shared across devices. A refresh loses the panel exactly as it loses a running shell's live output; the AI context part is the part that has to outlive the panel, and it lives in the composer store until sent.
+
+### Why user messages need a message identity
+
+`SimpleMarkdownRenderer` renders user text as settled static Markdown with no `settledReply`, so the execution identity comes from the presentation's `messageId` and the session comes from the chat column. Assistant replies keep using `settledReply` because that is what already gates Explain.
