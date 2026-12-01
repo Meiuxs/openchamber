@@ -54,7 +54,8 @@ import {
   type SharedDbDefinition,
 } from '@/lib/db-bindings/dsn';
 
-import { BindingDialog, removeBindingToml } from './BindingDialog';
+import { BindingDialog } from './BindingDialog';
+import { removeBindingToml } from './bindingFiles';
 import { EnableSharedBindingDialog, type SharedBindingMode } from './EnableSharedBindingDialog';
 import { SharedPointerDialog } from './SharedPointerDialog';
 import { ENGINE_LABELS, emptySpec } from './bindingSpec';
