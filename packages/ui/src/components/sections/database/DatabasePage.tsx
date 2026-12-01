@@ -376,7 +376,7 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
   if (view === 'shared') {
     return (
       <SettingsPageLayout
-        key="shared"
+        scrollResetKey={view}
         title={t('settings.page.databases.title')}
         namedBySidebar
       >
@@ -388,7 +388,7 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
 
   return (
     <SettingsPageLayout
-      key="project"
+      scrollResetKey={view}
       title={t('settings.page.databases.title')}
       namedBySidebar
     >

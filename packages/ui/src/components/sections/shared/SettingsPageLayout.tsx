@@ -24,6 +24,7 @@ interface SettingsPageLayoutProps {
   className?: string;
   outerClassName?: string;
   fillHeight?: boolean;
+  scrollResetKey?: string | number;
 }
 
 export const SettingsPageLayout: React.FC<SettingsPageLayoutProps> = ({
@@ -39,15 +40,25 @@ export const SettingsPageLayout: React.FC<SettingsPageLayoutProps> = ({
   namedBySidebar = false,
   onBlurCapture,
   fillHeight = false,
+  scrollResetKey,
 }) => {
   const scrollbarTopClearance = React.useContext(SettingsScrollbarTopClearanceContext);
   const { isMobile } = useDeviceInfo();
   const hasHeader = title != null || description != null || headerEnd != null || showSaveStatus;
   const isPlainTitle = typeof title === 'string' || typeof title === 'number';
   const hasTitleChrome = titleLeading != null || titleAccessory != null;
+  const scrollRef = React.useRef<HTMLElement | null>(null);
+
+  React.useEffect(() => {
+    const node = scrollRef.current;
+    if (node) {
+      node.scrollTop = 0;
+    }
+  }, [scrollResetKey]);
 
   return (
     <ScrollableOverlay
+      ref={scrollRef}
       outerClassName={cn('h-full', outerClassName)}
       className={cn('w-full @container', fillHeight && 'flex flex-col')}
       verticalTrackStart={scrollbarTopClearance}
