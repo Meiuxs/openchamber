@@ -5,16 +5,18 @@ import path from 'node:path';
 
 import express from 'express';
 import { afterAll, beforeAll, expect, test } from 'vitest';
+import { z } from 'zod';
 
 import type { Application } from '../shared/http-contracts.js';
 import { registerDbSharedRoutes } from './db-shared-routes.js';
+import type { SharedBindingInput } from './shared-bindings.js';
 
 const toml = (readonly: boolean) => [
   '[[sources]]', 'id = "default"', 'dsn = "mysql://u:p@db.local:3306/orders"', '',
   '[[tools]]', 'name = "execute_sql"', 'source = "default"', `readonly = ${readonly ? 'true' : 'false'}`, '',
 ].join('\n');
 
-const body = (overrides: Record<string, unknown> = {}) => ({
+const body = (overrides: Partial<SharedBindingInput> = {}): Partial<SharedBindingInput> => ({
   alias: 'orders',
   engine: 'mysql',
   host: 'db.local',
@@ -37,10 +39,11 @@ beforeAll(async () => {
   process.env.OPENCHAMBER_DATA_DIR = dir;
   const app: Application = express();
   registerDbSharedRoutes(app);
-  server = app.listen(0, '127.0.0.1');
-  await once(server, 'listening');
-  const address = server.address();
-  base = `http://127.0.0.1:${typeof address === 'object' && address ? address.port : 0}`;
+  const instance = app.listen(0, '127.0.0.1');
+  server = instance;
+  await once(instance, 'listening');
+  const address = z.object({ port: z.number() }).safeParse(instance.address());
+  base = `http://127.0.0.1:${address.success ? address.data.port : 0}`;
 });
 
 afterAll(async () => {

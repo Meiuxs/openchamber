@@ -133,12 +133,6 @@ const legacyConfigPathOf = async (directory: string, alias: string): Promise<str
   }
 };
 
-/**
- * The TOML a project's dbhub entry actually runs with. Shared bindings point at
- * an absolute path outside the project, so the path has to come from the entry
- * instead of being recomputed from the alias. Older/local entries that carry no
- * `--config` keep resolving through the project's dbhub directory.
- */
 export const dbConfigPathOf = async (directory: string, alias: string): Promise<string | null> => {
   if (!path.isAbsolute(directory)) return null;
   let entry: ReturnType<typeof getMcpConfig>;

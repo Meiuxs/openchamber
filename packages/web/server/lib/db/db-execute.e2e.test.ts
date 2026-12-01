@@ -71,17 +71,7 @@ beforeAll(async () => {
 afterAll(async () => {
   if (server) await new Promise((resolve) => server?.close(resolve));
   if (!directory) return;
-  // dbhub may still be releasing the SQLite file on Windows; a locked file must
-  // not turn passing assertions into a failed suite.
-  for (let attempt = 0; attempt < 5; attempt += 1) {
-    try {
-      await rm(directory, { recursive: true, force: true });
-      return;
-    } catch {
-      await new Promise((resolve) => setTimeout(resolve, 200));
-    }
-  }
-  await rm(directory, { recursive: true, force: true }).catch(() => undefined);
+  await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => undefined);
 });
 
 e2e('runs a SELECT against a real dbhub and SQLite file', async () => {

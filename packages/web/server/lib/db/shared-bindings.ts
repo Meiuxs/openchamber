@@ -3,13 +3,6 @@ import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
 
-/**
- * Shared database definitions live outside any project so one connection can be
- * enabled by many projects without copying its DSN. A definition owns two
- * generated TOMLs (read-only and read/write); a project's MCP entry only points
- * at one of them.
- */
-
 export const SHARED_BINDING_DIR_NAME = 'dbhub-shared';
 export const MAX_SHARED_TOML_BYTES = 8 * 1024;
 
@@ -180,8 +173,6 @@ export const createSharedBindingStore = (directory: string = sharedDirectoryOf()
   ): Promise<SharedBindingRecord> => {
     await mkdir(directory, { recursive: true });
     const resolved = withPaths(record);
-    // TOMLs first: the JSON is the read entry point, so it must not point at
-    // files that are still the previous revision.
     await writeAtomic(resolved.readonlyConfigPath, input.tomlReadonly);
     await writeAtomic(resolved.readwriteConfigPath, input.tomlReadwrite);
     await writeAtomic(jsonPathOf(record.alias), JSON.stringify(record, null, 2));

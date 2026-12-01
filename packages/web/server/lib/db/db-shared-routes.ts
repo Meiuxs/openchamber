@@ -4,13 +4,6 @@ import { z } from 'zod';
 import type { Application, Request, Response } from '../shared/http-contracts.js';
 import { createSharedBindingStore, sharedDirectoryOf } from './shared-bindings.js';
 
-/**
- * Shared database definitions are user-level resources: no
- * `x-opencode-directory` header is involved. The client generates both TOMLs
- * with the same builder the project bindings use; the server only validates and
- * persists them, so the DSN format never has to be reimplemented here.
- */
-
 const SSL_MODES = ['', 'disable', 'prefer', 'require', 'verify-ca', 'verify-full'] as const;
 
 const inputSchema = z.object({

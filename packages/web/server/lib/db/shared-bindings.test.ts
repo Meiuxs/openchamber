@@ -4,7 +4,7 @@ import path from 'node:path';
 
 import { describe, expect, test } from 'vitest';
 
-import { createSharedBindingStore, sharedConfigPathOf } from './shared-bindings.js';
+import { createSharedBindingStore, sharedConfigPathOf, type SharedBindingInput } from './shared-bindings.js';
 
 const toml = (readonly: boolean) => [
   '[[sources]]',
@@ -18,7 +18,7 @@ const toml = (readonly: boolean) => [
   '',
 ].join('\n');
 
-const input = (overrides: Record<string, unknown> = {}) => ({
+const input = (overrides: Partial<SharedBindingInput> = {}): SharedBindingInput => ({
   alias: 'orders',
   engine: 'mysql' as const,
   host: 'db.local',
