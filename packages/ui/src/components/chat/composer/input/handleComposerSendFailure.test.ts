@@ -70,6 +70,39 @@ describe('handleComposerSendFailure when OpenCode cannot load a skill', () => {
   });
 });
 
+describe('handleComposerSendFailure with per-session SQL context', () => {
+  const context = (overrides: Record<string, unknown> = {}) => ({
+    currentChatDraftIdentityRef: { current: draft },
+    composerText: createComposerText(''),
+    t: (key: string) => key,
+    handoffDraft: () => {},
+    restoreDraft: () => {},
+    chatDraftIdentity: draft,
+    sessionFolder: { tracked: false, missing: false, confirmed: false, recheck: () => {}, markMissing: () => {}, clearSendMark: () => {} },
+    isBtwActive: false,
+    allAttachments: [],
+    submitRuntimeKey: 'local',
+    restoreConsumedDrafts: () => {},
+    restoreComposerText: () => {},
+    ...overrides,
+  });
+
+  test('a failed send puts the consumed session context back', () => {
+    const restored: number[] = [];
+    handleComposerSendFailure(new Error('send failed'), context({ restoreSessionParts: () => { restored.push(1); } }));
+    expect(restored).toHaveLength(1);
+  });
+
+  test('a failed automatic BTW send leaves the session context alone', () => {
+    const restored: number[] = [];
+    handleComposerSendFailure(
+      new DraftSendError('ses_btw', '/repo', false, new Error('fork failed')),
+      context({ isBtwActive: true, keepComposerDraft: true, restoreSessionParts: () => { restored.push(1); } }),
+    );
+    expect(restored).toHaveLength(0);
+  });
+});
+
 describe('handleComposerSendFailure after an Explain submission', () => {
   test('a failed automatic BTW send leaves the reader draft and its stored copy untouched', () => {
     const handoffs: unknown[][] = [];

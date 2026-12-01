@@ -449,6 +449,10 @@ export function useComposerSubmission({
         }
 
         const syntheticParts = isBtwActive || options?.keepComposerDraft ? [] : consumePendingSyntheticParts(mailboxTarget);
+        const sessionContextTarget = isBtwActive || options?.keepComposerDraft ? null : currentSessionId;
+        const sessionSyntheticParts = sessionContextTarget
+            ? useInputStore.getState().consumeSessionSyntheticParts(sessionContextTarget) ?? []
+            : [];
         const consumedDraftTarget = options?.keepComposerDraft ? null : inlineDraftTarget;
         const drafts: InlineCommentDraft[] = consumedDraftTarget
             ? consumeDrafts(consumedDraftTarget)
@@ -458,12 +462,18 @@ export function useComposerSubmission({
                 useInlineCommentDraftStore.getState().restoreDrafts(consumedDraftTarget, drafts);
             }
         };
+        const restoreSessionParts = () => {
+            if (sessionContextTarget && sessionSyntheticParts.length > 0) {
+                useInputStore.getState().restoreSessionSyntheticParts(sessionContextTarget, sessionSyntheticParts);
+            }
+        };
         const restoreConsumedInput = () => {
             restoreConsumedDrafts();
             if (syntheticParts?.length) {
                 const inputState = useInputStore.getState();
                 inputState.setPendingSyntheticParts([...syntheticParts, ...(inputState.getPendingSyntheticParts(mailboxTarget) ?? [])], mailboxTarget);
             }
+            restoreSessionParts();
             restoreComposerText();
             if (!queuedOnly && attachedFiles.length > 0) {
                 useInputStore.getState().restoreAttachedFiles(attachedFiles, chatDraftIdentity);
@@ -507,6 +517,7 @@ export function useComposerSubmission({
             syntheticTexts: [
                 ...buildBtwSyntheticTexts({ isBtwActive, isPromotedBtwSession }),
                 ...(syntheticParts?.map((part) => part.text) ?? []),
+                ...sessionSyntheticParts.map((part) => part.text),
                 ...(dbBindingNote ? [dbBindingNote.text] : []),
             ],
             references: isBtwActive ? [] : linkedReferencesToSend.map(toContextReference).concat(
@@ -745,7 +756,7 @@ export function useComposerSubmission({
         }).catch((error) => handleComposerSendFailure(error, {
             currentChatDraftIdentityRef, handoffDraft, chatDraftIdentity, composerText, restoreDraft, t,
             sessionFolder, isBtwActive, allAttachments, submitRuntimeKey, restoreConsumedDrafts,
-            restoreComposerText, keepComposerDraft: options?.keepComposerDraft,
+            restoreSessionParts, restoreComposerText, keepComposerDraft: options?.keepComposerDraft,
         })).finally(() => unconfirmedSend?.settle());
 
         if (!isMobile) {

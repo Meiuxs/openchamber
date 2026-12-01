@@ -27,13 +27,15 @@ type SendFailureContext = Pick<ReturnType<typeof useComposerDraftText>, 'current
     allAttachments: AttachedFile[];
     submitRuntimeKey: string;
     restoreConsumedDrafts: () => void;
+    restoreSessionParts?: () => void;
     restoreComposerText: (target?: ChatDraftIdentity | null) => void;
     keepComposerDraft?: boolean;
 };
 
 export function handleComposerSendFailure(error: unknown, {
     currentChatDraftIdentityRef, handoffDraft, chatDraftIdentity, composerText, restoreDraft, t,
-    sessionFolder, isBtwActive, allAttachments, submitRuntimeKey, restoreConsumedDrafts, restoreComposerText,
+    sessionFolder, isBtwActive, allAttachments, submitRuntimeKey, restoreConsumedDrafts, restoreSessionParts,
+    restoreComposerText,
     keepComposerDraft,
 }: SendFailureContext) {
         const rawMessage =
@@ -52,6 +54,7 @@ export function handleComposerSendFailure(error: unknown, {
             : null;
         const restoreTarget = (failedDraftSend?.sessionCreated ? failedSessionIdentity : null) ?? chatDraftIdentity;
         if (!keepComposerDraft) {
+            restoreSessionParts?.();
             if (failedDraftSend && failedSessionIdentity && !failedDraftSend.sessionCreated) {
                 const shown = currentChatDraftIdentityRef.current;
                 if (shown && getChatDraftIdentityKey(shown) === getChatDraftIdentityKey(failedSessionIdentity)) {

@@ -29,8 +29,8 @@ describe('useSqlExecutionStore', () => {
 
     useSqlExecutionStore.getState().clear('a');
 
-    expect(useSqlExecutionStore.getState().byKey).toEqual({
-      b: expect.objectContaining({ status: 'running' }),
-    });
+    const byKey = useSqlExecutionStore.getState().byKey;
+    expect(Object.keys(byKey)).toEqual(['b']);
+    expect(byKey.b?.status).toBe('running');
   });
 });
