@@ -147,7 +147,7 @@ export const SETTINGS_PAGE_METADATA: readonly SettingsPageMeta[] = [
     title: 'Databases',
     group: 'opencode',
     kind: 'single',
-    keywords: ['database', 'databases', 'mysql', 'postgres', 'postgresql', 'sql', 'dbhub', 'binding', 'readonly', 'schema'],
+    keywords: ['database', 'databases', 'mysql', 'postgres', 'postgresql', 'sql', 'dbhub', 'binding', 'readonly', 'schema', 'shared', 'global', 'reuse'],
   },
   {
     slug: 'shared-databases',

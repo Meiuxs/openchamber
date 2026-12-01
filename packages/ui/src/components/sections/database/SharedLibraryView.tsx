@@ -11,7 +11,6 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { toast } from '@/components/ui';
-import { SettingsPageLayout } from '@/components/sections/shared/SettingsPageLayout';
 import {
   SETTINGS_CARD_GRID_CLASS,
   SettingsAddCard,
@@ -39,7 +38,7 @@ const relativeTimeOf = (iso: string): string => {
   return Number.isNaN(date.getTime()) ? iso : date.toLocaleString();
 };
 
-export const SharedDatabasesPage: React.FC = () => {
+export const SharedLibraryView: React.FC = () => {
   const { t } = useI18n();
   const definitionsBySlug = useDbSharedStore((state) => state.definitionsBySlug);
   const loaded = useDbSharedStore((state) => state.loaded);
@@ -93,7 +92,7 @@ export const SharedDatabasesPage: React.FC = () => {
   };
 
   return (
-    <SettingsPageLayout title={t('settings.page.sharedDatabases.title')} namedBySidebar>
+    <>
       <SettingsCardToolbar
         search={{ value: search, onChange: setSearch, placeholder: t('settings.sharedDb.grid.searchPlaceholder') }}
         actions={<span className="typography-micro text-muted-foreground">{t('settings.sharedDb.grid.scopeHint')}</span>}
@@ -185,6 +184,6 @@ export const SharedDatabasesPage: React.FC = () => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </SettingsPageLayout>
+    </>
   );
 };

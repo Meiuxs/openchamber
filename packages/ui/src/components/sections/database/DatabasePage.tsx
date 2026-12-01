@@ -55,8 +55,11 @@ import {
 } from '@/lib/db-bindings/dsn';
 
 import { BindingDialog } from './BindingDialog';
+import { DatabaseScopeSwitcher } from './DatabaseScopeSwitcher';
 import { removeBindingToml } from './bindingFiles';
+import type { DatabaseSettingsView } from './databaseView';
 import { EnableSharedBindingDialog, type SharedBindingMode } from './EnableSharedBindingDialog';
+import { SharedLibraryView } from './SharedLibraryView';
 import { SharedPointerDialog } from './SharedPointerDialog';
 import { ENGINE_LABELS, emptySpec } from './bindingSpec';
 import {
@@ -81,7 +84,7 @@ const StatusPill: React.FC<{
   return pill ? <SettingsCardPill tone={pill.tone}>{pill.label}</SettingsCardPill> : null;
 };
 
-export const DatabasePage: React.FC = () => {
+export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view }) => {
   const { t } = useI18n();
   const settingsDirectory = useSettingsDirectory();
   const npmRegistry = useUIStore((state) => state.npmRegistry);
@@ -130,6 +133,14 @@ export const DatabasePage: React.FC = () => {
   React.useEffect(() => {
     void ensureShared();
   }, [ensureShared]);
+
+  React.useEffect(() => {
+    setDialogSpec(null);
+    setDialogExistingName(null);
+    setDeleteTarget(null);
+    setEnableTarget(null);
+    setPointerTarget(null);
+  }, [view]);
 
   // With a single binding there is nothing to choose from, so it is the primary
   // without anything being written to disk.
@@ -362,11 +373,26 @@ export const DatabasePage: React.FC = () => {
     }));
   };
 
+  if (view === 'shared') {
+    return (
+      <SettingsPageLayout
+        key="shared"
+        title={t('settings.page.databases.title')}
+        namedBySidebar
+      >
+        <DatabaseScopeSwitcher view={view} />
+        <SharedLibraryView />
+      </SettingsPageLayout>
+    );
+  }
+
   return (
     <SettingsPageLayout
+      key="project"
       title={t('settings.page.databases.title')}
       namedBySidebar
     >
+      <DatabaseScopeSwitcher view={view} />
       <SettingsCardToolbar
         search={null}
         actions={(
