@@ -1,12 +1,18 @@
+import { z } from 'zod';
+
+import type { JsonValue } from '@openchamber/sdk';
+
 export const SQL_DISPLAY_ROW_LIMIT = 200;
 export const SQL_CONTEXT_MAX_CHARS = 6000;
-export const SQL_SUMMARY_MAX_CHARS = 80;
 
+const SQL_SUMMARY_MAX_CHARS = 80;
 const SQL_LANGUAGES = new Set(['sql', 'mysql', 'postgres', 'postgresql']);
+
+export type SqlRow = Record<string, JsonValue | undefined>;
 
 export interface SqlStatementResult {
   sql?: string;
-  rows: Record<string, unknown>[];
+  rows: SqlRow[];
   count: number;
   truncated?: boolean;
 }
@@ -18,36 +24,50 @@ export type SqlExecutionResult =
 export const isSqlLanguage = (language: string): boolean =>
   SQL_LANGUAGES.has(language.trim().toLowerCase());
 
-const isRecord = (value: unknown): value is Record<string, unknown> =>
-  typeof value === 'object' && value !== null && !Array.isArray(value);
+const rowSchema = z.record(z.string(), z.json());
 
-const parseStatements = (value: unknown): SqlStatementResult[] => {
-  if (!Array.isArray(value)) return [];
-  return value.filter(isRecord).map((entry) => {
-    const rows = Array.isArray(entry.rows) ? entry.rows.filter(isRecord) : [];
-    const count = typeof entry.count === 'number' && Number.isFinite(entry.count) ? entry.count : rows.length;
+const rowsSchema = z.array(z.json()).transform((rows) => rows.flatMap((row) => {
+  const parsed = rowSchema.safeParse(row);
+  return parsed.success ? [parsed.data] : [];
+}));
+
+const statementSchema = z.object({
+  sql: z.string().optional(),
+  rows: rowsSchema.optional(),
+  count: z.number().optional(),
+  truncated: z.boolean().optional(),
+});
+
+const responseSchema = z.object({
+  ok: z.boolean().optional(),
+  error: z.string().optional(),
+  code: z.string().optional(),
+  statements: z.array(statementSchema).optional(),
+  messages: z.array(z.string()).optional(),
+});
+
+const statementsOf = (entries: z.infer<typeof statementSchema>[]): SqlStatementResult[] =>
+  entries.map((entry) => {
+    const rows = entry.rows ?? [];
+    const count = entry.count !== undefined && Number.isFinite(entry.count) ? entry.count : rows.length;
     const statement: SqlStatementResult = { rows, count };
-    if (typeof entry.sql === 'string') statement.sql = entry.sql;
+    if (entry.sql !== undefined) statement.sql = entry.sql;
     if (entry.truncated === true) statement.truncated = true;
     return statement;
   });
-};
 
-export const parseSqlExecuteResponse = (payload: unknown): SqlExecutionResult => {
-  if (!isRecord(payload)) return { ok: false, error: 'The database returned an unreadable result' };
-  if (payload.ok === false) {
-    const error = typeof payload.error === 'string' && payload.error.trim() !== ''
-      ? payload.error
-      : 'The SQL statement failed';
-    return typeof payload.code === 'string'
-      ? { ok: false, error, code: payload.code }
+export const parseSqlExecuteResponse = (payload: JsonValue): SqlExecutionResult => {
+  const parsed = responseSchema.safeParse(payload);
+  if (!parsed.success) return { ok: false, error: 'The database returned an unreadable result' };
+  const envelope = parsed.data;
+  if (envelope.ok === false) {
+    const error = envelope.error?.trim() ? envelope.error : 'The SQL statement failed';
+    return envelope.code
+      ? { ok: false, error, code: envelope.code }
       : { ok: false, error };
   }
-  if (payload.ok !== true) return { ok: false, error: 'The database returned an unreadable result' };
-  const messages = Array.isArray(payload.messages)
-    ? payload.messages.filter((message): message is string => typeof message === 'string')
-    : [];
-  return { ok: true, statements: parseStatements(payload.statements), messages };
+  if (envelope.ok !== true) return { ok: false, error: 'The database returned an unreadable result' };
+  return { ok: true, statements: statementsOf(envelope.statements ?? []), messages: envelope.messages ?? [] };
 };
 
 export const sqlSummaryOf = (sql: string, max = SQL_SUMMARY_MAX_CHARS): string => {
@@ -55,7 +75,7 @@ export const sqlSummaryOf = (sql: string, max = SQL_SUMMARY_MAX_CHARS): string =
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 };
 
-const columnsOf = (rows: readonly Record<string, unknown>[]): string[] => {
+const columnsOf = (rows: readonly SqlRow[]): string[] => {
   const columns: string[] = [];
   const seen = new Set<string>();
   for (const row of rows) {
@@ -70,15 +90,15 @@ const columnsOf = (rows: readonly Record<string, unknown>[]): string[] => {
 
 export const sqlColumnsOf = columnsOf;
 
-const textOf = (value: unknown): string => {
+const textOf = (value: JsonValue | undefined): string => {
   if (value === null || value === undefined) return '';
-  if (typeof value === 'object') return JSON.stringify(value);
-  return String(value);
+  const text = z.string().safeParse(value);
+  return text.success ? text.data : JSON.stringify(value);
 };
 
 export const sqlCellText = textOf;
 
-const csvFieldOf = (value: unknown): string => {
+const csvFieldOf = (value: JsonValue | undefined): string => {
   const text = textOf(value);
   return /[",\n\r]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 };
@@ -93,7 +113,7 @@ export const sqlResultToCsv = (statement: SqlStatementResult): string => {
   return lines.join('\n');
 };
 
-const markdownCellOf = (value: unknown): string => textOf(value).replace(/\|/g, '\\|').replace(/\r?\n/g, '<br>');
+const markdownCellOf = (value: JsonValue | undefined): string => textOf(value).replace(/\|/g, '\\|').replace(/\r?\n/g, '<br>');
 
 export const sqlResultToMarkdown = (
   result: Extract<SqlExecutionResult, { ok: true }>,

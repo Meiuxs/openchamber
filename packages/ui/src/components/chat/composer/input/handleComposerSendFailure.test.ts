@@ -70,8 +70,10 @@ describe('handleComposerSendFailure when OpenCode cannot load a skill', () => {
   });
 });
 
+type SendFailureOverrides = Partial<Parameters<typeof handleComposerSendFailure>[1]>;
+
 describe('handleComposerSendFailure with per-session SQL context', () => {
-  const context = (overrides: Record<string, unknown> = {}) => ({
+  const context = (overrides: SendFailureOverrides = {}) => ({
     currentChatDraftIdentityRef: { current: draft },
     composerText: createComposerText(''),
     t: (key: string) => key,

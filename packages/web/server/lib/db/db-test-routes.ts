@@ -1,5 +1,6 @@
 import type { Application, Request, Response } from '../shared/http-contracts.js';
 import express from 'express';
+import { z } from 'zod';
 
 import { probeDbhubConnection, type DbProbeFields } from './dbhub-probe.js';
 import { executeDbSql, parseDbExecuteRequest } from './db-execute.js';
@@ -51,7 +52,12 @@ export const registerDbTestRoutes = (app: Application): void => {
   app.post('/api/db/execute', express.json({ limit: '128kb' }), (req: Request, res: Response) => {
     void (async () => {
       try {
-        const parsed = parseDbExecuteRequest(req.body);
+        const body = z.json().safeParse(req.body);
+        if (!body.success) {
+          res.status(400).json({ ok: false, error: 'A valid binding name and SQL are required' });
+          return;
+        }
+        const parsed = parseDbExecuteRequest(body.data);
         if (!parsed.ok) {
           res.status(400).json(parsed);
           return;

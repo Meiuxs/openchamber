@@ -1,5 +1,8 @@
 import { stat } from 'node:fs/promises';
 
+import { z } from 'zod';
+
+import type { JsonValue } from '../event-stream/contracts.js';
 import { bindingConfigPathOf } from './binding-config.js';
 import { packageSpecFor, runDbhubSession } from './dbhub-session.js';
 
@@ -12,7 +15,7 @@ const MAX_ERROR_CHARS = 500;
 
 export interface DbExecuteStatement {
   sql?: string;
-  rows: unknown[];
+  rows: JsonValue[];
   count: number;
   truncated?: boolean;
 }
@@ -27,61 +30,94 @@ export interface DbExecuteRequest {
   dbhubVersion: string;
 }
 
+const executeRequestSchema = z.object({
+  alias: z.string(),
+  sql: z.string(),
+  dbhubVersion: z.string().optional(),
+});
+
+const statementSchema = z.object({
+  sql: z.string().optional(),
+  rows: z.array(z.json()).optional(),
+  count: z.number().optional(),
+  truncated: z.boolean().optional(),
+});
+
+const dataSchema = z.object({
+  statements: z.array(statementSchema).optional(),
+  messages: z.array(z.string()).optional(),
+});
+
+const toolEnvelopeSchema = z.object({
+  success: z.boolean().optional(),
+  error: z.string().optional(),
+  code: z.string().optional(),
+  data: dataSchema.nullish(),
+});
+
+const toolsListSchema = z.object({
+  tools: z.array(z.object({ name: z.string() })).optional(),
+});
+
+const toolCallSchema = z.object({
+  content: z.array(z.object({ text: z.string().optional() })).optional(),
+  isError: z.boolean().optional(),
+});
+
 export const parseDbExecuteRequest = (
-  body: unknown,
+  body: JsonValue,
 ): { ok: true; value: DbExecuteRequest } | { ok: false; error: string } => {
-  const record = typeof body === 'object' && body !== null ? body as Record<string, unknown> : {};
-  const alias = typeof record.alias === 'string' ? record.alias.trim().toLowerCase() : '';
+  const parsed = executeRequestSchema.safeParse(body);
+  if (!parsed.success) return { ok: false, error: 'A valid binding name and SQL are required' };
+  const alias = parsed.data.alias.trim().toLowerCase();
   if (!ALIAS_SLUG.test(alias)) return { ok: false, error: 'A valid binding name is required' };
-  const sql = typeof record.sql === 'string' ? record.sql : '';
+  const sql = parsed.data.sql;
   if (sql.trim() === '') return { ok: false, error: 'SQL is required' };
   if (Buffer.byteLength(sql, 'utf8') > MAX_EXECUTE_SQL_BYTES) return { ok: false, error: 'SQL is too large' };
-  const dbhubVersion = typeof record.dbhubVersion === 'string' ? record.dbhubVersion.trim() : '';
+  const dbhubVersion = (parsed.data.dbhubVersion ?? '').trim();
   const spec = packageSpecFor(dbhubVersion);
   if (!spec.ok) return { ok: false, error: spec.error };
   return { ok: true, value: { alias, sql, dbhubVersion } };
 };
 
-const statementsOf = (data: Record<string, unknown>): DbExecuteStatement[] => {
-  const statements = Array.isArray(data.statements) ? data.statements : [];
-  return statements.map((entry) => {
-    const record = typeof entry === 'object' && entry !== null ? entry as Record<string, unknown> : {};
-    const rows = Array.isArray(record.rows) ? record.rows : [];
-    const count = typeof record.count === 'number' && Number.isFinite(record.count) ? record.count : rows.length;
+const statementsOf = (entries: z.infer<typeof statementSchema>[]): DbExecuteStatement[] =>
+  entries.map((entry) => {
+    const rows = entry.rows ?? [];
+    const count = entry.count !== undefined && Number.isFinite(entry.count) ? entry.count : rows.length;
     const statement: DbExecuteStatement = { rows, count };
-    if (typeof record.sql === 'string') statement.sql = record.sql;
-    if (record.truncated === true) statement.truncated = true;
+    if (entry.sql !== undefined) statement.sql = entry.sql;
+    if (entry.truncated === true) statement.truncated = true;
     return statement;
   });
-};
 
 export const parseDbhubToolEnvelope = (text: string, isError: boolean): DbExecuteResult => {
   const fallback = text.trim().slice(0, MAX_ERROR_CHARS);
-  let parsed: unknown;
+  let raw: unknown;
   try {
-    parsed = JSON.parse(text);
+    raw = JSON.parse(text);
   } catch {
     return { ok: false, kind: 'tool', error: fallback || 'dbhub returned no result' };
   }
-  const record = typeof parsed === 'object' && parsed !== null ? parsed as Record<string, unknown> : {};
-  if (isError || record.success === false) {
-    const error = typeof record.error === 'string' && record.error.trim() !== ''
-      ? record.error
-      : (fallback || 'The SQL statement failed');
-    return typeof record.code === 'string'
-      ? { ok: false, kind: 'tool', error, code: record.code }
-      : { ok: false, kind: 'tool', error };
-  }
-  if (record.success !== true && !('data' in record)) {
+  const parsed = toolEnvelopeSchema.safeParse(raw);
+  if (!parsed.success) {
     return { ok: false, kind: 'tool', error: fallback || 'dbhub returned no result' };
   }
-  const data = typeof record.data === 'object' && record.data !== null ? record.data as Record<string, unknown> : {};
-  const messages = Array.isArray(data.messages)
-    ? data.messages.filter((message): message is string => typeof message === 'string')
-    : [];
+  const envelope = parsed.data;
+  if (isError || envelope.success === false) {
+    const error = envelope.error?.trim() ? envelope.error : (fallback || 'The SQL statement failed');
+    return envelope.code
+      ? { ok: false, kind: 'tool', error, code: envelope.code }
+      : { ok: false, kind: 'tool', error };
+  }
+  if (envelope.success !== true && envelope.data == null) {
+    return { ok: false, kind: 'tool', error: fallback || 'dbhub returned no result' };
+  }
+  const data = envelope.data ?? {};
+  const statements = statementsOf(data.statements ?? []);
+  const messages = data.messages ?? [];
   return messages.length > 0
-    ? { ok: true, statements: statementsOf(data), messages }
-    : { ok: true, statements: statementsOf(data) };
+    ? { ok: true, statements, messages }
+    : { ok: true, statements };
 };
 
 export const executeDbSql = async (input: {
@@ -121,23 +157,19 @@ export const executeDbSql = async (input: {
       rpc.notify('notifications/initialized');
       const tools = await rpc.request('tools/list', {});
       if (tools.error) throw new Error(tools.error.message ?? 'tools/list failed');
-      const listed = Array.isArray(tools.result?.tools) ? tools.result.tools : [];
-      const tool = listed.find((entry): entry is { name: string } => {
-        if (typeof entry !== 'object' || entry === null) return false;
-        const name = (entry as { name?: unknown }).name;
-        return typeof name === 'string' && (name === 'execute_sql' || name.startsWith('execute_sql_'));
-      });
+      const listed = toolsListSchema.safeParse(tools.result);
+      const tool = listed.success
+        ? listed.data.tools?.find((entry) => entry.name === 'execute_sql' || entry.name.startsWith('execute_sql_'))
+        : undefined;
       if (!tool) throw new Error('The binding does not expose execute_sql');
       const call = await rpc.request('tools/call', { name: tool.name, arguments: { sql: input.sql } });
       if (call.error) throw new Error(call.error.message ?? 'tools/call failed');
-      const result = call.result ?? {};
-      const content = Array.isArray(result.content) ? result.content : [];
-      const first = typeof content[0] === 'object' && content[0] !== null
-        ? content[0] as Record<string, unknown>
-        : {};
+      const result = toolCallSchema.safeParse(call.result);
+      if (!result.success) return { text: '', isError: false };
+      const first = result.data.content?.[0];
       return {
-        text: typeof first.text === 'string' ? first.text : JSON.stringify(result),
-        isError: result.isError === true,
+        text: first?.text ?? JSON.stringify(result.data),
+        isError: result.data.isError === true,
       };
     },
   );

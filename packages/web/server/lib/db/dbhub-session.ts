@@ -1,17 +1,29 @@
 import { spawn } from 'node:child_process';
 
+import { z } from 'zod';
+
 import { findWindowsCommandInterpreter, findWindowsPackageManagerShim } from '../package-manager-probe.js';
 import { readNpmRegistry } from '../enterprise-mode.js';
 
-export interface DbhubJsonRpcResponse {
-  jsonrpc?: string;
-  id?: number | string;
-  result?: Record<string, unknown>;
-  error?: { message?: string };
+const envelopeSchema = z.object({
+  jsonrpc: z.string().optional(),
+  id: z.union([z.number(), z.string()]).optional(),
+  result: z.unknown().optional(),
+  error: z.object({ message: z.string().optional() }).optional(),
+});
+
+export type DbhubJsonRpcEnvelope = z.infer<typeof envelopeSchema>;
+
+export interface DbhubRpcParams {
+  protocolVersion?: string;
+  capabilities?: { tools?: { listChanged?: boolean } };
+  clientInfo?: { name: string; version: string };
+  name?: string;
+  arguments?: { sql: string };
 }
 
 export interface DbhubRpc {
-  request(method: string, params: Record<string, unknown>): Promise<DbhubJsonRpcResponse>;
+  request(method: string, params: DbhubRpcParams): Promise<DbhubJsonRpcEnvelope>;
   notify(method: string): void;
 }
 
@@ -26,7 +38,13 @@ export interface DbhubSessionInput {
 
 export type DbhubSessionResult<T> = { ok: true; value: T } | { ok: false; error: string };
 
+type DbhubOutgoingMessage =
+  | { jsonrpc: '2.0'; method: string }
+  | { jsonrpc: '2.0'; id: number; method: string; params: DbhubRpcParams };
+
 const VERSION_PATTERN = /^(?:latest|\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/;
+
+const numericIdSchema = z.number();
 
 export const packageSpecFor = (
   requestedVersion: string,
@@ -43,7 +61,7 @@ export const runDbhubSession = async <T>(
   run: (rpc: DbhubRpc) => Promise<T>,
 ): Promise<DbhubSessionResult<T>> => {
   const args = ['-y', input.packageSpec, '--config', input.configPath, '--transport', 'stdio'];
-  const env: Record<string, string> = { ...process.env as Record<string, string> };
+  const env = { ...process.env };
   const registry = readNpmRegistry();
   if (registry) env.npm_config_registry = registry;
 
@@ -59,7 +77,7 @@ export const runDbhubSession = async <T>(
     let buffer = '';
     let stderrTail = '';
     let nextId = 1;
-    const pending = new Map<number, (response: DbhubJsonRpcResponse) => void>();
+    const pending = new Map<number, (response: DbhubJsonRpcEnvelope) => void>();
 
     const finish = (result: DbhubSessionResult<T>) => {
       if (settled) return;
@@ -81,15 +99,15 @@ export const runDbhubSession = async <T>(
       stderrTail = `${stderrTail}${chunk.toString('utf8')}`.slice(-2000);
     });
 
-    const send = (message: Record<string, unknown>) => {
+    const send = (message: DbhubOutgoingMessage) => {
       try {
         child.stdin?.write(`${JSON.stringify(message)}\n`);
-      } catch {
-        // the close handler reports the failure
+      } catch (error) {
+        finish({ ok: false, error: error instanceof Error ? error.message : 'dbhub input stream is closed' });
       }
     };
 
-    const request = (method: string, params: Record<string, unknown>): Promise<DbhubJsonRpcResponse> => {
+    const request = (method: string, params: DbhubRpcParams): Promise<DbhubJsonRpcEnvelope> => {
       const id = nextId++;
       return new Promise((answer) => {
         pending.set(id, answer);
@@ -110,19 +128,20 @@ export const runDbhubSession = async <T>(
         buffer = buffer.slice(newline + 1);
         newline = buffer.indexOf('\n');
         if (!line) continue;
-        let parsed: DbhubJsonRpcResponse;
+        let raw: unknown;
         try {
-          parsed = JSON.parse(line) as DbhubJsonRpcResponse;
+          raw = JSON.parse(line);
         } catch {
           continue;
         }
-        if (typeof parsed.id === 'number' && pending.has(parsed.id)) {
-          const answer = pending.get(parsed.id);
-          if (answer) {
-            pending.delete(parsed.id);
-            answer(parsed);
-          }
-        }
+        const envelope = envelopeSchema.safeParse(raw);
+        if (!envelope.success) continue;
+        const id = numericIdSchema.safeParse(envelope.data.id);
+        if (!id.success) continue;
+        const answer = pending.get(id.data);
+        if (!answer) continue;
+        pending.delete(id.data);
+        answer(envelope.data);
       }
     });
 
@@ -141,7 +160,7 @@ export const runDbhubSession = async <T>(
   });
 };
 
-const spawnDbhub = (args: string[], env: Record<string, string>) => {
+const spawnDbhub = (args: string[], env: NodeJS.ProcessEnv) => {
   if (process.platform === 'win32') {
     const shim = findWindowsPackageManagerShim('npx') ?? findWindowsPackageManagerShim('npm');
     const interpreter = findWindowsCommandInterpreter();
@@ -174,12 +193,12 @@ const killTree = (child: ReturnType<typeof spawn>): void => {
     try {
       spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true }).on('error', () => {});
     } catch {
-      // fall through to the direct kill
+      void 0;
     }
   }
   try {
     child.kill();
   } catch {
-    // already gone
+    void 0;
   }
 };

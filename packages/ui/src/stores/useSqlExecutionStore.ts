@@ -2,7 +2,7 @@ import { create } from 'zustand';
 
 import type { SqlExecutionResult } from '@/lib/db-bindings/sql-execute';
 
-export type SqlExecutionState =
+type SqlExecutionState =
   | { status: 'running'; startedAt: number }
   | { status: 'done'; result: SqlExecutionResult };
 

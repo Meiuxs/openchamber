@@ -1,6 +1,7 @@
 import { once } from 'node:events';
 import express from 'express';
 import { afterAll, expect, test } from 'vitest';
+import { z } from 'zod';
 
 import type { Application } from '../shared/http-contracts.js';
 import { registerDbTestRoutes } from './db-test-routes.js';
@@ -9,9 +10,10 @@ const app: Application = express();
 registerDbTestRoutes(app);
 const server = app.listen(0, '127.0.0.1');
 await once(server, 'listening');
-const address = server.address();
-const port = typeof address === 'object' && address !== null ? address.port : 0;
+const address = z.object({ port: z.number() }).safeParse(server.address());
+const port = address.success ? address.data.port : 0;
 const base = `http://127.0.0.1:${port}`;
+const bodySchema = z.object({ ok: z.boolean().optional(), error: z.string().optional() });
 
 afterAll(async () => {
   await new Promise((resolve) => server.close(resolve));
@@ -24,7 +26,7 @@ test('a request without SQL is rejected', async () => {
     body: JSON.stringify({ alias: 'orders' }),
   });
   expect(response.status).toBe(400);
-  expect((await response.json() as { ok?: boolean }).ok).toBe(false);
+  expect(bodySchema.parse(await response.json()).ok).toBe(false);
 });
 
 test('an unknown binding is rejected before any process starts', async () => {
@@ -34,5 +36,5 @@ test('an unknown binding is rejected before any process starts', async () => {
     body: JSON.stringify({ alias: 'missing', sql: 'SELECT 1' }),
   });
   expect(response.status).toBe(400);
-  expect((await response.json() as { error?: string }).error).toContain('does not exist');
+  expect(bodySchema.parse(await response.json()).error).toContain('does not exist');
 });

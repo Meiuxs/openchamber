@@ -2,6 +2,8 @@ import { mkdtemp, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
+import { z } from 'zod';
+
 import { packageSpecFor, runDbhubSession } from './dbhub-session.js';
 
 /** Body of POST /api/db/test: the exact TOML the binding would save. */
@@ -68,8 +70,12 @@ export const probeDbhubConnection = async (body: DbProbeFields): Promise<DbProbe
       rpc.notify('notifications/initialized');
       const tools = await rpc.request('tools/list', {});
       if (tools.error) throw new Error(tools.error.message ?? 'tools/list failed');
-      const server = initialized.result?.serverInfo as { name?: string; version?: string } | undefined;
-      return server?.version ? `${server.name ?? 'dbhub'} ${server.version}` : (server?.name ?? 'dbhub');
+      const initResultSchema = z.object({
+        serverInfo: z.object({ name: z.string().optional(), version: z.string().optional() }).optional(),
+      });
+      const parsedInfo = initResultSchema.safeParse(initialized.result);
+      const server = parsedInfo.success ? parsedInfo.data.serverInfo ?? {} : {};
+      return server.version ? `${server.name ?? 'dbhub'} ${server.version}` : (server.name ?? 'dbhub');
     },
   );
 

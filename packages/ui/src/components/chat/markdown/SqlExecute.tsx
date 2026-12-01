@@ -43,7 +43,7 @@ import { useDbBindingStore } from '@/stores/useDbBindingStore';
 import { useSqlExecutionStore } from '@/stores/useSqlExecutionStore';
 import { useInputStore } from '@/sync/input-store';
 
-export type SqlExecuteControls = {
+type SqlExecuteControls = {
   available: boolean;
   button: React.ReactNode;
   panel: React.ReactNode;

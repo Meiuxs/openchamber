@@ -5,6 +5,7 @@ import path from 'node:path';
 
 import express from 'express';
 import { afterAll, beforeAll, expect, test } from 'vitest';
+import { z } from 'zod';
 
 import type { Application } from '../shared/http-contracts.js';
 import { registerDbTestRoutes } from './db-test-routes.js';
@@ -12,6 +13,16 @@ import { registerDbTestRoutes } from './db-test-routes.js';
 const enabled = process.env.OPENCHAMBER_DB_E2E === '1';
 const e2e = enabled ? test : test.skip;
 const TIMEOUT = 240_000;
+
+const executeResponseSchema = z.object({
+  ok: z.boolean().optional(),
+  code: z.string().optional(),
+  error: z.string().optional(),
+  statements: z.array(z.object({
+    rows: z.array(z.record(z.string(), z.json())).default([]),
+    count: z.number().optional(),
+  })).optional(),
+});
 
 let directory = '';
 let server: ReturnType<Application['listen']> | null = null;
@@ -41,7 +52,7 @@ const execute = async (sql: string, alias = 'e2e') => {
     headers: { 'Content-Type': 'application/json', 'x-opencode-directory': encodeURIComponent(directory) },
     body: JSON.stringify({ alias, sql, dbhubVersion: 'latest' }),
   });
-  return { status: response.status, body: await response.json() as Record<string, unknown> };
+  return { status: response.status, body: executeResponseSchema.parse(await response.json()) };
 };
 
 beforeAll(async () => {
@@ -53,8 +64,8 @@ beforeAll(async () => {
   registerDbTestRoutes(app);
   server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
-  const address = server.address();
-  base = `http://127.0.0.1:${typeof address === 'object' && address !== null ? address.port : 0}`;
+  const address = z.object({ port: z.number() }).safeParse(server.address());
+  base = `http://127.0.0.1:${address.success ? address.data.port : 0}`;
 });
 
 afterAll(async () => {
@@ -66,9 +77,8 @@ e2e('runs a SELECT against a real dbhub and SQLite file', async () => {
   const { status, body } = await execute('SELECT 1 AS n');
   expect(status).toBe(200);
   expect(body.ok).toBe(true);
-  const statements = body.statements as Array<{ rows: Array<Record<string, unknown>>; count: number }>;
-  expect(statements[0]?.rows[0]?.n).toBe(1);
-  expect(statements[0]?.count).toBe(1);
+  expect(body.statements?.[0]?.rows[0]?.n).toBe(1);
+  expect(body.statements?.[0]?.count).toBe(1);
 }, TIMEOUT);
 
 e2e('runs several statements in one call and returns each result', async () => {
@@ -77,9 +87,8 @@ e2e('runs several statements in one call and returns each result', async () => {
   );
   expect(status).toBe(200);
   expect(body.ok).toBe(true);
-  const statements = body.statements as Array<{ rows: Array<Record<string, unknown>> }>;
-  expect(statements).toHaveLength(3);
-  expect(statements[2]?.rows[0]?.c).toBe(1);
+  expect(body.statements).toHaveLength(3);
+  expect(body.statements?.[2]?.rows[0]?.c).toBe(1);
 }, TIMEOUT);
 
 e2e('a read-only binding rejects a write with READONLY_VIOLATION', async () => {
