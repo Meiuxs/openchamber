@@ -445,6 +445,8 @@ export function MarkdownContent({
     uiBlocks: uiBlocks && purpose !== 'copy',
     svgFences: svgFences && !purpose,
     settledReply: uiBlocks && !purpose && settled && sessionId && messageId ? { sessionId, messageId } : null,
+    sessionId,
+    messageId,
     disableLinkSafety,
     guestLinks: activeGuestLinks,
     tableWidthScope,

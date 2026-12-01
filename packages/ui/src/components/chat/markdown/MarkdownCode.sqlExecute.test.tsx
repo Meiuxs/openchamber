@@ -1,0 +1,186 @@
+import { afterAll, beforeEach, expect, test } from 'bun:test';
+import React, { act } from 'react';
+import { createRoot } from 'react-dom/client';
+import { Window } from 'happy-dom';
+
+const browser = new Window({ url: 'http://localhost/' });
+Object.assign(globalThis, {
+  window: browser, document: browser.document, Event: browser.Event, CustomEvent: browser.CustomEvent, navigator: browser.navigator,
+  localStorage: browser.localStorage, sessionStorage: browser.sessionStorage,
+  HTMLElement: browser.HTMLElement, HTMLAnchorElement: browser.HTMLAnchorElement,
+  Element: browser.Element, Node: browser.Node, Text: browser.Text,
+  SVGElement: browser.SVGElement, customElements: browser.customElements,
+  MutationObserver: browser.MutationObserver, DOMParser: browser.DOMParser,
+  XMLSerializer: browser.XMLSerializer, IntersectionObserver: browser.IntersectionObserver,
+  ResizeObserver: browser.ResizeObserver, requestAnimationFrame: browser.requestAnimationFrame.bind(browser),
+  cancelAnimationFrame: browser.cancelAnimationFrame.bind(browser), IS_REACT_ACT_ENVIRONMENT: true,
+});
+
+const { MarkdownContent } = await import('../MarkdownRendererImpl');
+const { I18nProvider } = await import('@/lib/i18n');
+const { ChatSurfaceProvider } = await import('../ChatSurfaceContext');
+const { ChatColumnSessionContext } = await import('../chatColumnSession');
+const { ComposerPromptReadOnlyContext } = await import('@/lib/dictation/composerRecording');
+const { useMcpConfigStore } = await import('@/stores/useMcpConfigStore');
+const { useDbBindingStore } = await import('@/stores/useDbBindingStore');
+const { useSqlExecutionStore } = await import('@/stores/useSqlExecutionStore');
+const { useInputStore } = await import('@/sync/input-store');
+type McpServerWithScope = import('@/stores/useMcpConfigStore').McpServerWithScope;
+
+const originalFetch = globalThis.fetch;
+let fetchCalls: Array<{ url: string; init: RequestInit }> = [];
+let nextPayload: unknown = { ok: true, statements: [{ sql: 'SELECT 1 AS n;', rows: [{ n: 1 }], count: 1 }] };
+globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
+  fetchCalls.push({ url: String(input), init: init ?? {} });
+  return new Response(JSON.stringify(nextPayload), { status: 200, headers: { 'Content-Type': 'application/json' } });
+};
+
+const host = document.createElement('div');
+document.body.append(host);
+const root = createRoot(host);
+
+afterAll(async () => {
+  await act(() => root.unmount());
+  globalThis.fetch = originalFetch;
+  browser.happyDOM.abort();
+});
+
+const bindingServer = (readonly: boolean): McpServerWithScope => ({
+  name: 'dbhub-orders',
+  type: 'local',
+  command: ['npx', '-y', '@bytebase/dbhub@2.1.0', '--config', '/repo/.opencode/dbhub/dbhub-orders.toml', '--transport', 'stdio'],
+  environment: { DSN: 'postgresql://localhost:5432/shop', OPENCHAMBER_DB_READONLY: readonly ? '1' : '0' },
+  disabled: false,
+  scope: 'project',
+});
+
+beforeEach(() => {
+  fetchCalls = [];
+  nextPayload = { ok: true, statements: [{ sql: 'SELECT 1 AS n;', rows: [{ n: 1 }], count: 1 }] };
+  useMcpConfigStore.setState({ serversByDirectory: {} });
+  useDbBindingStore.setState({ primaryByDirectory: {}, selectionBySession: {} });
+  useSqlExecutionStore.setState({ byKey: {} });
+  useInputStore.setState({ sessionSyntheticParts: new Map() });
+});
+
+const render = async (ui: React.ReactNode) => {
+  await act(() => root.render(<I18nProvider>{ui}</I18nProvider>));
+  await act(async () => {});
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+};
+
+const executeButton = () => host.querySelector<HTMLElement>('[data-sql-execute]');
+
+const assistantCode = (content: string, props: { settled?: boolean; purpose?: 'copy' } = {}) => (
+  <MarkdownContent
+    content={content}
+    directory="/repo"
+    sessionId="parent-1"
+    messageId="msg-1"
+    uiBlocks
+    settled={props.settled ?? true}
+    purpose={props.purpose}
+    enableFileReferences={false}
+  />
+);
+
+const SQL = '```sql\nSELECT 1 AS n;\n```';
+
+test('a settled assistant SQL block offers Run', async () => {
+  useMcpConfigStore.setState({ serversByDirectory: { '/repo': [bindingServer(true)] } });
+  await render(assistantCode(SQL));
+  expect(executeButton()).not.toBeNull();
+});
+
+test('a streaming reply, peek surface, export render, non-SQL block or missing binding has no Run', async () => {
+  useMcpConfigStore.setState({ serversByDirectory: { '/repo': [bindingServer(true)] } });
+  await render(assistantCode(SQL, { settled: false }));
+  expect(executeButton()).toBeNull();
+
+  await render(<ChatSurfaceProvider mode="peek">{assistantCode(SQL)}</ChatSurfaceProvider>);
+  expect(executeButton()).toBeNull();
+
+  await render(assistantCode(SQL, { purpose: 'copy' }));
+  expect(executeButton()).toBeNull();
+
+  await render(assistantCode('```ts\nconst answer = 42;\n```'));
+  expect(executeButton()).toBeNull();
+
+  useMcpConfigStore.setState({ serversByDirectory: {} });
+  await render(assistantCode(SQL));
+  expect(executeButton()).toBeNull();
+});
+
+test('a user message SQL block can run through the column session', async () => {
+  useMcpConfigStore.setState({ serversByDirectory: { '/repo': [bindingServer(true)] } });
+  await render(
+    <ChatColumnSessionContext.Provider value={{ sessionId: 'ses_user', directory: '/repo' }}>
+      <MarkdownContent content={SQL} directory="/repo" messageId="user-msg-1" settled enableFileReferences={false} />
+    </ChatColumnSessionContext.Provider>,
+  );
+  expect(executeButton()).not.toBeNull();
+});
+
+test('a read-only binding runs without confirmation and records the result for AI', async () => {
+  useMcpConfigStore.setState({ serversByDirectory: { '/repo': [bindingServer(true)] } });
+  await render(assistantCode(SQL));
+  const button = executeButton();
+  if (!button) throw new Error('Run action is missing');
+  await act(async () => { button.click(); });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+
+  expect(fetchCalls).toHaveLength(1);
+  expect(fetchCalls[0]?.url.endsWith('/api/db/execute')).toBe(true);
+  expect(JSON.parse(String(fetchCalls[0]?.init.body))).toEqual({
+    alias: 'orders', sql: 'SELECT 1 AS n;', dbhubVersion: '2.1.0',
+  });
+  expect(new Headers(fetchCalls[0]?.init.headers).get('x-opencode-directory')).toBe('/repo');
+  expect(document.querySelector('[data-sql-confirm]')).toBeNull();
+
+  const panel = host.querySelector('[data-sql-result]');
+  expect(panel?.textContent).toContain('Done');
+  expect(panel?.textContent).toContain('1 rows');
+  expect(host.querySelectorAll('[data-sql-statement]')).toHaveLength(1);
+
+  const parts = useInputStore.getState().sessionSyntheticParts.get('parent-1') ?? [];
+  expect(parts).toHaveLength(1);
+  expect(parts[0]?.text).toContain('SELECT 1 AS n;');
+  expect(parts[0]?.text).toContain('n\n1');
+});
+
+test('a read/write binding asks for confirmation first', async () => {
+  useMcpConfigStore.setState({ serversByDirectory: { '/repo': [bindingServer(false)] } });
+  await render(assistantCode(SQL));
+  const button = executeButton();
+  if (!button) throw new Error('Run action is missing');
+  await act(async () => { button.click(); });
+  await act(async () => {});
+
+  expect(document.querySelector('[data-sql-confirm]')).not.toBeNull();
+  expect(fetchCalls).toHaveLength(0);
+
+  const confirm = document.querySelector<HTMLElement>('[data-sql-confirm-action]');
+  if (!confirm) throw new Error('Confirm action is missing');
+  await act(async () => { confirm.click(); });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+
+  expect(fetchCalls).toHaveLength(1);
+});
+
+test('a rejected write on a read-only binding is localized and still reaches the AI context', async () => {
+  useMcpConfigStore.setState({ serversByDirectory: { '/repo': [bindingServer(true)] } });
+  nextPayload = { ok: false, error: 'Read-only mode is enabled.', code: 'READONLY_VIOLATION' };
+  await render(assistantCode(SQL));
+  const button = executeButton();
+  if (!button) throw new Error('Run action is missing');
+  await act(async () => { button.click(); });
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 0)); });
+
+  const panel = host.querySelector('[data-sql-result]');
+  expect(panel?.textContent).toContain('This binding is read-only, so the statement was rejected.');
+  expect(panel?.textContent).toContain('Read-only mode is enabled.');
+
+  const parts = useInputStore.getState().sessionSyntheticParts.get('parent-1') ?? [];
+  expect(parts[0]?.text).toContain('SQL execution failed');
+  expect(parts[0]?.text).toContain('Read-only mode is enabled.');
+});

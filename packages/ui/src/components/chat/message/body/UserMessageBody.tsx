@@ -27,8 +27,9 @@ import { CONTAIN_LAYOUT_STYLE } from './messageBodyStyles';
 import { INLINE_TEXT_LINK_STYLE, USER_BUBBLE_TEXT_LINK_CLASS } from './userBubbleLinkStyle';
 import { PromptOriginLink } from './PromptOriginLink';
 
-export const UserMessageBody = React.memo(({ parts, isPending = false, messageCreatedAt, isMobile, alwaysShowActions = isMobile, hasTouchInput, hasTextContent, onCopyMessage, copiedMessage, onSaveAsSnippet, onSelectMessages, onShowPopup, agentMention, onRevert, onFork, contextPinned, contextPinPending, onToggleContextPin, userMessagePart = 'bubble', extraActions, promptOrigin }: {
+export const UserMessageBody = React.memo(({ parts, messageId, isPending = false, messageCreatedAt, isMobile, alwaysShowActions = isMobile, hasTouchInput, hasTextContent, onCopyMessage, copiedMessage, onSaveAsSnippet, onSelectMessages, onShowPopup, agentMention, onRevert, onFork, contextPinned, contextPinPending, onToggleContextPin, userMessagePart = 'bubble', extraActions, promptOrigin }: {
     parts: Part[];
+    messageId?: string;
     isPending?: boolean;
     promptOrigin?: PromptOrigin;
     messageCreatedAt?: number | null;
@@ -443,6 +444,7 @@ export const UserMessageBody = React.memo(({ parts, isPending = false, messageCr
                         <React.Fragment key={`user-text-${index}`}>
                             <UserTextPart
                                 part={part}
+                                messageId={messageId}
                                 isMobile={isMobile}
                                 agentMention={mentionForPart}
                                 messageExpanded={messageExpanded}

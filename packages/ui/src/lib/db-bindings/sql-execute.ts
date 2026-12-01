@@ -68,11 +68,15 @@ const columnsOf = (rows: readonly Record<string, unknown>[]): string[] => {
   return columns;
 };
 
+export const sqlColumnsOf = columnsOf;
+
 const textOf = (value: unknown): string => {
   if (value === null || value === undefined) return '';
   if (typeof value === 'object') return JSON.stringify(value);
   return String(value);
 };
+
+export const sqlCellText = textOf;
 
 const csvFieldOf = (value: unknown): string => {
   const text = textOf(value);

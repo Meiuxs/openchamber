@@ -24,6 +24,8 @@ export interface MarkdownPresentation {
   uiBlocks: boolean;
   svgFences: boolean;
   settledReply: { sessionId: string; messageId: string } | null;
+  sessionId?: string;
+  messageId?: string;
   disableLinkSafety?: boolean;
   guestLinks: readonly GuestLinkRule[] | null;
   tableWidthScope?: string;

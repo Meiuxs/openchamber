@@ -22,6 +22,8 @@ import type { MarkdownCodePlugin } from './streamdownCode';
 import { MarkdownDiff } from './MarkdownDiff';
 import { MarkdownSuggestionContext, isSuggestionLanguage, suggestionPatch } from './markdownSuggestion';
 import { useChatSurfaceMode } from '../useChatSurfaceMode';
+import { useChatSessionSelection } from '../chatColumnSession';
+import { useSqlExecution } from './SqlExecute';
 import { isRunnableLanguage } from '@/lib/opencode/reply-command';
 import { onDemand } from '../uiBlocks/useUiBlockComponent';
 import type { RenderedCommand } from './ReplyCommand';
@@ -183,6 +185,15 @@ function MarkdownCodeBlock({ children, className, node, command, ...props }: Cod
   const { purpose, onExportCode, settledReply } = presentation;
   const surface = useChatSurfaceMode();
   const promptReadOnly = React.useContext(ComposerPromptReadOnlyContext);
+  const columnSession = useChatSessionSelection();
+  const sqlExecute = useSqlExecution({
+    sql: copySource,
+    language,
+    directory: presentation.directory,
+    sessionId: settledReply?.sessionId ?? presentation.sessionId ?? columnSession.sessionId,
+    messageId: settledReply?.messageId ?? presentation.messageId ?? null,
+    available: presentation.settled && surface === 'default' && !promptReadOnly && !proposal && !incomplete,
+  });
   const canExplain = settledReply !== null && surface === 'default' && !promptReadOnly
     && !proposal && !incomplete && copySource.trim().length > 0;
   const explain = () => {
@@ -252,6 +263,7 @@ function MarkdownCodeBlock({ children, className, node, command, ...props }: Cod
               data-streamdown="code-block-actions"
               className="pointer-events-auto flex shrink-0 items-center gap-2 rounded-md border border-sidebar bg-sidebar/80 px-1.5 py-1 supports-[backdrop-filter]:bg-sidebar/70 supports-[backdrop-filter]:backdrop-blur"
             >
+              {sqlExecute.button}
               {command?.button}
               {!proposal && <HoverTooltip label={t(wrap ? 'markdownRenderer.code.actions.disableWrapTitle' : 'markdownRenderer.code.actions.enableWrapTitle')}>
                 <Button
@@ -302,6 +314,7 @@ function MarkdownCodeBlock({ children, className, node, command, ...props }: Cod
           incomplete={incomplete}
           plugin={presentation.code}
         />}
+        {sqlExecute.panel}
         {command?.output}
       </CodeBlockContainer>
     </div>
