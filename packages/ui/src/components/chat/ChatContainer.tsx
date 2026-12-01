@@ -21,6 +21,7 @@ import { ChatSearchBar } from './search/ChatSearchBar';
 import { WorkStatusPanel } from './work-status/WorkStatusPanel';
 import { TimelineDialog } from './TimelineDialog';
 import { FormDockModeContext, resolveFormDockMode, resolveFormsInChat } from './formsInChat';
+import { ComposerPromptReadOnlyContext } from '@/lib/dictation/composerRecording';
 import { ChatColumnProviders } from './column/ChatColumnProviders';
 import { ChatViewport } from './column/ChatViewport';
 import { ComposerSlot } from './column/ComposerSlot';
@@ -375,6 +376,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
             className="flex h-full min-h-0 bg-background"
             style={chatTypographyStyle}
         >
+            <ComposerPromptReadOnlyContext.Provider value={promptReadOnly}>
             <ChatColumnProviders
                 session={chatColumnSession}
                 actions={columnActions}
@@ -468,6 +470,7 @@ export const ChatContainer: React.FC<ChatContainerProps> = ({
                     />
                 </div>
             </ChatColumnProviders>
+            </ComposerPromptReadOnlyContext.Provider>
             {workStatusPanelMountable && workStatusHost ? createPortal(
                 <WorkStatusPanel
                     visible={showWorkStatusPanel}

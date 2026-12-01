@@ -13,4 +13,5 @@ export type SubmitOptions = {
     queuedMessageId?: string;
     delivery?: 'steer';
     presetText?: string;
+    keepComposerDraft?: boolean;
 };

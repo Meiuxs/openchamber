@@ -28,11 +28,13 @@ type SendFailureContext = Pick<ReturnType<typeof useComposerDraftText>, 'current
     submitRuntimeKey: string;
     restoreConsumedDrafts: () => void;
     restoreComposerText: (target?: ChatDraftIdentity | null) => void;
+    keepComposerDraft?: boolean;
 };
 
 export function handleComposerSendFailure(error: unknown, {
     currentChatDraftIdentityRef, handoffDraft, chatDraftIdentity, composerText, restoreDraft, t,
     sessionFolder, isBtwActive, allAttachments, submitRuntimeKey, restoreConsumedDrafts, restoreComposerText,
+    keepComposerDraft,
 }: SendFailureContext) {
         const rawMessage =
             error instanceof Error
@@ -48,21 +50,23 @@ export function handleComposerSendFailure(error: unknown, {
         const failedSessionIdentity = failedDraftSend
             ? createChatDraftIdentity(submitRuntimeKey, failedDraftSend.directory, failedDraftSend.sessionId)
             : null;
-        if (failedDraftSend && failedSessionIdentity && !failedDraftSend.sessionCreated) {
-            const shown = currentChatDraftIdentityRef.current;
-            if (shown && getChatDraftIdentityKey(shown) === getChatDraftIdentityKey(failedSessionIdentity)) {
-                handoffDraft(chatDraftIdentity, composerText.get());
-            } else {
-                const typedMeanwhile = readChatDraft(failedSessionIdentity).text;
-                if (typedMeanwhile) restoreDraft(chatDraftIdentity, typedMeanwhile, new Set());
-            }
-            clearChatDraft(failedSessionIdentity);
-        }
         const restoreTarget = (failedDraftSend?.sessionCreated ? failedSessionIdentity : null) ?? chatDraftIdentity;
-        if (failedDraftSend?.sessionCreated) {
-            useLinkedReferenceDrafts.getState().move(chatDraftIdentity, restoreTarget);
+        if (!keepComposerDraft) {
+            if (failedDraftSend && failedSessionIdentity && !failedDraftSend.sessionCreated) {
+                const shown = currentChatDraftIdentityRef.current;
+                if (shown && getChatDraftIdentityKey(shown) === getChatDraftIdentityKey(failedSessionIdentity)) {
+                    handoffDraft(chatDraftIdentity, composerText.get());
+                } else {
+                    const typedMeanwhile = readChatDraft(failedSessionIdentity).text;
+                    if (typedMeanwhile) restoreDraft(chatDraftIdentity, typedMeanwhile, new Set());
+                }
+                clearChatDraft(failedSessionIdentity);
+            }
+            if (failedDraftSend?.sessionCreated) {
+                useLinkedReferenceDrafts.getState().move(chatDraftIdentity, restoreTarget);
+            }
+            restoreComposerText(restoreTarget);
         }
-        restoreComposerText(restoreTarget);
 
         const isSoftNetworkError =
             normalized.includes('timeout') ||

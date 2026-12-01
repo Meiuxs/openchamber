@@ -10,6 +10,7 @@ import { useI18n } from '@/lib/i18n';
 import { toBackgroundShellPart, type BackgroundShellPhase } from '../backgroundShellPart';
 import { useShellOutput } from '../useShellOutput';
 import type { ToolPartProps } from './types';
+import { useShellExplainAction } from './useShellExplainAction';
 import { ToolPartContent } from './ToolPartContent';
 
 export const BackgroundShellToolPartContent: React.FC<ToolPartProps & { shellID: string }> = ({ shellID, ...props }) => {
@@ -46,6 +47,7 @@ export const BackgroundShellToolPartContent: React.FC<ToolPartProps & { shellID:
         });
     }, [directory, props.part.sessionID, running, shellID, t]);
 
+    const explain = useShellExplainAction(part);
     return (
         <ToolPartContent
             {...props}
@@ -54,6 +56,7 @@ export const BackgroundShellToolPartContent: React.FC<ToolPartProps & { shellID:
                 label: phase.kind === 'stopped' ? 'stopped' : 'background',
                 durationUnknown: phase.kind === 'unknown',
                 stop: isRunning && !stopping && !stoppedFromForeground ? { onStop: stop, ariaLabel: t('chat.toolPart.background.stop') } : undefined,
+                explain,
             }}
         />
     );

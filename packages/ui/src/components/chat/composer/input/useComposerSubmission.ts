@@ -173,12 +173,12 @@ export function useComposerSubmission({
     const getSubmitErrorMessage = createComposerSubmitErrorMessage(t);
     const handleSubmit = async (options?: SubmitOptions) => {
         if (isMobileCommentOpen()) return;
-        if (largeTextPasteOffer && !options?.queuedOnly) return;
+        if (largeTextPasteOffer && !options?.queuedOnly && !options?.keepComposerDraft) return;
         if (await waitForPendingAttachments()) {
             void handleSubmitRef.current(options);
             return;
         }
-        if (!options?.queuedOnly) {
+        if (!options?.queuedOnly && !options?.keepComposerDraft) {
             const sent = attachmentsToSend(options?.presetText ?? getCurrentInputSnapshot().message);
             const held = await saveAttachmentsHeldForSend(chatDraftIdentity, currentDirectory ?? undefined, sent, t);
             if (held === 'stopped') return;
@@ -284,7 +284,7 @@ export function useComposerSubmission({
 
         const confirmedMentionsSnapshot = new Set(confirmedMentionsRef.current);
         const restoreComposerText = (target: ChatDraftIdentity | null = chatDraftIdentity) => {
-            if (queuedOnly || !inputSnapshot.message) return;
+            if (queuedOnly || options?.keepComposerDraft || !inputSnapshot.message) return;
             restoreDraft(target, inputSnapshot.message, confirmedMentionsSnapshot);
         };
 
@@ -421,7 +421,7 @@ export function useComposerSubmission({
         const preparedMentions = readOnSendMentions.prepared;
 
         let queuedMessagesToSend: QueuedMessage[] = [];
-        if (capturedTarget && hasQueuedMessages && !commandPlan) {
+        if (!options?.keepComposerDraft && capturedTarget && hasQueuedMessages && !commandPlan) {
             try {
                 queuedMessagesToSend = await takeForSend(capturedTarget, queuedMessageId);
             } catch (error) {
@@ -436,20 +436,20 @@ export function useComposerSubmission({
             }
         }
 
-        const sentAttachedFiles = attachmentsToSend(inputSnapshot.message);
+        const sentAttachedFiles = options?.keepComposerDraft ? [] : attachmentsToSend(inputSnapshot.message);
         const historySubmissions = buildChatInputHistorySubmissions({
             inputMode,
             queuedMessages: isServerOwnedMessageQueue() ? [] : queuedMessagesToSend,
             composerText: inputSnapshot.message,
             composerAttachments: sentAttachedFiles,
-            includeComposer: !queuedOnly && inputSnapshot.hasContent,
+            includeComposer: !queuedOnly && inputSnapshot.hasContent && !options?.keepComposerDraft,
         });
         if (historySubmissions?.length) {
             sendMessageOptions = { ...sendMessageOptions, historySubmissions };
         }
 
-        const syntheticParts = isBtwActive ? [] : consumePendingSyntheticParts(mailboxTarget);
-        const consumedDraftTarget = inlineDraftTarget;
+        const syntheticParts = isBtwActive || options?.keepComposerDraft ? [] : consumePendingSyntheticParts(mailboxTarget);
+        const consumedDraftTarget = options?.keepComposerDraft ? null : inlineDraftTarget;
         const drafts: InlineCommentDraft[] = consumedDraftTarget
             ? consumeDrafts(consumedDraftTarget)
             : [];
@@ -558,7 +558,7 @@ export function useComposerSubmission({
             : null;
         if (unconfirmedSend) sendMessageOptions = { ...sendMessageOptions, progress: unconfirmedSend.progress };
 
-        if (!queuedOnly) {
+        if (!queuedOnly && !options?.keepComposerDraft) {
             setMessage('');
             confirmedMentionsRef.current.clear();
             persistDraftImmediately(chatDraftIdentity, '');
@@ -745,7 +745,7 @@ export function useComposerSubmission({
         }).catch((error) => handleComposerSendFailure(error, {
             currentChatDraftIdentityRef, handoffDraft, chatDraftIdentity, composerText, restoreDraft, t,
             sessionFolder, isBtwActive, allAttachments, submitRuntimeKey, restoreConsumedDrafts,
-            restoreComposerText,
+            restoreComposerText, keepComposerDraft: options?.keepComposerDraft,
         })).finally(() => unconfirmedSend?.settle());
 
         if (!isMobile) {

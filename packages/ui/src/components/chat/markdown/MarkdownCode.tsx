@@ -27,6 +27,8 @@ import { onDemand } from '../uiBlocks/useUiBlockComponent';
 import type { RenderedCommand } from './ReplyCommand';
 import { CODE_LINE_CLASS, codeBlockHtml, codeLineHtml, codeLineInnerHtml } from './codeBlockHtml';
 import { useSettledCodeLines } from '@/hooks/useSettledCodeLines';
+import { ComposerPromptReadOnlyContext } from '@/lib/dictation/composerRecording';
+import { buildExplainPrompt, requestBtwExplanation } from '../lib/btwExplain';
 
 const CodeLine = React.memo(function CodeLine({ tokens }: { tokens: HighlightToken[] }) {
   const empty = tokens.length === 0 || (tokens.length === 1 && tokens[0].content === '');
@@ -178,7 +180,20 @@ function MarkdownCodeBlock({ children, className, node, command, ...props }: Cod
   const proposal = language.toLowerCase() === 'diff' || suggestion;
   const code = node?.children.map((child) => child.type === 'text' ? child.value : '').join('') ?? '';
   const copySource = sourceOf(node);
-  const { purpose, onExportCode } = presentation;
+  const { purpose, onExportCode, settledReply } = presentation;
+  const surface = useChatSurfaceMode();
+  const promptReadOnly = React.useContext(ComposerPromptReadOnlyContext);
+  const canExplain = settledReply !== null && surface === 'default' && !promptReadOnly
+    && !proposal && !incomplete && copySource.trim().length > 0;
+  const explain = () => {
+    if (!canExplain || !settledReply) return;
+    requestBtwExplanation(settledReply.sessionId, buildExplainPrompt({
+      kind: 'code',
+      instruction: t('chat.explain.prompt.code'),
+      language: language.toLowerCase() === 'ansi' ? 'text' : language,
+      code: copySource,
+    }));
+  };
   const customRenderer = language === 'mermaid' || (language === 'openui-lang' && presentation.uiBlocks);
   React.useLayoutEffect(() => {
     if (purpose && !customRenderer) {
@@ -251,6 +266,20 @@ function MarkdownCodeBlock({ children, className, node, command, ...props }: Cod
                   <Icon name="text-wrap" className="size-3.5" />
                 </Button>
               </HoverTooltip>}
+              {canExplain && (
+                <HoverTooltip label={t('markdownRenderer.code.actions.explainTitle')}>
+                  <Button
+                    variant="ghost"
+                    size="xs"
+                    data-export-ignore
+                    data-explain-code
+                    aria-label={t('markdownRenderer.code.actions.explainTitle')}
+                    onClick={explain}
+                  >
+                    <Icon name="chat-ai-3" className="size-3.5" />
+                  </Button>
+                </HoverTooltip>
+              )}
               <HoverTooltip label={t(copied ? 'markdownRenderer.code.actions.copiedTitle' : 'markdownRenderer.code.actions.copyTitle')}>
                 <Button
                   variant="ghost"

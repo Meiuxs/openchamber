@@ -10,6 +10,7 @@ import { toInterruptedShellPart } from '../backgroundShellPart';
 import { useShellOutput } from '../useShellOutput';
 import type { ToolPartProps, ToolRowHeader } from './types';
 import { ToolPartContent } from './ToolPartContent';
+import { useShellExplainAction } from './useShellExplainAction';
 
 export const ShellToolPartContent: React.FC<ToolPartProps> = (props) => {
     const { t } = useI18n();
@@ -37,11 +38,12 @@ export const ShellToolPartContent: React.FC<ToolPartProps> = (props) => {
         });
     }, [directory, props.part.sessionID, running, t]);
 
+    const explain = useShellExplainAction(part);
     const header: ToolRowHeader | undefined = interrupted
-        ? { label: 'stopped' }
+        ? { label: 'stopped', explain }
         : running && !stopping
-            ? { stop: { onStop: stop, ariaLabel: t('chat.toolPart.background.stop') } }
-            : undefined;
+            ? { stop: { onStop: stop, ariaLabel: t('chat.toolPart.background.stop') }, explain }
+            : explain ? { explain } : undefined;
 
     return <ToolPartContent {...props} part={part} header={header} />;
 };

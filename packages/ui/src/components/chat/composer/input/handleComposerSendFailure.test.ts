@@ -7,6 +7,7 @@ import { markAmbiguousTransportFailure, markUndeliveredTransportFailure } from '
 import { createChatDraftIdentity } from '@/lib/chatDraftPersistence';
 import { createComposerText } from '../state/composerText';
 import { normalizeOpencodeError } from '@/lib/opencode/client';
+import { DraftSendError } from '@/sync/session-ui-store';
 
 const draft = createChatDraftIdentity('local', '/repo', 'ses_1');
 const attachment: AttachedFile = {
@@ -66,5 +67,34 @@ describe('handleComposerSendFailure when OpenCode cannot load a skill', () => {
     const { restoredText } = fail(normalizeOpencodeError('session.prompt', declared));
     expect(restoredText).toEqual([draft]);
     expect(toastTitles().slice(before)).toEqual(['chat.chatInput.toast.skillLoadFailed']);
+  });
+});
+
+describe('handleComposerSendFailure after an Explain submission', () => {
+  test('a failed automatic BTW send leaves the reader draft and its stored copy untouched', () => {
+    const handoffs: unknown[][] = [];
+    const restores: unknown[][] = [];
+    const composerRestores: unknown[][] = [];
+    handleComposerSendFailure(
+      new DraftSendError('ses_btw', '/repo', false, new Error('fork failed')),
+      {
+        currentChatDraftIdentityRef: { current: draft },
+        composerText: createComposerText('my own side question'),
+        t: (key: string) => key,
+        handoffDraft: (identity, text) => { handoffs.push([identity, text]); },
+        restoreDraft: (identity, text) => { restores.push([identity, text]); },
+        chatDraftIdentity: draft,
+        sessionFolder: { tracked: false, missing: false, confirmed: false, recheck: () => {}, markMissing: () => {}, clearSendMark: () => {} },
+        isBtwActive: true,
+        allAttachments: [],
+        submitRuntimeKey: 'local',
+        restoreConsumedDrafts: () => {},
+        restoreComposerText: (target) => { composerRestores.push([target]); },
+        keepComposerDraft: true,
+      },
+    );
+    expect(handoffs).toHaveLength(0);
+    expect(restores).toHaveLength(0);
+    expect(composerRestores).toHaveLength(0);
   });
 });
