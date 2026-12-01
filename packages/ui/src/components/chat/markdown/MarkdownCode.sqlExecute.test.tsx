@@ -20,7 +20,6 @@ const { MarkdownContent } = await import('../MarkdownRendererImpl');
 const { I18nProvider } = await import('@/lib/i18n');
 const { ChatSurfaceProvider } = await import('../ChatSurfaceContext');
 const { ChatColumnSessionContext } = await import('../chatColumnSession');
-const { ComposerPromptReadOnlyContext } = await import('@/lib/dictation/composerRecording');
 const { useMcpConfigStore } = await import('@/stores/useMcpConfigStore');
 const { useDbBindingStore } = await import('@/stores/useDbBindingStore');
 const { useSqlExecutionStore } = await import('@/stores/useSqlExecutionStore');
