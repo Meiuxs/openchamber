@@ -68,6 +68,7 @@ import { useI18n } from '@/lib/i18n';
 import { Icon } from "@/components/icon/Icon";
 import { McpIcon } from '@/components/icons/McpIcon';
 import { settingsPageTitleKey } from '@/lib/settings/pageTitle';
+import { settingsNavPages } from '@/lib/settings/nav';
 import {
   SETTINGS_PAGE_METADATA,
   getSettingsNavIcon,
@@ -250,8 +251,7 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, forceMobile
 
   const visiblePages = React.useMemo(() => {
     const allowedPages = visiblePageSlugs ? new Set<SettingsPageSlug>(visiblePageSlugs) : null;
-    return SETTINGS_PAGE_METADATA
-      .filter((page) => page.slug !== 'home')
+    return settingsNavPages(SETTINGS_PAGE_METADATA)
       .filter((page) => !allowedPages || allowedPages.has(page.slug))
       .filter((page) => isPageAvailable(page, runtimeCtx))
       .filter((page) => !(runtimeCtx.isVSCode && page.slug === 'projects'))
