@@ -80,4 +80,16 @@ describe('messagePreview', () => {
     expect(getPromptPreviewText(comment, t, generic)).toBe('chat.message.context.prComment: why?')
     expect(getPromptPreviewText(comment, t, known)).toBe('chat.message.context.mrComment: why?')
   })
+
+  test('labels an OCR attachment by its file and keeps the recognized text out of the preview', () => {
+    const parts = [contextPart(
+      { kind: 'image-ocr', filename: 'screen.png', engine: 'http', truncated: false, characters: 12, text: 'recognized text' },
+      'model-facing OCR frame',
+    )]
+    const withImage = (key: string, params?: Record<string, unknown>): string => (
+      key === 'chat.message.context.imageOcr' ? `Image text (${String(params?.file)})` : key
+    )
+    expect(getPromptPreviewText(parts, withImage)).toBe('Image text (screen.png)')
+    expect(getMessagePreview(parts, 160, withImage)).toBe('Image text (screen.png)')
+  })
 })

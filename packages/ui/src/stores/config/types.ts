@@ -94,6 +94,10 @@ export interface ConfigStore {
     opencodeDefaultAgent: string | undefined;
     opencodeDefaultModel: string | undefined;
     settingsAutoCreateWorktree: boolean;
+    assumeTextOnlyForUnknownModels: boolean;
+    ocrEnabled: boolean;
+    ocrConcurrency: number;
+    ocrMaxImageBytes: number;
     settingsGitmojiEnabled: boolean;
     settingsDefaultFileViewerPreview: boolean;
     settingsZenModel: string | undefined;
@@ -197,6 +201,8 @@ export interface ConfigStore {
     setChatsDefaultVariant: (variant: string | undefined) => void;
     setChatsDefaultAgent: (agent: string | undefined) => void;
     setSettingsAutoCreateWorktree: (enabled: boolean) => void;
+    setAssumeTextOnlyForUnknownModels: (enabled: boolean) => void;
+    setOcrEnabled: (enabled: boolean) => void;
     setSettingsGitmojiEnabled: (enabled: boolean) => void;
     setSettingsDefaultFileViewerPreview: (enabled: boolean) => void;
     setSettingsZenModel: (model: string | undefined) => void;

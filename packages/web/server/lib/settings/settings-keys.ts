@@ -8,7 +8,8 @@ export type StringSettingsKey =
   | 'terminalShell' | 'openInAppId' | 'globalBehaviorPrompt' | 'responseStylePreset' | 'responseStyleCustomInstructions'
   | 'sttServerUrl' | 'sttModel' | 'sttEndpointPath' | 'sttKeyProvider' | 'sttLocalModel' | 'sttLanguage' | 'sttPrompt' | 'sidebarProjectDisplayMode'
   | 'sidebarViewMode' | 'sidebarListSessionGrouping' | 'sidebarGrouping' | 'sidebarProjectSortOrder'
-  | 'selectionApprovalText' | 'allowedInsecureGitOrigins' | 'logLevel' | 'modelRateLimitGateways';
+  | 'selectionApprovalText' | 'allowedInsecureGitOrigins' | 'logLevel' | 'modelRateLimitGateways'
+  | 'ocrEngine' | 'ocrEndpoint' | 'ocrApiKey';
 
 export type ClearableStringSettingsKey =
   | 'managedRemoteTunnelHostname' | 'managedRemoteTunnelSelectedPresetId' | 'defaultModel' | 'defaultVariant'
@@ -20,9 +21,11 @@ export type NumberSettingsKey =
   | 'sessionGoalDefaultBudget' | 'sessionCostWarnThreshold' | 'sessionCostCriticalThreshold' | 'summaryThreshold' | 'summaryLength' | 'maxLastMessageLength' | 'autoDeleteAfterDays'
   | 'tunnelSessionTtlMs' | 'tunnelHttpsPort' | 'fontSize' | 'chatFontSize' | 'terminalFontSize' | 'editorFontSize'
   | 'padding' | 'cornerRadius' | 'inputBarOffset'
-  | 'modelRateLimitRequests' | 'modelRateLimitWindowMinutes';
+  | 'modelRateLimitRequests' | 'modelRateLimitWindowMinutes'
+  | 'ocrTimeoutMs' | 'ocrMaxImageBytes' | 'ocrMaxTextChars' | 'ocrConcurrency';
 
 export type StringArraySettingsKey =
   | 'workStatusHiddenSections' | 'workStatusSectionOrder' | 'sidebarHiddenSections' | 'sidebarPageOrder' | 'sidebarHiddenPages' | 'securityScopedBookmarks'
   | 'pinnedDirectories' | 'providerOrder' | 'usageDropdownProviders' | 'accountSwitchProviders'
-  | 'terminalLoginShells' | 'collapsedModelProviders' | 'recentAgents' | 'favoriteAgents';
+  | 'terminalLoginShells' | 'collapsedModelProviders' | 'recentAgents' | 'favoriteAgents'
+  | 'ocrLanguages';

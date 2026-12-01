@@ -163,6 +163,23 @@ describe('queued messages', () => {
         expect(result.additionalParts[1]).toEqual({ text: 'use: deploy', synthetic: true });
     });
 
+    test('OCR text queued with an image rides the send as a context part', () => {
+        const metadata = {
+            [CONTEXT_METADATA_KEY]: {
+                kind: 'image-ocr' as const,
+                filename: 'error.png',
+                engine: 'http',
+                truncated: false,
+                characters: 8,
+                text: 'OCR body',
+            },
+        };
+        const result = buildOutgoingMessage(input({
+            queued: [{ text: 'what does this error mean?', context: [{ kind: 'context', text: 'OCR frame', metadata }] }],
+        }), deps());
+        expect(result.additionalParts).toEqual([{ text: 'OCR frame', synthetic: true, metadata }]);
+    });
+
     test('a queued message is placed as captured, never re-resolved', () => {
         const result = buildOutgoingMessage(input({
             queued: [{ text: '@agent:plan see @file:doc and /deploy' }],

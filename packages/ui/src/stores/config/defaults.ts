@@ -17,6 +17,10 @@ interface OpenChamberDefaults {
     chatsDefaultVariant?: string;
     chatsDefaultAgent?: string;
     autoCreateWorktree?: boolean;
+    assumeTextOnlyForUnknownModels?: boolean;
+    ocrEnabled?: boolean;
+    ocrConcurrency?: number;
+    ocrMaxImageBytes?: number;
     gitmojiEnabled?: boolean;
     defaultFileViewerPreview?: boolean;
     zenModel?: string;
@@ -88,6 +92,10 @@ const toOpenChamberDefaults = (data: DesktopSettings): OpenChamberDefaults => {
         chatsDefaultVariant: data.chatsDefaultVariant?.trim() || undefined,
         chatsDefaultAgent: data.chatsDefaultAgent?.trim() || undefined,
         autoCreateWorktree: data.autoCreateWorktree,
+        assumeTextOnlyForUnknownModels: data.assumeTextOnlyForUnknownModels,
+        ocrEnabled: data.ocrEnabled,
+        ocrConcurrency: data.ocrConcurrency,
+        ocrMaxImageBytes: data.ocrMaxImageBytes,
         gitmojiEnabled: data.gitmojiEnabled,
         defaultFileViewerPreview: data.defaultFileViewerPreview,
         zenModel: zenModel.length > 0 ? zenModel : undefined,
@@ -171,6 +179,8 @@ export const createSettingsDefaults: ConfigSlice<
     | 'setChatsDefaultVariant'
     | 'setChatsDefaultAgent'
     | 'setSettingsAutoCreateWorktree'
+    | 'setAssumeTextOnlyForUnknownModels'
+    | 'setOcrEnabled'
     | 'setSettingsGitmojiEnabled'
     | 'setSettingsDefaultFileViewerPreview'
     | 'setSettingsZenModel'
@@ -196,6 +206,10 @@ export const createSettingsDefaults: ConfigSlice<
                 chatsDefaultVariant: edited ? state.chatsDefaultVariant : defaults.chatsDefaultVariant,
                 chatsDefaultAgent: edited ? state.chatsDefaultAgent : defaults.chatsDefaultAgent,
                 settingsAutoCreateWorktree: defaults.autoCreateWorktree ?? false,
+                assumeTextOnlyForUnknownModels: defaults.assumeTextOnlyForUnknownModels ?? state.assumeTextOnlyForUnknownModels,
+                ocrEnabled: defaults.ocrEnabled ?? state.ocrEnabled,
+                ocrConcurrency: defaults.ocrConcurrency ?? state.ocrConcurrency,
+                ocrMaxImageBytes: defaults.ocrMaxImageBytes ?? state.ocrMaxImageBytes,
                 settingsGitmojiEnabled: defaults.gitmojiEnabled ?? false,
                 settingsDefaultFileViewerPreview: defaults.defaultFileViewerPreview ?? true,
                 settingsZenModel: defaults.zenModel,
@@ -266,6 +280,14 @@ export const createSettingsDefaults: ConfigSlice<
 
     setSettingsAutoCreateWorktree: (enabled: boolean) => {
         set({ settingsAutoCreateWorktree: enabled });
+    },
+
+    setAssumeTextOnlyForUnknownModels: (enabled: boolean) => {
+        set({ assumeTextOnlyForUnknownModels: enabled });
+    },
+
+    setOcrEnabled: (enabled: boolean) => {
+        set({ ocrEnabled: enabled });
     },
 
     setSettingsGitmojiEnabled: (enabled: boolean) => {

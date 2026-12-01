@@ -30,6 +30,7 @@ export interface EnterprisePolicy {
   organization: string | null;
   policyError: string | null;
   relayUrl: string | null;
+  ocrEndpoint: string | null;
   jev: { url: string; model: string | null; apiKey: string | null } | null;
   allowNetworkAccess: boolean;
   allowedExtensions: string[];
@@ -104,6 +105,7 @@ const policyFileSchema = z.object({
   enterpriseMode: z.boolean().optional(),
   organization: optionalText,
   relayUrl: optionalText,
+  ocrEndpoint: optionalText,
   allowNetworkAccess: z.boolean().optional(),
   allowedExtensions: z.array(z.string().trim().min(1)).max(200).optional(),
   allowLocalExtensions: z.boolean().optional(),
@@ -159,11 +161,12 @@ const parsePolicyFile = (text: string) => {
     const field = issue.path.length > 0 ? `"${issue.path.join('.')}": ` : '';
     throw new Error(`${field}${issue.message}`);
   }
-  const { enterpriseMode, organization, relayUrl, allowNetworkAccess, allowedExtensions, allowLocalExtensions, allowUnlistedExtensionSources, codegraph, jev, opencodeBinary, hideBuiltinSkillCatalogs, allowedInsecureGitOrigins, modelsDevUrl, npmRegistry, skillsCatalogSources, modelRateLimit } = parsed.data;
+  const { enterpriseMode, organization, relayUrl, ocrEndpoint, allowNetworkAccess, allowedExtensions, allowLocalExtensions, allowUnlistedExtensionSources, codegraph, jev, opencodeBinary, hideBuiltinSkillCatalogs, allowedInsecureGitOrigins, modelsDevUrl, npmRegistry, skillsCatalogSources, modelRateLimit } = parsed.data;
   return {
     enterpriseMode: enterpriseMode === true,
     organization: organization ?? null,
     relayUrl,
+    ocrEndpoint: ocrEndpoint ?? null,
     allowNetworkAccess,
     allowedExtensions,
     allowLocalExtensions,
@@ -252,6 +255,7 @@ export const readEnterprisePolicy = (options: EnterprisePolicyOptions = {}): Ent
       organization: null,
       policyError: file.error,
       relayUrl: null,
+      ocrEndpoint: null,
       jev: null,
       allowNetworkAccess: false,
       allowedExtensions: [],
@@ -277,6 +281,7 @@ export const readEnterprisePolicy = (options: EnterprisePolicyOptions = {}): Ent
       ? { url: envJevUrl, model: envString(env, 'OPENCHAMBER_JEV_MODEL'), apiKey: envString(env, 'OPENCHAMBER_JEV_API_KEY') }
       : null);
   const relayUrl = fromFile?.relayUrl ?? (fileGoverns ? null : envString(env, 'OPENCHAMBER_RELAY_URL'));
+  const ocrEndpoint = fromFile?.ocrEndpoint ?? (fileGoverns ? null : envString(env, 'OPENCHAMBER_OCR_ENDPOINT'));
   const allowNetworkAccess = fromFile?.allowNetworkAccess
     ?? (fileGoverns ? false : envFlag(env, 'OPENCHAMBER_ALLOW_NETWORK_ACCESS'));
   const allowedExtensions = fromFile?.allowedExtensions
@@ -292,6 +297,7 @@ export const readEnterprisePolicy = (options: EnterprisePolicyOptions = {}): Ent
     organization: fromFile?.organization ?? null,
     policyError: null,
     relayUrl,
+    ocrEndpoint,
     jev,
     allowNetworkAccess,
     allowedExtensions,

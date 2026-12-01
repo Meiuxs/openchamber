@@ -72,6 +72,8 @@ const contextSummary = (payload: ContextPartPayload, t: Translate, descriptorOf:
             return payload.excerpt;
         case 'shared-page':
             return payload.title || payload.host;
+        case 'image-ocr':
+            return t('chat.message.context.imageOcr', { file: payload.filename });
     }
 };
 
@@ -99,12 +101,14 @@ const contextBody = (payload: ContextPartPayload): string => {
         case 'session':
         case 'session-message':
         case 'shared-page':
+        case 'image-ocr':
             return '';
     }
 };
 
 const contextPreview = (payload: ContextPartPayload, t: Translate, descriptorOf: SourceControlDescriptorOf): string => {
     const summary = contextSummary(payload, t, descriptorOf);
+    if (payload.kind === 'image-ocr') return summary;
     const comment = 'text' in payload ? payload.text.trim() : '';
     const detail = comment.length > 0 ? comment : contextBody(payload).trim();
     return detail.length > 0 ? `${summary}: ${detail}` : summary;

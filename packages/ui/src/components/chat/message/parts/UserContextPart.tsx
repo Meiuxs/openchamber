@@ -280,6 +280,17 @@ const UserContextPart: React.FC<{
             return null;
         case 'shared-page':
             return <ReceivedPageCard payload={payload} />;
+        case 'image-ocr':
+            return (
+                <ContextCard
+                    icon="image"
+                    summary={t('chat.message.context.imageOcr', { file: payload.filename })}
+                    body={payload.text}
+                    text=""
+                    mono
+                    {...shared}
+                />
+            );
     }
 };
 

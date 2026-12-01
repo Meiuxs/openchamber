@@ -4,7 +4,7 @@ import { useConfigStore } from "@/stores/useConfigStore"
 import type { AttachedFile } from "@/stores/types/sessionTypes"
 import { serverAttachmentSchema, toAttachedFile, withOriginalAttachment } from "@/stores/messageQueueAttachments"
 import { attachmentWireName } from "@/lib/attachmentIdentity"
-import { AttachmentPathSaveError, attachedFilesForModel, filesForModel } from "./model-attachment-paths"
+import { AttachmentPathSaveError, attachedFilesForModel, filesForModel, type OcrRunSummary, type OcrTextPart } from "./model-attachment-paths"
 
 const current = () => true
 
@@ -28,6 +28,23 @@ const mockWrite = (pathFor: (filename: string, index: number) => string = (filen
   ))
   restores.push(() => write.mockRestore())
   return write
+}
+const withAssumeTextOnly = (enabled: boolean) => {
+  const original = useConfigStore.getState().assumeTextOnlyForUnknownModels
+  restores.push(() => useConfigStore.setState({ assumeTextOnlyForUnknownModels: original }))
+  useConfigStore.setState({ assumeTextOnlyForUnknownModels: enabled })
+}
+const withOcr = (enabled: boolean) => {
+  const original = useConfigStore.getState().ocrEnabled
+  restores.push(() => useConfigStore.setState({ ocrEnabled: original }))
+  useConfigStore.setState({ ocrEnabled: enabled })
+}
+const mockOcr = (text: string | null, truncated = false) => {
+  const spy = spyOn(opencodeClient, "extractImageText").mockResolvedValue(
+    text === null ? null : { text, engine: "http", truncated, characters: text.length },
+  )
+  restores.push(() => spy.mockRestore())
+  return spy
 }
 const NOTE_PREFIX = "data:text/plain;x-openchamber=path-note;base64,"
 const noteText = (url: string): string => {
@@ -141,8 +158,20 @@ describe("attachments sent to a model without their input type", () => {
     await expect(sending).rejects.toThrow("Could not save manual.pdf, browser-annotation-1.jpg")
   })
 
-  test("unavailable model metadata preserves attachments without a speculative conversion", async () => {
+  test("missing model metadata converts images and PDFs under the conservative default", async () => {
     withInputs()
+    withAssumeTextOnly(true)
+    const write = mockWrite()
+    const [sentPdf, sentImage] = await filesForModel(model, [pdf, image], "/repo", current)
+    expect(write).toHaveBeenCalledTimes(2)
+    expect(sentPdf.mime).toBe("text/plain")
+    expect(sentImage.mime).toBe("text/plain")
+    expect(noteText(sentPdf.url)).toContain("manual.pdf")
+  })
+
+  test("missing model metadata keeps attachments when the conservative default is off", async () => {
+    withInputs()
+    withAssumeTextOnly(false)
     const write = mockWrite()
     const [sent] = await filesForModel(model, [pdf], "/repo", current)
     expect(sent).toBe(pdf)
@@ -274,5 +303,100 @@ describe("attachments sent to a model without their input type", () => {
     const [sent] = await filesForModel(model, [{ ...pdf, filename: "C:\\Users\\me\\manual.pdf" }], "/repo", current)
     expect(write.mock.calls[0]?.[1][0]?.filename).toBe("manual.pdf")
     expect(noteText(sent.url)).toContain("[manual.pdf]")
+  })
+})
+
+describe("OCR for images sent as paths", () => {
+  test("extracts text for a text-only model", async () => {
+    withInputs(["text"])
+    withOcr(true)
+    mockWrite()
+    const ocr = mockOcr("HTTP 500")
+    const parts: OcrTextPart[] = []
+    const [converted] = await filesForModel(model, [image], "/repo", current, { onTextPart: (part) => parts.push(part) })
+    expect(converted.mime).toBe("text/plain")
+    expect(ocr).toHaveBeenCalledTimes(1)
+    expect(parts).toHaveLength(1)
+    expect(parts[0].metadata.openchamberContext).toMatchObject({
+      kind: "image-ocr", filename: "browser-annotation-1.jpg", engine: "http", truncated: false, characters: 8,
+    })
+  })
+
+  test("does not call OCR for an image the model supports", async () => {
+    withInputs(["text", "image"])
+    withOcr(true)
+    const ocr = mockOcr("unused")
+    await filesForModel(model, [image], "/repo", current)
+    expect(ocr).not.toHaveBeenCalled()
+  })
+
+  test("reports disabled OCR without failing the send", async () => {
+    withInputs(["text"])
+    withOcr(false)
+    mockWrite()
+    const summaries: OcrRunSummary[] = []
+    const parts: OcrTextPart[] = []
+    await filesForModel(model, [image, pdf], "/repo", current, {
+      onTextPart: (part) => parts.push(part),
+      onOcrSummary: (summary) => summaries.push(summary),
+    })
+    expect(parts).toHaveLength(0)
+    expect(summaries).toEqual([{ attempted: 0, succeeded: 0, failed: 0, disabled: 1 }])
+  })
+
+  test("keeps the path note when the OCR service is unavailable", async () => {
+    withInputs(["text"])
+    withOcr(true)
+    mockWrite()
+    const ocr = spyOn(opencodeClient, "extractImageText").mockRejectedValue(new Error("The OCR service is unavailable"))
+    restores.push(() => ocr.mockRestore())
+    const summaries: OcrRunSummary[] = []
+    const [converted] = await filesForModel(model, [image], "/repo", current, {
+      onOcrSummary: (summary) => summaries.push(summary),
+    })
+    expect(converted.mime).toBe("text/plain")
+    expect(summaries).toEqual([{ attempted: 1, succeeded: 0, failed: 1, disabled: 0 }])
+  })
+
+  test("counts a server refusal as disabled, so enterprise mode does not warn per image", async () => {
+    withInputs(["text"])
+    withOcr(true)
+    mockWrite()
+    mockOcr(null)
+    const summaries: OcrRunSummary[] = []
+    await filesForModel(model, [image], "/repo", current, { onOcrSummary: (summary) => summaries.push(summary) })
+    expect(summaries).toEqual([{ attempted: 0, succeeded: 0, failed: 0, disabled: 1 }])
+  })
+
+  test("skips file URLs and oversized images", async () => {
+    withInputs(["text"])
+    withOcr(true)
+    mockWrite()
+    const ocr = mockOcr("unused")
+    const onDisk = { ...image, url: "file:///repo/docs/error.png", filename: "error.png" }
+    const summaries: OcrRunSummary[] = []
+    await filesForModel(model, [onDisk, image], "/repo", current, { onOcrSummary: (summary) => summaries.push(summary) })
+    expect(ocr).toHaveBeenCalledTimes(1)
+    expect(summaries[0]?.attempted).toBe(1)
+  })
+
+  test("emits OCR parts in attachment order and marks truncation", async () => {
+    withInputs(["text"])
+    withOcr(true)
+    mockWrite()
+    const second = { ...image, filename: "second.png", url: `data:image/png;base64,${btoa("second")}` }
+    const texts = ["first-text", "second-text"]
+    const ocr = spyOn(opencodeClient, "extractImageText").mockImplementation(async (input) => {
+      const decoded = atob(input.data)
+      const text = texts[decoded === "jpeg-bytes" ? 0 : 1]
+      return { text, engine: "http", truncated: decoded === "second", characters: text.length }
+    })
+    restores.push(() => ocr.mockRestore())
+    const parts: OcrTextPart[] = []
+    await filesForModel(model, [image, second], "/repo", current, { onTextPart: (part) => parts.push(part) })
+    expect(parts[0].metadata.openchamberContext).toMatchObject({ kind: "image-ocr", filename: "browser-annotation-1.jpg", truncated: false })
+    expect(parts[1].metadata.openchamberContext).toMatchObject({ kind: "image-ocr", filename: "second.png", truncated: true, characters: 11 })
+    expect(parts[0].text).toContain("first-text")
+    expect(parts[1].text).toContain("second-text")
   })
 })
