@@ -307,6 +307,7 @@ export type InputState = {
   consumePendingSessionRestore: (sessionId: string) => string | null
   pendingSyntheticParts: SyntheticContextPart[] | null
   pinnedSyntheticParts: Map<string, SyntheticContextPart[]>
+  sessionSyntheticParts: Map<string, SyntheticContextPart[]>
   pendingPresetSubmit: { text: string; type: "command" | "skill" } | null
   pendingDraftSubmit: { draftId: number; text: string } | null
   pendingDraftContent: PendingDraftContent | null
@@ -340,6 +341,9 @@ export type InputState = {
   setPendingSyntheticParts: (parts: SyntheticContextPart[] | null, target?: string | null) => void
   consumePendingSyntheticParts: (target?: string | null) => SyntheticContextPart[] | null
   getPendingSyntheticParts: (target?: string | null) => SyntheticContextPart[] | null
+  appendSessionSyntheticPart: (sessionId: string, part: SyntheticContextPart) => void
+  consumeSessionSyntheticParts: (sessionId: string) => SyntheticContextPart[] | null
+  restoreSessionSyntheticParts: (sessionId: string, parts: readonly SyntheticContextPart[]) => void
   addAttachedFile: (
     file: File,
     target?: ChatDraftIdentity | null,
@@ -382,6 +386,7 @@ export const useInputStore = create<InputState>()((set, get) => ({
   },
   pendingSyntheticParts: null,
   pinnedSyntheticParts: new Map(),
+  sessionSyntheticParts: new Map(),
   pendingPresetSubmit: null,
   pendingDraftSubmit: null,
   pendingDraftContent: null,
@@ -530,6 +535,30 @@ export const useInputStore = create<InputState>()((set, get) => ({
   getPendingSyntheticParts: (target = null) => (
     target === null ? get().pendingSyntheticParts : get().pinnedSyntheticParts.get(target) ?? null
   ),
+
+  appendSessionSyntheticPart: (sessionId, part) => {
+    const current = get().sessionSyntheticParts.get(sessionId) ?? []
+    const sessionSyntheticParts = new Map(get().sessionSyntheticParts)
+    sessionSyntheticParts.set(sessionId, [...current, part])
+    set({ sessionSyntheticParts })
+  },
+
+  consumeSessionSyntheticParts: (sessionId) => {
+    const parts = get().sessionSyntheticParts.get(sessionId) ?? null
+    if (parts === null) return null
+    const sessionSyntheticParts = new Map(get().sessionSyntheticParts)
+    sessionSyntheticParts.delete(sessionId)
+    set({ sessionSyntheticParts })
+    return parts
+  },
+
+  restoreSessionSyntheticParts: (sessionId, parts) => {
+    if (parts.length === 0) return
+    const current = get().sessionSyntheticParts.get(sessionId) ?? []
+    const sessionSyntheticParts = new Map(get().sessionSyntheticParts)
+    sessionSyntheticParts.set(sessionId, [...parts, ...current])
+    set({ sessionSyntheticParts })
+  },
 
   addAttachedFile: async (file, target, onAttached, options) => {
     const generation = attachmentReadGeneration
