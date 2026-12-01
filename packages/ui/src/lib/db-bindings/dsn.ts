@@ -32,6 +32,8 @@ export interface DbBindingSpec extends DbConnectionFields {
   alias: string;
   readonly: boolean;
   dbhubVersion: string;
+  /** True when the entry points at a user-level shared definition. */
+  shared?: boolean;
 }
 
 export const DBHUB_PACKAGE = '@bytebase/dbhub';
@@ -39,6 +41,27 @@ export const DEFAULT_DBHUB_VERSION = 'latest';
 export const DSN_ENV = 'DSN';
 /** Marker the binding writes so the form can round-trip the read-only switch. */
 export const READONLY_ENV = 'OPENCHAMBER_DB_READONLY';
+/** Marks a project entry as a pointer at `<data-dir>/dbhub-shared/<slug>.json`. */
+export const SHARED_ENV = 'OPENCHAMBER_DB_SHARED';
+/** The shared definition's `updatedAt` the project entry was built from. */
+export const REVISION_ENV = 'OPENCHAMBER_DB_REVISION';
+
+/** A user-level database definition; connection fields only. */
+export interface SharedDbDefinition extends DbConnectionFields {
+  alias: string;
+  version: 1;
+  createdAt: string;
+  updatedAt: string;
+  readonlyConfigPath: string;
+  readwriteConfigPath: string;
+}
+
+/** What the shared page sends to `/api/db/shared`; both TOMLs come from the form. */
+export interface SharedDbInput extends DbConnectionFields {
+  alias: string;
+  tomlReadonly: string;
+  tomlReadwrite: string;
+}
 
 export const DB_ENGINE_PORTS: Record<DbEngine, string> = {
   mysql: '3306',
@@ -133,14 +156,67 @@ const versionOfServer = (server: McpServerWithScope): string => {
   return spec ? spec.slice(DBHUB_PACKAGE.length + 1) : DEFAULT_DBHUB_VERSION;
 };
 
+export const sharedSlugOfServer = (server: McpServerWithScope): string | null => {
+  const slug = (server.environment ?? {})[SHARED_ENV];
+  return typeof slug === 'string' && slug.trim() !== '' ? slug.trim() : null;
+};
+
+/** A project entry that points at a shared definition instead of owning a DSN. */
+export const isSharedBindingPointer = (server: McpServerWithScope): boolean =>
+  sharedSlugOfServer(server) !== null;
+
+export const sharedRevisionOfServer = (server: McpServerWithScope): string | null => {
+  const revision = (server.environment ?? {})[REVISION_ENV];
+  return typeof revision === 'string' && revision.trim() !== '' ? revision.trim() : null;
+};
+
+/** The project's chosen mode; `0` is the only opt-in to writes. */
+export const sharedModeOfServer = (server: McpServerWithScope): 'readonly' | 'readwrite' =>
+  (server.environment ?? {})[READONLY_ENV] === '0' ? 'readwrite' : 'readonly';
+
+/** The TOML the entry actually runs, shared or local. */
+export const sharedConfigPathOfServer = (server: McpServerWithScope): string | null => {
+  const command = server.type === 'local' ? server.command : undefined;
+  const at = command ? command.indexOf('--config') : -1;
+  const value = at >= 0 ? command?.[at + 1] : undefined;
+  return typeof value === 'string' && value.trim() !== '' ? value : null;
+};
+
+export const dbhubVersionOfServer = (server: McpServerWithScope): string => versionOfServer(server);
+
 /**
  * Read a binding spec back out of an existing MCP entry so the edit form can
  * prefill. The password comes back with it: an empty box used to mean
  * "leave it alone", but the draft rebuilds the DSN from the form, so an empty
  * password silently wiped the stored one. Showing the masked value
  * keeps "save without touching the password" lossless.
+ *
+ * A shared pointer has no DSN of its own: its connection fields come from the
+ * definition. When the definition is gone the entry is broken, and returning
+ * null keeps callers from inventing a host or a database.
  */
-export const readDbBindingSpec = (server: McpServerWithScope): DbBindingSpec | null => {
+export const readDbBindingSpec = (
+  server: McpServerWithScope,
+  sharedBySlug: Readonly<Record<string, SharedDbDefinition>> = {},
+): DbBindingSpec | null => {
+  const sharedSlug = sharedSlugOfServer(server);
+  if (sharedSlug) {
+    const shared = sharedBySlug[sharedSlug];
+    if (!shared) return null;
+    return {
+      alias: shared.alias,
+      engine: shared.engine,
+      host: shared.host,
+      port: shared.port,
+      database: shared.database,
+      username: shared.username,
+      password: shared.password,
+      sslMode: shared.sslMode,
+      readonly: sharedModeOfServer(server) === 'readonly',
+      dbhubVersion: versionOfServer(server),
+      shared: true,
+    };
+  }
   const dsn = dsnOfServer(server);
   const fields = dsn ? parseDbConnectionUrl(dsn) : null;
   const alias = server.name.startsWith(DBHUB_NAME_PREFIX)
@@ -199,6 +275,11 @@ export const buildDbhubToml = (spec: DbBindingSpec): string => {
   return lines.join('\n');
 };
 
+const packageTagOf = (version: string): string => {
+  const trimmed = version.trim();
+  return trimmed && trimmed !== 'latest' ? `${DBHUB_PACKAGE}@${trimmed}` : DBHUB_PACKAGE;
+};
+
 /**
  * Assemble the McpDraft the dbhub preset saves. `configPath` is the absolute
  * path of the TOML the server wrote for this binding; the npm registry env is
@@ -209,9 +290,6 @@ export const buildDbhubMcpDraft = (
   npmRegistry: string | null,
   configPath: string,
 ): McpDraft => {
-  const versionTag = spec.dbhubVersion.trim() && spec.dbhubVersion.trim() !== 'latest'
-    ? `${DBHUB_PACKAGE}@${spec.dbhubVersion.trim()}`
-    : DBHUB_PACKAGE;
   const environment = [
     { key: DSN_ENV, value: buildDbDsn(spec) },
     { key: READONLY_ENV, value: spec.readonly ? '1' : '0' },
@@ -222,7 +300,7 @@ export const buildDbhubMcpDraft = (
     name: bindingNameOf(spec.alias),
     scope: 'project',
     type: 'local',
-    command: ['npx', '-y', versionTag, '--config', configPath, '--transport', 'stdio'],
+    command: ['npx', '-y', packageTagOf(spec.dbhubVersion), '--config', configPath, '--transport', 'stdio'],
     url: '',
     environment,
     headers: [],
@@ -236,6 +314,86 @@ export const buildDbhubMcpDraft = (
     disabled: false,
   };
 };
+
+/**
+ * A project entry that reuses a shared definition. It carries no DSN: the
+ * credentials stay in the shared directory, and only the mode and the revision
+ * this project was built from travel with the entry.
+ */
+export const buildSharedPointerDraft = (input: {
+  alias: string;
+  version: string;
+  readonly: boolean;
+  configPath: string;
+  revision: string;
+  npmRegistry: string | null;
+  disabled?: boolean;
+}): McpDraft => {
+  const environment = [
+    { key: SHARED_ENV, value: input.alias },
+    { key: READONLY_ENV, value: input.readonly ? '1' : '0' },
+    { key: REVISION_ENV, value: input.revision },
+  ];
+  const registry = input.npmRegistry?.trim();
+  if (registry) environment.push({ key: 'npm_config_registry', value: registry });
+  return {
+    name: bindingNameOf(input.alias),
+    scope: 'project',
+    type: 'local',
+    command: ['npx', '-y', packageTagOf(input.version), '--config', input.configPath, '--transport', 'stdio'],
+    url: '',
+    environment,
+    headers: [],
+    ...MCP_DRAFT_OAUTH_UNSET,
+    oauthAuthServerMetadataUrl: '',
+    protocol: 'legacy',
+    timeoutStartup: '20000',
+    timeoutCatalog: '',
+    timeoutExecution: '30000',
+    codemode: 'default',
+    disabled: input.disabled === true,
+  };
+};
+
+/** The form spec for editing a shared definition (read-only is not part of it). */
+export const specOfSharedDefinition = (definition: SharedDbDefinition): DbBindingSpec => ({
+  alias: definition.alias,
+  engine: definition.engine,
+  host: definition.host,
+  port: definition.port,
+  database: definition.database,
+  username: definition.username,
+  password: definition.password,
+  sslMode: definition.sslMode,
+  readonly: true,
+  dbhubVersion: DEFAULT_DBHUB_VERSION,
+  shared: true,
+});
+
+export const dsnOfSharedDefinition = (definition: SharedDbDefinition): string =>
+  buildDbDsn({
+    engine: definition.engine,
+    host: definition.host,
+    port: definition.port,
+    database: definition.database,
+    username: definition.username,
+    password: definition.password,
+    sslMode: definition.sslMode,
+  });
+
+/** Turn a saved local binding into the payload of a shared definition. */
+export const sharedInputOf = (spec: DbBindingSpec): SharedDbInput => ({
+  alias: bindingSlugOf(spec.alias),
+  engine: spec.engine,
+  host: spec.host.trim(),
+  port: spec.port.trim(),
+  database: spec.database.trim(),
+  username: spec.username,
+  password: spec.password,
+  sslMode: spec.sslMode,
+  tomlReadonly: buildDbhubToml({ ...spec, readonly: true }),
+  tomlReadwrite: buildDbhubToml({ ...spec, readonly: false }),
+});
 
 /** True when the alias is usable as an MCP server name suffix (spaces normalize to dashes). */
 export const isValidBindingAlias = (alias: string): boolean =>
@@ -288,16 +446,36 @@ export const PRIMARY_CONFIG_RELATIVE_PATH = '.opencode/dbhub/primary.json';
 export interface DbBindingChoice {
   entryName: string;
   spec: DbBindingSpec;
+  /** True when the entry reuses a shared definition. */
+  shared: boolean;
+  /** The definition revision the entry was built from, for stale detection. */
+  revision: string | null;
 }
 
 /** Every enabled dbhub preset entry in this project, in config order. */
-export const listDbBindings = (servers: readonly McpServerWithScope[]): DbBindingChoice[] =>
+export const listDbBindings = (
+  servers: readonly McpServerWithScope[],
+  sharedBySlug: Readonly<Record<string, SharedDbDefinition>> = {},
+): DbBindingChoice[] =>
   servers
     // A disabled entry's tools are not registered, so pointing a session at it
     // would name a call that fails.
     .filter((server) => isDbhubServer(server) && server.disabled !== true)
-    .map((server) => ({ entryName: server.name, spec: readDbBindingSpec(server) }))
-    .filter((choice): choice is DbBindingChoice => choice.spec !== null);
+    .map((server) => {
+      const spec = readDbBindingSpec(server, sharedBySlug);
+      // A pointer whose definition was deleted has no usable connection fields.
+      if (!spec) return null;
+      const sharedSlug = sharedSlugOfServer(server);
+      return {
+        entryName: server.name,
+        spec,
+        shared: spec.shared === true,
+        // The current definition revision, not the entry's stored one: editing
+        // the definition has to re-announce the session even before a reload.
+        revision: spec.shared && sharedSlug ? (sharedBySlug[sharedSlug]?.updatedAt ?? null) : null,
+      };
+    })
+    .filter((choice): choice is DbBindingChoice => choice !== null);
 
 /**
  * The binding a session should use: an explicit per-session pick wins, then the
@@ -341,6 +519,14 @@ export const buildDbBindingPrompt = (
 };
 
 /**
+ * What counts as "already announced": the entry, its mode, and — for shared
+ * definitions — the revision. Editing a shared definition or flipping the mode
+ * changes the key, so the next send tells the session about it again.
+ */
+export const bindingSignatureOf = (choice: DbBindingChoice): string =>
+  [choice.entryName, choice.spec.readonly ? 'ro' : 'rw', choice.shared ? (choice.revision ?? '') : ''].join('|');
+
+/**
  * The prompt to inject before a send, or null when this session already saw the
  * same binding announced (so a long conversation does not repeat it).
  */
@@ -348,14 +534,16 @@ export const dbBindingPromptFor = (input: {
   bindings: readonly DbBindingChoice[];
   primaryName: string | null;
   selectedEntry: string | null;
-  announcedEntry: string | null;
+  announcedKey: string | null;
   template?: string;
   modeLabel?: { readonly: string; readwrite: string };
-}): { entryName: string; text: string } | null => {
+}): { key: string; text: string } | null => {
   const choice = resolveEffectiveBinding(input.bindings, input.primaryName, input.selectedEntry);
-  if (!choice || choice.entryName === input.announcedEntry) return null;
+  if (!choice) return null;
+  const key = bindingSignatureOf(choice);
+  if (key === input.announcedKey) return null;
   return {
-    entryName: choice.entryName,
+    key,
     text: buildDbBindingPrompt(choice, input.template, input.modeLabel),
   };
 };

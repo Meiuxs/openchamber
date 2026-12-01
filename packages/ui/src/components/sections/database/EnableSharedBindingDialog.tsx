@@ -1,0 +1,97 @@
+import React from 'react';
+
+import { Button } from '@/components/ui/button';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
+import { Input } from '@/components/ui/input';
+import { useI18n } from '@/lib/i18n';
+import { DEFAULT_DBHUB_VERSION, type SharedDbDefinition } from '@/lib/db-bindings/dsn';
+
+export type SharedBindingMode = 'readonly' | 'readwrite';
+
+export interface EnableSharedBindingDialogProps {
+  definition: SharedDbDefinition | null;
+  onClose: () => void;
+  onConfirm: (mode: SharedBindingMode, version: string) => Promise<boolean>;
+}
+
+export const EnableSharedBindingDialog: React.FC<EnableSharedBindingDialogProps> = ({
+  definition,
+  onClose,
+  onConfirm,
+}) => {
+  const { t } = useI18n();
+  const [mode, setMode] = React.useState<SharedBindingMode>('readonly');
+  const [version, setVersion] = React.useState(DEFAULT_DBHUB_VERSION);
+  const [enabling, setEnabling] = React.useState(false);
+
+  React.useEffect(() => {
+    if (definition) {
+      setMode('readonly');
+      setVersion(DEFAULT_DBHUB_VERSION);
+      setEnabling(false);
+    }
+  }, [definition]);
+
+  const handleConfirm = async () => {
+    if (enabling || !definition) return;
+    setEnabling(true);
+    const ok = await onConfirm(mode, version.trim() || DEFAULT_DBHUB_VERSION);
+    setEnabling(false);
+    if (ok) onClose();
+  };
+
+  return (
+    <Dialog open={definition !== null} onOpenChange={(open) => { if (!open && !enabling) onClose(); }}>
+      <DialogContent className="max-w-md">
+        <DialogHeader>
+          <DialogTitle>{t('settings.sharedDb.enable.title', { name: definition?.alias ?? '' })}</DialogTitle>
+          <DialogDescription>{t('settings.sharedDb.enable.description')}</DialogDescription>
+        </DialogHeader>
+
+        <div className="space-y-3">
+          <div className="space-y-1">
+            <div className="typography-meta text-muted-foreground">{t('settings.sharedDb.enable.modeLabel')}</div>
+            <div className="flex gap-2">
+              {(['readonly', 'readwrite'] as const).map((value) => (
+                <Button
+                  key={value}
+                  type="button"
+                  size="sm"
+                  variant={mode === value ? 'default' : 'outline'}
+                  onClick={() => setMode(value)}
+                >
+                  {t(value === 'readonly' ? 'settings.db.grid.readonly' : 'settings.db.grid.readwrite')}
+                </Button>
+              ))}
+            </div>
+          </div>
+          <label className="block space-y-1">
+            <span className="typography-meta text-muted-foreground">{t('settings.sharedDb.enable.versionLabel')}</span>
+            <Input
+              value={version}
+              onChange={(event) => setVersion(event.target.value)}
+              placeholder={DEFAULT_DBHUB_VERSION}
+              spellCheck={false}
+            />
+          </label>
+        </div>
+
+        <DialogFooter>
+          <Button variant="outline" size="sm" onClick={onClose} disabled={enabling}>
+            {t('settings.common.actions.cancel')}
+          </Button>
+          <Button size="sm" onClick={() => void handleConfirm()} disabled={enabling || !definition}>
+            {t('settings.sharedDb.enable.confirm')}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+};

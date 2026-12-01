@@ -36,6 +36,7 @@ import {
 } from '@/lib/db-bindings/sql-execute';
 import { selectMcpServersForDirectory, useMcpConfigStore } from '@/stores/useMcpConfigStore';
 import { useDbBindingStore } from '@/stores/useDbBindingStore';
+import { useDbSharedStore } from '@/stores/useDbSharedStore';
 import { useSqlExecutionStore } from '@/stores/useSqlExecutionStore';
 import { useInputStore } from '@/sync/input-store';
 import { CopyMenuItem, StatementTable } from './SqlExecuteParts';
@@ -80,7 +81,12 @@ export const useSqlExecution = (input: {
   const { t } = useI18n();
   const [confirming, setConfirming] = React.useState(false);
   const allServers = useMcpConfigStore((state) => selectMcpServersForDirectory(state, input.directory || null));
-  const bindings = React.useMemo(() => listDbBindings(allServers), [allServers]);
+  const sharedBySlug = useDbSharedStore((state) => state.definitionsBySlug);
+  const ensureShared = useDbSharedStore((state) => state.ensureLoaded);
+  React.useEffect(() => {
+    void ensureShared();
+  }, [ensureShared]);
+  const bindings = React.useMemo(() => listDbBindings(allServers, sharedBySlug), [allServers, sharedBySlug]);
   const primaryEntry = useDbBindingStore((state) => (
     input.directory ? state.primaryByDirectory[input.directory] ?? null : null
   ));
