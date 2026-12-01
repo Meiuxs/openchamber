@@ -30,6 +30,14 @@ for (const [folder, names] of [
 }
 mock.module('@/components/sections/plugins', () => ({ PluginsPage: () => null }));
 
+let lastDatabaseView: string | null = null;
+mock.module('@/components/sections/database/DatabasePage', () => ({
+  DatabasePage: ({ view }: { view: string }) => {
+    lastDatabaseView = view;
+    return React.createElement('div', { 'data-database-view': view });
+  },
+}));
+
 import { I18nProvider } from '@/lib/i18n';
 import { useConfigStore } from '@/stores/useConfigStore';
 const { SettingsView } = await import('./SettingsView');
@@ -115,6 +123,23 @@ describe('SettingsView voice search availability', () => {
       expect(input.value).toBe('endpoint path');
     });
   }
+
+  test('renders one databases page whose scope follows the settings slug', async () => {
+    const { useUIStore } = await import('@/stores/useUIStore');
+    const previous = useUIStore.getState();
+    try {
+      useUIStore.setState({ settingsPage: 'shared-databases' });
+      await act(async () => root.render(<I18nProvider><SettingsView visiblePageSlugs={['databases']} /></I18nProvider>));
+      expect(lastDatabaseView).toBe('shared');
+      expect(host.querySelector('[data-database-view="shared"]')).not.toBeNull();
+
+      await act(async () => { useUIStore.setState({ settingsPage: 'databases' }); });
+      expect(lastDatabaseView).toBe('project');
+      expect(host.querySelector('[data-database-view="project"]')).not.toBeNull();
+    } finally {
+      await act(async () => { useUIStore.setState(previous); });
+    }
+  });
 
   test('creating an MCP server from search uses automatic protocol negotiation', async () => {
     const { useMcpConfigStore } = await import('@/stores/useMcpConfigStore');
