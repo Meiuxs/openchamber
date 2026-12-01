@@ -2,6 +2,7 @@ import type { Application, Request, Response } from '../shared/http-contracts.js
 import express from 'express';
 
 import { probeDbhubConnection, type DbProbeFields } from './dbhub-probe.js';
+import { executeDbSql, parseDbExecuteRequest } from './db-execute.js';
 import {
   readPrimaryBinding,
   removeBindingConfig,
@@ -43,6 +44,38 @@ export const registerDbTestRoutes = (app: Application): void => {
         }
       } catch (error) {
         res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'Connection test failed' });
+      }
+    })();
+  });
+
+  app.post('/api/db/execute', express.json({ limit: '128kb' }), (req: Request, res: Response) => {
+    void (async () => {
+      try {
+        const parsed = parseDbExecuteRequest(req.body);
+        if (!parsed.ok) {
+          res.status(400).json(parsed);
+          return;
+        }
+        const result = await executeDbSql({ directory: directoryOf(req), ...parsed.value });
+        if (result.ok) {
+          res.json(result.messages
+            ? { ok: true, statements: result.statements, messages: result.messages }
+            : { ok: true, statements: result.statements });
+          return;
+        }
+        if (result.kind === 'request') {
+          res.status(400).json({ ok: false, error: result.error });
+          return;
+        }
+        if (result.kind === 'transport') {
+          res.status(502).json({ ok: false, error: result.error });
+          return;
+        }
+        res.json(result.code
+          ? { ok: false, error: result.error, code: result.code }
+          : { ok: false, error: result.error });
+      } catch (error) {
+        res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'SQL execution failed' });
       }
     })();
   });

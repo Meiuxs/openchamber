@@ -1,0 +1,38 @@
+import { once } from 'node:events';
+import express from 'express';
+import { afterAll, expect, test } from 'vitest';
+
+import type { Application } from '../shared/http-contracts.js';
+import { registerDbTestRoutes } from './db-test-routes.js';
+
+const app: Application = express();
+registerDbTestRoutes(app);
+const server = app.listen(0, '127.0.0.1');
+await once(server, 'listening');
+const address = server.address();
+const port = typeof address === 'object' && address !== null ? address.port : 0;
+const base = `http://127.0.0.1:${port}`;
+
+afterAll(async () => {
+  await new Promise((resolve) => server.close(resolve));
+});
+
+test('a request without SQL is rejected', async () => {
+  const response = await fetch(`${base}/api/db/execute`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-opencode-directory': encodeURIComponent(process.cwd()) },
+    body: JSON.stringify({ alias: 'orders' }),
+  });
+  expect(response.status).toBe(400);
+  expect((await response.json() as { ok?: boolean }).ok).toBe(false);
+});
+
+test('an unknown binding is rejected before any process starts', async () => {
+  const response = await fetch(`${base}/api/db/execute`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-opencode-directory': encodeURIComponent(process.cwd()) },
+    body: JSON.stringify({ alias: 'missing', sql: 'SELECT 1' }),
+  });
+  expect(response.status).toBe(400);
+  expect((await response.json() as { error?: string }).error).toContain('does not exist');
+});
