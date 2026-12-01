@@ -241,7 +241,7 @@ Inline markup needs a sanitizer, and the app has none for SVG: `rehype-sanitize`
 
 ## Ownership
 
-`SqlExecute.tsx` owns the Run action and its result panel. `MarkdownCode` only decides where they mount: the action beside Copy, the panel after the block body. `lib/db-bindings/sql-execute.ts` owns response parsing, the JSON/Markdown/CSV copies, the AI context text and the state key; `stores/useSqlExecutionStore.ts` keeps results in memory.
+`SqlExecute.tsx` owns the Run action and its result panel; `SqlExecuteParts.tsx` holds the result table and the copy menu item they render. `MarkdownCode` only decides where they mount: the action beside Copy, the panel after the block body. `lib/db-bindings/sql-execute.ts` owns response parsing, the JSON/Markdown/CSV copies, the AI context text and the state key; `stores/useSqlExecutionStore.ts` keeps results in memory.
 
 ## Invariants
 
