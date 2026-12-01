@@ -13,6 +13,7 @@ import { useI18n } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { selectMcpServersForDirectory, useMcpConfigStore } from '@/stores/useMcpConfigStore';
 import { useDbBindingStore } from '@/stores/useDbBindingStore';
+import { useDbSharedStore } from '@/stores/useDbSharedStore';
 
 interface SessionDbBindingPickerProps {
   directory?: string;
@@ -36,7 +37,12 @@ export const SessionDbBindingPicker: React.FC<SessionDbBindingPickerProps> = Rea
   // Select the stable array, then filter outside the selector (a selector that
   // builds a new array re-renders forever under useSyncExternalStore).
   const allServers = useMcpConfigStore((state) => selectMcpServersForDirectory(state, directory ?? null));
-  const bindings = React.useMemo(() => listDbBindings(allServers), [allServers]);
+  const sharedBySlug = useDbSharedStore((state) => state.definitionsBySlug);
+  const ensureShared = useDbSharedStore((state) => state.ensureLoaded);
+  React.useEffect(() => {
+    void ensureShared();
+  }, [ensureShared]);
+  const bindings = React.useMemo(() => listDbBindings(allServers, sharedBySlug), [allServers, sharedBySlug]);
   const primaryEntry = useDbBindingStore((state) =>
     directory ? (state.primaryByDirectory[directory] ?? null) : null);
   const selectedEntry = useDbBindingStore((state) =>
