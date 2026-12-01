@@ -85,9 +85,9 @@ describe('shared binding resolution', () => {
     expect(draft.command).toEqual([
       'npx', '-y', '@bytebase/dbhub@2.1.0', '--config', definition.readwriteConfigPath, '--transport', 'stdio',
     ]);
-    expect(draft.environment).toContainEqual({ key: 'OPENCHAMBER_DB_SHARED', value: 'orders' });
-    expect(draft.environment).toContainEqual({ key: 'OPENCHAMBER_DB_READONLY', value: '0' });
-    expect(draft.environment?.some((entry) => entry.key === 'DSN')).toBe(false);
+    expect(draft.environment.some((entry) => entry.key === 'OPENCHAMBER_DB_SHARED' && entry.value === 'orders')).toBe(true);
+    expect(draft.environment.some((entry) => entry.key === 'OPENCHAMBER_DB_READONLY' && entry.value === '0')).toBe(true);
+    expect(draft.environment.some((entry) => entry.key === 'DSN')).toBe(false);
     expect(draft.disabled).toBe(true);
   });
 
