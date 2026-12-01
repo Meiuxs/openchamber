@@ -1,0 +1,97 @@
+import { once } from 'node:events';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
+
+import express from 'express';
+import { afterAll, beforeAll, expect, test } from 'vitest';
+
+import type { Application } from '../shared/http-contracts.js';
+import { registerDbTestRoutes } from './db-test-routes.js';
+
+const enabled = process.env.OPENCHAMBER_DB_E2E === '1';
+const e2e = enabled ? test : test.skip;
+const TIMEOUT = 240_000;
+
+let directory = '';
+let server: ReturnType<Application['listen']> | null = null;
+let base = '';
+
+const configPathOf = () => path.join(directory, '.opencode', 'dbhub', 'dbhub-e2e.toml');
+
+const writeBinding = async (readonly: boolean): Promise<void> => {
+  const dbPath = path.join(directory, 'e2e.db').replace(/\\/g, '/');
+  const toml = [
+    '[[sources]]',
+    'id = "default"',
+    `dsn = "sqlite:///${dbPath}"`,
+    '',
+    '[[tools]]',
+    'name = "execute_sql"',
+    'source = "default"',
+    `readonly = ${readonly ? 'true' : 'false'}`,
+    '',
+  ].join('\n');
+  await writeFile(configPathOf(), toml, 'utf8');
+};
+
+const execute = async (sql: string, alias = 'e2e') => {
+  const response = await fetch(`${base}/api/db/execute`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', 'x-opencode-directory': encodeURIComponent(directory) },
+    body: JSON.stringify({ alias, sql, dbhubVersion: 'latest' }),
+  });
+  return { status: response.status, body: await response.json() as Record<string, unknown> };
+};
+
+beforeAll(async () => {
+  if (!enabled) return;
+  directory = await mkdtemp(path.join(os.tmpdir(), 'openchamber-db-e2e-'));
+  await mkdir(path.join(directory, '.opencode', 'dbhub'), { recursive: true });
+  await writeBinding(false);
+  const app: Application = express();
+  registerDbTestRoutes(app);
+  server = app.listen(0, '127.0.0.1');
+  await once(server, 'listening');
+  const address = server.address();
+  base = `http://127.0.0.1:${typeof address === 'object' && address !== null ? address.port : 0}`;
+});
+
+afterAll(async () => {
+  if (server) await new Promise((resolve) => server?.close(resolve));
+  if (directory) await rm(directory, { recursive: true, force: true });
+});
+
+e2e('runs a SELECT against a real dbhub and SQLite file', async () => {
+  const { status, body } = await execute('SELECT 1 AS n');
+  expect(status).toBe(200);
+  expect(body.ok).toBe(true);
+  const statements = body.statements as Array<{ rows: Array<Record<string, unknown>>; count: number }>;
+  expect(statements[0]?.rows[0]?.n).toBe(1);
+  expect(statements[0]?.count).toBe(1);
+}, TIMEOUT);
+
+e2e('runs several statements in one call and returns each result', async () => {
+  const { status, body } = await execute(
+    'CREATE TABLE t (id INTEGER); INSERT INTO t VALUES (1); SELECT count(*) AS c FROM t;',
+  );
+  expect(status).toBe(200);
+  expect(body.ok).toBe(true);
+  const statements = body.statements as Array<{ rows: Array<Record<string, unknown>> }>;
+  expect(statements).toHaveLength(3);
+  expect(statements[2]?.rows[0]?.c).toBe(1);
+}, TIMEOUT);
+
+e2e('a read-only binding rejects a write with READONLY_VIOLATION', async () => {
+  await writeBinding(true);
+  const { status, body } = await execute('INSERT INTO t VALUES (2)');
+  expect(status).toBe(200);
+  expect(body.ok).toBe(false);
+  expect(body.code).toBe('READONLY_VIOLATION');
+}, TIMEOUT);
+
+e2e('an unknown binding is rejected before a process starts', async () => {
+  const { status, body } = await execute('SELECT 1', 'missing');
+  expect(status).toBe(400);
+  expect(String(body.error)).toContain('does not exist');
+}, TIMEOUT);
