@@ -41,6 +41,10 @@ export const createInitialConfigState: ConfigSlice<
     | 'opencodeDefaultAgent'
     | 'opencodeDefaultModel'
     | 'settingsAutoCreateWorktree'
+    | 'assumeTextOnlyForUnknownModels'
+    | 'ocrEnabled'
+    | 'ocrConcurrency'
+    | 'ocrMaxImageBytes'
     | 'settingsGitmojiEnabled'
     | 'settingsDefaultFileViewerPreview'
     | 'settingsZenModel'
@@ -85,6 +89,10 @@ export const createInitialConfigState: ConfigSlice<
     opencodeDefaultAgent: undefined,
     opencodeDefaultModel: undefined,
     settingsAutoCreateWorktree: false,
+    assumeTextOnlyForUnknownModels: true,
+    ocrEnabled: false,
+    ocrConcurrency: 3,
+    ocrMaxImageBytes: 10 * 1024 * 1024,
     settingsGitmojiEnabled: false,
     settingsDefaultFileViewerPreview: true,
     settingsZenModel: undefined,

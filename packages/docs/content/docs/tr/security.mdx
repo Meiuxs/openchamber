@@ -36,6 +36,17 @@ Passkey'ler geçerli parolaya bağlıdır. Parolayı değiştirir ya da kaldır�
 - Bir genel URL gerekiyorsa, internete bir port açmak yerine bir [tunnel](/tr/tunnels/) ya da özel ağ, örneğin VPN, kullanın.
 - OpenChamber'ı kendi HTTPS sunucunuzun arkasına koyuyorsanız [Reverse Proxy](/tr/reverse-proxy/) sayfasına bakın.
 
+## Görsellerdeki metni tanıma
+
+İntranetteki bazı modeller görselleri hiç okuyamaz. Seçtiğiniz model görsel girdisi kabul etmiyorsa OpenChamber görseli diske kaydeder ve modele yalnızca yolunu verir; böylece gönderim başarısız olmak yerine çalışır. OpenChamber ayarlarında OCR açıksa OpenChamber görseli yapılandırdığınız OCR hizmetine de gönderir ve tanınan metni iletiye ekler; böylece yalnızca metin kullanan bir model ekran görüntüsünü okuyabilir. Bu varsayılan olarak kapalıdır.
+
+- OCR kapalıyken görsel bu makineden çıkmaz: dosya olarak kaydedilir ve modele yalnızca yolu gider.
+- OCR açıkken görsel bu makinedeki OpenChamber sunucusuna, bir uç nokta yapılandırılmışsa oradan da o OCR hizmetine gider. Bu hizmete bir model sağlayıcısı gibi davranın.
+- Kurumsal modda görselleri yalnızca politika dosyasında (`ocrEndpoint`) veya `OPENCHAMBER_OCR_ENDPOINT` ile sabitlenen uç noktalar alabilir. Bunlar yoksa sunucu OCR'ı reddeder ve hiçbir görsel sürecin dışına çıkmaz.
+- Başarısız veya reddedilen OCR iletiyi asla engellemez; görselin kaydedilen yolu yine de modele ulaşır.
+
+Seçtiğiniz modelin okuyabildiği görseller eskisi gibi modele gider ve OCR'dan geçmez.
+
 ## Kurumsal mod
 
 Ekibiniz konuşma içeriğini yalnızca OpenCode'da yapılandırdığınız model sağlayıcılarına gönderebiliyorsa, kurumsal modu açın. Bunun iki yolu var ve biri yeterli.

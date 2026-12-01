@@ -36,6 +36,17 @@ Apparaten die via [Een apparaat verbinden](/nl/connect-devices/) zijn gekoppeld,
 - Hebt u een openbare URL nodig, kies dan liever een [tunnel](/nl/tunnels/) of een privénetwerk zoals een VPN dan een rechtstreeks geopende internetpoort.
 - Gebruikt u een eigen HTTPS-server vóór OpenChamber, zie [Reverse proxy](/nl/reverse-proxy/).
 
+## Tekstherkenning in afbeeldingen
+
+Sommige modellen op een intranet kunnen helemaal geen afbeeldingen lezen. Heeft het gekozen model geen afbeeldingsinvoer, dan slaat OpenChamber de afbeelding op schijf op en geeft het model alleen het pad, zodat verzenden lukt in plaats van mislukt. Staat OCR aan in de OpenChamber-instellingen, dan stuurt OpenChamber de afbeelding ook naar de ingestelde OCR-dienst en voegt de herkende tekst aan het bericht toe, zodat een tekstmodel een schermafbeelding kan lezen. Dit staat standaard uit.
+
+- Staat OCR uit, dan verlaat de afbeelding deze computer niet: hij wordt als bestand opgeslagen en alleen het pad gaat naar het model.
+- Staat OCR aan, dan gaat de afbeelding naar de OpenChamber-server op deze computer en, als er een adres is ingesteld, van daar naar die OCR-dienst. Behandel die dienst zoals een modelprovider.
+- In de enterprise-modus mogen alleen adressen die in het beleidsbestand (`ocrEndpoint`) of via `OPENCHAMBER_OCR_ENDPOINT` zijn vastgelegd afbeeldingen ontvangen. Zonder zo'n adres weigert de server OCR en verlaat geen afbeelding het proces.
+- Een mislukte of geweigerde OCR houdt het bericht nooit tegen; het opgeslagen pad van de afbeelding bereikt het model alsnog.
+
+Afbeeldingen die het gekozen model wel kan lezen, gaan zoals voorheen naar het model en gaan niet door OCR.
+
 ## Enterprise-modus
 
 Als uw team gespreksinhoud alleen naar de modelproviders uit uw OpenCode-configuratie mag sturen, schakel dan de enterprise-modus in. Dat kan op twee manieren. Eén daarvan is voldoende.

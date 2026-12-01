@@ -17,7 +17,7 @@ import { useSessionDisplayStore } from "@/stores/useSessionDisplayStore"
 import { syncSessionKnowledge } from "@/lib/sessionKnowledgeApi"
 import { fetchResponseStyleInstruction } from "@/lib/responseStyle"
 import { attachmentWireName } from "@/lib/attachmentIdentity"
-import { filesForModel } from "./model-attachment-paths"
+import { filesForModel, type OcrRunSummary, type OcrTextPart } from "./model-attachment-paths"
 import { useGlobalSessionsStore, resolveGlobalSessionDirectory } from "@/stores/useGlobalSessionsStore"
 import { isDirectoryUnknown, useDirectoryStore } from "@/stores/useDirectoryStore"
 import { fileDraftSessionInFolder } from "./draft-folder-target"
@@ -169,6 +169,7 @@ export async function routeMessage(params: Pick<SendMessageOptions, "isCurrentRu
   ready?: Promise<void>
   beforeSend?: () => void
   onMessageMinted?: (messageId: string) => void
+  onOcrSummary?: (summary: OcrRunSummary) => void
   markBusy?: boolean
 }): Promise<'command' | 'prompt' | 'shell'> {
   const assertRuntimeCurrent = () => {
@@ -201,7 +202,18 @@ export async function routeMessage(params: Pick<SendMessageOptions, "isCurrentRu
     return 'shell'
   }
 
-  const sendFiles = await filesForModel(params, [...(params.files ?? []), ...(params.additionalParts ?? []).flatMap((part) => part.files ?? [])], requestDirectory, params.isCurrentRuntime ?? captureRuntimeInstance())
+  const ocrParts: OcrTextPart[] = []
+  const sendFiles = await filesForModel(
+    params,
+    [...(params.files ?? []), ...(params.additionalParts ?? []).flatMap((part) => part.files ?? [])],
+    requestDirectory,
+    params.isCurrentRuntime ?? captureRuntimeInstance(),
+    {
+      onTextPart: (part) => ocrParts.push(part),
+      onOcrSummary: params.onOcrSummary,
+    },
+  )
+  contextItems.push(...ocrParts.map((part) => ({ text: part.text, metadata: part.metadata })))
 
   let skills = params.skills
   if (params.content.startsWith("/")) {
@@ -1931,6 +1943,7 @@ export const useSessionUIStore = create<SessionUIState>()((set, get) => ({
             ready: creation,
             beforeSend: () => { releaseGate(); options?.progress?.requestLeaving?.() },
             onMessageMinted: options?.progress?.messageMinted,
+            onOcrSummary: options?.onOcrSummary,
             markBusy: false,
             additionalParts: draftParts?.map((p) => ({
               text: p.text,
@@ -2072,6 +2085,7 @@ export const useSessionUIStore = create<SessionUIState>()((set, get) => ({
         ready: knowledgeSync,
         beforeSend: options?.progress?.requestLeaving,
         onMessageMinted: options?.progress?.messageMinted,
+        onOcrSummary: options?.onOcrSummary,
         additionalParts: additionalParts?.map((p) => ({
           text: p.text,
           synthetic: p.synthetic,

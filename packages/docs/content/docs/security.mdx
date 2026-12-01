@@ -36,6 +36,17 @@ Devices paired through [Connect a Device](/connect-devices/) authenticate with t
 - If you need a public URL, prefer a [tunnel](/tunnels/) or a private network (like a VPN) over opening a port to the internet.
 - If you put OpenChamber behind your own HTTPS server, see [Reverse Proxy](/reverse-proxy/).
 
+## Image text recognition
+
+Some models on an intranet can't read images at all. When the model you picked has no image input, OpenChamber saves the image on disk and hands the model its path, so the send still works instead of failing. If OCR is turned on in the OpenChamber settings, OpenChamber also sends the image to the OCR service you configured and adds the recognized text to the message, so a text-only model can read a screenshot. This is off by default.
+
+- With OCR off, the image never leaves this machine: it is saved as a file and only its path is sent to the model.
+- With OCR on, the image goes to the OpenChamber server on this machine and, when an endpoint is configured, from there to that OCR service. Treat that service the way you treat a model provider.
+- In enterprise mode only an endpoint pinned in the policy file (`ocrEndpoint`) or in `OPENCHAMBER_OCR_ENDPOINT` may receive images. Without one, the server refuses OCR and no image leaves the process.
+- A failed or refused OCR never blocks the message; the image's saved path still reaches the model.
+
+Images the chosen model can read are sent to the model as before and are not passed through OCR.
+
 ## Enterprise mode
 
 If your team may only send conversation content to the model providers you configured in OpenCode, turn on enterprise mode. There are two ways, and either one is enough.

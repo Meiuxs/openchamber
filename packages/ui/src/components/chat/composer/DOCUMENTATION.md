@@ -1036,6 +1036,8 @@ lacks their input type. The composer tells the user where the files will go
 when the file lands or the model changes. Converting at send keeps the original
 attachment in the draft and lets a later model choice accept the bytes directly.
 Saving failure stops the send and restores the draft.
+
+Direct sends pass `onOcrSummary` through `SendMessageOptions`; queueing passes the same callbacks to `attachedFilesForModel` and appends the returned `image-ocr` parts to the queued `context`. Both paths use `notifyOcrOutcome` so one send produces at most one OCR toast.
 Large pastes (about 2,000 characters or 25 lines) follow the composer setting
 `largeTextPasteBehavior` (`ask` / `attach` / `inline` / `inline-double-paste`). Attaching creates an
 in-memory `text/plain` file named `pasted-context-N.txt`, inserts a bracket

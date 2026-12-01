@@ -18,6 +18,7 @@ import type { registerNotificationRoutes } from '../notifications/routes.js';
 import type { OpenChamberRouteDependencies, registerOpenChamberRoutes } from '../self-update/openchamber-routes.js';
 import type { SayTtsCapability } from '../tts/capability-runtime.js';
 import type { createUiAuth } from '../ui-auth/ui-auth.js';
+import type { SettingsDocument } from '../settings/settings-helpers.js';
 
 type AgentTool = Pick<ReturnType<typeof createAgentToolRuntime>, 'authorizeRequest' | 'registerRoutes'>;
 type Notifications = Parameters<typeof registerNotificationRoutes>[1];
@@ -31,6 +32,7 @@ interface BootstrapDependencies {
   registerCommonRequestMiddleware: typeof registerCommonRequestMiddleware;
   registerAuthAndAccessRoutes: typeof registerAuthAndAccessRoutes;
   registerTtsRoutes: (app: Application, dependencies: SayTtsDependencies) => void;
+  registerOcrRoutes: (app: Application, dependencies: { readSettingsFromDiskMigrated: () => Promise<SettingsDocument> }) => void;
   registerNotificationRoutes: typeof registerNotificationRoutes;
   registerOpenChamberRoutes: typeof registerOpenChamberRoutes;
   registerAgentToolRoutes?: (app: Application, dependencies: { express: ExpressFactory; agentToolRuntime: AgentTool }) => void;
@@ -62,6 +64,7 @@ export const createBootstrapRuntime = (dependencies: BootstrapDependencies) => {
     registerCommonRequestMiddleware,
     registerAuthAndAccessRoutes,
     registerTtsRoutes,
+    registerOcrRoutes,
     registerNotificationRoutes,
     registerOpenChamberRoutes,
     registerAgentToolRoutes = () => {},
@@ -200,6 +203,7 @@ export const createBootstrapRuntime = (dependencies: BootstrapDependencies) => {
     registerFreePortRoute({ app, requireAuth: requireApiAuth });
 
     registerTtsRoutes(app, { sayTTSCapability });
+    registerOcrRoutes(app, { readSettingsFromDiskMigrated });
 
     registerNotificationRoutes(app, {
       uiAuthController,

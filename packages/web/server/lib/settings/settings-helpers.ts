@@ -15,6 +15,7 @@ import { sshHostSchema } from '../spaces/places/ssh-host.js';
 import { PROVIDER_LOGO_MIMES } from '../appearance/provider-logo-routes.js';
 import { sanitizeChatActivitySettings } from './settings-chat-activity.js';
 import { sanitizeDictationSettings } from './settings-dictation.js';
+import { sanitizeOcrSettings } from './settings-ocr.js';
 import { normalizeGatewayList } from '../rate-gate/policy.js';
 import type { ClearableStringSettingsKey, NumberSettingsKey, StringArraySettingsKey, StringSettingsKey } from './settings-keys.js';
 import { keepOmittedBuiltinSections, sanitizeSidebarSections, sanitizeSidebarSettings, type SidebarSection } from './settings-sidebar.js';
@@ -163,7 +164,7 @@ type BooleanSettingsKey =
   | 'showToolFileIcons' | 'showLiveActivityPreview' | 'showTurnChangedFiles' | 'keepEarlierReplies' | 'collapsibleUserMessages' | 'stickyUserHeader'
   | 'promptNavigatorEnabled' | 'wideChatLayoutEnabled' | 'showSplitAssistantMessageActions' | 'directoryShowHidden'
   | 'filesViewShowGitignored' | 'reportUsage' | 'responseStyleEnabled' | 'dictationEnabled' | 'dictationAutoSend'
-  | 'sttCorrectTranscript' | (typeof AGENT_TOOL_BOOLEAN_KEYS)[number];
+  | 'sttCorrectTranscript' | 'assumeTextOnlyForUnknownModels' | 'ocrEnabled' | (typeof AGENT_TOOL_BOOLEAN_KEYS)[number];
 
 export interface UsageModelGroups {
   customGroups?: { id: string; label: string; models: string[]; order: number }[];
@@ -1323,6 +1324,7 @@ export const createSettingsHelpers = (dependencies: SettingsHelpersDependencies)
     }
 
     sanitizeDictationSettings(candidate, result);
+    sanitizeOcrSettings(candidate, result);
 
     for (const key of Object.keys(result)) {
       if (!isPersistableSettingsKey(key)) {
@@ -1366,6 +1368,7 @@ export const createSettingsHelpers = (dependencies: SettingsHelpersDependencies)
     const bookmarks = normalizeStringArray(settings.securityScopedBookmarks);
     const hasManagedRemoteTunnelToken = isString(settings?.managedRemoteTunnelToken) && settings.managedRemoteTunnelToken.trim().length > 0;
     const hasDesktopUiPassword = isString(settings?.desktopUiPassword) && settings.desktopUiPassword.trim().length > 0;
+    const hasOcrApiKey = isString(settings?.ocrApiKey) && settings.ocrApiKey.trim().length > 0;
     const pwaAppName = normalizePwaAppName(settings?.pwaAppName, '');
     const pwaOrientation = normalizePwaOrientation(settings?.pwaOrientation, 'system');
     const mobileKeyboardMode = normalizeMobileKeyboardMode(settings?.mobileKeyboardMode, 'native');
@@ -1392,6 +1395,7 @@ export const createSettingsHelpers = (dependencies: SettingsHelpersDependencies)
       ...dictationDefault,
       hasManagedRemoteTunnelToken,
       hasDesktopUiPassword,
+      hasOcrApiKey,
       agentMemoryFeatureAvailable: true,
       agentWorkflowFeatureAvailable: true,
       overviewFeatureAvailable: isOverviewFeatureAvailable(),

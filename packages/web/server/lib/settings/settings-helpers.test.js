@@ -1114,6 +1114,16 @@ describe('settings registry gate', () => {
     inputBarOffset: 10,
     customProviderIcons: { 'campus-llm': 'cloud' },
     customProviderLogos: { acme: { mime: 'image/png', updatedAt: 1 } },
+    assumeTextOnlyForUnknownModels: true,
+    ocrEnabled: true,
+    ocrEngine: 'http',
+    ocrEndpoint: 'https://ocr.local/recognize',
+    ocrApiKey: 'secret',
+    ocrTimeoutMs: 5000,
+    ocrLanguages: ['eng'],
+    ocrMaxImageBytes: 2048,
+    ocrMaxTextChars: 500,
+    ocrConcurrency: 2,
   };
 
   it('accepts a valid value for every persistable registry key (no server-side drift)', () => {

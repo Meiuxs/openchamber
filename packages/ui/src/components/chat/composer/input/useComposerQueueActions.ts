@@ -21,7 +21,7 @@ import { useSessionGoalArmStore } from '@/stores/useSessionGoalArmStore';
 import { useSelectionStore } from '@/sync/selection-store';
 import { isSessionModelChosen } from '@/sync/session-selection';
 import { prepareUserMessageResume } from '@/sync/user-message-resume';
-import { attachedFilesForModel, AttachmentPathSaveError } from '@/sync/model-attachment-paths';
+import { attachedFilesForModel, AttachmentPathSaveError, type OcrTextPart } from '@/sync/model-attachment-paths';
 import { useInputStore, type SyntheticContextPart } from '@/sync/input-store';
 import { useInlineCommentDraftStore } from '@/stores/useInlineCommentDraftStore';
 import { useSnippetsStore } from '@/stores/useSnippetsStore';
@@ -45,6 +45,7 @@ import type { ChatInputProps } from './chatInputProps';
 import { collectInlineSkillMentions } from './composerMentionTokens';
 import { recordLinkedReferences } from './recordLinkedReferences';
 import { saveAttachmentsHeldForSend } from './saveAttachmentsHeldForSend';
+import { notifyOcrOutcome } from './ocrOutcomeToast';
 
 type Dependencies = {
     inlineContext: Pick<ReturnType<typeof useComposerInlineContext>, 'isMobileCommentOpen' | 'hasDrafts' | 'attachmentsToSend' | 'inlineDraftTarget' | 'consumeDrafts'>;
@@ -153,10 +154,18 @@ export function useComposerQueueActions({
         );
         if (!isQueueRuntime()) return;
         let attachmentsToQueue = [...composerAttachments, ...mentionAttachments];
+        const ocrParts: OcrTextPart[] = [];
         try {
             if (currentProviderId && currentModelId) {
                 attachmentsToQueue = await attachedFilesForModel(
-                    { providerID: currentProviderId, modelID: currentModelId }, attachmentsToQueue, queueTarget.directory, isQueueRuntime,
+                    { providerID: currentProviderId, modelID: currentModelId },
+                    attachmentsToQueue,
+                    queueTarget.directory,
+                    isQueueRuntime,
+                    {
+                        onTextPart: (part) => ocrParts.push(part),
+                        onOcrSummary: (summary) => notifyOcrOutcome(summary, t),
+                    },
                 );
             }
         } catch (error) {
@@ -194,6 +203,9 @@ export function useComposerQueueActions({
             syntheticTexts: [...syntheticParts.map((part) => part.text), ...(actionsNote?.text ? [actionsNote.text] : [])],
             references: [...linkedToQueue.map(toContextReference), ...sessionMentionsIn(messageToQueue)],
         });
+        for (const part of ocrParts) {
+            context.push({ kind: 'context', text: part.text, metadata: part.metadata });
+        }
         const goalArm = textToQueue.trim()
             ? useSessionGoalArmStore.getState().consume()
             : { armed: false, objectiveOverride: null };

@@ -472,6 +472,20 @@ const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     descriptionKey: 'settings.openchamber.visual.field.savePastedImagesAsFilesInfo',
     keywords: ['image', 'screenshot', 'paste', 'vision', 'text-only', 'model', 'path', 'attachment', 'file', 'link'],
   },
+  {
+    id: 'chat.image-ocr',
+    page: 'chat',
+    titleKey: 'settings.openchamber.visual.field.ocrEnabled',
+    descriptionKey: 'settings.openchamber.visual.field.ocrEnabledInfo',
+    keywords: ['ocr', 'image', 'screenshot', 'text-only', 'text only', 'vision', 'recognize', 'extract', 'endpoint'],
+  },
+  {
+    id: 'chat.assume-text-only',
+    page: 'chat',
+    titleKey: 'settings.openchamber.visual.field.assumeTextOnlyForUnknownModels',
+    descriptionKey: 'settings.openchamber.visual.field.assumeTextOnlyForUnknownModelsInfo',
+    keywords: ['unknown', 'metadata', 'modalities', 'text-only', 'text only', 'image', 'attachment'],
+  },
   ...CHAT_ACTIVITY_SEARCH_ITEMS,
   {
     id: 'chat.dotfiles',

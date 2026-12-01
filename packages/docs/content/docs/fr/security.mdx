@@ -36,6 +36,17 @@ Les appareils associés via [Connecter un appareil](/fr/connect-devices/) s’au
 - S’il vous faut une URL publique, préférez un [tunnel](/fr/tunnels/) ou un réseau privé (comme un VPN) plutôt que d’ouvrir un port sur internet.
 - Si vous placez OpenChamber derrière votre propre serveur HTTPS, consultez [Reverse proxy](/fr/reverse-proxy/).
 
+## Reconnaissance de texte dans les images
+
+Certains modèles d’intranet ne savent pas lire les images du tout. Si le modèle choisi n’accepte pas d’image, OpenChamber enregistre l’image sur le disque et ne transmet que son chemin au modèle, pour que l’envoi aboutisse au lieu d’échouer. Si l’OCR est activé dans les paramètres OpenChamber, OpenChamber envoie aussi l’image au service OCR configuré et ajoute le texte reconnu au message, pour qu’un modèle texte seul puisse lire une capture d’écran. C’est désactivé par défaut.
+
+- OCR désactivé : l’image ne quitte pas cette machine ; elle est enregistrée comme fichier et seul son chemin part vers le modèle.
+- OCR activé : l’image part vers le serveur OpenChamber de cette machine puis, si un point de terminaison est configuré, vers ce service OCR. Traitez ce service comme un fournisseur de modèle.
+- En mode entreprise, seuls les points de terminaison fixés dans le fichier de politique (`ocrEndpoint`) ou par `OPENCHAMBER_OCR_ENDPOINT` peuvent recevoir des images. Sans eux, le serveur refuse l’OCR et aucune image ne quitte le processus.
+- Un OCR en échec ou refusé ne bloque jamais le message ; le chemin enregistré de l’image parvient quand même au modèle.
+
+Les images que le modèle choisi sait lire partent vers le modèle comme avant et ne passent pas par l’OCR.
+
 ## Mode entreprise
 
 Si votre équipe ne peut envoyer le contenu des conversations qu’aux fournisseurs de modèles configurés dans OpenCode, activez le mode entreprise. Il y a deux façons de le faire, et une seule suffit.

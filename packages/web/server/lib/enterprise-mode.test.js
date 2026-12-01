@@ -70,6 +70,7 @@ describe('enterprise policy', () => {
       organization: null,
       policyError: null,
       relayUrl: null,
+      ocrEndpoint: null,
       jev: null,
       allowNetworkAccess: false,
       allowedExtensions: [],
@@ -107,6 +108,7 @@ describe('enterprise policy', () => {
       organization: 'Acme',
       policyError: null,
       relayUrl: 'wss://relay.acme.test/ws',
+      ocrEndpoint: null,
       jev: { url: 'https://llm.acme.test/v1', model: 'acme-jev', apiKey: 'k' },
       allowNetworkAccess: false,
       allowedExtensions: [],
@@ -752,5 +754,28 @@ describe('model rate limit policy', () => {
   it('stays absent when the file does not set it', () => {
     const policy = readEnterprisePolicy(machine({ [LINUX_POLICY]: JSON.stringify({}) }));
     expect(policy.modelRateLimit).toBeUndefined();
+  });
+});
+
+describe('OCR endpoint pin', () => {
+  it('reads the endpoint from the policy file', () => {
+    const policy = readEnterprisePolicy(machine({
+      [LINUX_POLICY]: JSON.stringify({ enterpriseMode: true, ocrEndpoint: 'http://ocr.internal/recognize' }),
+    }));
+    expect(policy.ocrEndpoint).toBe('http://ocr.internal/recognize');
+  });
+
+  it('reads the endpoint from the environment only while the file does not govern', () => {
+    const env = { OPENCHAMBER_ENTERPRISE_MODE: '1', OPENCHAMBER_OCR_ENDPOINT: 'http://ocr.internal/recognize' };
+    expect(readEnterprisePolicy(machine({}, { env })).ocrEndpoint).toBe('http://ocr.internal/recognize');
+    expect(readEnterprisePolicy(machine({
+      [LINUX_POLICY]: JSON.stringify({ enterpriseMode: true }),
+    }, { env })).ocrEndpoint).toBeNull();
+  });
+
+  it('pins nothing when the policy file is broken', () => {
+    const policy = readEnterprisePolicy(machine({ [LINUX_POLICY]: '{not json' }));
+    expect(policy.enterpriseMode).toBe(true);
+    expect(policy.ocrEndpoint).toBeNull();
   });
 });

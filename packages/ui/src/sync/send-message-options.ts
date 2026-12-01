@@ -3,6 +3,7 @@ import type { Metadata } from "@/lib/opencode/model"
 import type { QueuedMessageGoal } from "@/stores/messageQueueStore"
 import type { InputHistorySubmission } from "@/stores/useInputHistoryStore"
 import type { NewSessionDraftState } from "./session-ui-store"
+import type { OcrRunSummary } from "./model-attachment-paths"
 
 export type SentMessage = { route: 'command' | 'prompt' | 'shell'; sessionId: string }
 
@@ -30,6 +31,7 @@ export type SendMessageOptions = {
   skills?: SkillMentions
   metadata?: Metadata
   onSent?: (sent: SentMessage) => void
+  onOcrSummary?: (summary: OcrRunSummary) => void
   queuedGoal?: QueuedMessageGoal | null
   recordEffort?: boolean
   effortRevision?: number

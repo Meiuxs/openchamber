@@ -1,4 +1,5 @@
 import { attachmentBasename, attachmentWireName } from "@/lib/attachmentIdentity"
+import { createContextPart, type ContextPartMetadata, type ImageOcrContext } from "@/lib/messages/contextParts"
 import { opencodeClient } from "@/lib/opencode/client"
 import type { AttachedFile } from "@/stores/types/sessionTypes"
 import { useConfigStore } from "@/stores/useConfigStore"
@@ -14,6 +15,15 @@ export class AttachmentPathSaveError extends Error {
     this.name = "AttachmentPathSaveError"
     this.filenames = filenames
   }
+}
+
+export type OcrTextPart = { text: string; metadata: ContextPartMetadata }
+
+export type OcrRunSummary = { attempted: number; succeeded: number; failed: number; disabled: number }
+
+export type FilesForModelOptions = {
+  onTextPart?: (part: OcrTextPart) => void
+  onOcrSummary?: (summary: OcrRunSummary) => void
 }
 
 const IMAGE_EXTENSION = /\.(png|jpe?g|gif|webp|bmp|avif|heic|heif|tiff?)$/i
@@ -105,23 +115,116 @@ const savedPath = async (
   return result && "path" in result ? result.path : null
 }
 
+const toBase64 = (bytes: Uint8Array): string => {
+  let binary = ""
+  const chunk = 0x8000
+  for (let offset = 0; offset < bytes.length; offset += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunk))
+  }
+  return btoa(binary)
+}
+
+const mapWithConcurrency = async <T, R>(items: T[], limit: number, run: (item: T) => Promise<R>): Promise<R[]> => {
+  const results = new Array<R>(items.length)
+  let next = 0
+  const workers = Array.from({ length: Math.min(Math.max(1, limit), items.length) }, async () => {
+    while (next < items.length) {
+      const index = next
+      next += 1
+      results[index] = await run(items[index])
+    }
+  })
+  await Promise.all(workers)
+  return results
+}
+
+const isOcrCandidate = (file: FilePart): boolean => (
+  file.url.startsWith("data:") && getAttachmentInputModality(file.mime) === "image"
+)
+
+const readImageText = async (file: FilePart): Promise<ImageOcrContext | null> => {
+  const bytes = decodeDataUrl(file.url)
+  if (!bytes) return null
+  if (bytes.byteLength > useConfigStore.getState().ocrMaxImageBytes) return null
+  const result = await opencodeClient.extractImageText({
+    mimeType: file.mime.split(";", 1)[0].trim().toLowerCase(),
+    data: toBase64(bytes),
+  })
+  if (!result || result.text.trim().length === 0) return null
+  return {
+    kind: "image-ocr",
+    filename: attachmentBasename(file.filename),
+    engine: result.engine,
+    truncated: result.truncated,
+    characters: result.characters,
+    text: result.text,
+  }
+}
+
+type OcrAttempt = { payload: ImageOcrContext | null; error: boolean }
+
+const attemptImageText = async (file: FilePart): Promise<OcrAttempt> => {
+  try {
+    return { payload: await readImageText(file), error: false }
+  } catch {
+    return { payload: null, error: true }
+  }
+}
+
 export const filesForModel = async <T extends FilePart>(
   model: { providerID: string; modelID: string },
   files: T[],
   directory: string | null | undefined,
   isCurrentRuntime: () => boolean,
+  options: FilesForModelOptions = {},
 ): Promise<T[]> => {
-  const input = useConfigStore.getState().getModelMetadata(model.providerID, model.modelID)?.modalities?.input
-  const supported = input ? new Set(input.map((modality) => modality.toLowerCase())) : null
+  const state = useConfigStore.getState()
+  const input = state.getModelMetadata(model.providerID, model.modelID)?.modalities?.input
+  const supported = input
+    ? new Set(input.map((modality) => modality.toLowerCase()))
+    : state.assumeTextOnlyForUnknownModels
+      ? new Set(["text"])
+      : null
   const paths = await Promise.all(files.map((file) => (
     needsPath(file, supported) ? savedPath(file, directory, isCurrentRuntime) : Promise.resolve(undefined)
   )))
   const failed = files.flatMap((file, index) => (paths[index] === null ? [attachmentBasename(file.filename)] : []))
   if (failed.length > 0) throw new AttachmentPathSaveError(failed)
-  return files.map((file, index) => {
+
+  const converted = files.map((file, index) => {
     const path = paths[index]
     return path ? { ...file, mime: "text/plain", url: pathNoteUrl(file, path) } : file
   })
+
+  const summary: OcrRunSummary = { attempted: 0, succeeded: 0, failed: 0, disabled: 0 }
+  const candidates = files.flatMap((file, index) => (paths[index] && isOcrCandidate(file) ? [file] : []))
+  if (candidates.length > 0) {
+    const { ocrEnabled, ocrConcurrency } = useConfigStore.getState()
+    if (!ocrEnabled) {
+      summary.disabled = candidates.length
+    } else {
+      summary.attempted = candidates.length
+      const attempts = await mapWithConcurrency(candidates, ocrConcurrency, attemptImageText)
+      if (isCurrentRuntime()) {
+        for (const attempt of attempts) {
+          if (attempt.error) {
+            summary.failed += 1
+            continue
+          }
+          if (!attempt.payload) {
+            summary.attempted -= 1
+            summary.disabled += 1
+            continue
+          }
+          summary.succeeded += 1
+          options.onTextPart?.(createContextPart(attempt.payload))
+        }
+      }
+    }
+  }
+  if (isCurrentRuntime()) options.onOcrSummary?.(summary)
+
+  return converted
 }
 
 export const attachedFilesForModel = async (
@@ -129,9 +232,10 @@ export const attachedFilesForModel = async (
   files: AttachedFile[],
   directory: string | null | undefined,
   isCurrentRuntime: () => boolean,
+  options: FilesForModelOptions = {},
 ): Promise<AttachedFile[]> => {
   const parts = files.map((file) => ({ mime: file.mimeType, url: file.dataUrl, filename: attachmentWireName(file) }))
-  const converted = await filesForModel(model, parts, directory, isCurrentRuntime)
+  const converted = await filesForModel(model, parts, directory, isCurrentRuntime, options)
   return files.map((file, index) => (
     converted[index] === parts[index] ? file : {
       ...file,

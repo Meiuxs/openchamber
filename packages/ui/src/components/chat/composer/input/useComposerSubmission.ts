@@ -23,6 +23,7 @@ import type { useComposerColumn } from './useComposerColumn';
 import type { useComposerAttachmentWork } from './useComposerAttachmentWork';
 import type { useComposerLargePasteState } from './useComposerLargePasteState';
 import type { ComposerSendHandlers } from './composerSendHandlers';
+import { notifyOcrOutcome } from './ocrOutcomeToast';
 import { isServerOwnedMessageQueue, type QueuedMessage } from '@/stores/messageQueueStore';
 import { readEffortRevision } from '@/lib/modelEfforts';
 import { useSessionUIStore, type SendMessageOptions, type SentMessage } from '@/sync/session-ui-store';
@@ -400,6 +401,7 @@ export function useComposerSubmission({
             effortRevision,
             keepSessionModel,
             keepSessionAgent: capturedSendConfig?.keepSessionAgent === true,
+            onOcrSummary: (summary) => notifyOcrOutcome(summary, t),
         };
         let sent: SentMessage | undefined;
         if (deferredQuestions.length > 0) sendMessageOptions.onSent = (route) => { sent = route; };
