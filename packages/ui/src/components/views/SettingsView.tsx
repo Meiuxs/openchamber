@@ -32,6 +32,7 @@ import { CommandsSidebar } from '@/components/sections/commands/CommandsSidebar'
 import { CommandsPage } from '@/components/sections/commands/CommandsPage';
 import { McpPage } from '@/components/sections/mcp/McpPage';
 import { DatabasePage } from '@/components/sections/database/DatabasePage';
+import { SharedDatabasesPage } from '@/components/sections/database/SharedDatabasesPage';
 import { PluginsPage } from '@/components/sections/plugins';
 import { usePluginsStore } from '@/stores/usePluginsStore';
 import { SkillsSidebar } from '@/components/sections/skills/SkillsSidebar';
@@ -652,6 +653,8 @@ export const SettingsView: React.FC<SettingsViewProps> = ({ onClose, forceMobile
         return <McpPage />;
       case 'databases':
         return <DatabasePage />;
+      case 'shared-databases':
+        return <SharedDatabasesPage />;
       case 'plugins':
         return <PluginsPage />;
       case 'skills.installed':

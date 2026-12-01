@@ -31,6 +31,7 @@ import { hasLoadedMcpConfigsForDirectory, selectMcpServersForDirectory, useMcpCo
 import { useMcpStore } from '@/stores/useMcpStore';
 import type { McpServerStatus } from '@/lib/opencode/model';
 import { useIntegrationPolicyBlock } from '@/components/sections/shared/useIntegrationPolicyBlock';
+import { isSharedBindingPointer } from '@/lib/db-bindings/dsn';
 import { MCP_DRAFT_OAUTH_UNSET } from './mcpDraft';
 
 const nextServerName = (existing: readonly { name: string }[]): string => {
@@ -231,7 +232,12 @@ export const McpGrid: React.FC = () => {
               title={server.name}
               subtitle={target || undefined}
               badges={(
-                <StatusPill status={mcpStatus[server.name]?.status.status} enabled={enabled} blocked={blocked} />
+                <>
+                  <StatusPill status={mcpStatus[server.name]?.status.status} enabled={enabled} blocked={blocked} />
+                  {isSharedBindingPointer(server) ? (
+                    <SettingsCardChip>{t('settings.mcp.grid.scope.sharedPointer')}</SettingsCardChip>
+                  ) : null}
+                </>
               )}
               muted={!enabled || blocked}
               footer={(

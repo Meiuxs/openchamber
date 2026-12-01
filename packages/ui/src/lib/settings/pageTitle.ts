@@ -14,6 +14,7 @@ const SETTINGS_PAGE_TITLE_KEYS = {
   commands: 'settings.page.commands.title',
   mcp: 'settings.page.mcp.title',
   databases: 'settings.page.databases.title',
+  'shared-databases': 'settings.page.sharedDatabases.title',
   plugins: 'settings.page.plugins.title',
   'skills.installed': 'settings.page.skills.title',
   'skills.catalog': 'settings.page.skillsCatalog.title',

@@ -4073,6 +4073,7 @@ export const dict: Record<I18nKey, string> = {
   ...environmentI18n.ar,
   ...providersI18n.ar,
   ...mcpGridI18n.ar,
+  ...dbBindingsI18n.en,
   ...dbBindingsI18n.ar,
   ...sqlExecuteI18n.ar,
   ...pluginsGridI18n.ar,

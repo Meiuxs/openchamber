@@ -15,6 +15,7 @@ export type SettingsPageSlug =
   | 'commands'
   | 'mcp'
   | 'databases'
+  | 'shared-databases'
   | 'plugins'
   | 'skills.installed'
   | 'skills.catalog'
@@ -147,6 +148,13 @@ export const SETTINGS_PAGE_METADATA: readonly SettingsPageMeta[] = [
     group: 'opencode',
     kind: 'single',
     keywords: ['database', 'databases', 'mysql', 'postgres', 'postgresql', 'sql', 'dbhub', 'binding', 'readonly', 'schema'],
+  },
+  {
+    slug: 'shared-databases',
+    title: 'Shared databases',
+    group: 'opencode',
+    kind: 'single',
+    keywords: ['shared', 'global', 'database', 'databases', 'mysql', 'postgres', 'postgresql', 'dbhub', 'reuse', 'projects'],
   },
   {
     slug: 'plugins',
@@ -329,6 +337,8 @@ export function getSettingsNavIcon(slug: SettingsPageSlug): IconName | null {
     case 'mcp':
       return null;
     case 'databases':
+      return 'database-2';
+    case 'shared-databases':
       return 'database-2';
     case 'plugins':
       return 'plug-2';

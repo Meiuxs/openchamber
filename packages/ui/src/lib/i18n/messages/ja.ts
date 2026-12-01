@@ -277,6 +277,7 @@ export const dict: Record<I18nKey, string> = {
   ...environmentI18n.ja,
   ...providersI18n.ja,
   ...mcpGridI18n.ja,
+  ...dbBindingsI18n.en,
   ...dbBindingsI18n.ja,
   ...sqlExecuteI18n.ja,
   ...pluginsGridI18n.ja,

@@ -70,7 +70,8 @@ beforeAll(async () => {
 
 afterAll(async () => {
   if (server) await new Promise((resolve) => server?.close(resolve));
-  if (directory) await rm(directory, { recursive: true, force: true });
+  if (!directory) return;
+  await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }).catch(() => undefined);
 });
 
 e2e('runs a SELECT against a real dbhub and SQLite file', async () => {
@@ -103,4 +104,23 @@ e2e('an unknown binding is rejected before a process starts', async () => {
   const { status, body } = await execute('SELECT 1', 'missing');
   expect(status).toBe(400);
   expect(String(body.error)).toContain('does not exist');
+}, TIMEOUT);
+
+e2e('resolves a shared pointer entry through its --config', async () => {
+  const sharedName = 'e2e-shared';
+  await writeFile(path.join(directory, '.opencode', 'opencode.json'), JSON.stringify({
+    mcp: {
+      servers: {
+        [`dbhub-${sharedName}`]: {
+          type: 'local',
+          command: ['npx', '-y', '@bytebase/dbhub', '--config', configPathOf(), '--transport', 'stdio'],
+          environment: { OPENCHAMBER_DB_SHARED: sharedName, OPENCHAMBER_DB_READONLY: '1' },
+        },
+      },
+    },
+  }), 'utf8');
+  const { status, body } = await execute('SELECT 1 AS n', sharedName);
+  expect(status).toBe(200);
+  expect(body.ok).toBe(true);
+  expect(body.statements?.[0]?.rows[0]?.n).toBe(1);
 }, TIMEOUT);

@@ -37,6 +37,7 @@ import { captureRuntimeInstance, getRuntimeKey } from '@/lib/runtime-switch';
 import { createChatDraftIdentity, getChatDraftIdentityKey, type ChatDraftIdentity } from '@/lib/chatDraftPersistence';
 import { useBtwStore } from '@/stores/useBtwStore';
 import { useDbBindingStore } from '@/stores/useDbBindingStore';
+import { useDbSharedStore } from '@/stores/useDbSharedStore';
 import { selectMcpServersForDirectory, useMcpConfigStore } from '@/stores/useMcpConfigStore';
 import { dbBindingPromptFor, listDbBindings } from '@/lib/db-bindings/dsn';
 import { buildBtwSyntheticTexts, btwPendingComposerKey, preparePendingBtwSend, startBtwSession } from '@/lib/btw';
@@ -495,12 +496,14 @@ export function useComposerSubmission({
         const sendDirectory = currentSessionDirectoryForSync ?? currentDirectory ?? null;
         const dbBindingNote = isBtwActive ? null : (() => {
             const bindingStore = useDbBindingStore.getState();
-            const bindings = listDbBindings(selectMcpServersForDirectory(useMcpConfigStore.getState(), sendDirectory));
+            const sharedStore = useDbSharedStore.getState();
+            void sharedStore.ensureLoaded();
+            const bindings = listDbBindings(selectMcpServersForDirectory(useMcpConfigStore.getState(), sendDirectory), sharedStore.definitionsBySlug);
             return dbBindingPromptFor({
                 bindings,
                 primaryName: sendDirectory ? (bindingStore.primaryByDirectory[sendDirectory] ?? null) : null,
                 selectedEntry: currentSessionId ? (bindingStore.selectionBySession[currentSessionId] ?? null) : null,
-                announcedEntry: currentSessionId ? (bindingStore.announcedBySession[currentSessionId] ?? null) : null,
+                announcedKey: currentSessionId ? (bindingStore.announcedBySession[currentSessionId] ?? null) : null,
                 template: t('settings.db.prompt.binding'),
                 modeLabel: {
                     readonly: t('settings.db.grid.readonly'),
@@ -611,7 +614,7 @@ export function useComposerSubmission({
                     );
                     if (currentSessionId) actionsNote?.commit(currentSessionId);
                     if (dbBindingNote && currentSessionId) {
-                        useDbBindingStore.getState().markAnnounced(currentSessionId, dbBindingNote.entryName);
+                        useDbBindingStore.getState().markAnnounced(currentSessionId, dbBindingNote.key);
                     }
                 } catch (error) {
                     restoreConsumedInput();
@@ -730,7 +733,7 @@ export function useComposerSubmission({
             // Only after the message went out: a failed send must announce again.
             // A draft's first message is announced against the session it created.
             if (dbBindingNote && linkTargetSessionId) {
-                useDbBindingStore.getState().markAnnounced(linkTargetSessionId, dbBindingNote.entryName);
+                useDbBindingStore.getState().markAnnounced(linkTargetSessionId, dbBindingNote.key);
             }
             const linkTargetDirectory = currentSessionId
                 ? currentSessionDirectoryForSync ?? currentDirectory
