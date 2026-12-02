@@ -73,6 +73,7 @@ import { codegraphI18n } from './codegraph.i18n';
 import { gitlabIssueI18n } from './gitlab-issue.i18n';
 import { gitlabRunsI18n } from './gitlab-runs.i18n';
 import { diffReviewedI18n } from './diff-reviewed.i18n';
+import { gitRepositoriesI18n } from './git-repositories.i18n';
 import { contextWindowI18n } from './context-window.i18n';
 import { markdownOutlineI18n } from './markdown-outline.i18n';
 import { markdownGithubI18n } from './markdown-github.i18n';
@@ -288,6 +289,7 @@ export const dict = {
   ...gitlabIssueI18n['nl'],
   ...gitlabRunsI18n['nl'],
   ...diffReviewedI18n['nl'],
+  ...gitRepositoriesI18n['nl'],
   ...contextWindowI18n['nl'],
   ...markdownOutlineI18n['nl'],
   ...markdownGithubI18n['nl'],
@@ -1300,7 +1302,7 @@ export const dict = {
   'gitView.stashes.actions.pop': 'Terugzetten',
   'gitView.stashes.actions.stashCurrent': 'Huidige wijzigingen staschen',
   'gitView.stashes.actions.stashCurrentWithCount': '{count} bestanden staschen',
-  'gitView.stashes.confirm.drop': '{ref} weggooien?',
+  'gitView.stashes.confirm.drop': '{name} weggooien?',
   'gitView.stashes.description': 'Bewaar, herstel en ruim Git-stashes voor deze repository op.',
   'gitView.stashes.empty.list': 'Nog geen stashes.',
   'gitView.stashes.empty.search': 'Geen overeenkomende stashes.',
@@ -3379,6 +3381,7 @@ export const dict = {
   'relayConnection.limitReached.title': "De Relay heeft de verbinding geweigerd",
   'relayConnection.limitReached.description': "Te veel apparaten of herverbindingen voor deze instantie. Sluit OpenChamber op een ander apparaat of wacht een minuut en probeer het dan opnieuw.",
   'relayConnection.limitReached.retry': "Opnieuw proberen",
+  'miniChat.window.title': 'Minichat',
   'miniChat.header.newSession': 'Nieuwe sessie',
   'miniChat.header.session': 'Sessie',
   'miniChat.header.defaultAgent': 'Standaardagent',

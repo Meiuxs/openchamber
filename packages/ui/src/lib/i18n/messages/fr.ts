@@ -73,6 +73,7 @@ import { codegraphI18n } from './codegraph.i18n';
 import { gitlabIssueI18n } from './gitlab-issue.i18n';
 import { gitlabRunsI18n } from './gitlab-runs.i18n';
 import { diffReviewedI18n } from './diff-reviewed.i18n';
+import { gitRepositoriesI18n } from './git-repositories.i18n';
 import { contextWindowI18n } from './context-window.i18n';
 import { markdownOutlineI18n } from './markdown-outline.i18n';
 import { markdownGithubI18n } from './markdown-github.i18n';
@@ -93,7 +94,7 @@ import { tooltipsWorkspaceI18n } from './tooltips-workspace.i18n';
 import { tooltipsPanelI18n } from './tooltips-panel.i18n';
 import { tooltipsChatI18n } from './tooltips-chat.i18n';
 
-export const dict = {
+export const dict: Record<string, string> = {
   'quota.family.zen': 'Modèles Zen',
   'quota.value.requests': 'Requêtes : {count}',
   'quota.value.spent': '{spent} dépensés',
@@ -288,6 +289,7 @@ export const dict = {
   ...gitlabIssueI18n['fr'],
   ...gitlabRunsI18n['fr'],
   ...diffReviewedI18n['fr'],
+  ...gitRepositoriesI18n['fr'],
   ...contextWindowI18n['fr'],
   ...markdownOutlineI18n['fr'],
   ...markdownGithubI18n['fr'],
@@ -1134,7 +1136,7 @@ export const dict = {
   'gitView.stashes.actions.pop': 'Pop',
   'gitView.stashes.actions.stashCurrent': 'Mettre les modifications actuelles en stash',
   'gitView.stashes.actions.stashCurrentWithCount': 'Mettre {count} fichiers en stash',
-  'gitView.stashes.confirm.drop': 'Supprimer {ref} ?',
+  'gitView.stashes.confirm.drop': 'Supprimer {name} ?',
   'gitView.stashes.description': 'Enregistrez, restaurez et nettoyez les stashes Git pour ce dépôt.',
   'gitView.stashes.empty.list': 'Aucun stash pour l\'instant.',
   'gitView.stashes.empty.search': 'Aucun stash correspondant.',
@@ -2404,7 +2406,7 @@ export const dict = {
   'chat.btw.expandAria': 'Développer le panneau btw',
   'chat.btw.promoteAria': 'Conserver comme session à part',
   'chat.btw.toast.promoteFailed': 'Échec de la conservation de la session btw',
-  'chat.container.readOnlySubagentPromptBanner': 'Les sessions de sous-agent ne peuvent pas être invitées.',
+  'chat.container.readOnlySubagentPromptBanner': 'Impossible d\'envoyer des messages aux sessions de sous-agent.',
   'chat.container.sessionLoadError.title': 'Impossible de charger la session',
   'chat.container.sessionLoadError.description': 'Impossible de récupérer la conversation — le serveur est peut-être hors ligne ou injoignable. Rien n\'est perdu ; réessayez quand il sera de retour.',
   'chat.container.sessionLoadError.authDescription': 'Votre session a expiré, le serveur a donc refusé la requête. Connectez-vous et la conversation se chargera.',
@@ -2696,7 +2698,7 @@ export const dict = {
   'chat.modelControls.selectAgent': 'Sélectionner un agent',
   'chat.modelControls.costPerMillion': 'Coût ($/1 million de jetons)',
   'chat.modelControls.metadataUnavailable': 'Métadonnées du modèle indisponibles.',
-  'chat.modelControls.addNewProvider': 'Ajouter un nouveau fournisseur',
+  'chat.modelControls.addNewProvider': 'Ajouter un fournisseur',
   'chat.modelControls.noAgentSelected': 'Aucun agent sélectionné.',
   'chat.modelControls.agentUnavailable': 'L\'agent "{agent}" n\'est pas disponible dans le dossier de cette session. Choisissez un autre agent.',
   'chat.modelControls.modelUnavailable': 'Le modèle "{model}" n\'est plus disponible. Son fournisseur a été supprimé ou désactivé. Choisissez un autre modèle.',
@@ -3053,6 +3055,7 @@ export const dict = {
   'relayConnection.limitReached.title': "Le Relay a refusé la connexion",
   'relayConnection.limitReached.description': "Trop d'appareils ou de reconnexions pour cette instance. Fermez OpenChamber sur un autre appareil ou attendez une minute, puis réessayez.",
   'relayConnection.limitReached.retry': "Réessayer",
+  'miniChat.window.title': 'Mini-chat',
   'miniChat.header.newSession': 'Nouvelle session',
   'miniChat.header.session': 'Session',
   'miniChat.header.defaultAgent': 'Agent par défaut',

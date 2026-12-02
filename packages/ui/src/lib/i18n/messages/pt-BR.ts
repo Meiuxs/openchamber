@@ -74,6 +74,7 @@ import { codegraphI18n } from './codegraph.i18n';
 import { gitlabIssueI18n } from './gitlab-issue.i18n';
 import { gitlabRunsI18n } from './gitlab-runs.i18n';
 import { diffReviewedI18n } from './diff-reviewed.i18n';
+import { gitRepositoriesI18n } from './git-repositories.i18n';
 import { contextWindowI18n } from './context-window.i18n';
 import { markdownOutlineI18n } from './markdown-outline.i18n';
 import { markdownGithubI18n } from './markdown-github.i18n';
@@ -299,6 +300,7 @@ export const dict: Record<I18nKey, string> = {
   ...gitlabIssueI18n['pt-BR'],
   ...gitlabRunsI18n['pt-BR'],
   ...diffReviewedI18n['pt-BR'],
+  ...gitRepositoriesI18n['pt-BR'],
   ...contextWindowI18n['pt-BR'],
   ...markdownOutlineI18n['pt-BR'],
   ...markdownGithubI18n['pt-BR'],
@@ -1300,7 +1302,7 @@ export const dict: Record<I18nKey, string> = {
   "gitView.stashes.actions.pop": "Pop",
   "gitView.stashes.actions.stashCurrent": "Stash current changes",
   "gitView.stashes.actions.stashCurrentWithCount": "Stash {count} files",
-  "gitView.stashes.confirm.drop": "Drop {ref}?",
+  "gitView.stashes.confirm.drop": "Drop {name}?",
   "gitView.stashes.description": "Save, restore, and clean up Git stashes for this repository.",
   "gitView.stashes.empty.list": "No stashes yet.",
   "gitView.stashes.empty.search": "No matching stashes.",
@@ -3335,6 +3337,7 @@ export const dict: Record<I18nKey, string> = {
   "relayConnection.limitReached.title": "O Relay recusou a conexão",
   "relayConnection.limitReached.description": "Dispositivos ou reconexões demais para esta instância. Feche o OpenChamber em outro dispositivo ou aguarde um minuto e tente de novo.",
   "relayConnection.limitReached.retry": "Tentar de novo",
+  "miniChat.window.title": "Minichat",
   "miniChat.header.newSession": "Nova sessão",
   "miniChat.header.session": "Sessão",
   "miniChat.header.defaultAgent": "Agente padrão",

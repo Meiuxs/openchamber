@@ -23,7 +23,7 @@ import type { SettingsDocument } from '../settings/settings-helpers.js';
 type AgentTool = Pick<ReturnType<typeof createAgentToolRuntime>, 'authorizeRequest' | 'registerRoutes'>;
 type Notifications = Parameters<typeof registerNotificationRoutes>[1];
 type SessionSnapshots = Pick<Notifications, 'getSessionActivitySnapshot' | 'getSessionStateSnapshot' |
-  'getPendingBlockingRequestsSnapshot' | 'getSessionContextSnapshot' | 'getSessionState'>;
+  'getPendingBlockingRequestsSnapshot' | 'getSessionContextSnapshot'>;
 type SayTtsDependencies = { sayTTSCapability: Promise<SayTtsCapability> };
 
 interface BootstrapDependencies {
@@ -123,7 +123,6 @@ export const createBootstrapRuntime = (dependencies: BootstrapDependencies) => {
       modelsMetadataCacheTtl,
       fetchFreeZenModels,
       getCachedZenModels,
-      setAutoAcceptSession,
       isLocalOnlyPushRequest,
       agentToolRuntime,
       limitFailoverRuntime,
@@ -226,9 +225,7 @@ export const createBootstrapRuntime = (dependencies: BootstrapDependencies) => {
       getSessionStateSnapshot: sessionRuntime.getSessionStateSnapshot,
       getPendingBlockingRequestsSnapshot: sessionRuntime.getPendingBlockingRequestsSnapshot,
       getSessionContextSnapshot: sessionRuntime.getSessionContextSnapshot,
-      getSessionState: sessionRuntime.getSessionState,
       setPushInitialized,
-      setAutoAcceptSession,
       isLocalOnlyPushRequest,
     });
 

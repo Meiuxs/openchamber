@@ -1,5 +1,4 @@
 import { spaceIdOfDirectory } from '@/lib/spaces/space-route';
-import { getNestedRepositoryScanDepth, usesWebNestedRepositoryScan } from './nestedRepositoryScanDepth';
 import { readGitStatus } from './git-status/batch';
 import { z } from 'zod';
 import type {
@@ -68,7 +67,6 @@ import {
   gitIdentityProfilesSchema,
   gitIdentitySummarySchema,
 } from './api/git-identity';
-import { normalizePath } from './pathNormalization';
 import { runtimeFetch } from './runtime-fetch';
 import { getRuntimeUrlResolver } from './runtime-url';
 import { getRuntimeKey } from './runtime-switch';
@@ -994,36 +992,6 @@ export async function checkIsGitRepository(directory: string): Promise<boolean> 
       gitRepoInFlight.delete(key);
     }
   }
-}
-
-export class GitDirectoriesUnsupportedError extends Error {
-  constructor() {
-    super('Nested git repository discovery is not supported by this runtime');
-    this.name = 'GitDirectoriesUnsupportedError';
-  }
-}
-
-export async function listGitDirectories(root: string): Promise<string[]> {
-  const query: Record<string, string> = { path: root, directory: root };
-  if (usesWebNestedRepositoryScan()) {
-    query.depth = getNestedRepositoryScanDepth();
-  }
-  const response = await runtimeFetch('/api/fs/git-dirs', { query });
-  if (response.status === 501) {
-    throw new GitDirectoriesUnsupportedError();
-  }
-  if (!response.ok) {
-    throw new Error(`Failed to list git directories: ${response.statusText}`);
-  }
-  // SAFETY: the route is ours (`GET /api/fs/git-dirs`) and answers this exact
-  // shape on every 2xx; a malformed body fails the array check below.
-  const data = await response.json() as { repositories?: Array<{ path?: string | null }> };
-  if (!Array.isArray(data?.repositories)) {
-    throw new Error('Unexpected git directories response');
-  }
-  return data.repositories
-    .map((entry) => normalizePath(entry?.path ?? null))
-    .filter((path): path is string => path !== null);
 }
 
 export async function getGitStatus(directory: string, options?: { mode?: 'light'; fresh?: boolean }): Promise<GitStatus> {

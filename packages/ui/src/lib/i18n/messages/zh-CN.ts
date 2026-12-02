@@ -74,6 +74,7 @@ import { codegraphI18n } from './codegraph.i18n';
 import { gitlabIssueI18n } from './gitlab-issue.i18n';
 import { gitlabRunsI18n } from './gitlab-runs.i18n';
 import { diffReviewedI18n } from './diff-reviewed.i18n';
+import { gitRepositoriesI18n } from './git-repositories.i18n';
 import { contextWindowI18n } from './context-window.i18n';
 import { markdownOutlineI18n } from './markdown-outline.i18n';
 import { markdownGithubI18n } from './markdown-github.i18n';
@@ -288,6 +289,7 @@ export const dict: Record<I18nKey, string> = {
   ...gitlabIssueI18n['zh-CN'],
   ...gitlabRunsI18n['zh-CN'],
   ...diffReviewedI18n['zh-CN'],
+  ...gitRepositoriesI18n['zh-CN'],
   ...contextWindowI18n['zh-CN'],
   ...markdownOutlineI18n['zh-CN'],
   ...markdownGithubI18n['zh-CN'],
@@ -1305,7 +1307,7 @@ export const dict: Record<I18nKey, string> = {
   'gitView.stashes.actions.pop': '弹出',
   'gitView.stashes.actions.stashCurrent': '储藏当前更改',
   'gitView.stashes.actions.stashCurrentWithCount': '储藏 {count} 个文件',
-  'gitView.stashes.confirm.drop': '删除 {ref}？',
+  'gitView.stashes.confirm.drop': '删除 {name}？',
   'gitView.stashes.description': '保存、恢复并清理此仓库中的 Git 储藏。',
   'gitView.stashes.empty.list': '暂无储藏。',
   'gitView.stashes.empty.search': '没有匹配的储藏。',
@@ -3344,6 +3346,7 @@ export const dict: Record<I18nKey, string> = {
   'relayConnection.limitReached.title': "Relay 拒绝了连接",
   'relayConnection.limitReached.description': "此实例的设备或重连次数过多。请在另一台设备上关闭 OpenChamber，或等待一分钟后重试。",
   'relayConnection.limitReached.retry': "重试",
+  'miniChat.window.title': 'Mini Chat',
   'miniChat.header.newSession': '新会话',
   'miniChat.header.session': '会话',
   'miniChat.header.defaultAgent': '默认智能体',

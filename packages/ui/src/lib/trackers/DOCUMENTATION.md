@@ -126,6 +126,11 @@ on the source-control side (`lib/source-control/`).
   OpenChamber project folder, in which case the board's own project picker is
   the list's scope picker (no container picker, no all-projects option) and the
   project id travels as `containerId`; `scope.ts` holds the two rules. A
+  container's optional `kind` (`project` when absent, `board`, `sprint`)
+  and `parent` nest the picker's rows (`containerTree.ts`), while project
+  mapping and `resolveTrackerMappedProjectPath` keep project containers only:
+  an item whose container is a board or sprint starts in the default path,
+  even when it shares a mapped project's key. A
   session started before the tracker list is held waits for it (bounded,
   dropped on a runtime switch) before that gate is read.
 - Where a tracker is offered depends on sign-in (`sources.ts`):
@@ -250,3 +255,12 @@ without one, only a known code extension (`scanner.js`) counts, so version
 numbers (`v1.2.3`) and dotted words stay text. A match also refuses to start
 right after a word, path or URL character, which keeps the tail of a URL from
 reading as a file path.
+
+### Why a container's parent is a bounded ref and not a recursive container
+
+A container says where it sits with `parent: { id, key, name }`: one level, with
+no parent of its own and no project path. A recursive container would let a
+provider describe a tree deeper than the board ever nests, and would make the
+mapping and start-in filters depend on walking it. The flat ref is enough for
+the scope menu, and `containerTree.ts` still handles the missing parents,
+cycles and duplicates a provider may send.

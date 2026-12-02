@@ -47,6 +47,8 @@ const SEARCH_TARGET_TABS = new Map<string, ChatSettingsTab>([
   ['chat.spellcheck', 'composer'],
   ['chat.input-history-scope', 'composer'],
   ['chat.input-history-limit', 'composer'],
+  ['chat.assume-text-only', 'composer'],
+  ['chat.image-ocr', 'composer'],
   ['chat.session-assistance', 'assistance'],
   ['chat.draft-starters-visible', 'assistance'],
   ['chat.session-recap', 'assistance'],
