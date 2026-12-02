@@ -100,8 +100,10 @@ const GUIDE_KEYS = {
 
 export const guideKey = (reason: string | null): I18nKey => {
   if (!reason || !(reason in GUIDE_KEYS)) {
+    // A reason this build does not know keeps its own honest sentence instead
+    // of borrowing another reason's cause.
     // SAFETY: the fallback key exists in the dictionaries for any other reason.
-    return 'gitlabRuns.guide.repeated-error' as I18nKey;
+    return 'gitlabRuns.guide.unknown' as I18nKey;
   }
   // SAFETY: `reason` is narrowed to a key of GUIDE_KEYS, and each key has a
   // `gitlabRuns.guide.*` entry in the i18n dictionaries.
