@@ -207,7 +207,15 @@ const WorkbenchBody: React.FC<{
   );
 
   const listColumn = (
-    <div className={cn('flex min-h-0 flex-col', stacked ? 'w-full' : 'w-2/5 min-w-[440px] border-e border-edge-muted')}>
+    <div
+      className={cn(
+        'flex min-h-0 flex-col',
+        stacked ? 'w-full' : 'w-2/5 min-w-[440px] border-e border-edge-muted',
+        // Narrow screens show one level at a time, but the list stays mounted so
+        // coming back lands at the row the person left.
+        stacked && selected && 'hidden',
+      )}
+    >
       {banners}
       <div className="flex items-center gap-1 border-b border-edge-muted px-3 py-1.5">
         <button
@@ -345,8 +353,12 @@ const WorkbenchBody: React.FC<{
         onOpenSettings={() => openSettings(project?.id ?? null)}
       />
       <div className="flex min-h-0 flex-1">
-        {stacked && selected ? detail : listColumn}
-        {stacked ? null : <div className="flex min-h-0 flex-1 flex-col">{detail}</div>}
+        {listColumn}
+        {stacked ? (
+          selected ? <div className="flex min-h-0 flex-1 flex-col">{detail}</div> : null
+        ) : (
+          <div className="flex min-h-0 flex-1 flex-col">{detail}</div>
+        )}
       </div>
       {dialog}
     </div>

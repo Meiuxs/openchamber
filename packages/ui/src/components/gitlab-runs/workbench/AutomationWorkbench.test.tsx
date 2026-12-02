@@ -205,6 +205,30 @@ describe('the workbench shell', () => {
     }
   });
 
+  test('keeps the list mounted under a run on a narrow screen, so going back lands where it was', async () => {
+    useUIStore.setState({ gitlabRunsPageProjectId: 'p1' });
+    runsState = emptyRuns({ runs: [makeRun({ key: 'run-1', phase: 'implementing', title: 'run one' })] });
+    const view = await mount(800);
+    try {
+      const row = [...view.container.querySelectorAll('[role="button"]')]
+        .find((element) => element.textContent?.includes('run one'));
+      expect(row).toBeTruthy();
+      await act(async () => { (row as HTMLElement).click(); });
+
+      expect(view.text()).toContain('Back to runs');
+      // The list is hidden, not unmounted: its scroll position survives the trip.
+      expect(view.container.contains(row as HTMLElement)).toBe(true);
+
+      const backButton = [...view.container.querySelectorAll('button')]
+        .find((button) => button.textContent === 'Back to runs');
+      await act(async () => { backButton?.click(); });
+      expect(view.text()).not.toContain('Back to runs');
+      expect(view.container.contains(row as HTMLElement)).toBe(true);
+    } finally {
+      await view.unmount();
+    }
+  });
+
   test('restores the tab and the run the person was reading', async () => {
     const run = makeRun({ key: 'run-1', phase: 'done', title: 'run one' });
     runsState = emptyRuns({ runs: [run] });
