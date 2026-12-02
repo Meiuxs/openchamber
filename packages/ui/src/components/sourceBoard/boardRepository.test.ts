@@ -200,13 +200,10 @@ describe('resolveBoardTab', () => {
     expect(tab({ hasRepository: true, trackers: { connected: [], pending: true } })).toBe('repository');
   });
 
-  test('keeps a chosen runs tab while the project has a repository', () => {
-    expect(tab({ chosen: 'runs', hasRepository: true })).toBe('runs');
-    expect(tab({ chosen: 'runs', hasRepository: true, trackers: linear })).toBe('runs');
-    // Runs belong to a repository, so without one the board falls back exactly
-    // as it does for the repository tab.
-    expect(tab({ chosen: 'runs', trackers: linear })).toBe('tracker:linear');
-    expect(tab({ chosen: 'runs' })).toBeNull();
+  test('retires the runs tab and keeps the repository list', () => {
+    // `runs` is no longer a board tab; a stored choice was already coerced to
+    // `repository` by the store, and the resolver only sees repository/tracker.
+    expect(tab({ chosen: 'repository', hasRepository: true })).toBe('repository');
   });
 
   test('keeps a chosen tracker while it is connected', () => {
