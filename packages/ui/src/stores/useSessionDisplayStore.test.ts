@@ -28,6 +28,18 @@ describe('useSessionDisplayStore detailed rows', () => {
   });
 });
 
+describe('useSessionDisplayStore page rename', () => {
+  test('v13 points a stored automation-sessions row at the workbench', () => {
+    const migrated = migrateSessionDisplayState(
+      { pageOrder: ['automation-sessions'], hiddenPages: ['automation-sessions', 'archive'] },
+      12,
+    );
+
+    expect(migrated.pageOrder).toEqual(['automation-runs']);
+    expect(migrated.hiddenPages).toEqual(['automation-runs', 'archive']);
+  });
+});
+
 describe('useSessionDisplayStore project sorting', () => {
   test('defaults to manual ordering', () => {
     expect(useSessionDisplayStore.getState().projectSortOrder).toBe('manual');
@@ -121,7 +133,7 @@ describe('useSessionDisplayStore animated activity', () => {
       await useSessionDisplayStore.persist.rehydrate();
       expect(useSessionDisplayStore.getState().animatedActivityIndicators).toBe(false);
       expect(useSessionDisplayStore.getState().sidebarViewMode).toBe('timeline');
-      expect(useSessionDisplayStore.persist.getOptions().version).toBe(12);
+      expect(useSessionDisplayStore.persist.getOptions().version).toBe(13);
       useSessionDisplayStore.getState().setAnimatedActivityIndicators(true);
       const enabledSnapshot = stored;
       useSessionDisplayStore.setState({ animatedActivityIndicators: false });

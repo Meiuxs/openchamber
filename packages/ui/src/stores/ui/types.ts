@@ -44,6 +44,24 @@ export type ChatWidth = 'default' | 'wider';
 
 export type SessionGoalChecker = 'classifier' | 'small-model';
 
+export type AutomationWorkbenchTab = 'workbench' | 'history';
+
+/**
+ * What the workbench keeps while the app runs: the tab, the run the person was
+ * reading, the scroll position and the scope they last chose. It lives only in
+ * memory, so a reload starts clean.
+ */
+export type AutomationWorkbenchMemory = {
+  tab: AutomationWorkbenchTab;
+  selectedKey: string | null;
+  scrollTop: number;
+  /** The last scope: a project id or `'__all__'`. */
+  lastScope: string | null;
+  /** The last project, so the project switch still has it after a global visit. */
+  lastProjectId: string | null;
+  removedSessionIds: string[];
+};
+
 export type ContextPanelTab = {
   id: string;
   mode: ContextPanelMode;
@@ -174,6 +192,8 @@ export interface UIStore {
   spacesPageProjectId: string | null;
   /** The project whose GitLab automation runs fill the main area, or null. */
   gitlabRunsPageProjectId: string | null;
+  /** The workbench's own state while it is open; never persisted. */
+  automationWorkbenchMemory: AutomationWorkbenchMemory;
   isSettingsDialogOpen: boolean;
   isNewWorktreeDialogOpen: boolean;
   /** Project whose New GitLab issue dialog is open, or null. */
@@ -459,6 +479,15 @@ export interface UIStore {
   setWorktreesPageProjectId: (projectId: string | null) => void;
   setSpacesPageProjectId: (projectId: string | null) => void;
   setGitlabRunsPageProjectId: (projectId: string | null) => void;
+  /** Open the automation workbench on the given or remembered scope. */
+  openAutomationWorkbench: (options?: { scope?: string | null; selectedKey?: string | null }) => void;
+  /**
+   * Close the workbench. `clearMemory` defaults to true: a deliberate close
+   * forgets the scope and selection, while a session switch keeps them.
+   */
+  closeAutomationWorkbench: (options?: { clearMemory?: boolean }) => void;
+  setAutomationWorkbenchScope: (scope: string) => void;
+  setAutomationWorkbenchMemory: (patch: Partial<AutomationWorkbenchMemory>) => void;
   /** Close every full-page surface (Scheduled, Archive, Usage, Issues and PRs, Worktrees, Spaces, Multi-run). */
   closeMainSurfaces: () => void;
   setSettingsDialogOpen: (open: boolean) => void;

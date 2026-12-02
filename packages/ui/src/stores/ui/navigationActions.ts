@@ -1,4 +1,5 @@
 import { isMobileSurfaceRuntime } from '@/lib/runtimeSurface';
+import { createInitialAutomationWorkbenchMemory } from './initialState';
 import type { UIStore, UIStoreSlice } from './types';
 
 export const isChatCoveredByPage = (state: UIStore): boolean => state.runOverviewKey !== null || (!isMobileSurfaceRuntime() && (
@@ -45,6 +46,10 @@ export const createNavigationActions: UIStoreSlice<
   | 'setWorktreesPageProjectId'
   | 'setSpacesPageProjectId'
   | 'setGitlabRunsPageProjectId'
+  | 'openAutomationWorkbench'
+  | 'closeAutomationWorkbench'
+  | 'setAutomationWorkbenchScope'
+  | 'setAutomationWorkbenchMemory'
   | 'setGitlabIssueDialogProjectId'
   | 'setOpenGuestPage'
   | 'closeMainSurfaces'
@@ -233,6 +238,62 @@ export const createNavigationActions: UIStoreSlice<
 
   setGitlabIssueDialogProjectId: (projectId) => {
     set({ gitlabIssueDialogProjectId: projectId });
+  },
+
+  openAutomationWorkbench: (options) => {
+    const memory = get().automationWorkbenchMemory;
+    const scope = options?.scope ?? memory.lastScope ?? '__all__';
+    // An explicit selection wins; `null` means "open with nothing selected".
+    const selectedKey = options?.selectedKey !== undefined ? options.selectedKey : memory.selectedKey;
+    set({
+      gitlabRunsPageProjectId: scope,
+      automationWorkbenchMemory: {
+        ...memory,
+        lastScope: scope,
+        lastProjectId: scope === '__all__' ? memory.lastProjectId : scope,
+        selectedKey,
+      },
+      spacesPageProjectId: null,
+      worktreesPageProjectId: null,
+      isScheduledTasksDialogOpen: false,
+      isArchivePageOpen: false,
+      isAutomationSessionsPageOpen: false,
+      isIntegrationsCatalogOpen: false,
+      isUsageStatsPageOpen: false,
+      isSourceBoardOpen: false,
+      isOverviewOpen: false,
+      runOverviewKey: null,
+      openGuestPageId: null,
+    });
+  },
+
+  closeAutomationWorkbench: (options) => {
+    if (get().gitlabRunsPageProjectId === null) return;
+    if (options?.clearMemory === false) {
+      set({ gitlabRunsPageProjectId: null });
+      return;
+    }
+    set({
+      gitlabRunsPageProjectId: null,
+      automationWorkbenchMemory: createInitialAutomationWorkbenchMemory(),
+    });
+  },
+
+  setAutomationWorkbenchScope: (scope) => {
+    const memory = get().automationWorkbenchMemory;
+    set({
+      gitlabRunsPageProjectId: scope,
+      automationWorkbenchMemory: {
+        ...memory,
+        lastScope: scope,
+        lastProjectId: scope === '__all__' ? memory.lastProjectId : scope,
+        selectedKey: null,
+      },
+    });
+  },
+
+  setAutomationWorkbenchMemory: (patch) => {
+    set((state) => ({ automationWorkbenchMemory: { ...state.automationWorkbenchMemory, ...patch } }));
   },
 
   setOpenGuestPage: (id) => {

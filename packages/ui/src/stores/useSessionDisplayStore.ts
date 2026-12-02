@@ -106,6 +106,13 @@ export const migrateSessionDisplayState = (
   if (version < 12 && surface === 'mobile' && state.sidebarViewMode !== 'projects') {
     state.detailedZoneRows = true;
   }
+  if (version < 13) {
+    // The archive page became the automation workbench; a stored order that
+    // still names the old page must keep pointing at the same row.
+    const renamePage = (id: string) => (id === 'automation-sessions' ? 'automation-runs' : id);
+    if (Array.isArray(state.pageOrder)) state.pageOrder = state.pageOrder.map(renamePage);
+    if (Array.isArray(state.hiddenPages)) state.hiddenPages = state.hiddenPages.map(renamePage);
+  }
   return state;
 };
 
@@ -167,7 +174,7 @@ export const useSessionDisplayStore = create<SessionDisplayStore>()(
     }),
     {
       name: 'session-display-mode',
-      version: 12,
+      version: 13,
       migrate: migrateSessionDisplayState,
       merge: (persisted, current) => {
         // SAFETY: `migrate` has already brought the stored state to this version's shape.

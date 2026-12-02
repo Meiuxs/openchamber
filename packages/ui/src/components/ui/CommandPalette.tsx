@@ -247,7 +247,7 @@ export const CommandPalette: React.FC = () => {
         title: t('gitlabRuns.page.title'),
         icon: <Icon name="list-check-2" className="me-2 h-4 w-4" />,
         searchText: t('gitlabRuns.page.title'),
-        onSelect: run(() => useUIStore.getState().setGitlabRunsPageProjectId(activeProject.id)),
+        onSelect: run(() => useUIStore.getState().openAutomationWorkbench({ scope: activeProject.id })),
       }] : []),
       {
         id: 'add-project',

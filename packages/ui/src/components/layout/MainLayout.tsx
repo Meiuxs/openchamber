@@ -170,7 +170,13 @@ export const MainLayout: React.FC = () => {
     // it also wins over the session tabs while it is open.
     React.useEffect(() => {
         if (!isSurfacePageOpen) return;
-        return registerCloseTabTarget(() => useUIStore.getState().closeMainSurfaces(), mainRef, 1);
+        return registerCloseTabTarget(() => {
+            const ui = useUIStore.getState();
+            // A deliberate close forgets where the person was; a session switch
+            // only hides the page so returning lands back on the same run.
+            ui.closeAutomationWorkbench({ clearMemory: true });
+            ui.closeMainSurfaces();
+        }, mainRef, 1);
     }, [isSurfacePageOpen]);
     // The work-status card sits in the right slot, outside the hidden chat,
     // so the slot is told to hide it with the chat.

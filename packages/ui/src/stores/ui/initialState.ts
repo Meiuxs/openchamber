@@ -5,9 +5,19 @@ import { getStoredMobileKeyboardMode } from '@/lib/mobileKeyboardMode';
 import { LIVE_BROWSER_TABS_DEFAULT } from '@/lib/browser/liveTabs';
 import { sanitizeWorkStatusSectionOrder } from '@/components/chat/work-status/sections';
 import { DEFAULT_DOCUMENT_ATTACH_BEHAVIOR, DEFAULT_LARGE_TEXT_PASTE_BEHAVIOR, DEFAULT_EDITOR_FONT_SIZE, DEFAULT_CONTEXT_EDITOR_TREE_WIDTH, DEFAULT_GIT_SIDEBAR_WIDTH } from './preferences';
-import type { UIStore } from './types';
+import type { AutomationWorkbenchMemory, UIStore } from './types';
 
 const LEFT_SIDEBAR_DEFAULT_WIDTH = 280;
+
+/** A fresh workbench memory: no scope, no selection, the workbench tab. */
+export const createInitialAutomationWorkbenchMemory = (): AutomationWorkbenchMemory => ({
+  tab: 'workbench',
+  selectedKey: null,
+  scrollTop: 0,
+  lastScope: null,
+  lastProjectId: null,
+  removedSessionIds: [],
+});
 
 export const createInitialUIState = (): Pick<UIStore,
   | 'theme'
@@ -72,6 +82,7 @@ export const createInitialUIState = (): Pick<UIStore,
   | 'worktreesPageProjectId'
   | 'spacesPageProjectId'
   | 'gitlabRunsPageProjectId'
+  | 'automationWorkbenchMemory'
   | 'isSettingsDialogOpen'
   | 'isNewWorktreeDialogOpen'
   | 'gitlabIssueDialogProjectId'
@@ -317,6 +328,7 @@ export const createInitialUIState = (): Pick<UIStore,
   worktreesPageProjectId: null,
   spacesPageProjectId: null,
   gitlabRunsPageProjectId: null,
+  automationWorkbenchMemory: createInitialAutomationWorkbenchMemory(),
   isSettingsDialogOpen: false,
   isNewWorktreeDialogOpen: false,
   gitlabIssueDialogProjectId: null,

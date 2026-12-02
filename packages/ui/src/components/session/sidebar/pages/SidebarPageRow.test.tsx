@@ -54,7 +54,7 @@ test('the pages come in their order, each row opens its page and closes it on th
   useUIStore.getState().setOverviewFeatureAvailable(true);
   const { root, labels, row } = await renderPages();
   try {
-    expect(labels()).toEqual(['Overview', 'Issues and PRs', 'Scheduled tasks', 'Archive', 'Automation sessions', 'Stats', 'Integrations catalog']);
+    expect(labels()).toEqual(['Overview', 'Issues and PRs', 'Scheduled tasks', 'Archive', 'Automation runs', 'Stats', 'Integrations catalog']);
     for (const [label, isOpen] of [
       ['Archive', () => useUIStore.getState().isArchivePageOpen],
       ['Scheduled tasks', () => useUIStore.getState().isScheduledTasksDialogOpen],
@@ -69,6 +69,10 @@ test('the pages come in their order, each row opens its page and closes it on th
       expect(isOpen()).toBe(false);
       expect(row(label)!.className).not.toContain('oc-selected');
     }
+    await act(async () => { row('Automation runs')!.click(); });
+    expect(useUIStore.getState().gitlabRunsPageProjectId).toBe('__all__');
+    await act(async () => { row('Automation runs')!.click(); });
+    expect(useUIStore.getState().gitlabRunsPageProjectId).toBeNull();
   } finally {
     useUIStore.setState(initial);
     await act(async () => root.unmount());
@@ -87,10 +91,10 @@ test('the rows follow the order and the hidden pages the user chose', async () =
   useSessionDisplayStore.getState().setHiddenPages(['archive', 'integrations']);
   const { root, labels } = await renderPages();
   try {
-    expect(labels()).toEqual(['Stats', 'Automation sessions', 'Overview', 'Issues and PRs', 'Scheduled tasks']);
+    expect(labels()).toEqual(['Stats', 'Automation runs', 'Overview', 'Issues and PRs', 'Scheduled tasks']);
     await act(async () => { useSessionDisplayStore.getState().setHiddenPages([]); });
     // Integrations is not in the stored order, so it follows Stats as it does by default.
-    expect(labels()).toEqual(['Stats', 'Integrations catalog', 'Archive', 'Automation sessions', 'Overview', 'Issues and PRs', 'Scheduled tasks']);
+    expect(labels()).toEqual(['Stats', 'Integrations catalog', 'Archive', 'Automation runs', 'Overview', 'Issues and PRs', 'Scheduled tasks']);
   } finally {
     useUIStore.setState(initial);
     useSessionDisplayStore.setState(initialDisplay);
