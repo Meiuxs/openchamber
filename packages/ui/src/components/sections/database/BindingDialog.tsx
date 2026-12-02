@@ -25,6 +25,8 @@ import {
 } from '@/lib/db-bindings/dsn';
 
 import { DbConnectionFields } from './DbConnectionFields';
+import { SharedScopeField, type SharedScopeMode } from './SharedScopeField';
+import { sharedScopePayload } from './databaseSharedLogic';
 import { ENGINE_LABELS } from './bindingSpec';
 import { removeBindingToml, runTestConnection, writeBindingToml, type TestState } from './bindingFiles';
 
@@ -41,7 +43,11 @@ export interface BindingDialogProps {
   /** `shared` hides the read-only and version controls; both live elsewhere. */
   mode?: 'local' | 'shared';
   /** Replaces the built-in local save when present (shared page). */
-  onSave?: (spec: DbBindingSpec) => Promise<{ ok: true } | { ok: false; error: string }>;
+  onSave?: (spec: DbBindingSpec, projectIds?: string[]) => Promise<{ ok: true } | { ok: false; error: string }>;
+  /** Visibility of the edited shared definition; `null` or empty means every project. */
+  sharedProjectIds?: string[] | null;
+  /** Pre-checked for a new shared definition so it starts in the current project. */
+  defaultProjectId?: string | null;
   aliasLocked?: boolean;
 }
 
@@ -57,6 +63,8 @@ export const BindingDialog: React.FC<BindingDialogProps> = ({
   onClose,
   mode = 'local',
   onSave,
+  sharedProjectIds = null,
+  defaultProjectId = null,
   aliasLocked = false,
 }) => {
   const { t } = useI18n();
@@ -68,6 +76,8 @@ export const BindingDialog: React.FC<BindingDialogProps> = ({
   const [dsnText, setDsnText] = React.useState('');
   const [revealPassword, setRevealPassword] = React.useState(false);
   const [makePrimary, setMakePrimary] = React.useState(isPrimary);
+  const [scopeMode, setScopeMode] = React.useState<SharedScopeMode>('all');
+  const [scopeProjects, setScopeProjects] = React.useState<string[]>([]);
   const aliasTouched = React.useRef(false);
   const { createMcp, updateMcp, deleteMcp, loadMcpConfigs } = useMcpConfigStore(useShallow((s) => ({
     createMcp: s.createMcp,
@@ -85,9 +95,17 @@ export const BindingDialog: React.FC<BindingDialogProps> = ({
       setDsnInvalid(false);
       setRevealPassword(false);
       setMakePrimary(isPrimary);
+      const scoped = sharedProjectIds !== null && sharedProjectIds.length > 0;
+      const startScoped = scoped || (existingName === null && defaultProjectId !== null);
+      setScopeMode(startScoped ? 'projects' : 'all');
+      setScopeProjects(
+        sharedProjectIds && sharedProjectIds.length > 0
+          ? [...sharedProjectIds]
+          : (existingName === null && defaultProjectId ? [defaultProjectId] : []),
+      );
       aliasTouched.current = false;
     }
-  }, [open, spec, isPrimary]);
+  }, [open, spec, isPrimary, sharedProjectIds, defaultProjectId, existingName]);
 
   // Any edit invalidates a previous test result — showing "connected" for a
   // host the user just changed is worse than showing nothing.
@@ -166,6 +184,10 @@ export const BindingDialog: React.FC<BindingDialogProps> = ({
   const handleSave = async () => {
     if (saving) return;
     if (!ensureComplete()) return;
+    if (mode === 'shared' && scopeMode === 'projects' && scopeProjects.length === 0) {
+      toast.error(t('settings.sharedDb.scope.empty'));
+      return;
+    }
     const targetName = bindingNameOf(draft.alias);
     const taken = existingAliases.some((alias) => bindingNameOf(alias) === targetName);
     if (taken && existingName !== targetName) {
@@ -175,7 +197,7 @@ export const BindingDialog: React.FC<BindingDialogProps> = ({
     setSaving(true);
     try {
       if (onSave) {
-        const result = await onSave(draft);
+        const result = await onSave(draft, sharedScopePayload(scopeMode === 'all', scopeProjects));
         if (!result.ok) throw new Error(result.error);
         toast.success(t(mode === 'shared' ? 'settings.sharedDb.toast.saved' : 'settings.db.toast.saved', { name: targetName }));
         onClose();
@@ -256,6 +278,16 @@ export const BindingDialog: React.FC<BindingDialogProps> = ({
           onMakePrimaryChange={setMakePrimary}
           npmRegistry={npmRegistry}
         />
+
+        {mode === 'shared' ? (
+          <SharedScopeField
+            mode={scopeMode}
+            onModeChange={setScopeMode}
+            selected={scopeProjects}
+            onSelectedChange={setScopeProjects}
+            defaultProjectId={defaultProjectId}
+          />
+        ) : null}
 
         {test.kind === 'ok' ? (
           <div className="rounded-lg bg-green-500/10 px-3 py-2 text-sm text-green-600 dark:text-green-400">

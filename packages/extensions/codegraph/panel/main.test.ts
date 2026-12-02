@@ -146,7 +146,7 @@ describe('Code Map states', () => {
 
     expect(window.document.querySelector<HTMLElement>('.cm-filters')?.hidden).toBe(true);
     expect(text()).toContain('CodeGraph CLI is not installed');
-    expect(text()).toContain('Settings');
+    expect(text()).toContain('npm install -g @colbymchenry/codegraph');
   });
 
   test('opens a symbol and renders its source lines', async () => {

@@ -2,14 +2,32 @@ import { sharedConfigPathOfServer, sharedRevisionOfServer, sharedSlugOfServer } 
 import type { SharedDbDefinition } from '@/lib/db-bindings/dsn';
 import type { McpServerWithScope } from '@/stores/useMcpConfigStore';
 
-/** Definitions this project has no pointer for yet. */
+/** Definitions this project has no pointer for yet, limited to its visible scope. */
 export const sharedDefinitionsToEnable = (
   definitions: readonly SharedDbDefinition[],
   servers: readonly McpServerWithScope[],
+  projectId: string | null = null,
 ): SharedDbDefinition[] => {
   const enabled = new Set(servers.map(sharedSlugOfServer).filter((slug): slug is string => slug !== null));
-  return definitions.filter((definition) => !enabled.has(definition.alias));
+  return definitions.filter(
+    (definition) => !enabled.has(definition.alias) && isSharedDefinitionInProjectScope(definition, projectId),
+  );
 };
+
+/** A definition without a project list is visible everywhere. */
+export const isSharedDefinitionInProjectScope = (
+  definition: SharedDbDefinition,
+  projectId: string | null,
+): boolean => {
+  if (!definition.projectIds || definition.projectIds.length === 0) return true;
+  return projectId !== null && definition.projectIds.includes(projectId);
+};
+
+/** The API stores no list at all when the definition is meant for every project. */
+export const sharedScopePayload = (
+  allProjects: boolean,
+  selected: readonly string[],
+): string[] | undefined => (allProjects ? undefined : [...selected]);
 
 /** The definition changed since this project last reloaded its pointer. */
 export const isSharedPointerStale = (

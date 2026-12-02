@@ -20,7 +20,9 @@ import {
   SettingsCardPill,
   SettingsCardToolbar,
 } from '@/components/sections/shared/SettingsCards';
+import { useSettingsDirectory } from '@/hooks/useSettingsDirectory';
 import { useI18n } from '@/lib/i18n';
+import { createProjectIdFromPath } from '@/lib/projectId';
 import { useUIStore } from '@/stores/useUIStore';
 import { useDbSharedStore } from '@/stores/useDbSharedStore';
 import {
@@ -49,6 +51,11 @@ export const SharedLibraryView: React.FC = () => {
   const updateShared = useDbSharedStore((state) => state.updateShared);
   const removeShared = useDbSharedStore((state) => state.removeShared);
   const npmRegistry = useUIStore((state) => state.npmRegistry);
+  const settingsDirectory = useSettingsDirectory();
+  const currentProjectId = React.useMemo(
+    () => (settingsDirectory ? createProjectIdFromPath(settingsDirectory) : null),
+    [settingsDirectory],
+  );
   const [search, setSearch] = React.useState('');
   const [dialog, setDialog] = React.useState<{ definition: SharedDbDefinition | null } | null>(null);
   const [deleteTarget, setDeleteTarget] = React.useState<SharedDbDefinition | null>(null);
@@ -69,8 +76,8 @@ export const SharedLibraryView: React.FC = () => {
       .sort((left, right) => left.alias.localeCompare(right.alias));
   }, [definitionsBySlug, search]);
 
-  const handleSave = async (draft: DbBindingSpec) => {
-    const input = sharedInputOf(draft);
+  const handleSave = async (draft: DbBindingSpec, projectIds?: string[]) => {
+    const input = { ...sharedInputOf(draft), ...(projectIds ? { projectIds } : {}) };
     const result = dialog?.definition
       ? await updateShared(dialog.definition.alias, input)
       : await createShared(input);
@@ -126,7 +133,11 @@ export const SharedLibraryView: React.FC = () => {
             badges={(
               <>
                 <SettingsCardChip>{definition.engine === 'mysql' ? 'MySQL' : 'PostgreSQL'}</SettingsCardChip>
-                <SettingsCardPill tone="info">{t('settings.sharedDb.grid.globalBadge')}</SettingsCardPill>
+                <SettingsCardPill tone="info">
+                  {definition.projectIds && definition.projectIds.length > 0
+                    ? t('settings.sharedDb.scope.count', { count: definition.projectIds.length })
+                    : t('settings.sharedDb.scope.all')}
+                </SettingsCardPill>
               </>
             )}
             footer={<SettingsCardChip>{t('settings.sharedDb.grid.updatedAt', { time: relativeTimeOf(definition.updatedAt) })}</SettingsCardChip>}
@@ -152,6 +163,8 @@ export const SharedLibraryView: React.FC = () => {
           isPrimary={false}
           showPrimarySwitch={false}
           aliasLocked={dialog.definition !== null}
+          sharedProjectIds={dialog.definition?.projectIds ?? null}
+          defaultProjectId={currentProjectId}
           onSave={handleSave}
           onClose={() => setDialog(null)}
         />

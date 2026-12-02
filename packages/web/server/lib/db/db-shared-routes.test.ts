@@ -52,6 +52,37 @@ afterAll(async () => {
   if (dir) await rm(dir, { recursive: true, force: true });
 });
 
+test('round-trips the project scope through the API', async () => {
+  const created = await fetch(`${base}/api/db/shared`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body({ alias: 'scoped', projectIds: ['path_a', 'path_b'] })),
+  });
+  expect(created.status).toBe(200);
+  expect((await created.json()).definition.projectIds).toEqual(['path_a', 'path_b']);
+
+  const listed = await (await fetch(`${base}/api/db/shared`)).json();
+  expect(listed.definitions.find((entry: { alias: string }) => entry.alias === 'scoped').projectIds)
+    .toEqual(['path_a', 'path_b']);
+
+  const cleared = await fetch(`${base}/api/db/shared/scoped`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body({ host: 'db2.local' })),
+  });
+  expect(cleared.status).toBe(200);
+  expect((await cleared.json()).definition.projectIds).toBeUndefined();
+
+  const empty = await fetch(`${base}/api/db/shared`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body({ alias: 'empty', projectIds: [] })),
+  });
+  expect(empty.status).toBe(400);
+
+  await fetch(`${base}/api/db/shared/scoped`, { method: 'DELETE' });
+});
+
 test('creates, lists, updates and deletes a shared database', async () => {
   const created = await fetch(`${base}/api/db/shared`, {
     method: 'POST',
