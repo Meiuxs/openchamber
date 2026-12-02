@@ -37,6 +37,7 @@ export const BUILT_IN_LINEAR_TRACKER: TrackerDescriptor = {
     // Assignment would need the team's member list; the board reads the name
     // Linear already reports and never writes one.
     assignee: false,
+    fields: false,
     filters: { people: true, priority: true },
     projectMapping: true,
     sessionComments: true,

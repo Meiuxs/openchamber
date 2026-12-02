@@ -9,10 +9,12 @@ import { useI18n } from '@/lib/i18n';
 import { FileTypeIcon } from '@/components/icons/FileTypeIcon';
 import { useEffectiveDirectory } from '@/hooks/useEffectiveDirectory';
 import { useKeepFocusedElementInView } from '@/hooks/useKeepFocusedElementInView';
-import { useRuntimeAPIs } from '@/hooks/useRuntimeAPIs';
+import { RuntimeAPIContext } from '@/contexts/runtimeAPIContext';
+import { useMobileAppActions } from '@/apps/mobileAppContext';
 import { getGitDiff } from '@/lib/gitDiffApi';
 import { opencodeClient } from '@/lib/opencode/client';
-import { toAbsoluteFilePath } from '@/lib/path-utils';
+import { isFilePathWithinDirectory, toAbsoluteFilePath } from '@/lib/path-utils';
+import { useUIStore } from '@/stores/useUIStore';
 import { hasTextSelectionInside } from '@/lib/textSelection';
 import { DiffCount } from '@/components/ui/diff-count';
 import { DEFAULT_CONTEXT_DIFF_LINES } from '@/components/views/diffView/diffContextLines';
@@ -52,6 +54,31 @@ const addedFilePatch = (path: string, content: string): string | null => {
         ...lines.map((line) => `+${line}`),
         '',
     ].join('\n');
+};
+
+const normalizeToolPatch = (patch: string): string => {
+    if (patch.startsWith('diff --git') || patch.startsWith('--- ')) return patch;
+    const lines = patch.split('\n');
+    const header = lines.findIndex((line) => line.startsWith('--- '));
+    return header > 0 ? lines.slice(header).join('\n') : patch;
+};
+
+const isWithinSession = (file: string, directory: string | undefined): boolean => (
+    !directory || isFilePathWithinDirectory(toAbsoluteFilePath(directory, file), directory)
+);
+
+const directoryOf = (absolute: string): string | undefined => {
+    const normalized = absolute.replace(/\\/g, '/');
+    const index = normalized.lastIndexOf('/');
+    if (index <= 0) return undefined;
+    const directory = normalized.slice(0, index);
+    return /^[A-Za-z]:$/.test(directory) ? `${directory}/` : directory;
+};
+
+export const canExpandChangedFile = (file: TurnChangedFile, directory: string | undefined): boolean => {
+    if (file.inTurnDiff === false) return false;
+    if (file.patch) return true;
+    return isWithinSession(file.file, directory);
 };
 
 const TurnChangedFileChipContent = React.memo(({ file, interactive = false }: { file: TurnChangedFile; interactive?: boolean }) => (
@@ -145,23 +172,44 @@ const InteractiveTurnChangedFilePills = React.memo(({
     const effectiveDirectory = useEffectiveDirectory();
     const { sessionId } = useChatSessionSelection();
     const openFileTurnDiff = useOpenTurnDiff();
+    const runtime = React.useContext(RuntimeAPIContext);
+    const mobileActions = useMobileAppActions();
 
     const openTurnDiff = React.useCallback((file: string) => {
         openFileTurnDiff({ directory: effectiveDirectory ?? null, file, sessionId, turnId });
     }, [effectiveDirectory, openFileTurnDiff, sessionId, turnId]);
 
+    const openFile = React.useCallback((file: string) => {
+        if (!effectiveDirectory) return;
+        const absolutePath = toAbsoluteFilePath(effectiveDirectory, file);
+        if (runtime?.runtime.isVSCode && runtime.editor) {
+            void runtime.editor.openFile(absolutePath);
+            return;
+        }
+        useUIStore.getState().openContextFile(effectiveDirectory, absolutePath);
+        mobileActions?.openFiles();
+    }, [effectiveDirectory, mobileActions, runtime]);
+
     return (
         <>
-            {files.map((file) => file.inTurnDiff === false ? (
-                <span key={file.file} className="inline-flex h-8 max-w-full items-center" title={file.file}>
-                    <TurnChangedFileChipContent file={file} />
-                </span>
-            ) : (
-                <span key={file.file} className="inline-flex h-8 max-w-full items-center">
-                    <ChangedFileExpandToggle file={file} expanded={expandedFiles.has(file.file)} onToggle={onToggle} />
-                    <TurnChangedFilePillButton file={file} onOpen={openTurnDiff} />
-                </span>
-            ))}
+            {files.map((file) => {
+                if (file.inTurnDiff === false) {
+                    return (
+                        <span key={file.file} className="inline-flex h-8 max-w-full items-center" title={file.file}>
+                            <TurnChangedFileChipContent file={file} />
+                        </span>
+                    );
+                }
+                const expandable = canExpandChangedFile(file, effectiveDirectory);
+                return (
+                    <span key={file.file} className="inline-flex h-8 max-w-full items-center">
+                        {expandable ? (
+                            <ChangedFileExpandToggle file={file} expanded={expandedFiles.has(file.file)} onToggle={onToggle} />
+                        ) : null}
+                        <TurnChangedFilePillButton file={file} onOpen={expandable ? openTurnDiff : openFile} />
+                    </span>
+                );
+            })}
         </>
     );
 });
@@ -208,7 +256,7 @@ export const TurnFileInlineDiff = React.memo(({ file, turnId }: { file: TurnChan
     const { t } = useI18n();
     const effectiveDirectory = useEffectiveDirectory();
     const { sessionId } = useChatSessionSelection();
-    const runtime = useRuntimeAPIs();
+    const runtime = React.useContext(RuntimeAPIContext);
     const [diff, setDiff] = React.useState<InlineDiffState>({ status: 'loading' });
     const turnDiffRequest = React.useRef<{ key: string; promise: Promise<TurnFileDiff[]> } | null>(null);
     const cachedPatch = React.useRef<string | undefined>(undefined);
@@ -222,8 +270,10 @@ export const TurnFileInlineDiff = React.memo(({ file, turnId }: { file: TurnChan
         setDiff({ status: 'loading' });
         const load = async (): Promise<string> => {
             const path = file.file;
+            const inSession = isWithinSession(path, effectiveDirectory);
+            if (!inSession && file.patch) return normalizeToolPatch(file.patch);
             if (!sessionId) {
-                if (file.patch) return file.patch;
+                if (file.patch) return normalizeToolPatch(file.patch);
                 throw new Error(t('diffView.state.failedToLoadDiff'));
             }
             const key = JSON.stringify([sessionId, effectiveDirectory, turnId]);
@@ -235,29 +285,34 @@ export const TurnFileInlineDiff = React.memo(({ file, turnId }: { file: TurnChan
                     promise: opencodeClient.getSessionTurnDiff(sessionId, { directory: effectiveDirectory, from: turnId, context: DEFAULT_CONTEXT_DIFF_LINES }),
                 };
             }
-            let diffs: TurnFileDiff[];
+            let diffs: TurnFileDiff[] | null = null;
             try {
                 diffs = await turnDiffRequest.current.promise;
-            } catch (error) {
+            } catch {
                 if (turnDiffRequest.current?.key === key) turnDiffRequest.current = null;
-                throw error;
             }
-            const entry = diffs.find((candidate) => diffPathsMatch(candidate.file, path));
+            const entry = diffs?.find((candidate) => diffPathsMatch(candidate.file, path));
             // The snapshot is a Git view of the turn: for a file Git does not
             // track it can describe the whole file as new. The tool's patch keeps
             // the row's counts and the expanded diff in agreement.
             const chosen = chooseTurnFilePatch(file, entry?.patch);
-            if (chosen) return chosen;
+            if (chosen) return chosen === file.patch ? normalizeToolPatch(chosen) : chosen;
             if (effectiveDirectory) {
                 const workingTree = await getGitDiff(effectiveDirectory, { path, contextLines: DEFAULT_CONTEXT_DIFF_LINES }).catch(() => null);
                 if (workingTree?.diff.trim()) return workingTree.diff;
+                const absolute = toAbsoluteFilePath(effectiveDirectory, path);
+                const fileDirectory = directoryOf(absolute);
+                if (fileDirectory && fileDirectory !== effectiveDirectory.replace(/\\/g, '/').replace(/\/+$/, '')) {
+                    const nested = await getGitDiff(fileDirectory, { path: absolute, contextLines: DEFAULT_CONTEXT_DIFF_LINES }).catch(() => null);
+                    if (nested?.diff.trim()) return nested.diff;
+                }
             }
             // A session can sit outside any Git repository (its location is a plain
             // directory of projects): snapshots record no diff and no working-tree
             // diff exists. Read the file itself and show what the tool wrote as an
             // added-file diff, which beats failing the row.
             try {
-                if (runtime.files?.readFile) {
+                if (inSession && runtime?.files?.readFile) {
                     const absolute = effectiveDirectory ? toAbsoluteFilePath(effectiveDirectory, path) : path;
                     const contents = await runtime.files.readFile(absolute, { directory: effectiveDirectory ?? undefined });
                     const patch = addedFilePatch(path, contents.content);
@@ -301,6 +356,7 @@ export const TurnFileInlineDiff = React.memo(({ file, turnId }: { file: TurnChan
 });
 
 export const TurnChangedFilePills = React.memo(({ files, turnId, isLatestTurn }: { files?: TurnChangedFile[]; turnId?: string; isLatestTurn: boolean }) => {
+    const effectiveDirectory = useEffectiveDirectory();
     const [expanded, setExpanded] = React.useState(false);
     const [expandedFiles, setExpandedFiles] = React.useState<ReadonlySet<string>>(() => new Set());
     const inlineTurnId = isLatestTurn ? undefined : turnId;
@@ -320,7 +376,7 @@ export const TurnChangedFilePills = React.memo(({ files, turnId, isLatestTurn }:
     const visibleFiles = expanded || hiddenCount <= 0 ? files : files.slice(0, CHANGED_FILE_CHIP_LIMIT);
     const interactive = isLatestTurn || Boolean(turnId);
     const expandedFilesInTurn = interactive
-        ? files.filter((file) => file.inTurnDiff !== false && expandedFiles.has(file.file))
+        ? files.filter((file) => expandedFiles.has(file.file) && canExpandChangedFile(file, effectiveDirectory))
         : [];
     return <>
         {interactive

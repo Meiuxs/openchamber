@@ -6,7 +6,7 @@ import { isPermissionMode } from '../permission-auto-accept/modes.js';
 import type { PermissionMode } from '../permission-auto-accept/modes.js';
 import { isEnterpriseMode, normalizeInsecureGitOrigin } from '../enterprise-mode.js';
 import { asNonEmptyString } from '../shared/guards.js';
-import { isBoolean, isRecord, isString } from '../shared/object-guards.js';
+import { isBoolean, isInteger, isNumber, isRecord, isSafeInteger, isString } from '../shared/object-guards.js';
 import type { JsonValue } from '../shared/json-values.js';
 import type { createSettingsNormalizationRuntime } from './settings-normalization-runtime.js';
 import type { normalizeTunnelProvider, normalizeTunnelMode, normalizeOptionalPath } from '../tunnels/types.js';
@@ -14,8 +14,10 @@ import { idleStopSchema } from '../spaces/idle-stop.js';
 import { sshHostSchema } from '../spaces/places/ssh-host.js';
 import { PROVIDER_LOGO_MIMES } from '../appearance/provider-logo-routes.js';
 import { sanitizeChatActivitySettings } from './settings-chat-activity.js';
+import { sanitizeOutboundProxySettings } from './settings-outbound-proxy.js';
 import { sanitizeDictationSettings } from './settings-dictation.js';
 import { sanitizeOcrSettings } from './settings-ocr.js';
+import { sanitizeRepositorySettings } from './settings-repository.js';
 import { normalizeGatewayList } from '../rate-gate/policy.js';
 import type { ClearableStringSettingsKey, NumberSettingsKey, StringArraySettingsKey, StringSettingsKey } from './settings-keys.js';
 import { keepOmittedBuiltinSections, sanitizeSidebarSections, sanitizeSidebarSettings, type SidebarSection } from './settings-sidebar.js';
@@ -25,10 +27,7 @@ import { keepOrderedSessionCostAmounts, sanitizeSessionLimitSettings } from './s
 const settingsDocumentSchema = z.looseObject({});
 export type SettingsDocument = z.infer<typeof settingsDocumentSchema>;
 const hasSettingsFields = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === 'object');
-const isNumber = (value: unknown): value is number => typeof value === 'number';
 const isFiniteNumber = (value: unknown): value is number => Number.isFinite(value);
-const isInteger = (value: unknown): value is number => Number.isInteger(value);
-const isSafeInteger = (value: unknown): value is number => Number.isSafeInteger(value);
 const isSetMember = (values: ReadonlySet<string>, value: unknown): value is string => isString(value) && values.has(value);
 const hasIdleStopSetting = (value: unknown): value is z.infer<typeof idleStopSchema> => idleStopSchema.safeParse(value).success;
 type UsageModelGroupInput = {
@@ -483,6 +482,7 @@ export const createSettingsHelpers = (dependencies: SettingsHelpersDependencies)
       const normalized = normalizeDirectoryPath(candidate.opencodeBinary).trim();
       result.opencodeBinary = normalized;
     }
+    sanitizeOutboundProxySettings(candidate, result);
     if (isBoolean(candidate.workStatusPanelEnabled)) {
       result.workStatusPanelEnabled = candidate.workStatusPanelEnabled;
     }
@@ -1313,7 +1313,7 @@ export const createSettingsHelpers = (dependencies: SettingsHelpersDependencies)
     }
 
     sanitizeDictationSettings(candidate, result);
-    sanitizeOcrSettings(candidate, result);
+    sanitizeOcrSettings(candidate, result); sanitizeRepositorySettings(candidate, result);
 
     for (const key of Object.keys(result)) {
       if (!isPersistableSettingsKey(key)) {

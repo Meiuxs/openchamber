@@ -123,6 +123,7 @@ export type SyncEvent =
 export type OpenchamberNotification = {
   kind?: string
   sessionId?: string
+  messageId?: string
   directory?: string
   itemUrl?: string
   title?: string

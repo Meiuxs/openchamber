@@ -21,11 +21,9 @@ Session destination registration is owned by `sync/session-admission.ts`.
 `useProjectsStore.adoptSessionProject` appends only a server-confirmed project,
 or adds a VS Code workspace folder after fingerprint trust has succeeded. It
 never activates a project or replaces the registry from a partial response.
-It answers with the session's folder as the server confirmed it, which differs
-from the requested one when the server moved a symlinked spelling to the
-canonical path. The server serializes this append with settings saves. A failed request leaves
-the list and current navigation unchanged. VS Code workspace-list updates with
-an unchanged active project do not reset the selected directory.
+It returns the folder the server confirmed. If registration requires approval, the store asks for the named folder and retries once without holding a network slot while it waits. Joining a pending registration cannot drop a deliberate open's navigation guard or impose it on an existing background move.
+
+The server serializes this append with settings saves. A failed request leaves the list and current navigation unchanged. VS Code workspace-list updates with an unchanged active project do not reset the selected directory.
 
 A confirmed append also joins the current projects array to the existing
 debounced settings mutation queue. This replaces an older pending manual-add
@@ -95,6 +93,10 @@ A config save announces several catalog kinds. `refreshStoresForCatalogKinds` un
 ### Why provider refreshes keep the composer's directory
 
 An untargeted Chat draft reads the Chats root while Settings can show a project. Refreshing only the active catalog left the mounted Settings list stale after a successful provider connection. Refreshes now include the event locations while retaining the composer's catalog owner; using the ambient project alone would leave the Chat draft stale. OpenCode announces a credential change without a location, so an open Providers page also registers its Settings directory with `subscribeCredentialChanges`, and that directory takes part in both credential reads. Deriving it from the stored Settings project was rejected: it would start that project's MCP servers while no page shows it. The delayed credential read also covers a catalog activated during the wait, once, because its first load can precede model discovery. Reading every known catalog was rejected because each OpenCode read starts that directory's MCP servers.
+
+A global config event also refreshes the provider catalog of the open
+Providers page. Its config policy and provider cards then reflect the same
+edit even when Settings and the composer show different projects.
 
 Models.dev metadata enriches every catalog independently of agent/config
 contents. Catalog events and explicit config reloads retain it. A runtime
@@ -578,6 +580,12 @@ round-trips re-read instead of guessing. Empty legacy events without a directory
 clear all projections of their session in that runtime. Projection items carry
 attachment metadata only, so `popToInput()` and `takeForSend()` asynchronously
 remove the message on the server and retrieve its complete captured payload.
+
+### Why Send and Edit wait for one row's receipt, and Remove does not
+
+An optimistic row has a temporary ID. Only its enqueue reply identifies the corresponding server item. Send and Edit wait for that receipt. A drag captures a pending source when it starts, then waits only for its endpoints and builds the order from the current queue. Confirmed actions go out immediately. If an unseen admission makes the server refuse the permutation, the store re-reads that owner's queue and tries the move once so the reorder does not wait for an unrelated reply. A newer drop takes precedence over an earlier move that is still waiting or retrying. Remove and reorder keep the target they started with when the user changes chats and stop waiting if the runtime changes.
+
+Remove does not wait. The optimistic row's ID travels with its enqueue as `clientKey`, and Remove cancels that enqueue by key at once (`DELETE .../enqueues/:clientKey`), whether or not the server has admitted it. A reply that is held or lost therefore cannot let a removed message reach the agent, and the key names one enqueue, so an identical message queued beside it stays. While the cancel is in flight the store hides server items carrying that key, so an acceptance broadcast or the enqueue reply does not show the row again; once the cancel settles, the server's queue is authoritative. An enqueue reply whose revision the session already shows (its admission broadcast came first) is not applied again, so a row removed by its server ID in between does not come back. A cancel refused with `409` (delivery already started) re-reads the queue, which then shows the row being sent. A removed row's failed enqueue reply hands no draft back. Waiting for the receipt and deleting by server ID was rejected: the intent then depended on a reply that can be lost after admission, and the message went out at the end of the turn. That path remains only as the fallback when the server has no cancel route.
 
 `lib/messages/queuedMessagePreview.ts` derives the queue row from typed text,
 then attached comments/context, then the first filename. The store sends a

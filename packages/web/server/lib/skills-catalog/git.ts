@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { allowedInsecureGitOrigins } from '../enterprise-mode.js';
 import type { EnterprisePolicyOptions } from '../enterprise-mode.js';
+import { configuredOutboundProxy } from '../outbound-proxy.js';
 import { execGit } from '../git-process/index.js';
 import { createGitCredentialBroker, GIT_CREDENTIAL_NONCE_ENV } from '../git/credential-broker.js';
 import { normalizeGitRemoteEndpoint } from '../git/credential-resolver.js';
@@ -160,6 +161,9 @@ export async function runGit(args: string[], options: CatalogGitOptions = {}): P
       );
     } else if (identity) {
       return { ok: false, stdout: '', stderr: '', message: 'Selected Git identity is unavailable' };
+    } else {
+      const proxy = configuredOutboundProxy();
+      if (proxy) normalizedArgs.unshift('-c', `http.proxy=${proxy}`, '-c', `remote.origin.proxy=${proxy}`);
     }
 
     const { stdout, stderr } = await execGit('git', normalizedArgs, {

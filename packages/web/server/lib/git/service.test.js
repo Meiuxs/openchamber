@@ -123,6 +123,7 @@ const runGit = (cwd, args) =>
   execFileSync('git', args, {
     cwd,
     encoding: 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
     stdio: ['ignore', 'pipe', 'pipe'],
     env: process.platform === 'win32'
       ? { ...process.env, MSYS: [process.env.MSYS, 'noglob'].filter(Boolean).join(' ') }
@@ -530,6 +531,44 @@ describe.runIf(canRunGit())('file actions on a name that reads as a pattern', ()
     expect(staged(repo)).toHaveLength(count);
   });
 
+  it.runIf(path.sep === '/')('fails without committing another staged file whose status name lost its trailing space', async () => {
+    const repo = await repoWith({});
+    const head = runGit(repo, ['rev-parse', 'HEAD']).trim();
+    write(repo, PLAIN, 'new plain\n');
+    write(repo, 'notes ', 'notes\n');
+    runGit(repo, ['add', '--', PLAIN, 'notes ']);
+    await expect(commit(repo, 'Add the plain page', { files: [PLAIN], stageFiles: [] })).rejects.toThrow(/did not match/);
+    expect(runGit(repo, ['rev-parse', 'HEAD']).trim()).toBe(head);
+    expect(staged(repo)).toEqual(['notes ', PLAIN].sort());
+  });
+
+  it.runIf(path.sep === '/')('fails without committing another staged file whose name is not UTF-8', async () => {
+    const repo = await repoWith({});
+    const head = runGit(repo, ['rev-parse', 'HEAD']).trim();
+    const blob = execFileSync('git', ['hash-object', '-w', '--stdin'], { cwd: repo, input: 'staged\n', encoding: 'utf8' }).trim();
+    const others = Array.from({ length: 70 }, (_, index) => Buffer.from(`100644 ${blob}\tother-${index}\0`));
+    execFileSync('git', ['update-index', '-z', '--index-info'], {
+      cwd: repo, input: Buffer.concat([...others, Buffer.from(`100644 ${blob}\tbad-`), Buffer.from([0xff]), Buffer.from('\0')]),
+    });
+    write(repo, PLAIN, 'new plain\n');
+    await expect(commit(repo, 'Add the plain page', { files: [PLAIN], stageFiles: [PLAIN] })).rejects.toThrow(/could not be read/);
+    expect(runGit(repo, ['rev-parse', 'HEAD']).trim()).toBe(head);
+    expect(staged(repo)).toHaveLength(71);
+  });
+
+  it.runIf(path.sep === '/')('fails without committing a deletion when a staged rename has a newline in its name', async () => {
+    const repo = await repoWith({ old: 'renamed\n' });
+    const head = runGit(repo, ['rev-parse', 'HEAD']).trim();
+    runGit(repo, ['mv', 'old', 'new\nname']);
+    // More other staged paths than the server narrows by pathspec.
+    for (let index = 0; index < 70; index += 1) write(repo, `other-${index}`, 'other\n');
+    runGit(repo, ['add', '--', '.']);
+    write(repo, PLAIN, 'new plain\n');
+    await expect(commit(repo, 'Add the plain page', { files: [PLAIN], stageFiles: [PLAIN] })).rejects.toThrow();
+    expect(runGit(repo, ['rev-parse', 'HEAD']).trim()).toBe(head);
+    expect(runGit(repo, ['ls-files', '-z', '--', 'old', 'new\nname'])).toBe('new\nname\0');
+  });
+
   it.runIf(path.sep === '/')('unstages the deletion of a file whose name starts with a colon', async () => {
     const repo = await repoWith({ ':name': 'committed\n' });
     runGit(repo, ['rm', '--quiet', '--', ':(literal):name']);
@@ -561,6 +600,75 @@ describe.runIf(canRunGit())('file actions on a name that reads as a pattern', ()
     write(repo, 'dir\\file.ts', 'backslash\n');
     await stageFiles(repo, ['dir\\file.ts']);
     expect(staged(repo)).toEqual(['dir\\file.ts']);
+  });
+});
+
+// The mobile Changes row sends scope `unstaged` and leaves the conflict check
+// to the live index: the status the phone shows can predate a staged resolution.
+describe.runIf(canRunGit())('reverting a Changes row with scope unstaged', () => {
+  const write = (repo, name, content) => fs.writeFileSync(path.join(repo, name), content);
+  const read = (repo, name) => fs.readFileSync(path.join(repo, name), 'utf8');
+  const conflictedRepo = async () => {
+    const { tmpDir } = await createTempRepo();
+    write(tmpDir, 'notes.txt', 'base\n');
+    runGit(tmpDir, ['add', '.']);
+    runGit(tmpDir, ['commit', '-m', 'base']);
+    runGit(tmpDir, ['checkout', '-q', '-b', 'other']);
+    write(tmpDir, 'notes.txt', 'theirs\n');
+    runGit(tmpDir, ['commit', '-qam', 'theirs']);
+    runGit(tmpDir, ['checkout', '-q', 'main']);
+    write(tmpDir, 'notes.txt', 'ours\n');
+    runGit(tmpDir, ['commit', '-qam', 'ours']);
+    expect(() => runGit(tmpDir, ['merge', '-q', 'other'])).toThrow();
+    return tmpDir;
+  };
+
+  it('keeps a resolution staged after the status showed the conflict', async () => {
+    const repo = await conflictedRepo();
+    const shown = (await getStatus(repo)).files.find((file) => file.path === 'notes.txt');
+    expect(shown).toMatchObject({ index: 'U', working_dir: 'U' });
+
+    write(repo, 'notes.txt', 'resolved\n');
+    runGit(repo, ['add', 'notes.txt']);
+    write(repo, 'notes.txt', 'resolved, then edited\n');
+
+    await revertFile(repo, 'notes.txt', { scope: 'unstaged' });
+    expect(runGit(repo, ['show', ':notes.txt'])).toBe('resolved\n');
+    expect(runGit(repo, ['diff', '--cached', '--name-only'])).toBe('notes.txt\n');
+    expect(read(repo, 'notes.txt')).toBe('resolved\n');
+  });
+
+  it('reverts a file that is still unmerged back to HEAD', async () => {
+    const repo = await conflictedRepo();
+    await revertFile(repo, 'notes.txt', { scope: 'unstaged' });
+    expect(runGit(repo, ['ls-files', '--unmerged'])).toBe('');
+    expect(read(repo, 'notes.txt')).toBe('ours\n');
+  });
+
+  it('keeps the staged part of a partly staged file and drops the unstaged part', async () => {
+    const { tmpDir: repo } = await createTempRepo();
+    write(repo, 'notes.txt', 'committed\n');
+    runGit(repo, ['add', '.']);
+    runGit(repo, ['commit', '-qm', 'base']);
+    write(repo, 'notes.txt', 'staged\n');
+    runGit(repo, ['add', 'notes.txt']);
+    write(repo, 'notes.txt', 'staged, then edited\n');
+
+    await revertFile(repo, 'notes.txt', { scope: 'unstaged' });
+    expect(runGit(repo, ['show', ':notes.txt'])).toBe('staged\n');
+    expect(read(repo, 'notes.txt')).toBe('staged\n');
+  });
+
+  it('writes nothing when the index cannot be read', async () => {
+    const { tmpDir: repo } = await createTempRepo();
+    write(repo, 'notes.txt', 'committed\n');
+    runGit(repo, ['add', '.']);
+    runGit(repo, ['commit', '-qm', 'base']);
+    write(repo, 'notes.txt', 'edited\n');
+    fs.writeFileSync(path.join(repo, '.git', 'index'), 'not an index');
+
+    await expect(revertFile(repo, 'notes.txt', { scope: 'unstaged' })).rejects.toThrow(/Could not read the Git index/);
+    expect(read(repo, 'notes.txt')).toBe('edited\n');
   });
 });
 

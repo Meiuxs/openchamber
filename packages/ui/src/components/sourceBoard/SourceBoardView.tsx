@@ -24,7 +24,7 @@ import { ScrollableOverlay } from '@/components/ui/ScrollableOverlay';
 import { SortableTabsStrip } from '@/components/ui/sortable-tabs-strip';
 import { NewWorktreeDialog } from '@/components/session/NewWorktreeDialog';
 import { ReferenceBrowserList, ReferenceBrowserSearch } from '@/components/references/ReferenceBrowser';
-import { IDLE_PULL_STATUS, readyValue, useReferenceBrowser } from '@/components/references/useReferenceBrowser';
+import { IDLE_PULL_STATUS, branchWriteAllowed, readyValue, useReferenceBrowser } from '@/components/references/useReferenceBrowser';
 import { ReferencePreview } from '@/components/references/ReferencePreview';
 import type { ReferenceCommentActions } from '@/components/references/ReferenceComments';
 import {
@@ -678,7 +678,7 @@ const SourceBoardBody: React.FC<{
             project={actionProject}
             context={readContext}
             onStartWorktree={(target, selection) => setWorktreeRequest({ project: target, selection })}
-            onChanged={refreshRepositoryItem} branchWriteAccess={readyValue(browser.repositoryDetail)?.branchWriteAccess}
+            onChanged={refreshRepositoryItem} branchWriteAccess={branchWriteAllowed(browser.repositoryDetail)}
             startIn={startIn}
             onLeave={onLeave}
             worktreeAvailable={!readsNestedRepository && !previewLinked}
@@ -919,7 +919,7 @@ const SourceBoardBody: React.FC<{
             threadActions={threadActions}
             commentActions={commentActions}
             stateMenu={previewItem?.source === 'repository' && context
-                && canChangeReferenceState(previewItem.reference, readyValue(browser.repositoryDetail)) ? (
+                && canChangeReferenceState(previewItem.reference, browser.repositoryDetail) ? (
                 <SourceBoardStateMenuItems item={previewItem} context={context} writeAccess={readyValue(browser.repositoryDetail)?.writeAccess} onChanged={refreshRepositoryItem} />
             ) : undefined}
             commentAttachments={previewItem?.source === 'repository'

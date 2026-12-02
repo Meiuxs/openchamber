@@ -148,7 +148,7 @@ export function resolveGoalObjective(content: string, directory: string | null |
 }
 
 
-export async function routeMessage(params: Pick<SendMessageOptions, "isCurrentRuntime"> & {
+export async function routeMessage(params: Pick<SendMessageOptions, "isCurrentRuntime" | "keepSessionModel" | "keepSessionAgent" | "shownModelFallback"> & {
   runtimeKey?: string
   sessionId: string
   directory?: string | null
@@ -158,7 +158,6 @@ export async function routeMessage(params: Pick<SendMessageOptions, "isCurrentRu
   agent?: string
   agentMentionName?: string
   variant?: string | null
-  keepSessionModel?: boolean; keepSessionAgent?: boolean
   inputMode?: "normal" | "shell"
   files?: Array<{ type: "file"; mime: string; url: string; filename: string }>
   additionalParts?: Array<{ text: string; synthetic?: boolean; metadata?: ContextPartMetadata; files?: Array<{ type: "file"; mime: string; url: string; filename: string }> }>
@@ -1229,7 +1228,7 @@ export const useSessionUIStore = create<SessionUIState>()((set, get) => ({
         void (async () => {
           const destination = directory ?? resolveGlobalSessionDirectory(await opencodeClient.getSession(id))
           if (!destination || !stillSelected()) return
-          const admitted = await admitSession(id, destination, true)
+          const admitted = await admitSession(id, destination, true, stillSelected)
           if (!admitted || !stillSelected()) return
           get().setCurrentSession(id, admitted, options)
         })().catch((error) => console.warn('[session-admission] Could not open the session:', error))
@@ -2075,6 +2074,7 @@ export const useSessionUIStore = create<SessionUIState>()((set, get) => ({
         agentMentionName,
         variant,
         keepSessionModel: keep.model, keepSessionAgent: keep.agent,
+        shownModelFallback: options?.shownModelFallback,
         inputMode,
         files,
         appendSubmissions,

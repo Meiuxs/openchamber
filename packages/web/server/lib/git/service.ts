@@ -3,7 +3,8 @@ import { z } from 'zod';
 import { simpleGit } from './simple-git-loader.js';
 import { createSerialRefresh } from './serial-refresh.js';
 import { createKeyedTtlCache } from './status-cache.js';
-import { readIndexEntries, restoreIndexEntries, type IndexEntrySnapshot } from './index-snapshot.js';
+import { requestedRevertScopeSchema, resolveRevertScope, unstageForRevert } from './revert-scope.js';
+import { readIndexEntries, restoreIndexEntries, unstageIndexEntries, type IndexEntrySnapshot } from './index-snapshot.js';
 import { stripAppImageLauncherEnv } from '../inherited-env.js';
 import fs from 'fs';
 import path from 'path';
@@ -3765,13 +3766,13 @@ export async function getFileDiff(directory: string, { path: filePath, staged = 
 
 export async function revertFile(directory: string, filePath: string, options: { scope?: unknown } = {}) {
   return withGitIndexMutationQueue(directory, async () => {
-    const scope = options?.scope === 'working' ? 'working' : 'all';
     const directoryPath = normalizeDirectoryPath(directory);
     const directoryGit = await createGit(directoryPath);
     const repoRoot = await resolveGitRepositoryRoot(directoryPath, directoryGit);
     const { absolutePath, repoPath } = await resolveGitFileContext(directoryPath, directoryGit, filePath, repoRoot);
     const git = await createGit(repoRoot);
     const pathspec = literalPathspec(repoPath);
+    const scope = await resolveRevertScope(git, pathspec, filePath, requestedRevertScopeSchema.parse(options?.scope));
     const isTracked = await git
       .raw(['ls-files', '--error-unmatch', '--', pathspec])
       .then(() => true)
@@ -3795,13 +3796,7 @@ export async function revertFile(directory: string, filePath: string, options: {
       }
     }
 
-    if (scope === 'all') {
-      try {
-        await git.raw(['restore', '--staged', '--', pathspec]);
-      } catch {
-        await git.raw(['reset', 'HEAD', '--', pathspec]).catch(() => {});
-      }
-    }
+    if (scope === 'all') await unstageForRevert(git, pathspec);
 
     try {
       await git.raw(['restore', '--', pathspec]);
@@ -4136,7 +4131,7 @@ export async function commit(directory: string, message: string, options: { file
 
           if (otherStagedPaths.length > 0) {
             temporarilyUnstagedEntries = await readIndexEntries(git, otherStagedPaths);
-            await git.raw(['restore', '--staged', '--', ...otherStagedPaths.map(literalPathspec)]);
+            await unstageIndexEntries(git, feedGit, temporarilyUnstagedEntries);
           }
         }
 

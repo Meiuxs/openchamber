@@ -176,7 +176,10 @@ export function useComposerSubmission({
     const handleSubmit = async (options?: SubmitOptions) => {
         if (isMobileCommentOpen()) return;
         if (largeTextPasteOffer && !options?.queuedOnly && !options?.keepComposerDraft) return;
-        if (await waitForPendingAttachments()) {
+        const pendingQueueItem = options?.pendingQueueItem;
+        const attachmentsWerePending = await waitForPendingAttachments();
+        if (pendingQueueItem && !pendingQueueItem.isCurrent()) return;
+        if (attachmentsWerePending) {
             void handleSubmitRef.current(options);
             return;
         }
@@ -205,7 +208,7 @@ export function useComposerSubmission({
         const queuedProjection = queuedMessageId
             ? composerQueuedMessages.filter((message) => message.id === queuedMessageId)
             : composerQueuedMessages;
-        const capturedSendConfig = queuedOnly ? queuedProjection[0]?.sendConfig : undefined;
+        const capturedSendConfig = queuedOnly ? pendingQueueItem?.sendConfig ?? queuedProjection[0]?.sendConfig : undefined;
         const providerIdToSend = capturedSendConfig?.providerID ?? (isBtwActive ? effectiveBtwSelection.model?.providerId : currentProviderId);
         const modelIdToSend = capturedSendConfig?.modelID ?? (isBtwActive ? effectiveBtwSelection.model?.modelId : currentModelId);
         const agentNameToSend = capturedSendConfig?.agent ?? (isBtwActive ? effectiveBtwSelection.agent : currentAgentName);
@@ -239,7 +242,7 @@ export function useComposerSubmission({
 
         const takesQueue = hasQueuedMessages && (queuedOnly || inputMode !== 'shell');
         if (queuedOnly) {
-            if (!composerQueuedMessages.some((message) => !queuedMessageId || message.id === queuedMessageId) || !currentSessionId) return;
+            if (!currentSessionId || (!pendingQueueItem && !composerQueuedMessages.some((message) => !queuedMessageId || message.id === queuedMessageId))) return;
         } else if ((!inputSnapshot.hasContent && !takesQueue) || (!currentSessionId && !newSessionDraftOpen)) {
             return;
         }
@@ -401,6 +404,7 @@ export function useComposerSubmission({
             recordEffort: !isBtwActive && !queuedOnly,
             effortRevision,
             keepSessionModel,
+            ...(keepSessionModel && !queuedOnly && inputSnapshot.hasContent && { shownModelFallback: true }),
             keepSessionAgent: capturedSendConfig?.keepSessionAgent === true,
             onOcrSummary: (summary) => notifyOcrOutcome(summary, t),
         };
@@ -425,9 +429,9 @@ export function useComposerSubmission({
         const preparedMentions = readOnSendMentions.prepared;
 
         let queuedMessagesToSend: QueuedMessage[] = [];
-        if (!options?.keepComposerDraft && capturedTarget && takesQueue && !commandPlan) {
+        if (!options?.keepComposerDraft && capturedTarget && (takesQueue || pendingQueueItem) && !commandPlan) {
             try {
-                queuedMessagesToSend = await takeForSend(capturedTarget, queuedMessageId);
+                queuedMessagesToSend = await takeForSend(capturedTarget, queuedMessageId, pendingQueueItem);
             } catch (error) {
                 console.warn('[queue] failed to take queued messages for sending:', error);
                 toast.error(t('chat.queuedMessage.toast.takeFailed'));

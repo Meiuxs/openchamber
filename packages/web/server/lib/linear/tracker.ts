@@ -23,6 +23,7 @@ export const LINEAR_TRACKER_DESCRIPTOR: TrackerDescriptor = Object.freeze({
     feature: false,
     blockers: false,
     assignee: false,
+    fields: false,
     filters: Object.freeze({ people: true, priority: true }),
     projectMapping: true,
     sessionComments: true,

@@ -107,8 +107,9 @@ on the source-control side (`lib/source-control/`).
   `delete` the edit dialog's **Delete issue** button (two clicks: the first arms
   it, the second sends `DELETE items` with the item's container, since a number
   repeats per project; a failure stays in the dialog and re-arms),
-  `children` parent and children, `labels`, `priority`, `filters` the list
-  filters, `feature` the grouping field in the issue form
+  `children` parent and children, `labels`, `priority`, `fields` the provider's
+  own label/value rows on the item, `filters` the list filters,
+  `feature` the grouping field in the issue form
   (`SourceBoardTextChoiceField`: the slugs already in use, plus a new one when
   the typed word is not one of them) and the grouping filter, `blockers` the
   preview's **Blocked by** row (`SourceBoardBlockers`) — no form holds a
@@ -155,8 +156,9 @@ on the source-control side (`lib/source-control/`).
   is, and browser sign-in only where `authMethods` has `oauth`.
 - Item `id` is the provider's stable id for get and update calls; `identifier`
   is the case-insensitive human key used for other identities. Related items
-  omit labels because the provider is not asked for them. Progress counts only
-  the first few children; `more` marks additional children. The children list
+  omit labels because the provider is not asked for them, and fields because
+  they are drawn on the item alone. Progress counts only the first few
+  children; `more` marks additional children. The children list
   preserves provider order and contains only the first page, with
   `childrenMore` marking additional pages.
 - Extension connect information belongs to the Settings card. Its `instance`

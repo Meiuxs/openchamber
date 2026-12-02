@@ -77,6 +77,7 @@ export const LOCAL_TRACKER_DESCRIPTOR: TrackerDescriptor = Object.freeze({
     feature: true,
     blockers: true,
     assignee: true,
+    fields: false,
     filters: Object.freeze({ people: false, priority: true }),
     projectMapping: false,
     sessionComments: true,

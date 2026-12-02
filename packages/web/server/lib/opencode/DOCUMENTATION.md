@@ -357,7 +357,7 @@ none, and a session can allow what this layer denies. A user rule after ours
 (such as a project-wide allow-all) wins, which only puts the declaration back
 in that user's sessions. On the fallback path the same rules are merged into
 `OPENCODE_CONFIG_CONTENT` (`appendManagedPermissions`).
-- `packages/web/server/lib/opencode/model-discovery.js`: bounded custom-provider `/models` discovery and optional models.dev enrichment. It accepts only http(s), does not follow redirects, filters transport headers, never returns credentials, and treats models.dev failure as unenriched success. Edit requests may name the provider so the host can fall back to a stored credential when the form leaves the key blank — the key from OpenCode's credential store or, failing that, the provider's stored config entry (`settings.apiKey`, else the first `env` variable name that is set in the server environment) — but only while the form's base URL still matches the saved one, so a changed URL never receives the stored credential; an explicitly entered replacement key wins.
+- `packages/web/server/lib/opencode/model-discovery.ts`: bounded custom-provider `/models` discovery and optional models.dev enrichment. It accepts only http(s), does not follow redirects, filters transport headers, never returns credentials, and treats models.dev failure as unenriched success. Edit requests may name the provider so the host can fall back to a stored credential when the form leaves the key blank — the key from OpenCode's credential store or, failing that, the provider's stored config entry (`settings.apiKey`, else the first `env` variable name that is set in the server environment) — but only while the form's base URL still matches the saved one, so a changed URL never receives the stored credential; an explicitly entered replacement key wins. A model's declared `cost` travels with it in the shape a custom model stores (`input`, `output`, and an optional `cache` of `read` and `write`), read from `input`/`output` and from the `cacheRead`/`cache_read`/`cache.read` and `cacheWrite`/`cache_write`/`cache.write` spellings a gateway may choose.
 - `packages/web/server/lib/opencode/skill-routes.ts`: route registration for skill config CRUD, supporting files, and skills catalog scan/install flows.
 - `packages/web/server/lib/opencode/external-skill-switches.ts`: builds the skill-list response, with the switch that turns off `.claude` skills read from the managed OpenCode's launch environment, for the web route and the VS Code bridge alike.
 - `packages/web/server/lib/opencode/proxy.js`: OpenCode API/SSE forwarding and readiness-gate route registration.
@@ -392,6 +392,21 @@ what it cannot edit and a request cannot add a new one. The form uses only
 editable categories in newly discovered or inherited lists. The save merges
 `tools`, `input`, and `output` individually, keeping stored values for any
 omitted fields. An unrecognized entry is written back exactly as stored.
+
+### Why a declared price is dropped instead of repaired
+
+A gateway that bills its own models publishes the price on `/models` in USD per
+million tokens, in the shape the custom-provider form writes. OpenCode needs
+`input` and `output` in a `cost`, so discovery keeps a declared price only when
+both are numbers of 0 or more and drops it otherwise — a string, a null, a
+negative value, a tiered list or a single entry with a `tier` (discovery
+imports base prices only) — while keeping the model, because a model the
+form no longer lists is worse than one without a price. Cache prices are
+optional there, so a missing `cacheRead`/`cache_read`/`cache.read` leaves that
+field out instead of writing a zero, which would claim a free cache the gateway
+never declared. A cache amount the gateway sends but gets wrong drops the whole
+price, the same rule the form's parser applies: keeping the rest would bill
+that cache traffic as free.
 
 ### Why worktree discovery has a separate config reader
 
@@ -783,6 +798,22 @@ healthy under the existing major-version check.
 A failed directory refresh falls back to the no-project directory or OpenCode's
 working directory for that read and can succeed later. A failed warmup leaves
 the directory lazy, so the UI's next request initializes it.
+
+### Why a saved directory is inspected before it is warmed, and kept unless proven stale
+
+Warming the saved `lastDirectory` boots that location's MCP servers with it as
+their working directory, so the empty folder a failed `git worktree remove`
+leaves behind would be held open on every launch (Windows then refuses to
+delete it). `readWarmupDirectories` therefore asks
+`../projects/restorable-workspace.ts` first. Only a confirmed answer drops the
+saved choice: a missing folder or a file, a linked worktree whose Git directory
+is gone, or an empty folder outside every checkout, registered project and chat
+root. The replacement is the first warmable project (or nothing), written
+through the settings queue and only while settings still name the inspected
+folder, so a directory the user picked meanwhile wins. A probe that fails
+(unreachable share, unreadable folder, a `.git` file that is no pointer) skips
+that folder for this pass and keeps the saved choice; rejecting on doubt would
+throw away ordinary folders without Git that the user opened.
 
 Managed OpenCode launch also merges the environment returned by the agent-tool
 runtime and the opt-in system prompt optimizer, each appending its `file://`
@@ -1493,6 +1524,7 @@ headers }` or v1 `{ npm, options }`. The stored entry is always a
 
 ## Public exports (mcp-oauth.js)
 - `createMcpOAuthSignIn(dependencies)`: the sign-in state for one server process. `registerCallbackRoute(app)` registers the public callback, and `registerStartRoutes(app, { readBody })` the start and cancel interception in front of the generic proxy.
+- `registerAccountActivation(app)` (proxy dependency): registers the interception of OpenCode's credential activation at the same spot, after the readiness hold (`readiness-hold.ts`), so account switches from clients run in limit failover's account queue (`../guests/DOCUMENTATION.md`, *Why the server answers OpenCode's own activation route*).
 - `isSameMachineUrl(url, addresses?)`: whether an OpenCode address is this machine.
 
 ## Public exports (config-mutation-response.js)
@@ -1744,6 +1776,19 @@ under a running child.
   without that, a folder the policy now refuses would stay loaded until the
   next catalog event. A folder listed here and in the user's global config at
   once is loaded once by OpenCode 2.2.5 (checked live), so nothing is filtered.
+- A changed extension plugin list schedules one file touch after 5 seconds to
+  recover a missed watcher notification (file delivery only). A newer list
+  replaces the pending touch. When the list is already loaded, OpenCode
+  rereads the unchanged file without reloading plugins or restarting any
+  location. The touch and the list it compares against belong to the
+  directory the write went to: after adoption that is the adopted OpenCode's
+  original config, which its watcher still follows, and the unused new
+  instance's file is never touched. Adoption carries over the baseline the
+  config comparison saw (the comparison runs between config writes). When a
+  refresh wrote the unused instance directory after that comparison, adoption
+  rewrites the adopted config, and that write schedules the touch. A pending
+  touch is dropped when the target moves (adoption, a new child start) and
+  as soon as shutdown begins, before any cleanup step.
 - Fallback: when the user's own environment already sets `OPENCODE_CONFIG`,
   OpenChamber does not take it over. It merges its plugin directories, the
   extensions' plugin folders among them, into `OPENCODE_CONFIG_CONTENT`

@@ -61,6 +61,8 @@ const normalizedRepositoryFilter = (filter: RepositoryReferenceFilter, kind: Rep
     labels: filter.labels,
 });
 
+export { branchWriteAllowed } from './referenceControls';
+
 export const IDLE_PULL_STATUS: CachedValue<ChangeRequestListStatus | null> = { status: 'idle' };
 export const readyValue = <T,>(state: CachedValue<T | null>): T | null => (state.status === 'ready' ? state.value : null);
 

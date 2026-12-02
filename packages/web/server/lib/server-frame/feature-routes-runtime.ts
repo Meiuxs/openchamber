@@ -38,7 +38,7 @@ import { registerAgentMemoryRoutes } from '../agent-memory/routes.js';
 import { registerSessionKnowledgeRoutes } from '../session-knowledge/routes.js';
 import { registerMessageSearchRoutes } from '../message-search/routes.js';
 import { registerPermissionAutoAcceptRoutes } from '../permission-auto-accept/runtime.js';
-import { registerMessageQueueRoutes } from '../message-queue/runtime.js';
+import { registerMessageQueueRoutes } from '../message-queue/routes.js';
 import { registerAutoReviewRoutes } from '../auto-review/runtime.js';
 import { registerPrWatchRoutes } from '../pr-watch/runtime.js';
 import { registerExtensionWaitsRoutes } from '../extension-waits/runtime.js';
@@ -717,7 +717,7 @@ export const createFeatureRoutesRuntime = (dependencies: FeatureRuntimeDependenc
       }
     });
     registerTrackedItemsRoutes(app, { service: trackedItemsService });
-    prWatchRuntime?.attach({ trackedItems: trackedItemsService, readers: trackedItemReaders });
+    prWatchRuntime?.attach({ trackedItems: trackedItemsService, readers: trackedItemReaders, readProviderRemote: walkthroughBindingService?.readProviderRemote });
     void mergeFollowRuntime?.attach(trackedItemsService).catch((error) => console.warn('[merge-follow] attach failed:', error.message));
     const resolveGitIdentity = async (identityId: string) => {
       if (identityId === 'global') {

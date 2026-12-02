@@ -114,6 +114,35 @@ which showed "Connect provider" with only the custom provider card; the read
 first waits for the location's plugins (`requireLocationPlugins`, up to 5 s)
 and fails rather than returning an empty catalog.
 
+### Why the block notice reads each config document
+
+A `provider.use` deny removes the provider from OpenCode's model and provider
+lists. The grid takes names from configured providers and connected provider
+integrations, since the integration list also includes unconnected entries.
+The selected project's config documents give the deciding rule and its file.
+Policy and integration reads belong to the selected project and runtime.
+The reads are independent so configured providers can still show when the
+integrations read fails.
+
+The names come from connected model sources, plus OpenCode Zen signed out,
+which still activates its free models without a connection. Zen and Claude Agent
+also register a web search provider under their integration ID, and a
+`provider.use` deny leaves that search provider in place, so the search list
+alone does not mark an integration as search-only. OpenCode's built-in search
+integrations (Exa, Tavily and the like) carry no search metadata and leave the
+search list under a `websearch.use` deny or in a cold location, so they are
+named and stay out.
+
+OpenCode translates the app's Disable action to an exact `provider.use` deny.
+An exact deny waits for the Disabled providers list to identify its owner.
+Entries in that list keep their Enable action. Disable is offered only after
+that list was read; a runtime without the route (VS Code, which has no disable
+route, or a server answering 404) offers no Disable and treats every exact deny
+as a config rule, while a pending or failed read hides both. A failed refresh
+keeps the entries already listed, so their Enable action stays reachable.
+After Enable, OpenCode keeps the old exact deny until it reloads the config, so
+that provider's exact deny stays unattributed until the next list read.
+
 After saving a custom provider, OpenCode accepts its key only once that location
 has loaded the new provider, and a location nobody opened yet first waits for
 its plugins to start: 5.6 s with a plugin that takes 5 s, past the old 3.75 s of
@@ -267,7 +296,13 @@ checked nor sent, so a value the form would refuse never blocks saving other
 fields, and a form left open in another window cannot restore a price cleared
 since. Clearing all four sends `cost: null`, and only for a row that showed a
 stored price; a row whose entry the form could not read sends nothing, so the
-server keeps what is there. A stored list with context-size tiers shows its base
+server keeps what is there. A model added from "Find models" arrives with the
+price its gateway declares, filling the same four fields once, and saves through
+that same path like a typed price. Discovery and saved config are read by
+different parsers: a discovered price (`providers/discovered-model.ts`) is used only when it is a complete
+non-negative base price (input and output, with optional cache amounts), and
+anything else leaves that row's price fields empty while the model stays
+selectable; a gateway's tiered price is not imported. A stored list with context-size tiers shows its base
 entry (the one without `tier`); a new base price keeps the tiers, a lone tier
 included, and clearing removes only the base price: tiers the form does not show
 are never deleted, and with no tiers the whole `cost` goes. A cleared price is
@@ -340,6 +375,15 @@ runtime is ignored.
 ### Why an edit keeps the stored provider adapter
 
 Two adapters can implement the same API protocol and still load through different OpenCode paths. Replacing a bundled adapter with the form's AI SDK default during an unrelated edit changes the provider the user configured.
+
+### Why a discovered price has no stored baseline
+
+A model added from "Find models" fills the row's price fields from the cost its
+gateway declares, but leaves the row's saved baseline empty, so a save writes
+that price. Reusing the stored-price path would mark it unchanged and send
+nothing, because "unchanged" there means the config already holds it. The
+baseline also stays the only source for showing a price: what OpenCode resolved
+from the canonical provider is never copied into a discovered row either.
 
 ### Why runtime-only MCP rows wait for the config read
 
@@ -999,7 +1043,7 @@ that deletes the tunnels the page never read.
 - A provider routes through one integration. Credentials under another integration stay removable but cannot be selected for that provider; environment-backed credentials cannot be removed here.
 - A single usable account has no Use action. Its Active mark still distinguishes it from other unusable stored accounts.
 - Automatic account switching is opt-in per provider because another account can intentionally belong to work. Updates start from the latest stored list to preserve other providers' choices.
-- Provider-policy warnings require known config and Console status. Console workspace policies are absent from config reads, so a connected Console prevents a definite claim that policy is missing.
+- Provider-policy warnings require a successful policy read. That read includes a connected Console workspace's config document, so a read without a `provider.use` deny is a definite claim that policy is missing.
 - Disabled providers remain reachable because OpenCode omits them from its live list. Source-read failure removes only the Project chip, and uncertain credentials never hide a configured custom provider's model editor.
 
 ### MCP and source control

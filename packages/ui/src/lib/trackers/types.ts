@@ -16,6 +16,7 @@ export type TrackerContainer = {
 };
 
 export type TrackerLabel = { id: string; name: string; color: string | null };
+export type TrackerField = { id: string; label: string; value: string };
 
 export type TrackerProgress = { total: number; done: number; more: boolean };
 
@@ -28,6 +29,7 @@ export type TrackerItemSummary = {
   state: TrackerItemState | null;
   priority?: TrackerPriority | null;
   labels?: TrackerLabel[];
+  fields?: TrackerField[];
   assignee?: TrackerPerson | null;
   container?: TrackerContainer | null;
   parent?: TrackerItemSummary | null;
@@ -198,6 +200,7 @@ export type TrackerDescriptor = {
     blockers: boolean;
     /** Who an item is assigned to can be set, as the name written into `assignee`. */
     assignee: boolean;
+    fields: boolean;
     filters: { people: boolean; priority: boolean };
     projectMapping: boolean;
     sessionComments: boolean;

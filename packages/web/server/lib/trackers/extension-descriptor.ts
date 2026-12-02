@@ -96,6 +96,7 @@ export function buildExtensionTrackerDescriptor({ guestId, contribution, instanc
       feature: false,
       blockers: false,
       assignee: false,
+      fields: capabilities.fields === true,
       filters: Object.freeze({ people: capabilities.filters?.people === true, priority: capabilities.filters?.priority === true }),
       projectMapping: capabilities.projectMapping === true,
       sessionComments: capabilities.sessionComments === true,

@@ -14,6 +14,7 @@ export type TrackerItemSummary = {
   state: { id: string | null; name: string; category: TrackerStateCategory | null } | null;
   priority?: TrackerPriority | null;
   labels?: { id: string; name: string; color: string | null }[];
+  fields?: { id: string; label: string; value: string }[];
   assignee?: TrackerPerson | null;
   container?: { id: string; key: string | null; name: string; kind?: 'project' | 'board' | 'sprint'; parent?: { id: string; key: string | null; name: string } | null } | null;
   parent?: TrackerItemSummary | null;
@@ -116,6 +117,7 @@ export type TrackerDescriptor = {
      * (Linear picks a person by id), leaving the row read-only.
      */
     assignee: boolean;
+    fields: boolean;
     filters: { people: boolean; priority: boolean };
     projectMapping: boolean;
     sessionComments: boolean;

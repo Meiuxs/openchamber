@@ -341,6 +341,65 @@ test('a changed-file chip expands its diff inline in both renderers', async () =
     }
 });
 
+test('a snapshot failure still expands the tool patch', async () => {
+    const patch = 'Index: src/a.ts\n====\n--- src/a.ts\n+++ src/a.ts\n@@ -1 +1 @@\n-old\n+new\n';
+    const getDiff = spyOn(opencodeClient, 'getSessionTurnDiff').mockRejectedValue(new Error('not a git repository'));
+    const value = { ...assistant(), turnGroupingContext: { ...turn, changedFiles: [{ file: 'src/a.ts', additions: 1, deletions: 1, patch }] } };
+    try {
+        const { native, react, hub } = await draw(value, 'default', undefined, '/project');
+        await act(async () => {
+            errorButton(react, '[data-changed-file-expand]').click();
+            errorButton(native, '[data-changed-file-expand]').click();
+            hub.commit();
+        });
+        await act(async () => { await delay(0); });
+        hub.commit();
+        expect(native.querySelector('[data-turn-inline-diff]')?.getAttribute('data-turn-inline-diff')).toBe('ready');
+        expect(react.querySelector('[data-turn-inline-diff]')?.getAttribute('data-turn-inline-diff')).toBe('ready');
+    } finally {
+        getDiff.mockRestore();
+    }
+});
+
+test('a changed file outside the session keeps no toggle and opens the file', async () => {
+    const openFile = spyOn(useUIStore.getState(), 'openContextFile').mockImplementation(() => {});
+    const value = {
+        ...assistant(),
+        turnGroupingContext: { ...turn, changedFiles: [{ file: 'D:/Other/b.ts', additions: 1, deletions: 1 }] },
+    };
+    try {
+        const { native, react } = await draw(value, 'default', undefined, '/project');
+        expect(native.querySelector('[data-changed-file-expand]')).toBeNull();
+        expect(react.querySelector('[data-changed-file-expand]')).toBeNull();
+        await act(async () => errorButton(native, 'button[title="D:/Other/b.ts"]').click());
+        expect(openFile.mock.calls).toEqual([['/project', 'D:/Other/b.ts']]);
+    } finally {
+        openFile.mockRestore();
+    }
+});
+
+test('a changed file outside the session still expands its own patch', async () => {
+    const patch = 'Index: D:/Other/b.ts\n====\n--- D:/Other/b.ts\n+++ D:/Other/b.ts\n@@ -1 +1 @@\n-old\n+new\n';
+    const getDiff = spyOn(opencodeClient, 'getSessionTurnDiff');
+    const value = {
+        ...assistant(),
+        turnGroupingContext: { ...turn, changedFiles: [{ file: 'D:/Other/b.ts', additions: 1, deletions: 1, patch }] },
+    };
+    try {
+        const { native, hub } = await draw(value, 'default', undefined, '/project');
+        await act(async () => {
+            errorButton(native, '[data-changed-file-expand]').click();
+            hub.commit();
+        });
+        await act(async () => { await delay(0); });
+        hub.commit();
+        expect(native.querySelector('[data-turn-inline-diff]')?.getAttribute('data-turn-inline-diff')).toBe('ready');
+        expect(getDiff.mock.calls).toHaveLength(0);
+    } finally {
+        getDiff.mockRestore();
+    }
+});
+
 test('expanded changed files keep their order and the toggle keeps focus across locale changes', async () => {
     const changedFiles = Array.from({ length: 100 }, (_, index) => ({ file: `src/file-${index}.ts`, additions: 1, deletions: 0 }));
     const value = { ...assistant(), turnGroupingContext: { ...turn, changedFiles } };

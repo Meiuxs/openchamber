@@ -1,10 +1,12 @@
-import { useContext, useMemo } from 'react';
+import { useCallback, useContext, useMemo } from 'react';
 import type { Theme } from '@/types/theme';
 import { useGuestActions } from '@/hooks/useGuestSurfaces';
 import { useEffectiveDirectory } from '@/hooks/useEffectiveDirectory';
 import { usePlayMessageTTS } from '@/hooks/useMessageTTS';
 import { useActiveReadingKey } from '@/lib/voice/activeReading';
 import { RuntimeAPIContext } from '@/contexts/runtimeAPIContext';
+import { useMobileAppActions } from '@/apps/mobileAppContext';
+import { toAbsoluteFilePath } from '@/lib/path-utils';
 import { getContextObligatoryMessages } from '@/lib/contextObligatoryMessages';
 import { compileGuestProviderLogos } from '@/lib/guests/provider-logos';
 import { useGuestsStore } from '@/lib/guests/store';
@@ -35,15 +37,28 @@ export function useNativeAssistantEnvironment(sessionId: string) {
     const theme = useOptionalThemeSystem()?.currentTheme;
     const guestLinks = useGuestLinkRules();
     const openTurnDiff = useOpenTurnDiff();
+    const effectiveDirectory = useEffectiveDirectory();
+    const runtime = useContext(RuntimeAPIContext);
+    const mobileActions = useMobileAppActions();
     const expandReasoningWhileStreaming = useUIStore((state) => state.expandReasoningWhileStreaming);
     const repositoryUrls = useRepositoryUrlMatcher();
-    const openNoticeLink = useOpenChatLink(useEffectiveDirectory() ?? '');
+    const openNoticeLink = useOpenChatLink(effectiveDirectory ?? '');
     const openAttachment = useOpenAttachment(undefined);
     const sourceControlDescriptorOf = useSourceControlDescriptorOf();
     const controls = useAssistantActionsEnvironment(sessionId, theme);
-    return useMemo(() => ({ providers, currentAgent, savedAgent, surface, theme, guestLinks, openTurnDiff, expandReasoningWhileStreaming,
+    const openChangedFile = useCallback((file: string) => {
+        if (!effectiveDirectory) return;
+        const absolutePath = toAbsoluteFilePath(effectiveDirectory, file);
+        if (runtime?.runtime.isVSCode && runtime.editor) {
+            void runtime.editor.openFile(absolutePath);
+            return;
+        }
+        useUIStore.getState().openContextFile(effectiveDirectory, absolutePath);
+        mobileActions?.openFiles();
+    }, [effectiveDirectory, mobileActions, runtime]);
+    return useMemo(() => ({ providers, currentAgent, savedAgent, surface, theme, guestLinks, openTurnDiff, openChangedFile, expandReasoningWhileStreaming,
         repositoryUrls, openNoticeLink, openAttachment, sourceControlDescriptorOf, controls }),
-        [providers, currentAgent, savedAgent, surface, theme, guestLinks, openTurnDiff, expandReasoningWhileStreaming,
+        [providers, currentAgent, savedAgent, surface, theme, guestLinks, openTurnDiff, openChangedFile, expandReasoningWhileStreaming,
             repositoryUrls, openNoticeLink, openAttachment, sourceControlDescriptorOf, controls]);
 }
 
