@@ -19,6 +19,23 @@ export type RunConclusion = 'not-an-issue' | 'issue-closed' | 'mr-opened' | 'no-
 export type RunActionPlan = { primary: RunIntent | null; secondary: RunIntent | null; more: readonly RunIntent[] };
 export type NextStep = { key: I18nKey };
 
+const RUN_ACTIONS: readonly RunIntent[] = ['cancel', 'reset', 'approve', 'reject', 'take'];
+
+/** Whether an intent writes to GitLab, and therefore needs a bound account. */
+export const isRunAction = (intent: RunIntent): intent is RunAction => (RUN_ACTIONS as readonly string[]).includes(intent);
+
+export const intentLabelKey = (intent: RunIntent): I18nKey => {
+  switch (intent) {
+    case 'approve': return 'gitlabRuns.action.approve' as I18nKey;
+    case 'reject': return 'gitlabRuns.action.reject' as I18nKey;
+    case 'take': return 'gitlabRuns.action.takeOver' as I18nKey;
+    case 'reset': return 'gitlabRuns.action.reset' as I18nKey;
+    case 'cancel': return 'gitlabRuns.action.cancelRun' as I18nKey;
+    case 'open-issue': return 'gitlabRuns.action.issue' as I18nKey;
+    case 'view-comments': return 'gitlabRuns.workbench.action.viewComments' as I18nKey;
+  }
+};
+
 /** The list keeps its three-line rows readable at this width. */
 export const LIST_MIN_WIDTH = 440;
 /** Below this the 40% list would be narrower than `LIST_MIN_WIDTH`. */

@@ -13,32 +13,19 @@ import { Button } from '@/components/ui/button';
 import { useI18n, type I18nKey } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
-import { phaseLabelKey, type Phase, type Run, type RunAction } from '../runModel';
+import { phaseLabelKey, type Phase, type Run } from '../runModel';
 import { SessionDot } from '../RunRail';
 import {
   actionsOf,
   ageKeyOf,
   formatDuration,
+  intentLabelKey,
   isAutoRetrying,
+  isRunAction,
   nextStepOf,
   type RunIntent,
   type RunState,
 } from './runCopy';
-
-const RUN_ACTIONS: readonly RunIntent[] = ['cancel', 'reset', 'approve', 'reject', 'take'];
-const isRunAction = (intent: RunIntent): intent is RunAction => (RUN_ACTIONS as readonly string[]).includes(intent);
-
-const intentLabelKey = (intent: RunIntent): I18nKey => {
-  switch (intent) {
-    case 'approve': return 'gitlabRuns.action.approve' as I18nKey;
-    case 'reject': return 'gitlabRuns.action.reject' as I18nKey;
-    case 'take': return 'gitlabRuns.action.takeOver' as I18nKey;
-    case 'reset': return 'gitlabRuns.action.reset' as I18nKey;
-    case 'cancel': return 'gitlabRuns.action.cancelRun' as I18nKey;
-    case 'open-issue': return 'gitlabRuns.action.issue' as I18nKey;
-    case 'view-comments': return 'gitlabRuns.workbench.action.viewComments' as I18nKey;
-  }
-};
 
 const captionKey = (state: RunState): I18nKey => {
   switch (state) {
