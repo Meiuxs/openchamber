@@ -6,7 +6,7 @@ import { Window } from 'happy-dom';
 import { installDom } from '../testing/dom';
 import type { ThemeContextValue } from '@/contexts/theme-system-context';
 import type { RuntimeAPIs } from '@/lib/api/types';
-import { FULL_CONTEXT_DIFF_LINES } from '@/components/views/diffView/diffContextLines';
+import { DEFAULT_CONTEXT_DIFF_LINES, FULL_CONTEXT_DIFF_LINES } from '@/components/views/diffView/diffContextLines';
 import type { AssistantMessage, Part, ReasoningPart, TextPart, ToolPart } from '@/lib/opencode/model';
 import type { SessionNotice } from '@/lib/opencode/session-notices';
 import { gitlabLikeDescriptor } from '@/lib/source-control/providers/descriptor.fixture';
@@ -271,14 +271,14 @@ test('completed answer includes duration, action buttons and native file pills',
     } };
     const { react, native, hub } = await draw(value);
     const footer = native.querySelector('[data-message-footer]');
-    const nativeOverflow = errorButton(native, '[data-message-footer] > .flex-wrap button[aria-expanded]');
-    const reactOverflow = errorButton(react, '[data-message-footer] > .flex-wrap button[aria-expanded]');
+    const nativeOverflow = errorButton(native, '[data-message-footer] > .flex-wrap button[data-changed-files-more]');
+    const reactOverflow = errorButton(react, '[data-message-footer] > .flex-wrap button[data-changed-files-more]');
     const idleIslands = hub.getSnapshot().filter(({ node }) => !footer?.contains(node)).length;
     const expectFiles = (expanded: boolean) => {
         expect(markup(native)).toBe(markup(react));
         const triggers = [...native.querySelectorAll('[data-message-footer] > .flex-wrap button[data-row-tooltip]')];
         expect(triggers.map((trigger) => trigger.getAttribute('data-row-tooltip'))).toEqual([reactOverflow.getAttribute('aria-label')]);
-        expect([...native.querySelectorAll('[data-message-footer] > .flex-wrap button[title]')].map((chip) => chip.getAttribute('title'))).toEqual([
+        expect([...native.querySelectorAll('[data-message-footer] > .flex-wrap button[title]:not([data-changed-file-expand])')].map((chip) => chip.getAttribute('title'))).toEqual([
             'src/a.ts', 'src/c.ts', 'src/d.ts', ...(expanded ? ['src/e.ts'] : []),
         ]);
         expect(native.querySelector('[data-message-footer] span[title="src/b.ts"]')).not.toBeNull();
@@ -304,12 +304,49 @@ test('completed answer includes duration, action buttons and native file pills',
     expect(nativeOverflow.isConnected).toBe(false);
 });
 
+test('a changed-file chip expands its diff inline in both renderers', async () => {
+    const patch = '--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-old\n+new\n';
+    const getDiff = spyOn(opencodeClient, 'getSessionTurnDiff').mockResolvedValue([{
+        file: 'src/a.ts', patch, status: 'modified', additions: 1, deletions: 1,
+    }]);
+    const value = { ...assistant(), turnGroupingContext: { ...turn, changedFiles: [{ file: 'src/a.ts' }] } };
+    try {
+        const { native, react, hub } = await draw(value, 'default', undefined, '/project');
+        const idleIslands = hub.getSnapshot().length;
+        const nativeToggle = errorButton(native, '[data-changed-file-expand]');
+        const reactToggle = errorButton(react, '[data-changed-file-expand]');
+        expect(nativeToggle.getAttribute('aria-expanded')).toBe('false');
+        await act(async () => {
+            reactToggle.click();
+            nativeToggle.click();
+            hub.commit();
+        });
+        await act(async () => { await delay(0); });
+        hub.commit();
+        expect(nativeToggle.getAttribute('aria-expanded')).toBe('true');
+        expect(native.querySelector('[data-turn-inline-diff]')?.getAttribute('data-turn-inline-diff')).toBe('ready');
+        expect(react.querySelector('[data-turn-inline-diff]')?.getAttribute('data-turn-inline-diff')).toBe('ready');
+        expect(getDiff.mock.calls.length).toBeGreaterThan(0);
+        expect(getDiff.mock.calls[0]?.[0]).toBe(sessionId);
+        expect(getDiff.mock.calls[0]?.[1]).toMatchObject({ directory: '/project', context: DEFAULT_CONTEXT_DIFF_LINES });
+        await act(async () => {
+            nativeToggle.click();
+            hub.commit();
+        });
+        expect(nativeToggle.getAttribute('aria-expanded')).toBe('false');
+        expect(native.querySelector('[data-turn-inline-diff]')).toBeNull();
+        expect(hub.getSnapshot()).toHaveLength(idleIslands);
+    } finally {
+        getDiff.mockRestore();
+    }
+});
+
 test('expanded changed files keep their order and the toggle keeps focus across locale changes', async () => {
     const changedFiles = Array.from({ length: 100 }, (_, index) => ({ file: `src/file-${index}.ts`, additions: 1, deletions: 0 }));
     const value = { ...assistant(), turnGroupingContext: { ...turn, changedFiles } };
     const { native, hub } = await draw(value);
-    const overflow = errorButton(native, '[data-message-footer] > .flex-wrap button[aria-expanded]');
-    const paths = () => Array.from(native.querySelectorAll('[data-message-footer] button[title]'), (chip) => chip.getAttribute('title'));
+    const overflow = errorButton(native, '[data-message-footer] > .flex-wrap button[data-changed-files-more]');
+    const paths = () => Array.from(native.querySelectorAll('[data-message-footer] button[title]:not([data-changed-file-expand])'), (chip) => chip.getAttribute('title'));
     expect(overflow.textContent).toBe('+96');
     expect(paths()).toEqual(changedFiles.slice(0, 4).map(({ file }) => file));
     overflow.focus();
