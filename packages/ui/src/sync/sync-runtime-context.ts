@@ -47,6 +47,10 @@ export function useSyncSystem() {
   return ctx
 }
 
+export function useOptionalSyncRuntime(): SyncRuntime | null {
+  return useContext(SyncRuntimeContext)
+}
+
 export function useSyncRuntime() {
   const ctx = useContext(SyncRuntimeContext)
   if (!ctx) throw new Error("useSyncRuntime must be used within <SyncProvider>")

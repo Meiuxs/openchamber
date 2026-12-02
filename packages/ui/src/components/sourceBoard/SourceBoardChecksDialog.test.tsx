@@ -21,20 +21,25 @@ globalThis.fetch = Object.assign(() => new Promise<Response>(() => {}), globalTh
 // The dialog refreshes on an interval; the test fires every interval by hand.
 let refreshes = new Map<number, () => void>();
 let nextInterval = 1;
-Object.assign(browser, {
+const timerApi = {
   setInterval: (callback: () => void) => {
     const id = nextInterval++;
     refreshes.set(id, callback);
     return id;
   },
   clearInterval: (id: number) => { refreshes.delete(id); },
-});
+};
+// `useVisibilityInterval` reads the page's timers through `window`, but the
+// hook it shares with the rest of the app calls them as globals.
+Object.assign(browser, timerApi);
+Object.assign(globalThis, timerApi);
 
 let root: Root;
 let host: HTMLDivElement;
 
 beforeEach(() => {
   refreshes = new Map();
+  contextReads = 0;
   host = document.createElement('div');
   document.body.append(host);
   root = createRoot(host);
@@ -63,6 +68,9 @@ const hardware = (state: 'pending' | 'success') => ({
 
 // What GitHub answers now; a test moves it on between refreshes.
 let answer: CI | null = null;
+// Counts the dialog's own reads, which tells a stopped poll apart from another
+// visible-page interval the app keeps running.
+let contextReads = 0;
 
 const render = async (number: number) => {
   const { useSourceControlProviderRegistry } = await import('@/lib/source-control/providers/registry');
@@ -79,6 +87,7 @@ const render = async (number: number) => {
     sourceControl: {
       ...base.sourceControl,
       changeRequestContext: async (): Promise<ChangeRequestContext> => {
+        contextReads += 1;
         return { identity, project: null, changeRequest: null, issueComments: [], reviewComments: [], files: [], ci: answer };
       },
     },
@@ -112,8 +121,10 @@ describe('the checks dialog with commit statuses', () => {
     await refresh();
     expect(dialogText()).toContain('All passed');
     expect(dialogText()).toContain('ci/hardware');
-    // Nothing is pending any more, so the dialog stops refreshing.
-    expect(refreshes.size).toBe(0);
+    // Nothing is pending any more, so the dialog stops reading.
+    const settledReads = contextReads;
+    await refresh();
+    expect(contextReads).toBe(settledReads);
   });
 
   test('a refresh that could not read the statuses keeps refreshing until the pending one passes', async () => {
@@ -132,7 +143,9 @@ describe('the checks dialog with commit statuses', () => {
     expect(dialogText()).toContain('All passed');
     expect(dialogText()).toContain('ci/hardware');
     expect(dialogText()).not.toContain('Couldn\'t read every check');
-    expect(refreshes.size).toBe(0);
+    const settledReads = contextReads;
+    await refresh();
+    expect(contextReads).toBe(settledReads);
   });
 
   test('a read that returned no checks result says so instead of spinning', async () => {

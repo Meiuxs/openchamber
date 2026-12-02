@@ -17,7 +17,7 @@ import { installDownloadedDesktopUpdate } from './update-install.mjs';
 import { z } from 'zod';
 import { ElectronSshManager } from './ssh-manager.mjs';
 import { collectLocalFileDiagnostics, collectSshBufferDiagnostics } from '@openchamber/web/server/lib/diagnostics/local-files.js';
-import { readJsonObjectForUpdate, writeJsonFile } from './windows-file-replace.mjs';
+import { mutateDesktopSettings } from './settings-writer.mjs';
 import { persistMainWindowState } from './window-state.mjs';
 import { createContextWindowController } from './context-window-controller.mjs';
 import { createWindowGeometryState } from './window-geometry-state.mjs';
@@ -652,17 +652,10 @@ const sshManager = new ElectronSshManager({
 
 let settingsMutationChain = Promise.resolve();
 const mutateSettingsRoot = (mutator) => {
-  const next = settingsMutationChain.then(async () => {
-    const current = await readJsonObjectForUpdate(settingsFilePath());
-    const result = await mutator(current);
-    const nextRoot = result ?? current;
-    await writeJsonFile(settingsFilePath(), nextRoot);
-  });
+  const next = settingsMutationChain.then(() => mutateDesktopSettings(settingsFilePath(), mutator));
   settingsMutationChain = next.catch(() => {});
   return next;
 };
-
-const writeSettingsRoot = async (root) => writeJsonFile(settingsFilePath(), root);
 
 const desktopDeviceMetadata = () => {
   const platformMap = { darwin: 'macos', win32: 'windows', linux: 'linux' };
@@ -2887,7 +2880,7 @@ const createMiniChatWindow = async ({ mode, sessionId = '', directory = '', proj
       contextIsolation: true,
       nodeIntegration: false,
       webviewTag: true,
-      sandbox: false,
+      sandbox: true,
     },
   });
   browserWindow.__ocLabel = nextWindowLabel();
@@ -4907,7 +4900,7 @@ const buildMacMenu = (locale = 'en') => {
       ],
     },
     {
-      label: t('window'),
+      ...roleItem('windowMenu', 'window'),
       submenu: [
         roleItem('minimize', 'minimize'),
         roleItem('zoom', 'zoom'),

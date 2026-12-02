@@ -104,7 +104,14 @@ describe('formatMessagePreviewTime', () => {
 
   test('12h mode includes AM or PM marker', () => {
     const result = formatMessagePreviewTime(ts, '12h');
-    expect(/AM|PM/i.test(result)).toBe(true);
+    // The marker is spelled in the system locale (e.g. 下午), so compare with
+    // the day period the same locale renders rather than the literal AM/PM.
+    const dayPeriod = new Intl.DateTimeFormat(undefined, {
+      hour: 'numeric',
+      hour12: true,
+    }).formatToParts(new Date(ts)).find((part) => part.type === 'dayPeriod')?.value;
+    expect(dayPeriod).toBeTruthy();
+    expect(result).toContain(dayPeriod!);
   });
 
   test('auto mode is non-empty', () => {

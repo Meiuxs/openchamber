@@ -29,7 +29,9 @@ Object.assign(globalThis, {
     customElements: browser.customElements,
 });
 const requests: string[] = [];
-const bootstrapPaths = new Set(['/api/fs/home', '/api/location', '/api/session-folders', '/api/config/settings']);
+// The shared database is read while the UI blocks mount (their saved values);
+// it is bootstrap traffic, like the paths beside it, not part of the drawing.
+const bootstrapPaths = new Set(['/api/fs/home', '/api/location', '/api/session-folders', '/api/config/settings', '/api/db/shared']);
 const fetchBoundary = spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const url = input instanceof Request ? input.url : String(input);
     requests.push(url);
@@ -128,6 +130,21 @@ describe('message image export', () => {
         expect(scroller.style.width).toBe('max-content');
         expect(scroller.style.maxWidth).toBe('none');
         expect(root.style.width).toBe('721px');
+    });
+
+    test('does not measure display: contents island hosts as boxes', () => {
+        const root = document.createElement('div');
+        root.innerHTML = '<div style="display: contents" data-oc-island=""><table></table></div>';
+        document.body.append(root);
+        const host = root.firstElementChild!;
+        root.getBoundingClientRect = () => new DOMRect(24, 0, 697, 100);
+        host.getBoundingClientRect = () => new DOMRect(0, 0, 0, 0);
+        host.firstElementChild!.getBoundingClientRect = () => new DOMRect(24, 0, 600, 50);
+        try {
+            expect(widenMessageImageExportOverflow(root)).toEqual({ left: 0, right: 0 });
+        } finally {
+            root.remove();
+        }
     });
 
     test('ignores overflow in the clipped MathML twin of a visible formula', () => {

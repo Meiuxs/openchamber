@@ -59,6 +59,8 @@ describe('ProjectsPage', () => {
   // document when its module loads.
   const render = async () => {
     const { createRoot } = await import('react-dom/client');
+    const { RuntimeAPIProvider } = await import('@/contexts/RuntimeAPIProvider');
+    const { createWebAPIs } = await import('../../../../../web/src/api');
     const { ThemeSystemProvider } = await import('@/contexts/ThemeSystemContext');
     const { I18nProvider } = await import('@/lib/i18n');
     const { useProjectsStore } = await import('@/stores/useProjectsStore');
@@ -79,7 +81,7 @@ describe('ProjectsPage', () => {
     const mountedRoot = createRoot(container);
     root = mountedRoot;
     await act(async () => {
-      mountedRoot.render(<ThemeSystemProvider><I18nProvider><ProjectsPage /></I18nProvider></ThemeSystemProvider>);
+      mountedRoot.render(<RuntimeAPIProvider apis={createWebAPIs()}><ThemeSystemProvider><I18nProvider><ProjectsPage /></I18nProvider></ThemeSystemProvider></RuntimeAPIProvider>);
     });
   };
 

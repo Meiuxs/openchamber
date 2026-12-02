@@ -5,6 +5,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { createSettingsRuntime } from '../../../web/server/lib/settings/settings-runtime.js';
 import { createProjectIdFromPath } from '@/lib/projectId';
+import { normalizeProjectPath } from '@/lib/projectResolution';
 import { useProjectsStore } from './useProjectsStore';
 import { useDirectoryStore } from './useDirectoryStore';
 import { opencodeClient } from '@/lib/opencode/client';
@@ -28,6 +29,8 @@ let runtime;
 let settingsFilePath;
 let automatic;
 let manual;
+let normalizedAutomaticPath;
+let normalizedManualPath;
 let holdManual;
 let releaseManual;
 let manualStarted;
@@ -40,6 +43,9 @@ beforeEach(async () => {
   settingsFilePath = path.join(root, 'settings.json');
   automatic = { id: createProjectIdFromPath(path.join(root, 'A')), path: path.join(root, 'A') };
   manual = path.join(root, 'B');
+  // Projects are stored and written with normalized (forward-slash) paths.
+  normalizedAutomaticPath = normalizeProjectPath(automatic.path);
+  normalizedManualPath = normalizeProjectPath(manual);
   await fs.mkdir(automatic.path);
   await fs.mkdir(manual);
   await fs.writeFile(settingsFilePath, '{"projects":[]}');
@@ -72,7 +78,7 @@ beforeEach(async () => {
     }
     if (url.pathname === '/api/config/settings' && init?.method === 'PUT') {
       const changes = JSON.parse(String(init.body));
-      const staleManualWrite = changes.projects?.length === 1 && changes.projects[0].path === manual;
+      const staleManualWrite = changes.projects?.length === 1 && changes.projects[0].path === normalizedManualPath;
       if (holdManual && staleManualWrite) { markManualStarted(); await gate; }
       const updated = await runtime.persistSettings(changes);
       if (holdManual && staleManualWrite) markManualFinished();
@@ -114,7 +120,7 @@ describe('icon discovery for an added project', () => {
     expect(asked).toEqual([]);
     jest.advanceTimersByTime(200);
     await finished;
-    expect(asked).toEqual(added.map((entry) => ({ id: entry.id, saved: [automatic.path, manual] })));
+    expect(asked).toEqual(added.map((entry) => ({ id: entry.id, saved: [normalizedAutomaticPath, normalizedManualPath] })));
   });
 
   test('takes only the icon from the answer and writes it over an older queued list', async () => {
@@ -131,14 +137,14 @@ describe('icon discovery for an added project', () => {
     await useProjectsStore.getState().addProject(manual);
     await originalProjects.discoverProjectIcon(first.id);
     const { projects, activeProjectId } = useProjectsStore.getState();
-    expect(projects.map((entry) => entry.path)).toEqual([automatic.path, manual]);
+    expect(projects.map((entry) => entry.path)).toEqual([normalizedAutomaticPath, normalizedManualPath]);
     expect(projects[0].iconImage).toEqual(iconImage);
     expect(activeProjectId).toBe(projects[1].id);
     const flushed = updateDesktopSettings({ lightThemeId: root });
     jest.advanceTimersByTime(200);
     expect(await flushed).toEqual({ ok: true });
     const persisted = JSON.parse(await fs.readFile(settingsFilePath, 'utf8'));
-    expect(persisted.projects.map((entry) => entry.path)).toEqual([automatic.path, manual]);
+    expect(persisted.projects.map((entry) => entry.path)).toEqual([normalizedAutomaticPath, normalizedManualPath]);
     expect(persisted.projects[0].iconImage).toEqual(iconImage);
   });
 
@@ -180,6 +186,7 @@ describe('manual and automatic project registration', () => {
         await manualStarted;
       }
       expect(await useProjectsStore.getState().adoptSessionProject('automatic', automatic.path, () => true)).toBe(automatic.path);
+      // The adopted path is written as the session reported it.
       expect(JSON.parse(await fs.readFile(settingsFilePath, 'utf8')).projects.map((entry) => entry.path)).toEqual([automatic.path]);
       if (inFlight) { releaseManual(); await manualFinished; }
       // Join the existing flush with an unrelated field. This must not repair
@@ -188,7 +195,7 @@ describe('manual and automatic project registration', () => {
       jest.advanceTimersByTime(200);
       expect(await flushed).toEqual({ ok: true });
       const persisted = JSON.parse(await fs.readFile(settingsFilePath, 'utf8'));
-      expect(persisted.projects.map((entry) => entry.path).sort()).toEqual([automatic.path, manual].sort());
+      expect(persisted.projects.map((entry) => entry.path).sort()).toEqual([automatic.path, normalizedManualPath].sort());
     });
   }
 });

@@ -198,6 +198,9 @@ const mountComposer = async (run: (composer: Composer) => Promise<void>, options
   });
   useConfigStore.setState({
     currentProviderId: 'provider', currentModelId: 'model', isConnected: true, hasEverConnected: true,
+    // The synthetic model has no catalog entry; treat it as one that can read
+    // an image so the attachment stays inline instead of being held for Send.
+    assumeTextOnlyForUnknownModels: false,
     agents: [{
       id: 'coder', name: 'coder', displayName: 'coder', mode: 'subagent', description: 'Synthetic coder',
       hidden: false, permissions: [], request: { settings: {}, headers: {}, body: {} },

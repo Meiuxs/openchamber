@@ -9,11 +9,11 @@ import { toast } from '@/components/ui';
 import { useI18n } from '@/lib/i18n';
 import { toBackgroundShellPart, type BackgroundShellPhase } from '../backgroundShellPart';
 import { useShellOutput } from '../useShellOutput';
-import type { ToolPartProps } from './types';
+import type { ToolRowControllerProps } from './types';
 import { useShellExplainAction } from './useShellExplainAction';
 import { ToolPartContent } from './ToolPartContent';
 
-export const BackgroundShellToolPartContent: React.FC<ToolPartProps & { shellID: string }> = ({ shellID, ...props }) => {
+export const BackgroundShellToolPartContent: React.FC<ToolRowControllerProps & { shellID: string }> = ({ shellID, Content = ToolPartContent, ...props }) => {
     const { t } = useI18n();
     const directory = useEffectiveDirectory();
     const running = useRunningShell(shellID);
@@ -49,7 +49,7 @@ export const BackgroundShellToolPartContent: React.FC<ToolPartProps & { shellID:
 
     const explain = useShellExplainAction(part);
     return (
-        <ToolPartContent
+        <Content
             {...props}
             part={part}
             header={{

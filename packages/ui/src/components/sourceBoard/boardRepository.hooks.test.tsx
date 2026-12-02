@@ -10,6 +10,7 @@ Object.assign(globalThis, {
   Element: dom.Element, HTMLElement: dom.HTMLElement, Node: dom.Node,
   Event: dom.Event, CustomEvent: dom.CustomEvent, IS_REACT_ACT_ENVIRONMENT: true,
   MutationObserver: dom.MutationObserver, ResizeObserver: dom.ResizeObserver,
+  customElements: dom.customElements,
   getComputedStyle: dom.getComputedStyle.bind(dom),
   requestAnimationFrame: dom.requestAnimationFrame.bind(dom), cancelAnimationFrame: dom.cancelAnimationFrame.bind(dom),
 });
@@ -117,7 +118,7 @@ test('a cold scan waits before resolving a submodule link, then waits for its bi
 });
 
 test('warm discovery still waits for cold candidate bindings', async () => {
-  useGitStore.setState({ nestedReposByRoot: new Map([[ROOT, [CHILD]]]) });
+  useGitStore.setState({ nestedReposByRoot: new Map([[ROOT, { repositories: [CHILD], completeness: 'complete' as const }]]) });
   await render(<Harness />);
   expect(current.status).toBe('pending');
   await act(async () => { childBinding.resolve(binding(CHILD)); });
@@ -144,7 +145,7 @@ test('a failed scan stays retryable and never resolves an unknown link to the ro
 for (const cached of [false, true]) {
   test(`home is never scanned or offered nested repositories, cached discovery: ${cached}`, async () => {
     useDirectoryStore.setState({ homeDirectory: ROOT });
-    if (cached) useGitStore.setState({ nestedReposByRoot: new Map([[ROOT, [CHILD]]]) });
+    if (cached) useGitStore.setState({ nestedReposByRoot: new Map([[ROOT, { repositories: [CHILD], completeness: 'complete' as const }]]) });
     let board: ReturnType<typeof useBoardRepository>;
     function Home() {
       board = useBoardRepository(ROOT, { path: null, all: undefined });

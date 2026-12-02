@@ -5,7 +5,7 @@ import { aggregateLiveSessions, aggregateLiveSessionStatuses, areSessionListsEqu
 import { countSyncPerformance } from "./performance-diagnostics"
 import { getAllSyncSessions } from "./sync-refs"
 import type { State } from "./types"
-import { useSyncRuntime } from "./sync-runtime-context"
+import { useOptionalSyncRuntime, useSyncRuntime } from "./sync-runtime-context"
 import { useDirectorySync, useDirectoryStore } from "./directory-sync-hooks"
 
 function getLiveStates(childStores: ChildStoreManager): State[] {
@@ -202,14 +202,18 @@ export function useSessionSelector<T>(
   select: (session: Session | undefined) => T,
   isEqual: (left: T, right: T) => boolean = Object.is,
 ): T {
-  const { childStores } = useSyncRuntime()
+  // A read-only selector is also rendered outside the provider (a tracker
+  // preview beside the chat); it reads the session as absent there instead of
+  // failing the whole tree.
+  const runtime = useOptionalSyncRuntime()
+  const childStores = runtime?.childStores ?? null
   const cacheRef = useRef<{ value: T } | null>(null)
   const getSnapshot = useCallback(() => {
     let session: Session | undefined
-    if (directory) {
+    if (childStores && directory) {
       const sessions = childStores.getChild(directory)?.getState().session
       session = sessions ? getSessionById(sessions, sessionID) : undefined
-    } else {
+    } else if (childStores) {
       session = findLiveSession(getLiveStates(childStores), sessionID)
     }
     const next = select(session)
@@ -220,6 +224,7 @@ export function useSessionSelector<T>(
   }, [childStores, directory, isEqual, select, sessionID])
 
   const subscribe = useCallback((notify: () => void) => {
+    if (!childStores) return () => {}
     if (directory) {
       return childStores.ensureChild(directory, { bootstrap: false }).subscribe((state, previous) => {
         if (state.session !== previous.session) notify()

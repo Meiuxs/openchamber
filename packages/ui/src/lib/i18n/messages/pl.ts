@@ -74,6 +74,7 @@ import { codegraphI18n } from './codegraph.i18n';
 import { gitlabIssueI18n } from './gitlab-issue.i18n';
 import { gitlabRunsI18n } from './gitlab-runs.i18n';
 import { diffReviewedI18n } from './diff-reviewed.i18n';
+import { gitRepositoriesI18n } from './git-repositories.i18n';
 import { contextWindowI18n } from './context-window.i18n';
 import { markdownOutlineI18n } from './markdown-outline.i18n';
 import { markdownGithubI18n } from './markdown-github.i18n';
@@ -289,6 +290,7 @@ export const dict: Record<I18nKey, string> = {
   ...gitlabIssueI18n['pl'],
   ...gitlabRunsI18n['pl'],
   ...diffReviewedI18n['pl'],
+  ...gitRepositoriesI18n['pl'],
   ...contextWindowI18n['pl'],
   ...markdownOutlineI18n['pl'],
   ...markdownGithubI18n['pl'],
@@ -1341,6 +1343,7 @@ export const dict: Record<I18nKey, string> = {
   'chat.messageBody.toast.planSaved': 'Plan zapisany',
   'chat.messageBody.toast.imageSaved': 'Obraz zapisany',
   'chat.messageBody.toast.generateImageFailed': 'Nie udało się wygenerować obrazu',
+  'miniChat.window.title': 'Mini-czat',
   'miniChat.header.newSession': 'Nowa sesja',
   'miniChat.header.session': 'Sesja',
   'miniChat.header.defaultAgent': 'Domyślny agent',
@@ -3674,7 +3677,7 @@ export const dict: Record<I18nKey, string> = {
   'gitView.stashes.actions.pop': 'Przywróć i usuń',
   'gitView.stashes.actions.stashCurrent': 'Schowaj bieżące zmiany',
   'gitView.stashes.actions.stashCurrentWithCount': 'Schowaj bieżące zmiany ({count})',
-  'gitView.stashes.confirm.drop': 'Usunąć ten stash?',
+  'gitView.stashes.confirm.drop': 'Usunąć stash {name}?',
   'gitView.stashes.description': 'Zarządzaj schowanymi zmianami Git.',
   'gitView.stashes.empty.list': 'Brak stashy.',
   'gitView.stashes.empty.search': 'Brak wyników dla tego wyszukiwania.',
@@ -3705,7 +3708,7 @@ export const dict: Record<I18nKey, string> = {
   'gitView.sync.syncChanges': 'Synchronizuj zmiany',
   'gitView.sync.syncChangesTooltip': 'Pobierz i wypchnij najnowsze zmiany.',
   'gitView.sync.syncChangesWithCounts': 'Synchronizuj ({ahead}/{behind})',
-  'gitView.sync.syncCounts': '{ahead} do wypchnięcia, {behind} do pobrania',
+  'gitView.sync.syncCounts': '{behind}↓ {ahead}↑',
   'gitView.pr.checks.label': 'Sprawdzenia',
   'gitView.pullRequest.availableOnFeatureBranches': 'Dostępne na gałęziach feature',
   'gitView.toast.syncedChanges': 'Zmiany zsynchronizowane',

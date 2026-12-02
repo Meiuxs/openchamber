@@ -27,7 +27,7 @@ const state = {
 mock.module('@/stores/useConfigStore', () => ({
     useConfigStore: Object.assign((select: (value: typeof state) => unknown) => select(state), { getState: () => state }),
 }));
-mock.module('@/lib/device', () => ({ useDeviceInfo: () => ({ isMobile: false }) }));
+mock.module('@/lib/device', () => ({ useDeviceInfo: () => ({ isMobile: false }), isMobileDeviceViaCSS: () => false }));
 mock.module('@/lib/i18n', () => ({
     useI18n: () => ({ t: (key: string) => key }),
     isRightToLeft: () => false,
