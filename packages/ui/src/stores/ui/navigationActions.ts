@@ -44,7 +44,6 @@ export const createNavigationActions: UIStoreSlice<
   | 'setOverviewOpen'
   | 'setWorktreesPageProjectId'
   | 'setSpacesPageProjectId'
-  | 'setGitlabRunsPageProjectId'
   | 'openAutomationWorkbench'
   | 'closeAutomationWorkbench'
   | 'setAutomationWorkbenchScope'
@@ -221,12 +220,6 @@ export const createNavigationActions: UIStoreSlice<
     set(projectId
       ? { spacesPageProjectId: projectId, worktreesPageProjectId: null, gitlabRunsPageProjectId: null, isScheduledTasksDialogOpen: false, isArchivePageOpen: false, isIntegrationsCatalogOpen: false, isUsageStatsPageOpen: false, isSourceBoardOpen: false, isOverviewOpen: false, runOverviewKey: null, openGuestPageId: null }
       : { spacesPageProjectId: null });
-  },
-
-  setGitlabRunsPageProjectId: (projectId) => {
-    set(projectId
-      ? { gitlabRunsPageProjectId: projectId, spacesPageProjectId: null, worktreesPageProjectId: null, isScheduledTasksDialogOpen: false, isArchivePageOpen: false, isIntegrationsCatalogOpen: false, isUsageStatsPageOpen: false, isSourceBoardOpen: false, isOverviewOpen: false, runOverviewKey: null, openGuestPageId: null }
-      : { gitlabRunsPageProjectId: null });
   },
 
   setGitlabIssueDialogProjectId: (projectId) => {

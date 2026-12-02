@@ -475,7 +475,6 @@ export interface UIStore {
   setOpenGuestPage: (id: string | null) => void;
   setWorktreesPageProjectId: (projectId: string | null) => void;
   setSpacesPageProjectId: (projectId: string | null) => void;
-  setGitlabRunsPageProjectId: (projectId: string | null) => void;
   /** Open the automation workbench on the given or remembered scope. */
   openAutomationWorkbench: (options?: { scope?: string | null; selectedKey?: string | null }) => void;
   /**

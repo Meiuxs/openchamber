@@ -28,7 +28,8 @@ import {
   type RunIntent,
   type WorkbenchTab,
 } from './runCopy';
-import { RunReport, reportSectionsOf } from './RunReport';
+import { RunReport } from './RunReport';
+import { hasReportOf, reportSectionsOf } from './reportSections';
 import { RunSessions } from './RunSessions';
 
 const pillClass = (state: ReturnType<typeof stateOf>): string => cn(
@@ -100,7 +101,7 @@ export const RunDetailPane: React.FC<{
         ? 'gitlabRuns.workbench.todo.done' as const
         : (step?.key ?? guideKey(run.blockedReason));
   const sections = reportSectionsOf(run, files, loading);
-  const hasReport = Object.values(sections).some(Boolean);
+  const hasReport = hasReportOf(sections);
   const kindKey = run.kind ? `gitlabRuns.kind.${run.kind}` as I18nKey : null;
   const recordPath = run.recordPath ?? null;
   const projectDirectory = run.projectDirectory ?? null;

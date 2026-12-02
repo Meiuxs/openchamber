@@ -18,12 +18,11 @@ import {
   ageKeyOf,
   completionAt,
   conclusionOf,
+  filterHistory,
   formatDuration,
-  sortRunsOfGroup,
+  type HistoryFilter,
   type RunConclusion,
 } from './runCopy';
-
-export type HistoryFilter = 'all' | 'not-an-issue' | 'has-mr' | 'no-mr';
 
 const conclusionKey = (conclusion: RunConclusion): I18nKey => {
   switch (conclusion) {
@@ -33,20 +32,6 @@ const conclusionKey = (conclusion: RunConclusion): I18nKey => {
     case 'no-mr': return 'gitlabRuns.workbench.conclusion.noMr' as I18nKey;
   }
 };
-
-const matches = (run: Run, filter: HistoryFilter): boolean => {
-  if (filter === 'all') return true;
-  // A run judged not-an-issue keeps that conclusion even if it opened a merge
-  // request earlier, so the merge filters must not count it twice.
-  if (filter === 'not-an-issue') return conclusionOf(run) === 'not-an-issue';
-  if (conclusionOf(run) === 'not-an-issue') return false;
-  return filter === 'has-mr' ? Boolean(run.mrUrl) : !run.mrUrl;
-};
-
-/** Finished runs, newest first, narrowed by the conclusion filter. */
-export const filterHistory = (runs: readonly Run[], filter: HistoryFilter): Run[] => (
-  sortRunsOfGroup('done', runs).filter((run) => matches(run, filter))
-);
 
 const FILTERS: readonly { id: HistoryFilter; label: I18nKey }[] = [
   { id: 'all', label: 'gitlabRuns.filter.all' as I18nKey },

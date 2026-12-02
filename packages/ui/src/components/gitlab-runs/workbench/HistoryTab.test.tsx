@@ -4,7 +4,8 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { I18nProvider } from '@/lib/i18n';
 
 import type { Run } from '../runModel';
-import { HistoryTab, filterHistory } from './HistoryTab';
+import { HistoryTab } from './HistoryTab';
+import { filterHistory } from './runCopy';
 import { makeRun } from './runFixture';
 
 const at = (minutes: number) => new Date(Date.parse('2026-11-15T09:00:00.000Z') + minutes * 60_000).toISOString();

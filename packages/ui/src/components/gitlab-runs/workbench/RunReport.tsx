@@ -14,6 +14,7 @@ import { cn } from '@/lib/utils';
 import type { Run } from '../runModel';
 import type { ChangedFile } from '../useRunFiles';
 import { commentUrlOf } from './runCopy';
+import { hasReportOf, reportSectionsOf } from './reportSections';
 
 const Section: React.FC<{
   title: string;
@@ -36,22 +37,6 @@ const Row: React.FC<{ label: string; children: React.ReactNode }> = ({ label, ch
   </div>
 );
 
-/**
- * Which of the five sections this run has anything to say in. The pane uses
- * the same answer to decide whether a folded report is worth showing at all.
- */
-export const reportSectionsOf = (
-  run: Run,
-  files: readonly ChangedFile[],
-  filesLoading: boolean,
-) => ({
-  triage: Boolean(run.triage || run.triageVerdict || run.plan?.dataFlow),
-  implementation: Boolean(run.plan || run.evidence || filesLoading || files.length > 0),
-  review: Boolean(run.reviewVerdict || run.reviewFindings.length > 0),
-  impact: Boolean(run.reviewImpact),
-  tests: Boolean(run.plan?.verification || run.evidence),
-});
-
 const triageVerdictKey = (verdict: Run['triageVerdict'] | NonNullable<Run['triage']>['verdict']): I18nKey => {
   switch (verdict) {
     case 'valid': return 'gitlabRuns.detail.summary.valid' as I18nKey;
@@ -68,7 +53,7 @@ export const RunReport: React.FC<{
 }> = ({ run, files, filesLoading, onOpenSession }) => {
   const { t } = useI18n();
   const sections = reportSectionsOf(run, files, filesLoading);
-  const hasAny = Object.values(sections).some(Boolean);
+  const hasAny = hasReportOf(sections);
   const triage = run.triage;
   const plan = run.plan;
   const evidence = run.evidence;
