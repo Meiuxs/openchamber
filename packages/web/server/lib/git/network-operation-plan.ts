@@ -221,7 +221,7 @@ type TransferEndpointOptions = { httpsName?: boolean; insecureOrigins?: Set<stri
 const isSafeTransferEndpoint = (value: string, providers: typeof sourceControlProviderDescriptors | null = null, { httpsName = false, insecureOrigins = null }: TransferEndpointOptions = {}) => {
   if (value.length > 4096 || /[\0-\x20\x7f]/.test(value)) return false;
   if (!value.includes('://')) {
-    const match = value.match(/^(?:[A-Za-z0-9._-]+@)?[A-Za-z0-9](?:[A-Za-z0-9.-]*[A-Za-z0-9])?:([^\s:\\]+)$/);
+    const match = value.match(/^(?:[A-Za-z0-9._-]+@)?[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?:([^\s:\\]+)$/);
     return match !== null && !/[?#]/.test(value) && !capture(match, 1).startsWith('-')
       && capture(match, 1).split('/').every((part) => part && part !== '.' && part !== '..');
   }

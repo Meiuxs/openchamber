@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { isLoopbackHost } from '../git/loopback-http.js';
-import { parseBindingResponse } from './binding-contract.js';
+import { isSafeRepositoryEndpoint, parseBindingResponse } from './binding-contract.js';
 
 const bindingWith = (presentation) => ({
   repositoryId: 'repo_one', revision: 1, state: 'bound', configRevision: 'config', providers: [], auxiliary: [],
@@ -54,5 +54,11 @@ describe('binding credential presentation', () => {
     expect(accepts(httpsPresentation('http://git.lab:8080'))).toBe(false);
     expect(accepts(httpsPresentation('http://git.lab:9090'), { insecureOrigins })).toBe(false);
     expect(accepts(httpsPresentation('http://git.lab:8080/group'), { insecureOrigins })).toBe(false);
+  });
+
+  it('accepts SCP remotes whose SSH config host alias contains underscores', () => {
+    expect(isSafeRepositoryEndpoint({ displayUrl: 'git@github_work:team/repo.git', fingerprint: 'fp' })).toBe(true);
+    expect(isSafeRepositoryEndpoint({ displayUrl: 'github_work:team/repo.git', fingerprint: 'fp' })).toBe(true);
+    expect(isSafeRepositoryEndpoint({ displayUrl: 'git@_bad:team/repo.git', fingerprint: 'fp' })).toBe(false);
   });
 });

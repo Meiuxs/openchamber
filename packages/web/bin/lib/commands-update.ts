@@ -22,6 +22,7 @@ import {
 } from '../cli-output.js';
 import type { CliOptions } from './cli-args.js';
 import type { ServeOptions } from './commands-serve.js';
+import { readLaunchEnv, withLaunchEnv } from './cli-launch-env.js';
 import type { JsonValue } from '../../server/lib/shared/json-values.js';
 
 export type RunningInstance = Awaited<ReturnType<typeof discoverRunningInstances>>[number];
@@ -172,15 +173,16 @@ function createUpdateCommand({
     for (const instance of cliInstances) {
       const storedInput = readInstanceOptions(instance.instanceFilePath) || { port: instance.port };
       const storedOptions: InstanceFileFields = hasInstanceFields(storedInput) ? storedInput : { port: instance.port };
-      await serveCommand({
+      await withLaunchEnv(readLaunchEnv(storedOptions.launchEnv), () => serveCommand({
         port: storedOptions.port || instance.port,
         host: storedOptions.host,
         explicitPort: true,
         uiPassword: storedOptions.uiPassword,
+        apiOnly: storedOptions.apiOnly === true,
         suppressStartupSummary: true,
         suppressUiPasswordWarning: true,
         quiet: true,
-      });
+      }));
     }
     if (serviceInstance) {
       try {
