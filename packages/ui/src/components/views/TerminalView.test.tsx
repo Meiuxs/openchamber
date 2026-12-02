@@ -118,6 +118,7 @@ mock.module('@/lib/device', () => ({
   useDeviceInfo: () => deviceInfo,
   // Dialogs ask whether to lay out as a tablet; these tests run on a phone or a desktop.
   useTabletLayout: () => ({ enabled: false, roomyForPanels: false }),
+  isMobileDeviceViaCSS: () => false,
 }));
 mock.module('@/stores/useUIStore', () => ({ useUIStore: useUiStoreMock }));
 type CapturedDraftTarget = { directory: string; sessionKey: string };

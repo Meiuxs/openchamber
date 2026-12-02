@@ -10,6 +10,7 @@ Object.assign(globalThis, {
   Element: dom.Element, HTMLElement: dom.HTMLElement, Node: dom.Node,
   Event: dom.Event, CustomEvent: dom.CustomEvent, IS_REACT_ACT_ENVIRONMENT: true,
   MutationObserver: dom.MutationObserver, ResizeObserver: dom.ResizeObserver,
+  customElements: dom.customElements,
   getComputedStyle: dom.getComputedStyle.bind(dom),
   requestAnimationFrame: dom.requestAnimationFrame.bind(dom), cancelAnimationFrame: dom.cancelAnimationFrame.bind(dom),
 });

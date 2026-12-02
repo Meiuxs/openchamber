@@ -28,11 +28,19 @@ type RecordedRequest = { path: string; init: RequestInit };
 const requests: RecordedRequest[] = [];
 let nextResponse: Response;
 
+// Only the request path is stubbed; the rest of the transport (header helpers,
+// the bypass wrapper) keeps the real implementation.
+const actualRuntimeFetch = await import('@/lib/runtime-fetch');
 mock.module('@/lib/runtime-fetch', () => ({
+  ...actualRuntimeFetch,
   runtimeFetch: async (path: string, init: RequestInit = {}) => {
-    requests.push({ path, init });
+    // Other modules (settings bootstrap) may reach for config over the same
+    // transport while the dialog's submit is in flight; only the tracker's own
+    // calls are this test's subject.
+    if (path.startsWith('/api/tracker/')) requests.push({ path, init });
     return nextResponse;
   },
+  addRuntimeProxyHeaders: (_url: string, headers: Headers) => headers,
 }));
 
 // Base UI's dialog and select need a live browser; the dialog test only needs

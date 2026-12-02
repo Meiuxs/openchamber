@@ -863,6 +863,11 @@ const TrackerPreview: React.FC<{
     const relative = useRelative(now);
     const full = detail.status === 'ready' && detail.value.id === listed.id ? detail.value : null;
     const issue = newerTrackerRead(listed, full);
+    // A detail read that predates the grouping/blocker fields leaves them out;
+    // fall back to what the listed row carries, as labels and the parent do.
+    const feature = issue.feature ?? full?.feature ?? listed.feature ?? null;
+    const blockedBy = issue.blockedBy ?? full?.blockedBy ?? listed.blockedBy ?? [];
+    const blocked = issue.blocked ?? full?.blocked ?? listed.blocked ?? false;
     const descriptor = useTrackerDescriptor(issue.provider);
     const { capabilities } = descriptor;
     const look = trackerStateGlyph(issue.state?.category);
@@ -971,15 +976,15 @@ const TrackerPreview: React.FC<{
                     {capabilities.priority && issue.priority && issue.priority !== 'none' ? (
                         <MetaRow label={t('references.picker.preview.priority')}>{t(TRACKER_PRIORITY_KEYS[issue.priority])}</MetaRow>
                     ) : null}
-                    {issue.feature ? (
-                        <MetaRow label={t('references.picker.preview.feature')}>{issue.feature}</MetaRow>
+                    {feature ? (
+                        <MetaRow label={t('references.picker.preview.feature')}>{feature}</MetaRow>
                     ) : null}
                     {blockersControl ? (
                         // Shown with no blockers too, so some can be added.
                         <MetaRow label={t('references.picker.preview.blockedBy')}>{blockersControl}</MetaRow>
-                    ) : issue.blocked ? (
+                    ) : blocked ? (
                         <MetaRow label={t('references.picker.preview.blockedBy')}>
-                            <BlockerIdentifiers identifiers={issue.blockedBy ?? []} onOpen={onOpenIdentifier} />
+                            <BlockerIdentifiers identifiers={blockedBy} onOpen={onOpenIdentifier} />
                         </MetaRow>
                     ) : null}
                     {updated ? <MetaRow label={t('references.picker.preview.updated')}>{updated}</MetaRow> : null}

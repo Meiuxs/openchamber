@@ -65,6 +65,7 @@ mock.module('../sessions/SessionTreeItem', () => ({ SessionTreeItem: () => null 
 mock.module('@/lib/device', () => ({
   useDeviceInfo: () => ({ isMobile: false }),
   useTabletLayout: () => ({ enabled: false, roomyForPanels: false }),
+  isMobileDeviceViaCSS: () => false,
 }));
 
 const { SessionGroupSection } = await import('./SessionGroupSection');

@@ -372,7 +372,7 @@ mock.module('@/stores/useSourceControlAuthStore', () => ({
   useSourceControlAuthEntry: () => gitLabAuthEntry,
   useSourceControlAuthStore: <Value,>(selector: (state: typeof authStoreState) => Value) => selector(authStoreState),
 }));
-mock.module('@/lib/device', () => ({ useDeviceInfo: () => ({ isMobile: false }) }));
+mock.module('@/lib/device', () => ({ useDeviceInfo: () => ({ isMobile: false }), isMobileDeviceViaCSS: () => false }));
 mock.module('@/lib/i18n', () => ({ useI18n: () => ({ t: translate }) }));
 mock.module('@/lib/url', () => ({ openExternalUrl: async () => undefined }));
 mock.module('@/lib/worktrees/worktreeBootstrap', () => ({
@@ -382,8 +382,13 @@ mock.module('@/lib/worktrees/worktreeBootstrap', () => ({
 mock.module('@/lib/utils', () => ({
   cn: (...values: Array<string | false | null | undefined>) => values.filter(Boolean).join(' '),
 }));
+// Everything else the source-control hooks import from runtime-switch keeps the
+// real implementation; only what the test drives is replaced.
+const actualRuntimeSwitch = await import('@/lib/runtime-switch');
 mock.module('@/lib/runtime-switch', () => ({
+  ...actualRuntimeSwitch,
   getRuntimeKey: () => runtimeKey,
+  getRuntimeApiBaseUrl: () => '',
   isTransientRuntimeKey: () => false,
   subscribeRuntimeEndpointWillChange: (listener: () => void) => {
     runtimeWillChange = listener;
@@ -902,7 +907,7 @@ describe('source-control account presentation', () => {
     expect(findButton(await renderSettled(GitLabSettingsHarness), 'settings.sourceControl.cli.use')).toBeNull();
   });
 
-  test('groups credentials that belong to the same provider user', async () => {
+  test('keeps each credential of the same provider user on its own row', async () => {
     const oauth = connectedStatus.accounts[0];
     const cli = { ...oauth, id: 'account-cli', credentialId: 'account-cli', source: 'cli' as const };
     const otherInstance = {
@@ -918,7 +923,9 @@ describe('source-control account presentation', () => {
     const tree = await renderSettled(GitHubSettingsHarness);
     const usernames = collectText(tree).match(/octocat/g) ?? [];
 
-    expect(usernames).toHaveLength(4);
+    // A CLI login is its own credential with its own actions, so it gets its
+    // own row: three rows, each naming the user above and below the avatar.
+    expect(usernames).toHaveLength(6);
     expect(collectText(tree)).toContain('settings.sourceControl.accountSource.oauth');
     expect(collectText(tree)).toContain('settings.sourceControl.accountSource.cli');
   });

@@ -31,6 +31,7 @@ mock.module('./ConfirmDialogs', () => ({
 mock.module('@/lib/device', () => ({
   useDeviceInfo: () => ({ isMobile: false }),
   useTabletLayout: () => ({ enabled: false, roomyForPanels: false }),
+  isMobileDeviceViaCSS: () => false,
 }));
 
 const { SessionBulkActions } = await import('./SessionBulkActions');

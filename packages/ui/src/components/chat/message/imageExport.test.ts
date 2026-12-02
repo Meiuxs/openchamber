@@ -29,7 +29,9 @@ Object.assign(globalThis, {
     customElements: browser.customElements,
 });
 const requests: string[] = [];
-const bootstrapPaths = new Set(['/api/fs/home', '/api/location', '/api/session-folders', '/api/config/settings']);
+// The shared database is read while the UI blocks mount (their saved values);
+// it is bootstrap traffic, like the paths beside it, not part of the drawing.
+const bootstrapPaths = new Set(['/api/fs/home', '/api/location', '/api/session-folders', '/api/config/settings', '/api/db/shared']);
 const fetchBoundary = spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const url = input instanceof Request ? input.url : String(input);
     requests.push(url);

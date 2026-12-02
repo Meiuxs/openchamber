@@ -186,13 +186,15 @@ describe('RepositoryBindingsPage', () => {
       root?.render(<I18nProvider><RepositoryBindingsPage checkGit={checkGit} /></I18nProvider>);
       await new Promise((resolve) => setTimeout(resolve, 0));
     });
-    expect(host.textContent).toContain('/code/a');
-    expect(host.textContent).toContain('/code/b');
-    expect(host.textContent).toContain('/code/c');
+    // Each row names the project by its label and keeps the directory as the
+    // row's title; the fixture projects have no label, so the basename shows.
+    for (const directory of ['/code/a', '/code/b', '/code/c']) {
+      expect(host.querySelector(`[title="${directory}"]`)).not.toBeNull();
+    }
     expect(host.textContent).toContain('root/openchamber');
     expect(host.textContent).toContain('Not bound');
     expect(host.textContent).toContain('Duplicate');
-    expect(host.textContent).not.toContain('/code/not-a-repo');
+    expect(host.querySelector('[title="/code/not-a-repo"]')).toBeNull();
 
     const bindButton = [...document.querySelectorAll('button')].find((button) => button.textContent === 'Bind');
     expect(bindButton).toBeTruthy();
