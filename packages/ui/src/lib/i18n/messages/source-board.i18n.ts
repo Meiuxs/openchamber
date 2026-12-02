@@ -172,6 +172,7 @@ export const sourceBoardI18n = {
     'sourceBoard.assignee.clear': 'Unassign',
     'sourceBoard.toast.blockersFailed': 'Could not update the blockers of {identifier}',
     'sourceBoard.toast.assigneeFailed': 'Could not assign {identifier}',
+    'sourceBoard.gitlabRun.viewRun': 'View full run',
   },
   de: {
     'sourceBoard.references.mentionedIn': 'erwähnt dies in',
@@ -345,6 +346,7 @@ export const sourceBoardI18n = {
     'sourceBoard.assignee.clear': 'Zuweisung aufheben',
     'sourceBoard.toast.blockersFailed': 'Die Blockierer von {identifier} konnten nicht aktualisiert werden',
     'sourceBoard.toast.assigneeFailed': 'Die Zuweisung von {identifier} konnte nicht geändert werden',
+    'sourceBoard.gitlabRun.viewRun': 'Ganzen Lauf ansehen',
   },
   fr: {
     'sourceBoard.references.mentionedIn': 'mentionné dans',
@@ -518,6 +520,7 @@ export const sourceBoardI18n = {
     'sourceBoard.assignee.clear': 'Retirer l’assignation',
     'sourceBoard.toast.blockersFailed': 'Impossible de mettre à jour les bloqueurs de {identifier}',
     'sourceBoard.toast.assigneeFailed': 'Impossible d’assigner {identifier}',
+    'sourceBoard.gitlabRun.viewRun': 'Voir l’exécution complète',
   },
   nl: {
     'sourceBoard.references.mentionedIn': 'noemde dit in',
@@ -691,6 +694,7 @@ export const sourceBoardI18n = {
     'sourceBoard.assignee.clear': 'Toewijzing opheffen',
     'sourceBoard.toast.blockersFailed': 'De blokkeerders van {identifier} konden niet worden bijgewerkt',
     'sourceBoard.toast.assigneeFailed': 'Kon {identifier} niet toewijzen',
+    'sourceBoard.gitlabRun.viewRun': 'Volledige run bekijken',
   },
   es: {
     'sourceBoard.references.mentionedIn': 'lo mencionó en',
@@ -864,6 +868,7 @@ export const sourceBoardI18n = {
     'sourceBoard.assignee.clear': 'Quitar la asignación',
     'sourceBoard.toast.blockersFailed': 'No se pudieron actualizar los bloqueadores de {identifier}',
     'sourceBoard.toast.assigneeFailed': 'No se pudo asignar {identifier}',
+    'sourceBoard.gitlabRun.viewRun': 'Ver la ejecución completa',
   },
   ja: {
     'sourceBoard.references.mentionedIn': 'で言及',
@@ -1037,6 +1042,7 @@ export const sourceBoardI18n = {
     'sourceBoard.assignee.clear': '割り当てを解除',
     'sourceBoard.toast.blockersFailed': '{identifier} のブロック元を更新できませんでした',
     'sourceBoard.toast.assigneeFailed': '{identifier} を割り当てできませんでした',
+    'sourceBoard.gitlabRun.viewRun': '実行の全体を見る',
   },
   'pt-BR': {
     'sourceBoard.references.mentionedIn': 'mencionou isto em',
@@ -1210,6 +1216,7 @@ export const sourceBoardI18n = {
     'sourceBoard.assignee.clear': 'Remover atribuição',
     'sourceBoard.toast.blockersFailed': 'Não foi possível atualizar os bloqueadores de {identifier}',
     'sourceBoard.toast.assigneeFailed': 'Não foi possível atribuir {identifier}',
+    'sourceBoard.gitlabRun.viewRun': 'Ver a execução completa',
   },
   uk: {
     'sourceBoard.references.mentionedIn': 'згадує це в',
@@ -1383,6 +1390,7 @@ export const sourceBoardI18n = {
     'sourceBoard.assignee.clear': 'Зняти призначення',
     'sourceBoard.toast.blockersFailed': 'Не вдалося оновити блокувальники {identifier}',
     'sourceBoard.toast.assigneeFailed': 'Не вдалося призначити {identifier}',
+    'sourceBoard.gitlabRun.viewRun': 'Переглянути весь запуск',
   },
   ko: {
     'sourceBoard.references.mentionedIn': '에서 언급함',
@@ -1556,6 +1564,7 @@ export const sourceBoardI18n = {
     'sourceBoard.assignee.clear': '배정 해제',
     'sourceBoard.toast.blockersFailed': '{identifier}의 차단 원인을 업데이트할 수 없습니다',
     'sourceBoard.toast.assigneeFailed': '{identifier} 담당자를 지정하지 못했습니다',
+    'sourceBoard.gitlabRun.viewRun': '전체 실행 보기',
   },
   pl: {
     'sourceBoard.references.mentionedIn': 'wspomniał o tym w',
@@ -1729,6 +1738,7 @@ export const sourceBoardI18n = {
     'sourceBoard.assignee.clear': 'Usuń przypisanie',
     'sourceBoard.toast.blockersFailed': 'Nie udało się zaktualizować blokad {identifier}',
     'sourceBoard.toast.assigneeFailed': 'Nie udało się przypisać {identifier}',
+    'sourceBoard.gitlabRun.viewRun': 'Zobacz całe uruchomienie',
   },
   'zh-CN': {
     'sourceBoard.references.mentionedIn': '在以下位置提及',
@@ -1902,6 +1912,7 @@ export const sourceBoardI18n = {
     'sourceBoard.assignee.clear': '取消指派',
     'sourceBoard.toast.blockersFailed': '更新 {identifier} 的阻塞失败。',
     'sourceBoard.toast.assigneeFailed': '指派 {identifier} 失败',
+    'sourceBoard.gitlabRun.viewRun': '查看完整运行',
   },
   'zh-TW': {
     'sourceBoard.references.mentionedIn': '在以下位置提及',
@@ -2075,6 +2086,7 @@ export const sourceBoardI18n = {
     'sourceBoard.assignee.clear': '取消指派',
     'sourceBoard.toast.blockersFailed': '更新 {identifier} 的阻塞失敗。',
     'sourceBoard.toast.assigneeFailed': '指派 {identifier} 失敗',
+    'sourceBoard.gitlabRun.viewRun': '查看完整執行',
   },
   tr: {
     'sourceBoard.references.mentionedIn': 'bunu şurada belirtti',
@@ -2248,6 +2260,7 @@ export const sourceBoardI18n = {
     'sourceBoard.assignee.clear': 'Atamayı kaldır',
     'sourceBoard.toast.blockersFailed': '{identifier} için engelleyenler güncellenemedi',
     'sourceBoard.toast.assigneeFailed': '{identifier} atanamadı',
+    'sourceBoard.gitlabRun.viewRun': 'Tam çalıştırmayı gör',
   },
   ar: {
     'sourceBoard.references.mentionedIn': 'أشار إلى هذا في',
@@ -2421,6 +2434,7 @@ export const sourceBoardI18n = {
     'sourceBoard.assignee.clear': 'إلغاء الإسناد',
     'sourceBoard.toast.blockersFailed': 'تعذّر تحديث ما يحجب {identifier}',
     'sourceBoard.toast.assigneeFailed': 'تعذّر إسناد {identifier}',
+    'sourceBoard.gitlabRun.viewRun': 'عرض التشغيل كاملًا',
   },
   he: {
     'sourceBoard.references.mentionedIn': 'הזכיר את זה ב',
@@ -2594,5 +2608,6 @@ export const sourceBoardI18n = {
     'sourceBoard.assignee.clear': 'ביטול השיוך',
     'sourceBoard.toast.blockersFailed': 'עדכון החוסמים של {identifier} נכשל',
     'sourceBoard.toast.assigneeFailed': 'לא ניתן לשייך את {identifier}',
+    'sourceBoard.gitlabRun.viewRun': 'הצגת ההרצה המלאה',
   },
 } as const;
