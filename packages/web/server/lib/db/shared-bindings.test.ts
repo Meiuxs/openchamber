@@ -81,6 +81,35 @@ describe('shared binding store', () => {
     });
   });
 
+  test('persists and clears the projects a shared database is visible to', async () => {
+    await withDir(async (dir) => {
+      const store = createSharedBindingStore(dir);
+      const created = await store.create(input({ projectIds: ['path_a', 'path_b', 'path_a'] }));
+      expect(created.ok).toBe(true);
+      if (!created.ok) return;
+      expect(created.definition.projectIds).toEqual(['path_a', 'path_b']);
+      expect((await store.list())[0]?.projectIds).toEqual(['path_a', 'path_b']);
+
+      const cleared = await store.update('orders', input({ host: 'db2.local' }));
+      expect(cleared.ok).toBe(true);
+      if (!cleared.ok) return;
+      expect(cleared.definition.projectIds).toBeUndefined();
+      expect((await store.read('orders'))?.projectIds).toBeUndefined();
+    });
+  });
+
+  test('rejects an empty or oversized project scope', async () => {
+    await withDir(async (dir) => {
+      const store = createSharedBindingStore(dir);
+      expect(await store.create(input({ projectIds: [] }))).toMatchObject({ ok: false, code: 'invalid' });
+      expect(await store.create(input({
+        alias: 'many',
+        projectIds: Array.from({ length: 201 }, (_, index) => `path_${index}`),
+      }))).toMatchObject({ ok: false, code: 'invalid' });
+      expect(await store.create(input({ projectIds: [''] }))).toMatchObject({ ok: false, code: 'invalid' });
+    });
+  });
+
   test('skips corrupt JSON when listing', async () => {
     await withDir(async (dir) => {
       const store = createSharedBindingStore(dir);

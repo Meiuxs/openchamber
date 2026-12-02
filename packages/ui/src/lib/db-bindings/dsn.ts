@@ -54,6 +54,8 @@ export interface SharedDbDefinition extends DbConnectionFields {
   updatedAt: string;
   readonlyConfigPath: string;
   readwriteConfigPath: string;
+  /** Projects that can see and enable it; absent means every project. */
+  projectIds?: string[];
 }
 
 /** What the shared page sends to `/api/db/shared`; both TOMLs come from the form. */
@@ -61,6 +63,8 @@ export interface SharedDbInput extends DbConnectionFields {
   alias: string;
   tomlReadonly: string;
   tomlReadwrite: string;
+  /** Omit to make the definition visible to every project. */
+  projectIds?: string[];
 }
 
 export const DB_ENGINE_PORTS: Record<DbEngine, string> = {
