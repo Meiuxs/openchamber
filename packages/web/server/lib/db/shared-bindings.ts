@@ -9,6 +9,9 @@ export const MAX_SHARED_TOML_BYTES = 8 * 1024;
 const ALIAS_SLUG = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const ENGINE_SCHEMA = z.enum(['mysql', 'postgresql']);
 const SSL_SCHEMA = z.enum(['', 'disable', 'prefer', 'require', 'verify-ca', 'verify-full']);
+const MAX_SCOPE_PROJECTS = 200;
+const MAX_PROJECT_ID_LENGTH = 512;
+const PROJECT_IDS_SCHEMA = z.array(z.string().min(1).max(MAX_PROJECT_ID_LENGTH)).min(1).max(MAX_SCOPE_PROJECTS);
 
 const RECORD_SCHEMA = z.object({
   version: z.literal(1),
@@ -20,6 +23,7 @@ const RECORD_SCHEMA = z.object({
   username: z.string().max(255),
   password: z.string().max(1024),
   sslMode: SSL_SCHEMA,
+  projectIds: PROJECT_IDS_SCHEMA.optional(),
   createdAt: z.string().min(1),
   updatedAt: z.string().min(1),
 });
@@ -38,6 +42,7 @@ export interface SharedBindingInput {
   sslMode: SharedDbSslMode;
   tomlReadonly: string;
   tomlReadwrite: string;
+  projectIds?: string[] | undefined;
 }
 
 export interface SharedBindingRecord extends Omit<SharedBindingInput, 'tomlReadonly' | 'tomlReadwrite'> {
@@ -80,6 +85,19 @@ const connectionOf = (input: SharedBindingInput) => ({
 
 const validationError = (error: string): SharedBindingResult<never> => ({ ok: false, code: 'invalid', error });
 
+const normalizeProjectIds = (projectIds: string[] | undefined): string[] | undefined =>
+  projectIds === undefined ? undefined : Array.from(new Set(projectIds));
+
+const validateProjectIds = (projectIds: string[] | undefined): SharedBindingResult<never> | null => {
+  if (projectIds === undefined) return null;
+  if (projectIds.length === 0) return validationError('Choose at least one project');
+  if (projectIds.length > MAX_SCOPE_PROJECTS) return validationError('Too many projects');
+  if (projectIds.some((id) => id.trim() === '' || id.length > MAX_PROJECT_ID_LENGTH)) {
+    return validationError('A project id is not valid');
+  }
+  return null;
+};
+
 const validateInput = (input: SharedBindingInput): SharedBindingResult<never> | null => {
   if (!ALIAS_SLUG.test(input.alias)) return validationError('A shared database needs a valid name');
   if (!ENGINE_SCHEMA.safeParse(input.engine).success) return validationError('Unsupported database engine');
@@ -89,6 +107,8 @@ const validateInput = (input: SharedBindingInput): SharedBindingResult<never> | 
   if (!/^\d{1,5}$/.test(input.port.trim())) return validationError('Port must be a number');
   const port = Number(input.port.trim());
   if (port < 1 || port > 65535) return validationError('Port must be between 1 and 65535');
+  const projectIdsInvalid = validateProjectIds(input.projectIds);
+  if (projectIdsInvalid) return projectIdsInvalid;
   for (const [label, toml, readonly] of [
     ['read-only', input.tomlReadonly, true],
     ['read/write', input.tomlReadwrite, false],
@@ -180,14 +200,24 @@ export const createSharedBindingStore = (directory: string = sharedDirectoryOf()
   };
 
   const create = async (input: SharedBindingInput): Promise<SharedBindingResult<SharedBindingRecord>> => {
-    const normalized = { ...input, alias: input.alias.trim().toLowerCase() };
+    const normalized = {
+      ...input,
+      alias: input.alias.trim().toLowerCase(),
+      projectIds: normalizeProjectIds(input.projectIds),
+    };
     const invalid = validateInput(normalized);
     if (invalid) return invalid;
     if (await fileExists(jsonPathOf(normalized.alias))) {
       return { ok: false, code: 'exists', error: 'A shared database with this name already exists' };
     }
     const now = new Date().toISOString();
-    const record = { ...connectionOf(normalized), version: 1 as const, createdAt: now, updatedAt: now };
+    const record = {
+      ...connectionOf(normalized),
+      ...(normalized.projectIds ? { projectIds: normalized.projectIds } : {}),
+      version: 1 as const,
+      createdAt: now,
+      updatedAt: now,
+    };
     try {
       return { ok: true, definition: await writeFiles(normalized, record) };
     } catch (error) {
@@ -198,11 +228,16 @@ export const createSharedBindingStore = (directory: string = sharedDirectoryOf()
   const update = async (slug: string, input: SharedBindingInput): Promise<SharedBindingResult<SharedBindingRecord>> => {
     const existing = await read(slug);
     if (!existing) return { ok: false, code: 'not-found', error: 'That shared database does not exist' };
-    const normalized = { ...input, alias: slug };
+    const normalized = {
+      ...input,
+      alias: slug,
+      projectIds: normalizeProjectIds(input.projectIds),
+    };
     const invalid = validateInput(normalized);
     if (invalid) return invalid;
     const record = {
       ...connectionOf(normalized),
+      ...(normalized.projectIds ? { projectIds: normalized.projectIds } : {}),
       version: 1 as const,
       createdAt: existing.createdAt,
       updatedAt: new Date().toISOString(),

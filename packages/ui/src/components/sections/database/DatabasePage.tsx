@@ -25,6 +25,7 @@ import {
 } from '@/components/sections/shared/SettingsCards';
 import { useSettingsDirectory } from '@/hooks/useSettingsDirectory';
 import { useI18n } from '@/lib/i18n';
+import { createProjectIdFromPath } from '@/lib/projectId';
 import { cn } from '@/lib/utils';
 import { useUIStore } from '@/stores/useUIStore';
 import { useDbBindingStore } from '@/stores/useDbBindingStore';
@@ -151,9 +152,13 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
   }, [servers, primaryEntry]);
 
   const sharedDefinitions = React.useMemo(() => Object.values(sharedBySlug), [sharedBySlug]);
+  const currentProjectId = React.useMemo(
+    () => (settingsDirectory ? createProjectIdFromPath(settingsDirectory) : null),
+    [settingsDirectory],
+  );
   const availableShared = React.useMemo(
-    () => sharedDefinitionsToEnable(sharedDefinitions, servers),
-    [sharedDefinitions, servers],
+    () => sharedDefinitionsToEnable(sharedDefinitions, servers, currentProjectId),
+    [sharedDefinitions, servers, currentProjectId],
   );
   const enableDefinition = enableTarget ? (sharedBySlug[enableTarget] ?? null) : null;
   const pointerServer = pointerTarget ? (servers.find((server) => server.name === pointerTarget) ?? null) : null;

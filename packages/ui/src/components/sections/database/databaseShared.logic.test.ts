@@ -7,9 +7,10 @@ import {
   isSharedPointerMisconfigured,
   isSharedPointerStale,
   sharedDefinitionsToEnable,
+  sharedScopePayload,
 } from './databaseSharedLogic';
 
-const definition = (alias: string): SharedDbDefinition => ({
+const definition = (alias: string, projectIds?: string[]): SharedDbDefinition => ({
   alias,
   engine: 'mysql',
   host: 'db.local',
@@ -18,6 +19,7 @@ const definition = (alias: string): SharedDbDefinition => ({
   username: 'u',
   password: 'p',
   sslMode: '',
+  ...(projectIds ? { projectIds } : {}),
   version: 1,
   createdAt: '2026-12-01T00:00:00.000Z',
   updatedAt: '2026-12-01T01:00:00.000Z',
@@ -38,6 +40,27 @@ describe('database shared logic', () => {
     const definitions = [definition('a'), definition('b')];
     expect(sharedDefinitionsToEnable(definitions, [])).toHaveLength(2);
     expect(sharedDefinitionsToEnable(definitions, [pointer()]).map((entry) => entry.alias)).toEqual(['b']);
+  });
+
+  test('offers only the definitions whose scope includes the current project', () => {
+    const definitions = [
+      definition('everywhere'),
+      definition('team', ['path_a', 'path_b']),
+    ];
+    expect(sharedDefinitionsToEnable(definitions, [], 'path_a').map((entry) => entry.alias))
+      .toEqual(['everywhere', 'team']);
+    expect(sharedDefinitionsToEnable(definitions, [], 'path_c').map((entry) => entry.alias))
+      .toEqual(['everywhere']);
+    expect(sharedDefinitionsToEnable(definitions, [], null).map((entry) => entry.alias))
+      .toEqual(['everywhere']);
+    expect(sharedDefinitionsToEnable(definitions, [
+      pointer({ environment: { OPENCHAMBER_DB_SHARED: 'team' } }),
+    ], 'path_a').map((entry) => entry.alias)).toEqual(['everywhere']);
+  });
+
+  test('sends no project list when every project may see the definition', () => {
+    expect(sharedScopePayload(true, ['path_a'])).toBeUndefined();
+    expect(sharedScopePayload(false, ['path_a', 'path_b'])).toEqual(['path_a', 'path_b']);
   });
 
   test('marks a pointer stale when its revision differs from the definition', () => {

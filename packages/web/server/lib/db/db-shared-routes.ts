@@ -17,6 +17,7 @@ const inputSchema = z.object({
   sslMode: z.enum(SSL_MODES),
   tomlReadonly: z.string(),
   tomlReadwrite: z.string(),
+  projectIds: z.array(z.string().min(1).max(512)).min(1).max(200).optional(),
 });
 
 const store = () => createSharedBindingStore(sharedDirectoryOf());
