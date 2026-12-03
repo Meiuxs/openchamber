@@ -1,24 +1,29 @@
 /**
- * The sessions one run opened, with the cleanup that only this machine can do.
+ * The sessions one run opened, grouped by the stop they served.
  *
  * The ledger keeps its record after a session is deleted; the row stays and
  * says the session is gone, because the run is still the same run. Opening a
  * session leaves for its chat tab, with the run's workspace as the directory
  * hint, since an automation session is hidden from the sidebar.
+ *
+ * The groups follow the rail, not the order sessions happened to open, so the
+ * list reads as the run's own sequence: one heading per stop, and a round
+ * number when a stop opened more than one session (a second review, a feedback
+ * round). A title is shown when it is known; until then the stop's name stands
+ * in, so a row is never blank.
  */
 import * as React from 'react';
 
-import { toast } from '@/components/ui';
-import { useConfirmDialog } from '@/components/ui/confirm-dialog';
 import { useI18n } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
-import { removeProjectWorktree } from '@/lib/worktrees/worktreeManager';
 import type { ProjectEntry } from '@/lib/api/types';
-import { useSessionUIStore } from '@/sync/session-ui-store';
 
-import { removeAutomationSession } from '../automationSessionRemoval';
+import { sessionGroupsOf } from '../sessionGroups';
 import { clockOf, phaseLabelKey, sessionTrailOf, type Phase, type Run } from '../runModel';
 import { SessionDot } from '../RunRail';
+import { SessionRenameDialog, type RenameTarget } from './SessionRenameDialog';
+import { useRemoveAutomationSession } from './useRemoveAutomationSession';
+import { useSessionTitles } from './useSessionTitles';
 
 export const RunSessions: React.FC<{
   run: Run;
@@ -30,100 +35,124 @@ export const RunSessions: React.FC<{
   onOpenSession: (sessionId: string) => void;
 }> = ({ run, runs, projects, removedSessionIds, onSessionRemoved, onOpenSession }) => {
   const { t } = useI18n();
-  const { confirm, dialog } = useConfirmDialog();
-  const [removingSessionIds, setRemovingSessionIds] = React.useState<ReadonlySet<string>>(() => new Set());
-  // A second deletion may be confirmed while the first request is in flight, so
-  // the worktree decision reads the latest set rather than this render's copy.
-  const removedSessionIdsRef = React.useRef<ReadonlySet<string>>(removedSessionIds);
-  React.useEffect(() => {
-    removedSessionIdsRef.current = removedSessionIds;
-  }, [removedSessionIds]);
+  const { removingSessionIds, remove, dialog } = useRemoveAutomationSession({
+    runs,
+    projects,
+    removedSessionIds,
+    onSessionRemoved,
+  });
+  const [renaming, setRenaming] = React.useState<RenameTarget | null>(null);
 
-  const sessions = sessionTrailOf(run);
+  const groups = React.useMemo(() => sessionGroupsOf(run), [run]);
+  const titleRequests = React.useMemo(
+    () => sessionTrailOf(run).map((session) => ({ sessionId: session.sessionId, directory: run.worktreePath })),
+    [run],
+  );
+  const titles = useSessionTitles(titleRequests);
 
-  const remove = React.useCallback(async (sessionId: string) => {
-    const accepted = await confirm({
-      title: t('gitlabRuns.archive.delete.title'),
-      message: t('gitlabRuns.archive.delete.message', { iid: run.iid }),
-      action: t('gitlabRuns.archive.delete.action'),
-      destructive: true,
-    });
-    if (!accepted) return;
-    setRemovingSessionIds((previous) => new Set(previous).add(sessionId));
-    try {
-      const project = projects.find((entry) => entry.id === run.projectEntryId) ?? null;
-      const removed = new Set(removedSessionIdsRef.current).add(sessionId);
-      const result = await removeAutomationSession(
-        { run, sessionId, project, runs, removedSessionIds: removed },
-        {
-          setSessionDirectory: (id, directory) => useSessionUIStore.getState().setSessionDirectory(id, directory),
-          deleteSessions: (ids) => useSessionUIStore.getState().deleteSessions(ids),
-          removeWorktree: (target, worktree) => removeProjectWorktree(target, worktree, { deleteLocalBranch: true }),
-        },
-      );
-      if (!result.deleted) {
-        toast.error(t('gitlabRuns.archive.delete.failed'));
-        return;
-      }
-      removedSessionIdsRef.current = removed;
-      onSessionRemoved(sessionId);
-      toast.success(t('gitlabRuns.archive.delete.done'));
-      if (result.worktree === 'failed') toast.error(t('gitlabRuns.archive.delete.worktreeFailed'));
-    } finally {
-      setRemovingSessionIds((previous) => {
-        const next = new Set(previous);
-        next.delete(sessionId);
-        return next;
-      });
-    }
-  }, [confirm, onSessionRemoved, projects, run, runs, t]);
-
-  if (sessions.length === 0) {
+  if (groups.length === 0) {
     return <p className="typography-meta text-muted-foreground">{t('gitlabRuns.event.none')}</p>;
   }
 
   return (
-    <div className="space-y-1">
-      {sessions.map((session) => {
-        const removed = removedSessionIds.has(session.sessionId);
-        const removing = removingSessionIds.has(session.sessionId);
-        const stage = session.stage;
-        return (
-          <div
-            key={session.sessionId}
-            className={cn('flex flex-wrap items-center gap-x-2 gap-y-1 typography-meta', removed && 'line-through text-muted-foreground')}
-          >
-            <span className="font-medium text-foreground">
-              {/* SAFETY: `sessionTrailOf` only returns rail phase names. */}
-              {stage ? t(phaseLabelKey(stage as Phase)) : null}
-            </span>
-            {session.at ? <span className="tabular-nums text-muted-foreground">{clockOf(session.at)}</span> : null}
-            {session.sessionId === run.sessionId ? <SessionDot status={run.sessionStatus} /> : null}
-            {removed ? (
-              <span className="text-muted-foreground">{t('gitlabRuns.archive.deleted')}</span>
-            ) : (
-              <>
-                <button
-                  type="button"
-                  className="text-foreground hover:underline"
-                  onClick={() => onOpenSession(session.sessionId)}
-                >
-                  {t('gitlabRuns.archive.openSession')}
-                </button>
-                <button
-                  type="button"
-                  className="text-muted-foreground hover:underline"
-                  aria-label={t('gitlabRuns.archive.deleteSession', { iid: run.iid })}
-                  disabled={removing}
-                  onClick={() => { void remove(session.sessionId); }}
-                >
-                  {t('gitlabRuns.archive.delete.action')}
-                </button>
-              </>
-            )}
-          </div>
-        );
-      })}
+    <div className="space-y-2">
+      <ol className="space-y-2">
+        {groups.map((group) => {
+          const heading = group.stage
+            // SAFETY: a known stage comes from the rail, which lists phases.
+            ? t(phaseLabelKey(group.stage as Phase))
+            : t('gitlabRuns.workbench.sessions');
+          return (
+            <li
+              key={group.stage ?? 'unknown'}
+              data-session-group={group.stage ?? 'unknown'}
+              className="overflow-hidden rounded-md border border-edge-muted/60"
+            >
+              <div className="flex items-baseline gap-2 bg-[var(--surface-elevated)]/60 px-2.5 py-1">
+                <span className="w-4 shrink-0 text-end typography-meta tabular-nums text-muted-foreground">
+                  {group.number ?? '·'}
+                </span>
+                <span className="min-w-0 flex-1 truncate typography-meta font-medium text-foreground">
+                  {heading}
+                </span>
+                {group.sessions.length > 1 ? (
+                  <span className="shrink-0 typography-meta text-muted-foreground">
+                    {t('gitlabRuns.archive.sessionsCount', { count: group.sessions.length })}
+                  </span>
+                ) : null}
+              </div>
+              <ol className="divide-y divide-edge-muted/50">
+                {group.sessions.map(({ session, round }) => {
+                  const removed = removedSessionIds.has(session.sessionId);
+                  const removing = removingSessionIds.has(session.sessionId);
+                  const title = titles.get(session.sessionId) ?? null;
+                  return (
+                    <li
+                      key={session.sessionId}
+                      data-session-id={session.sessionId}
+                      className={cn(
+                        'flex flex-wrap items-center gap-x-2 gap-y-1 px-2.5 py-1.5 typography-meta',
+                        removed && 'line-through text-muted-foreground',
+                      )}
+                    >
+                      {round !== null ? (
+                        <span className="shrink-0 rounded-full bg-[var(--surface-subtle)] px-1.5 py-0.5 text-[10px] text-muted-foreground">
+                          {t('gitlabRuns.archive.round')} {round}
+                        </span>
+                      ) : null}
+                      <span className="min-w-0 flex-1 truncate text-foreground" title={title ?? undefined}>
+                        {title ?? (session.stage
+                          // SAFETY: `sessionTrailOf` only returns rail phase names.
+                          ? t(phaseLabelKey(session.stage as Phase))
+                          : run.title ?? run.key)}
+                      </span>
+                      {session.at ? <span className="shrink-0 tabular-nums text-muted-foreground">{clockOf(session.at)}</span> : null}
+                      {session.sessionId === run.sessionId ? <SessionDot status={run.sessionStatus} /> : null}
+                      {removed ? (
+                        <span className="shrink-0 text-muted-foreground">{t('gitlabRuns.archive.deleted')}</span>
+                      ) : (
+                        <>
+                          <button
+                            type="button"
+                            className="shrink-0 text-foreground hover:underline"
+                            onClick={() => onOpenSession(session.sessionId)}
+                          >
+                            {t('gitlabRuns.archive.openSession')}
+                          </button>
+                          <button
+                            type="button"
+                            className="shrink-0 text-muted-foreground hover:underline"
+                            aria-label={t('gitlabRuns.session.rename.aria', { iid: run.iid })}
+                            onClick={() => setRenaming({
+                              sessionId: session.sessionId,
+                              directory: run.worktreePath,
+                              iid: run.iid,
+                              currentTitle: title,
+                              titleKnown: titles.has(session.sessionId),
+                            })}
+                          >
+                            {t('gitlabRuns.session.rename')}
+                          </button>
+                          <button
+                            type="button"
+                            className="shrink-0 text-muted-foreground hover:underline"
+                            aria-label={t('gitlabRuns.archive.deleteSession', { iid: run.iid })}
+                            disabled={removing}
+                            onClick={() => { void remove(run, session.sessionId); }}
+                          >
+                            {t('gitlabRuns.archive.delete.action')}
+                          </button>
+                        </>
+                      )}
+                    </li>
+                  );
+                })}
+              </ol>
+            </li>
+          );
+        })}
+      </ol>
+      <SessionRenameDialog target={renaming} onClose={() => setRenaming(null)} />
       {dialog}
     </div>
   );

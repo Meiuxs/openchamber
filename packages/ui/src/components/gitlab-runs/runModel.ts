@@ -193,7 +193,7 @@ const runSessionSchema = z.object({
   at: z.string().nullable(),
 });
 
-type RunSession = z.infer<typeof runSessionSchema>;
+export type RunSession = z.infer<typeof runSessionSchema>;
 
 const runSchema = z.object({
   key: z.string(),

@@ -21,6 +21,12 @@ mock.module('@/lib/worktrees/worktreeManager', () => ({ removeProjectWorktree: a
 mock.module('@/components/ui/confirm-dialog', () => ({
   useConfirmDialog: () => ({ confirm: async () => true, dialog: null }),
 }));
+// The title read is exercised by its own test; here it would only add a request
+// this case does not assert on.
+mock.module('./useSessionTitles', () => ({
+  useSessionTitles: () => new Map<string, string | null>(),
+  rememberSessionTitle: () => undefined,
+}));
 
 const { RunSessions } = await import('./RunSessions');
 
@@ -90,7 +96,7 @@ test('deleting a session removes it from this machine and keeps the run row', as
     await act(async () => { root.render(render(new Set())); });
 
     const remove = [...container.querySelectorAll('button')]
-      .find((button) => (button.getAttribute('aria-label') ?? '').includes('#5'));
+      .find((button) => (button.getAttribute('aria-label') ?? '').startsWith('Delete'));
     expect(remove).toBeTruthy();
 
     await act(async () => { remove?.click(); });
@@ -106,7 +112,7 @@ test('deleting a session removes it from this machine and keeps the run row', as
     await act(async () => { root.render(render(new Set(['ses-stage']))); });
     expect(container.textContent).toContain('Deleted');
     const stillThere = [...container.querySelectorAll('button')]
-      .find((button) => (button.getAttribute('aria-label') ?? '').includes('#5'));
+      .find((button) => (button.getAttribute('aria-label') ?? '').startsWith('Delete'));
     expect(stillThere).toBeUndefined();
   } finally {
     await act(async () => { root.unmount(); });
