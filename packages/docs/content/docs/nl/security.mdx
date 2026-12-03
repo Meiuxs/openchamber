@@ -190,6 +190,17 @@ De modelkiezer leest contextgroottes en prijzen uit `https://models.dev/api.json
 - Zodra de lijst niet leeg is, vervangt hij de ingebouwde catalogi, of die nu verborgen zijn of niet.
 - Eén invoer die het bestand niet kan lezen, maakt het hele beleidsbestand ongeldig, en dan wordt er überhaupt geen catalogus aangeboden.
 - Een omgevingsvariabele hiervoor is er niet.
+### De desktopserver niet op de achtergrond laten draaien
+
+De desktop-app laat zijn server doorlopen nadat je hem stopt, zodat agents, planningen en externe toegang doorgaan. Zet dit uit in het beleidsbestand om de server te laten stoppen zodra de app stopt. Dit werkt met en zonder enterprise-modus.
+
+```json
+{
+  "desktopBackgroundServer": false
+}
+```
+
+Instellingen toont de optie dan als uitgezet door de beheerder, en het stoppen van de app stopt ook de server. Er is geen omgevingsvariabele voor, omdat een gebruiker die zelf kan zetten.
 
 ### Voorbeelden
 

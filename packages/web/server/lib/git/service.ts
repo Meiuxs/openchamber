@@ -26,6 +26,10 @@ import { spawnGit, type GitExecOptions, type GitProcess } from '../git-process/i
 import { readWorktreeTopologyFingerprint } from './worktree-fingerprint.js';
 import { readIsLinkedWorktree } from './worktree-type.js';
 import { createWorktreeRegistry } from './worktree-registry.js';
+import { createSubmoduleArchive } from './worktree-archive-submodules.js';
+import {
+  WORKTREE_ARCHIVE_REF_PREFIX, assertWorktreeArchiveId, formatWorktreeArchiveMessage, parseArchivedSubmodules, parseWorktreeArchiveMessage, sessionIdListSchema,
+} from './worktree-archive-record.js';
 import { overlayEnvironment } from '../environment/variables.js';
 import { primaryWorktreeRootFromGitDir, unsupportedRepositoryRootReason } from './repository-root.js';
 import { isString } from '../shared/guards.js';
@@ -40,6 +44,7 @@ import { createRemoteProvisioning } from './remote-provisioning.js';
 import { contributorProvenanceResult, createWorktreeResume } from './worktree-resume.js';
 import { cleanBranchName, existingBranchLocalRefs, parseRemoteBranchRef } from './existing-branch-refs.js';
 import { createStashOperations } from './stash.js';
+import { decodeDetectedText } from '../fs/text-encoding.js';
 import type { SimpleGit, BranchSummary, FileStatusResult, RemoteWithRefs } from 'simple-git';
 import type { ChildProcess } from 'node:child_process';
 import type { Readable } from 'node:stream';
@@ -3702,7 +3707,7 @@ export async function getFileDiff(directory: string, { path: filePath, staged = 
           break;
         }
       } else {
-        original = await git.show([revision]);
+        original = decodeDetectedText(await git.showBuffer([revision]));
         break;
       }
     } catch {
@@ -3724,7 +3729,7 @@ export async function getFileDiff(directory: string, { path: filePath, staged = 
           modified = `data:${mimeType};base64,${stdout.toString('base64')}`;
         }
       } else {
-        modified = await git.show([`:${repoPath}`]);
+        modified = decodeDetectedText(await git.showBuffer([`:${repoPath}`]));
       }
     } else {
       if (isSymbolicLink) {
@@ -3739,12 +3744,8 @@ export async function getFileDiff(directory: string, { path: filePath, staged = 
             isBinary: false,
           };
         }
-        if (isImage) {
-          const buffer = await fsp.readFile(absolutePath);
-          modified = `data:${mimeType};base64,${buffer.toString('base64')}`;
-        } else {
-          modified = await fsp.readFile(absolutePath, 'utf8');
-        }
+        const buffer = await fsp.readFile(absolutePath);
+        modified = isImage ? `data:${mimeType};base64,${buffer.toString('base64')}` : decodeDetectedText(buffer);
       }
     }
   } catch (error) {
@@ -6236,42 +6237,6 @@ export async function snapshotWorktree(directory: string, input: { ref?: unknown
   return writeWorktreeSnapshot(worktreeDirectory, { ref, message: 'OpenChamber run snapshot' });
 }
 
-const WORKTREE_ARCHIVE_REF_PREFIX = 'refs/openchamber/archive/';
-const WORKTREE_ARCHIVE_SUBJECT = 'OpenChamber worktree archive';
-const WORKTREE_ARCHIVE_ID_PATTERN = /^[A-Za-z0-9_-]{1,80}$/;
-
-const worktreeArchiveIdSchema = z.string().trim().regex(WORKTREE_ARCHIVE_ID_PATTERN);
-
-const assertWorktreeArchiveId = <Id>(id: Id) => {
-  const parsed = worktreeArchiveIdSchema.safeParse(id);
-  if (!parsed.success) throw new Error('Invalid worktree archive id');
-  return parsed.data;
-};
-
-const sessionIdListSchema = z.array(z.unknown()).catch([])
-  .transform((entries) => entries.flatMap((entry) => {
-    const parsed = z.string().min(1).safeParse(entry);
-    return parsed.success ? [parsed.data] : [];
-  }));
-
-const worktreeArchiveRecordSchema = z.object({
-  path: z.string().min(1),
-  branch: z.string().catch(''),
-  title: z.string().catch(''),
-  archivedAt: z.number().finite().catch(0),
-  sessionIds: sessionIdListSchema,
-});
-
-const parseWorktreeArchiveMessage = (message: string) => {
-  const text = String(message || '');
-  if (!text.startsWith(WORKTREE_ARCHIVE_SUBJECT)) return null;
-  try {
-    return worktreeArchiveRecordSchema.safeParse(JSON.parse(text.slice(WORKTREE_ARCHIVE_SUBJECT.length).trim())).data ?? null;
-  } catch {
-    return null;
-  }
-};
-
 const readWorktreeArchives = async (primaryWorktree: string) => {
   const listing = await runGitCommandOrThrow(primaryWorktree, [
     'for-each-ref',
@@ -6301,6 +6266,13 @@ export async function listWorktreeArchives(directory: string) {
   const context = await resolveWorktreeProjectContext(directory, { tolerateWorktreeRootConfigError: true });
   return readWorktreeArchives(context.primaryWorktree);
 }
+
+const submoduleArchive = createSubmoduleArchive({
+  runGit: runGitCommand,
+  readStateTree: readWorktreeStateTree,
+  commitEnv: async (directory) => ({ ...(await buildGitEnv(directory)), ...SNAPSHOT_IDENTITY_ENV }),
+  canonicalPath,
+});
 
 const worktreeArchivesInFlight = new Set<string>();
 
@@ -6351,17 +6323,18 @@ const archiveRegisteredWorktree = async ({ directory, id, worktreeDirectory, tar
     sessionIds: sessionIdListSchema.parse(input?.sessionIds),
   };
   const ref = `${WORKTREE_ARCHIVE_REF_PREFIX}${id}`;
-  const message = `${WORKTREE_ARCHIVE_SUBJECT}\n\n${JSON.stringify(record)}`;
   const folderGone = entry.prunable === true && !(await checkPathExists(worktreeDirectory));
   const snapshot = folderGone
     ? await commitSnapshot(context.primaryWorktree, {
       ref,
-      message,
+      message: formatWorktreeArchiveMessage(record),
       oldValue: '',
       head: entry.head ?? '',
       tree: (await runGitCommandOrThrow(context.primaryWorktree, ['rev-parse', `${entry.head}^{tree}`], 'Failed to read the worktree head')).stdout.trim(),
     })
-    : await writeWorktreeSnapshot(worktreeDirectory, { ref, message, oldValue: '' });
+    : await submoduleArchive.archive(context.primaryWorktree, id, worktreeDirectory, (state, submodules) => (
+      commitSnapshot(worktreeDirectory, { ref, message: formatWorktreeArchiveMessage(record, submodules), oldValue: '', ...state })
+    ));
   try {
     await removeWorktree(directory, {
       directory: worktreeDirectory,
@@ -6375,6 +6348,7 @@ const archiveRegisteredWorktree = async ({ directory, id, worktreeDirectory, tar
       && (await readWorktreeStateTree(worktreeDirectory).catch(() => null))?.tree === snapshotTree;
     if (intact) {
       await runGitCommand(context.primaryWorktree, ['update-ref', '-d', ref, snapshot.commit]);
+      await submoduleArchive.discard(context.primaryWorktree, id);
       throw error;
     }
     const reason = error instanceof Error ? error.message : String(error);
@@ -6388,37 +6362,40 @@ const archiveRegisteredWorktree = async ({ directory, id, worktreeDirectory, tar
   return { id, ref, commit: snapshot.commit, head: snapshot.head, ...record, branchExists: Boolean(branch) };
 };
 
+const applyWorktreeArchive = async (worktreeDirectory: string, archive: Awaited<ReturnType<typeof readWorktreeArchive>>) => {
+  await waitForActiveWorktreeBootstrap(worktreeDirectory);
+  const bootstrap = worktreeBootstrapState.get(await toCanonicalBootstrapStateKey(worktreeDirectory));
+  if (bootstrap?.status === WORKTREE_BOOTSTRAP_FAILED) throw new Error('The worktree did not finish setting up, so its archived changes were not applied. The archive is kept.');
+  const trees = await runGitCommandOrThrow(worktreeDirectory, ['rev-parse', `${archive.commit}^{tree}`, `${archive.head}^{tree}`], 'Failed to read the worktree archive');
+  const [snapshotTree, headTree] = String(trees.stdout || '').trim().split('\n');
+  if (snapshotTree === headTree) return false;
+  const env = { ...(await buildGitEnv(worktreeDirectory)), ...SNAPSHOT_IDENTITY_ENV };
+  const applied = await runGitCommand(worktreeDirectory, ['cherry-pick', '--no-commit', archive.commit], { env });
+  if (applied.success) {
+    await runGitCommandOrThrow(worktreeDirectory, ['reset', '--quiet'], 'Failed to unstage the restored changes');
+    return false;
+  }
+  const unmerged = await runGitCommand(worktreeDirectory, ['ls-files', '--unmerged']);
+  if (!unmerged.success || !String(unmerged.stdout || '').trim()) throw new Error(`The archived changes could not be applied (${applied.message || 'git refused'}). The archive is kept.`);
+  return true;
+};
+
 export async function restoreWorktreeArchive(directory: string, input: { id?: unknown } = {}) {
   const worktreeDirectory = normalizeDirectoryPath(directory);
   if (!worktreeDirectory) throw new Error('Worktree directory is required');
-  const context = await resolveWorktreeProjectContext(worktreeDirectory, { tolerateWorktreeRootConfigError: true });
-  const archive = await readWorktreeArchive(context.primaryWorktree, input?.id);
-  await waitForActiveWorktreeBootstrap(worktreeDirectory);
-  const bootstrap = worktreeBootstrapState.get(await toCanonicalBootstrapStateKey(worktreeDirectory));
-  if (bootstrap?.status === WORKTREE_BOOTSTRAP_FAILED) {
-    throw new Error('The worktree did not finish setting up, so its archived changes were not applied. The archive is kept.');
-  }
-
-  const trees = await runGitCommandOrThrow(worktreeDirectory, ['rev-parse', `${archive.commit}^{tree}`, `${archive.head}^{tree}`], 'Failed to read the worktree archive');
-  const [snapshotTree, headTree] = String(trees.stdout || '').trim().split('\n');
-  let conflicts = false;
-  if (snapshotTree !== headTree) {
-    const env = { ...(await buildGitEnv(worktreeDirectory)), ...SNAPSHOT_IDENTITY_ENV };
-    const applied = await runGitCommand(worktreeDirectory, ['cherry-pick', '--no-commit', archive.commit], { env });
-    if (applied.success) {
-      await runGitCommandOrThrow(worktreeDirectory, ['reset', '--quiet'], 'Failed to unstage the restored changes');
-    } else {
-      const unmerged = await runGitCommand(worktreeDirectory, ['ls-files', '--unmerged']);
-      if (!unmerged.success || !String(unmerged.stdout || '').trim()) {
-        throw worktreeArchiveError(
-          `The archived changes could not be applied (${applied.message || 'git refused'}). The archive is kept.`,
-          'WORKTREE_ARCHIVE_NOT_APPLIED',
-        );
-      }
-      conflicts = true;
-    }
-  }
+  const { context, archive, conflicts } = await (async () => {
+    const context = await resolveWorktreeProjectContext(worktreeDirectory, { tolerateWorktreeRootConfigError: true });
+    const archive = await readWorktreeArchive(context.primaryWorktree, input?.id);
+    const conflicts = await applyWorktreeArchive(worktreeDirectory, archive);
+    await submoduleArchive.restore(worktreeDirectory, context.primaryWorktree, archive.id, async () => parseArchivedSubmodules(
+      (await runGitCommandOrThrow(context.primaryWorktree, ['show', '-s', '--format=%B', archive.commit], 'Failed to read the worktree archive')).stdout,
+    ));
+    return { context, archive, conflicts };
+  })().catch((error) => {
+    throw Object.assign(error instanceof Error ? error : new Error(String(error)), { code: errorField(error, 'code') === 'WORKTREE_ARCHIVE_NOT_FOUND' ? 'WORKTREE_ARCHIVE_NOT_FOUND' : 'WORKTREE_ARCHIVE_NOT_APPLIED' });
+  });
   await runGitCommand(context.primaryWorktree, ['update-ref', '-d', archive.ref, archive.commit]);
+  await submoduleArchive.discard(context.primaryWorktree, archive.id);
   await publishWorktreeTopologyChange(context.primaryWorktree);
   return { id: archive.id, conflicts };
 }
@@ -6427,6 +6404,7 @@ export async function deleteWorktreeArchive(directory: string, input: { id?: unk
   const context = await resolveWorktreeProjectContext(directory, { tolerateWorktreeRootConfigError: true });
   const archive = await readWorktreeArchive(context.primaryWorktree, input?.id);
   await runGitCommandOrThrow(context.primaryWorktree, ['update-ref', '-d', archive.ref, archive.commit], 'Failed to delete the worktree archive');
+  await submoduleArchive.discard(context.primaryWorktree, archive.id);
   let branchDeleted = false;
   if (input?.deleteBranch === true && archive.branchExists) {
     const checkedOut = (await listWorktreeEntries(context.primaryWorktree))

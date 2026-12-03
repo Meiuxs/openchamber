@@ -190,6 +190,17 @@ The model picker reads context sizes and prices from `https://models.dev/api.jso
 - When the list isn't empty it replaces the built-in catalogs, whether or not they are hidden.
 - An entry the file can't read makes the whole policy file invalid, and then no catalog is offered at all.
 - There's no environment variable for this.
+### Keep the desktop server from running in the background
+
+The desktop app keeps its server running after people quit it, so agents, schedules and remote access go on. To stop the server whenever the app quits, turn this off in the policy file. This works with or without enterprise mode.
+
+```json
+{
+  "desktopBackgroundServer": false
+}
+```
+
+Settings then shows the option as turned off by the administrator, and quitting the app stops the server. There's no environment variable for this, since a user can set those themselves.
 
 ### Examples
 

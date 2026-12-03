@@ -28,6 +28,7 @@ import { webSearchI18n } from './websearch.i18n';
 import { sessionWarmingI18n } from './session-warming.i18n';
 import { sessionCostI18n } from './session-cost.i18n';
 import { connectionHeartbeatI18n } from './connection-heartbeat.i18n';
+import { openCodeProxyI18n } from './opencode-proxy.i18n';
 import { compactionSettingsI18n } from './compaction-settings.i18n';
 import { rateGateI18n } from './rate-gate.i18n';
 import { heapSnapshotI18n } from './heap-snapshot.i18n';
@@ -244,6 +245,7 @@ export const dict: Record<string, string> = {
   ...sessionWarmingI18n.fr,
   ...sessionCostI18n.fr,
   ...connectionHeartbeatI18n.fr,
+  ...openCodeProxyI18n.fr,
   ...compactionSettingsI18n.fr,
   ...rateGateI18n.fr,
   ...heapSnapshotI18n.fr,
@@ -891,11 +893,13 @@ export const dict: Record<string, string> = {
   'sessions.sidebar.sessionDialogs.worktree.label': 'Worktree',
   'sessions.sidebar.sessionDialogs.worktree.pathUnavailable': 'Chemin du worktree indisponible.',
   'sessions.sidebar.sessionDialogs.worktree.uncommittedWarning': 'Les modifications non validées seront ignorées.',
+  'sessions.sidebar.sessionDialogs.worktree.uncommittedCheckFailedWarning': 'Impossible de vérifier les modifications non validées. Elles seront perdues.',
   'sessions.sidebar.sessionDialogs.actions.deleteRemoteBranch': 'Supprimer la branche du dépôt distant',
   'sessions.sidebar.sessionDialogs.actions.remoteBranchInfoUnavailable': 'Informations sur la branche du dépôt distant indisponibles',
   'sessions.sidebar.sessionDialogs.actions.deleteLocalBranch': 'Supprimer la branche locale',
   'sessions.sidebar.sessionDialogs.actions.deleting': 'Suppression…',
   'sessions.sidebar.sessionDialogs.actions.deleteWorktree': 'Supprimer le worktree',
+  'sessions.sidebar.sessionDialogs.actions.deleteAnyway': 'Supprimer quand même',
   'gitView.branch.branchToMergeInto': 'Branche à fusionner avec {branch}',
   'gitView.branch.branchToRebaseOnto': 'Branche sur laquelle rebaser',
   'gitView.branch.create': 'Créer une nouvelle branche...',
@@ -2348,6 +2352,7 @@ export const dict: Record<string, string> = {
   'chat.revert.toast.redo': 'Refait',
   'chat.revert.toast.restored': 'Restauré tous les messages',
   "chat.revert.toast.filesUnchanged": "Retour en arrière dans la conversation. Les fichiers n'ont pas été modifiés.",
+  "chat.revert.toast.failed": "Impossible de revenir à ce message",
   'chat.toast.opencodeRestartInterrupted.title': 'Discussion interrompue',
   'chat.toast.opencodeRestartInterrupted.description': 'OpenCode a redémarré alors qu’une réponse était encore en cours. Envoyez un message pour continuer.',
   'chat.toast.opencodeRestartInterrupted.autoResumeDescription': 'OpenCode a redémarré alors qu’une réponse était encore en cours. La discussion reprendra automatiquement ; envoyez un message si elle ne reprend pas.',
@@ -3255,6 +3260,7 @@ export const dict: Record<string, string> = {
   'updateDialog.changelog.title': 'Nouveautés',
   'updateDialog.status.updating': 'Mise à jour...',
   'updateDialog.error.updateFailed': 'La mise à jour a échoué',
+  'updateDialog.error.installFailed': 'La mise à jour a échoué. OpenChamber {version} fonctionne toujours.',
   'updateDialog.error.takingLonger': 'La mise à jour prend plus de temps que prévu. Attendez un peu et actualisez, ou exécutez : openchamber update',
   'updateDialog.error.signatureRejected': 'La mise à jour téléchargée a été rejetée : sa signature de code ne correspond pas à cette installation. Cela signifie généralement que la copie en cours n’a pas été installée depuis une version officielle signée. Installez OpenChamber depuis une version officielle, puis relancez la mise à jour.',
   'updateDialog.error.updaterDisabled': 'Le programme de mise à jour s’est arrêté après une installation échouée. Quittez OpenChamber, rouvrez-le, puis réessayez la mise à jour.',
@@ -4019,6 +4025,8 @@ export const dict: Record<string, string> = {
   'multirun.overview.keep.confirmSingle': 'Garder {name} ? L\'autre exécution est archivée et son worktree supprimé. Son travail reste récupérable.',
   'multirun.overview.keep.done': '{name} conservé',
   'multirun.overview.keep.failed': 'Impossible de nettoyer les autres exécutions.',
+  'multirun.overview.keep.inUsePlural': '{name} conservé. {count} worktrees restent : des chats y sont encore ouverts.',
+  'multirun.overview.keep.inUseSingle': '{name} conservé. Le worktree de {other} reste : un chat y est encore ouvert.',
   'multirun.overview.keep.partialPlural': '{name} conservé. {count} exécutions n\'ont pas pu être nettoyées et sont restées telles quelles.',
   'multirun.overview.keep.partialSingle': '{name} conservé. Une exécution n\'a pas pu être nettoyée et est restée telle quelle.',
   'multirun.overview.keep.working': 'Nettoyage…',

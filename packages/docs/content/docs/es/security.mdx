@@ -190,6 +190,17 @@ El selector de modelos lee tamaños de contexto y precios de `https://models.dev
 - Cuando la lista no está vacía, reemplaza los catálogos incluidos, estén ocultos o no.
 - Una entrada que el archivo no puede leer invalida todo el archivo de directivas, y entonces no se ofrece ningún catálogo.
 - No hay variable de entorno para esto.
+### Evitar que el servidor de escritorio siga en segundo plano
+
+La app de escritorio deja su servidor en marcha cuando se cierra, para que los agentes, las tareas programadas y el acceso remoto sigan funcionando. Para que el servidor se detenga al salir de la app, desactívalo en el archivo de políticas. Funciona con o sin el modo empresa.
+
+```json
+{
+  "desktopBackgroundServer": false
+}
+```
+
+Los ajustes muestran entonces la opción como desactivada por el administrador, y al salir de la app también se detiene el servidor. No hay variable de entorno para esto, porque un usuario puede definirla por su cuenta.
 
 ### Ejemplos
 

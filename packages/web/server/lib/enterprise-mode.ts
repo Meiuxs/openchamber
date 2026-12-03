@@ -48,6 +48,7 @@ export interface EnterprisePolicy {
     windowMinutes?: number | undefined;
     gateways?: string[] | undefined;
   } | undefined;
+  desktopBackgroundServer: boolean;
 }
 
 export type PublicEnterprisePolicy = Pick<EnterprisePolicy, 'enterpriseMode' | 'source' | 'organization' | 'policyError' | 'opencodeBinary'> & { networkAccessBlocked: boolean; modelsDevUrlPinned: boolean };
@@ -134,6 +135,7 @@ const policyFileSchema = z.object({
     defaultSubpath: optionalText,
     excludedSkills: z.array(z.string().trim().min(1).max(128)).max(200).optional(),
   })).max(50).optional(),
+  desktopBackgroundServer: z.boolean().optional(),
 }).refine((policy) => !policy.jev || policy.jev.url || (!policy.jev.model && !policy.jev.apiKey), {
   message: '"jev" needs a "url"',
   path: ['jev'],
@@ -161,7 +163,7 @@ const parsePolicyFile = (text: string) => {
     const field = issue.path.length > 0 ? `"${issue.path.join('.')}": ` : '';
     throw new Error(`${field}${issue.message}`);
   }
-  const { enterpriseMode, organization, relayUrl, ocrEndpoint, allowNetworkAccess, allowedExtensions, allowLocalExtensions, allowUnlistedExtensionSources, codegraph, jev, opencodeBinary, hideBuiltinSkillCatalogs, allowedInsecureGitOrigins, modelsDevUrl, npmRegistry, skillsCatalogSources, modelRateLimit } = parsed.data;
+  const { enterpriseMode, organization, relayUrl, ocrEndpoint, allowNetworkAccess, allowedExtensions, allowLocalExtensions, allowUnlistedExtensionSources, codegraph, jev, opencodeBinary, hideBuiltinSkillCatalogs, allowedInsecureGitOrigins, modelsDevUrl, npmRegistry, skillsCatalogSources, modelRateLimit, desktopBackgroundServer } = parsed.data;
   return {
     enterpriseMode: enterpriseMode === true,
     organization: organization ?? null,
@@ -180,6 +182,7 @@ const parsePolicyFile = (text: string) => {
     npmRegistry: npmRegistry ?? null,
     skillsCatalogSources: skillsCatalogSources ?? [],
     modelRateLimit: modelRateLimit ?? undefined,
+    desktopBackgroundServer,
   };
 };
 
@@ -268,6 +271,7 @@ export const readEnterprisePolicy = (options: EnterprisePolicyOptions = {}): Ent
       modelsDevUrl: null,
       skillsCatalogSources: [],
       npmRegistry: null,
+      desktopBackgroundServer: false,
     };
   }
 
@@ -312,6 +316,7 @@ export const readEnterprisePolicy = (options: EnterprisePolicyOptions = {}): Ent
     npmRegistry: fromFile?.npmRegistry
       ?? (fileGoverns ? null : envString(env, 'OPENCHAMBER_NPM_REGISTRY')),
     skillsCatalogSources: fromFile?.skillsCatalogSources ?? [],
+    desktopBackgroundServer: fromFile?.desktopBackgroundServer !== false,
   };
   const modelRateLimit = fromFile?.modelRateLimit;
   if (modelRateLimit) policy.modelRateLimit = modelRateLimit;
