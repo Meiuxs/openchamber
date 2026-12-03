@@ -132,6 +132,14 @@ export const RunTimeline: React.FC<{
                     const removed = removedSessionIds.has(session.sessionId);
                     const removing = removingSessionIds.has(session.sessionId);
                     const title = titles.get(session.sessionId) ?? null;
+                    // An automation session is auto-named after its first
+                    // prompt, which is the phase itself; printing "Implementing"
+                    // under the "Implementing" stop above it reads as a second
+                    // state. The row keeps the title only when it says something
+                    // the stop does not.
+                    const name = title && title.trim().toLowerCase() !== labelOf(stop).trim().toLowerCase()
+                      ? title
+                      : null;
                     return (
                       <li
                         key={session.sessionId}
@@ -141,14 +149,21 @@ export const RunTimeline: React.FC<{
                           removed && 'line-through text-muted-foreground',
                         )}
                       >
+                        <span className="flex shrink-0" title={title ?? undefined}>
+                          <Icon name="chat-3" className="size-3.5 text-muted-foreground" data-session-icon="" />
+                        </span>
                         {round !== null ? (
                           <span className="shrink-0 rounded-full bg-[var(--surface-subtle)] px-1.5 text-[10px] text-muted-foreground">
                             {t('gitlabRuns.archive.round')} {round}
                           </span>
                         ) : null}
-                        <span className="min-w-0 flex-1 truncate text-foreground" title={title ?? undefined}>
-                          {title ?? labelOf(stop)}
-                        </span>
+                        {name ? (
+                          <span className="min-w-0 flex-1 truncate text-foreground" title={name}>{name}</span>
+                        ) : (
+                          // Keeps the clock and the actions on the far edge
+                          // when there is no name to take the space.
+                          <span className="min-w-0 flex-1" aria-hidden="true" />
+                        )}
                         {session.at ? (
                           <span className="shrink-0 tabular-nums text-muted-foreground">{clockOf(session.at)}</span>
                         ) : null}

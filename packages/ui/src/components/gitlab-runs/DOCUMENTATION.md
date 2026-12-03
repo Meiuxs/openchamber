@@ -151,13 +151,16 @@ round — because that is the question they answer: what did the run do here, an
 where can I read it. `timelineOf` walks the rail, asks `sessionGroupsOf` what
 each stop opened, and numbers the rounds of a stop that opened more than one
 session; a stage this build does not know still gets a row, after the rail, so
-no session is lost. Each session row shows its title when `useSessionTitles` has
-read it (the ledger records no titles), else the stop's name, plus its clock, the
-status dot for the session the run is polling right now, and three actions:
-open, rename, delete. A ledger without `sessions` still offers the session in
-progress through `sessionId`. The blocked block prints the reason, its guide, and
-the server's own message (`lastError`) underneath: the guide says what to do,
-that line says what failed.
+no session is lost. Each session row carries a chat icon, its title when
+`useSessionTitles` has read one *and* that title says something the stop above
+it does not — an automation session is auto-named after its first prompt, which
+is the phase, so printing "Implementing" under the "Implementing" stop read as a
+second state — plus its clock, the status dot for the session the run is polling
+right now, and three actions: open, rename, delete. The hidden title stays
+reachable as the icon's tooltip. A ledger without `sessions` still offers the
+session in progress through `sessionId`. The blocked block prints the reason,
+its guide, and the server's own message (`lastError`) underneath: the guide says
+what to do, that line says what failed.
 
 The confirmation before an action names the labels it moves (`+ ai-ready`,
 `− ai-blocked`) and the account as `@username`, because the whole identity string

@@ -149,9 +149,19 @@ describe('the run timeline', () => {
     expect(reviewing?.textContent).toContain('Blocked');
   });
 
-  test('shows the title once it is known and falls back to the stop name', async () => {
+  test('names a session only when its title says more than the stop above it', async () => {
     const { container } = await mount();
-    expect(container.querySelector('[data-session-id="impl"]')?.textContent).toContain('Implementing');
+    const row = container.querySelector('[data-session-id="impl"]');
+    // The session is still identifiable without repeating a word: the row is a
+    // session by its icon, and the stop above it already carries the phase.
+    expect(row?.querySelector('[data-session-icon]')).toBeTruthy();
+    expect(row?.textContent).not.toContain('Implementing');
+
+    // An automation session is auto-named after its first prompt, which is the
+    // phase; that title adds nothing and is not printed twice.
+    titles = new Map([['impl', 'Implementing']]);
+    const { container: duplicate } = await mount();
+    expect(duplicate.querySelector('[data-session-id="impl"]')?.textContent).not.toContain('Implementing');
 
     titles = new Map([['impl', 'Fix the login loop']]);
     const { container: next } = await mount();
