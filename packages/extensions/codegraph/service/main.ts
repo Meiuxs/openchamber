@@ -6,6 +6,7 @@ import path from 'node:path';
 import { z } from 'zod';
 
 const CLI_LAUNCHER = path.join('codegraph', 'current', 'lib', 'dist', 'bin', 'codegraph.js');
+const CLI_BUNDLE = path.join('current', 'lib', 'dist', 'bin', 'codegraph.js');
 const CLI_NPM = path.join('node_modules', '@colbymchenry', 'codegraph', 'dist', 'bin', 'codegraph.js');
 const LIMIT_DEFAULT = 12;
 const LIMIT_MAX = 40;
@@ -26,10 +27,12 @@ type CliCommand = { nodeBinary: string; cliPath: string };
 const trimmed = (value: string | undefined) => (value ?? '').trim();
 
 export const installRoots = (platform: NodeJS.Platform, env: NodeJS.ProcessEnv, homedir: string): string[] => {
+  const custom = trimmed(env.CODEGRAPH_INSTALL_DIR);
   if (platform === 'win32') {
     const appData = trimmed(env.APPDATA);
     const programFiles = trimmed(env.ProgramFiles);
     return [
+      custom,
       trimmed(env.LOCALAPPDATA),
       appData ? path.join(appData, 'npm') : '',
       trimmed(env.ProgramData),
@@ -38,7 +41,13 @@ export const installRoots = (platform: NodeJS.Platform, env: NodeJS.ProcessEnv, 
     ].filter(Boolean);
   }
   const home = trimmed(homedir);
-  return [home ? path.join(home, '.local', 'share') : '', '/usr/local/lib', '/opt'].filter(Boolean);
+  return [
+    custom,
+    home ? path.join(home, '.codegraph') : '',
+    home ? path.join(home, '.local', 'share') : '',
+    '/usr/local/lib',
+    '/opt',
+  ].filter(Boolean);
 };
 
 export const locateCodeGraph = (
@@ -51,7 +60,7 @@ export const locateCodeGraph = (
   const override = trimmed(env.OPENCHAMBER_CODEGRAPH_CLI);
   if (override && exists(override)) return { nodeBinary, cliPath: override };
   for (const root of installRoots(platform, env, homedir)) {
-    for (const candidate of [path.join(root, CLI_LAUNCHER), path.join(root, CLI_NPM)]) {
+    for (const candidate of [path.join(root, CLI_LAUNCHER), path.join(root, CLI_BUNDLE), path.join(root, CLI_NPM)]) {
       if (exists(candidate)) return { nodeBinary, cliPath: candidate };
     }
   }
