@@ -80,6 +80,23 @@ describe('resolveCodeGraphRuntime', () => {
     }))).toMatchObject({ cliPath: installed, source: 'global', installRoot: path.join('/home/user', '.local', 'share', 'codegraph') });
   });
 
+  it('finds the standalone installer bundle on POSIX', () => {
+    const installed = path.join('/home/user', '.codegraph', CODEGRAPH_GLOBAL_CLI_RELATIVE);
+    expect(resolveCodeGraphRuntime(runtimeLookup({
+      platform: 'linux',
+      exists: (candidate) => candidate === installed,
+    }))).toMatchObject({ cliPath: installed, source: 'global', installRoot: path.join('/home/user', '.codegraph') });
+  });
+
+  it('honours CODEGRAPH_INSTALL_DIR for a relocated bundle', () => {
+    const installed = path.join('/opt/codegraph', CODEGRAPH_GLOBAL_CLI_RELATIVE);
+    expect(resolveCodeGraphRuntime(runtimeLookup({
+      platform: 'darwin',
+      env: { CODEGRAPH_INSTALL_DIR: '/opt/codegraph' },
+      exists: (candidate) => candidate === installed,
+    }))).toMatchObject({ cliPath: installed, source: 'global', installRoot: '/opt/codegraph' });
+  });
+
   it('finds the Windows per-user install', () => {
     const installed = path.join('C:\\Users\\u\\AppData\\Local', 'codegraph', CODEGRAPH_GLOBAL_CLI_RELATIVE);
     expect(resolveCodeGraphRuntime(runtimeLookup({
@@ -192,6 +209,7 @@ describe('globalInstallRoots', () => {
 
   it('adds the bun, pnpm, Volta and Homebrew roots on POSIX hosts', () => {
     expect(globalInstallRoots({ platform: 'darwin', env: {}, homedir: () => '/home/user' })).toEqual([
+      path.join('/home/user', '.codegraph'),
       path.join('/home/user', '.local', 'share'),
       '/usr/local/lib',
       '/opt',
@@ -200,6 +218,11 @@ describe('globalInstallRoots', () => {
       path.join('/home/user', '.volta', 'tools', 'image', 'packages', '@colbymchenry', 'codegraph', 'lib', 'node_modules'),
       '/opt/homebrew/lib',
     ]);
+  });
+
+  it('checks CODEGRAPH_INSTALL_DIR before the platform defaults', () => {
+    expect(globalInstallRoots({ platform: 'linux', env: { CODEGRAPH_INSTALL_DIR: '/srv/cg' }, homedir: () => '/home/user' })[0]).toBe('/srv/cg');
+    expect(globalInstallRoots({ platform: 'win32', env: { CODEGRAPH_INSTALL_DIR: 'C:\\cg', LOCALAPPDATA: 'C:\\Local' }, homedir: () => '' })[0]).toBe('C:\\cg');
   });
 });
 

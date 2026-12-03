@@ -81,8 +81,10 @@ describe('installRoots', () => {
   });
 
   test('covers the system-wide locations on POSIX hosts', () => {
-    expect(installRoots('linux', {}, '/home/u')).toEqual([path.join('/home/u', '.local', 'share'), '/usr/local/lib', '/opt']);
+    expect(installRoots('linux', {}, '/home/u')).toEqual([path.join('/home/u', '.codegraph'), path.join('/home/u', '.local', 'share'), '/usr/local/lib', '/opt']);
     expect(installRoots('linux', {}, '')).toEqual(['/usr/local/lib', '/opt']);
+    expect(installRoots('linux', { CODEGRAPH_INSTALL_DIR: '/srv/cg' }, '/home/u')[0]).toBe('/srv/cg');
+    expect(installRoots('win32', { CODEGRAPH_INSTALL_DIR: 'C:\\cg', LOCALAPPDATA: 'C:\\Local' }, '')[0]).toBe('C:\\cg');
   });
 });
 
@@ -97,6 +99,14 @@ describe('locateCodeGraph', () => {
     expect(locateCodeGraph('linux', {}, '/home/u', (candidate) => candidate === launcher)).toEqual({ nodeBinary: 'node', cliPath: launcher });
     const npm = path.join('/usr/local/lib', 'node_modules', '@colbymchenry', 'codegraph', 'dist', 'bin', 'codegraph.js');
     expect(locateCodeGraph('linux', {}, '/home/u', (candidate) => candidate === npm)).toEqual({ nodeBinary: 'node', cliPath: npm });
+  });
+
+  test('finds the standalone installer bundle on POSIX', () => {
+    const bundle = path.join('/home/u', '.codegraph', 'current', 'lib', 'dist', 'bin', 'codegraph.js');
+    expect(locateCodeGraph('linux', {}, '/home/u', (candidate) => candidate === bundle)).toEqual({ nodeBinary: 'node', cliPath: bundle });
+    const relocated = path.join('/srv/cg', 'current', 'lib', 'dist', 'bin', 'codegraph.js');
+    expect(locateCodeGraph('darwin', { CODEGRAPH_INSTALL_DIR: '/srv/cg' }, '/home/u', (candidate) => candidate === relocated))
+      .toEqual({ nodeBinary: 'node', cliPath: relocated });
   });
 
   test('honours OPENCHAMBER_NODE_BINARY and reports absence', () => {

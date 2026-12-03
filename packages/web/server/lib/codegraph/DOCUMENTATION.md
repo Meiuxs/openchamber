@@ -17,9 +17,11 @@ and the desktop build for no gain, so the CLI is located at runtime, in order:
 3. the managed install written by the installer:
    `<dataDir>/tools/codegraph/versions/<version>`, pointed at by
    `<dataDir>/tools/codegraph/current.json`
-4. a per-user CodeGraph installer copy (`%LOCALAPPDATA%\codegraph\current\...`
-   on Windows, `~/.local/share/codegraph/current/...` elsewhere, plus the
-   ProgramData and Program Files variants)
+4. a per-user CodeGraph bundle installer copy — `CODEGRAPH_INSTALL_DIR` when
+   set, `%LOCALAPPDATA%\codegraph\current\...` on Windows, and
+   `~/.codegraph/current/...` (the installer's `current` symlink) on Linux and
+   macOS — plus the older `~/.local/share/codegraph`, ProgramData and Program
+   Files variants
 5. an npm/bun/pnpm/Volta/Homebrew global install, including a path derived from
    a `codegraph` shim on `PATH`
 
