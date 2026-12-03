@@ -170,12 +170,12 @@ describe('the workbench shell', () => {
     }
   });
 
-  test('says there is nothing in progress when only history remains', async () => {
+  test('says there is nothing waiting when only history remains', async () => {
     useUIStore.setState({ gitlabRunsPageProjectId: 'p1' });
     runsState = emptyRuns({ runs: [makeRun({ phase: 'done' })] });
     const view = await mount();
     try {
-      expect(view.text()).toContain('No runs in progress right now');
+      expect(view.text()).toContain('No runs are waiting right now');
     } finally {
       await view.unmount();
     }
@@ -224,6 +224,22 @@ describe('the workbench shell', () => {
       await act(async () => { backButton?.click(); });
       expect(view.text()).not.toContain('Back to runs');
       expect(view.container.contains(row as HTMLElement)).toBe(true);
+    } finally {
+      await view.unmount();
+    }
+  });
+
+  test('keeps one list for both surfaces: running runs and history, no sessions tab', async () => {
+    useUIStore.setState({ gitlabRunsPageProjectId: 'p1' });
+    const view = await mount();
+    try {
+      const labels = [...view.container.querySelectorAll('button')].map((button) => button.textContent);
+      expect(labels).toContain('Open');
+      expect(labels).toContain('History');
+      // Sessions are read under the run that opened them, not in a list of
+      // their own; the archive tab and the sidebar entry beside it are gone.
+      expect(labels).not.toContain('Sessions');
+      expect(labels).not.toContain('Automation sessions');
     } finally {
       await view.unmount();
     }

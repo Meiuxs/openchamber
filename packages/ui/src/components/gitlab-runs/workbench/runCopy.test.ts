@@ -8,6 +8,7 @@ import {
   compareRunsInGroup,
   completionAt,
   conclusionOf,
+  crossTabOf,
   filterRuns,
   formatDuration,
   isAutoRetrying,
@@ -73,8 +74,8 @@ describe('actions', () => {
     expect(plan({ phase: 'waiting-approval' })).toEqual({ primary: 'approve', secondary: 'reject', more: [] });
   });
 
-  test('an active run only offers stopping it under more', () => {
-    expect(plan({ phase: 'implementing' })).toEqual({ primary: null, secondary: null, more: ['cancel'] });
+  test('an active run offers stopping it beside the run', () => {
+    expect(plan({ phase: 'implementing' })).toEqual({ primary: null, secondary: 'cancel', more: [] });
   });
 
   test('a finished run offers no write action', () => {
@@ -274,5 +275,56 @@ describe('links and filtering', () => {
     expect(filterRuns(runs, { query: 'openchamber', projectFilter: '__all__', projectLabelOf: label }).map((run) => run.key)).toEqual(['a']);
     expect(filterRuns(runs, { query: '', projectFilter: 'p2', projectLabelOf: label }).map((run) => run.key)).toEqual(['b']);
     expect(filterRuns(runs, { query: '', projectFilter: '__all__', projectLabelOf: label })).toHaveLength(2);
+  });
+
+  test('searches the merge request and the branch, not only the title', () => {
+    const subject = makeRun({ key: 'a', title: 'Fix login', iid: 5, mrIid: 31, branch: 'ai/issue-5' });
+    const other = makeRun({ key: 'b', title: 'Add docs', iid: 12 });
+
+    expect(filterRuns([subject, other], {
+      query: '!31', projectFilter: '__all__', projectLabelOf: () => 'openchamber',
+    }).map((run) => run.key)).toEqual(['a']);
+    expect(filterRuns([subject, other], {
+      query: 'ai/issue-5', projectFilter: '__all__', projectLabelOf: () => 'openchamber',
+    }).map((run) => run.key)).toEqual(['a']);
+  });
+
+  test('a search that matches only the other tab names that tab', () => {
+    const open = makeRun({ key: 'a', phase: 'implementing' });
+    const done = makeRun({ key: 'b', phase: 'done' });
+
+    // Open tab, only finished runs matched: the results are in History.
+    expect(crossTabOf('workbench', 'fix', [done], [])).toBe('history');
+    // History tab, only open runs matched: the results are in the open tab.
+    expect(crossTabOf('history', 'fix', [open], [open])).toBe('workbench');
+    // Matches on the shown tab stay there.
+    expect(crossTabOf('workbench', 'fix', [open, done], [open])).toBeNull();
+    // A filter with no search is not a search, and no results is no hint.
+    expect(crossTabOf('workbench', '  ', [done], [])).toBeNull();
+    expect(crossTabOf('workbench', 'fix', [], [])).toBeNull();
+  });
+
+  test('a search naming a session finds the run that opened it', () => {
+    const subject = makeRun({
+      key: 'a',
+      title: 'Fix login',
+      sessions: [{ sessionId: 's1', stage: 'implementing', at: null }],
+    });
+    const other = makeRun({ key: 'b', title: 'Add docs' });
+    const sessionTitles = new Map([['s1', 'The silent login loop']]);
+
+    expect(filterRuns([subject, other], {
+      query: 'silent login',
+      projectFilter: '__all__',
+      projectLabelOf: () => 'openchamber',
+      sessionTitles,
+    }).map((run) => run.key)).toEqual(['a']);
+
+    // Without the titles nothing is guessed: only the run's own fields match.
+    expect(filterRuns([subject, other], {
+      query: 'silent login',
+      projectFilter: '__all__',
+      projectLabelOf: () => 'openchamber',
+    })).toEqual([]);
   });
 });

@@ -11,7 +11,7 @@ import type { I18nKey } from '@/lib/i18n';
 import { guideKey, sessionTrailOf, type Run, type RunAction } from '../runModel';
 
 export type RunState = 'waiting' | 'blocked' | 'active' | 'done';
-export type WorkbenchTab = 'workbench' | 'history' | 'sessions';
+export type WorkbenchTab = 'workbench' | 'history';
 export type WorkbenchLayout = 'split' | 'stacked';
 /** A button either writes to GitLab or opens a page there. */
 export type RunIntent = RunAction | 'open-issue' | 'view-comments';
@@ -66,10 +66,9 @@ export const stateOf = (run: Run): RunState => {
   return 'active';
 };
 
-export const isRunInTab = (run: Run, tab: WorkbenchTab): boolean => {
-  if (tab === 'sessions') return sessionTrailOf(run).length > 0;
-  return tab === 'history' ? stateOf(run) === 'done' : stateOf(run) !== 'done';
-};
+export const isRunInTab = (run: Run, tab: WorkbenchTab): boolean => (
+  tab === 'history' ? stateOf(run) === 'done' : stateOf(run) !== 'done'
+);
 
 /** Comments are on the merge request when the run opened one, else on the issue. */
 export const commentUrlOf = (run: Run): string | null => run.mrUrl ?? run.issueUrl ?? null;
@@ -110,7 +109,9 @@ export const actionsOf = (run: Run): RunActionPlan => {
   const state = stateOf(run);
   if (state === 'waiting') return { primary: 'approve', secondary: 'reject', more: [] };
   if (state === 'done') return { primary: null, secondary: null, more: [] };
-  if (state === 'active') return { primary: null, secondary: null, more: ['cancel'] };
+  // Cancelling is the only thing a person can do to a running run, so it is a
+  // visible secondary action rather than a menu item nobody looks for.
+  if (state === 'active') return { primary: null, secondary: 'cancel', more: [] };
   if (isAutoRetrying(run)) return { primary: null, secondary: null, more: [] };
 
   // A reason this build does not know is still shown; only the cause sentence
@@ -236,23 +237,71 @@ export const labelChangeOf = (action: RunAction): { add: string[]; remove: strin
   return null;
 };
 
+/**
+ * The title of a session on `run` that answers `needle`, or null. A session has
+ * no surface of its own, so this is what makes a search by session title land
+ * on the run that opened it, and what the row shows to say why it matched.
+ */
+export const matchedSessionTitle = (
+  run: Run,
+  needle: string,
+  titles: ReadonlyMap<string, string | null> | undefined,
+): string | null => {
+  const value = needle.trim().toLowerCase();
+  if (!value || !titles) return null;
+  for (const { sessionId } of sessionTrailOf(run)) {
+    const title = titles.get(sessionId);
+    if (title && title.toLowerCase().includes(value)) return title;
+  }
+  return null;
+};
+
 export const filterRuns = (
   runs: readonly Run[],
   options: {
     query: string;
     projectFilter: string;
     projectLabelOf: (run: Run) => string;
+    /**
+     * Titles read for the runs' sessions. A session is reachable only through
+     * its run, so a search that names one has to match the run it belongs to.
+     */
+    sessionTitles?: ReadonlyMap<string, string | null>;
   },
 ): Run[] => {
   const needle = options.query.trim().toLowerCase();
   return runs.filter((run) => {
     if (options.projectFilter !== '__all__' && run.projectEntryId !== options.projectFilter) return false;
     if (!needle) return true;
-    return `${run.title ?? ''} #${run.iid} ${options.projectLabelOf(run)}`.toLowerCase().includes(needle);
+    const own = [
+      run.title ?? '',
+      `#${run.iid}`,
+      run.mrIid !== null ? `!${run.mrIid}` : '',
+      run.branch ?? '',
+      options.projectLabelOf(run),
+    ].join(' ').toLowerCase();
+    return own.includes(needle) || matchedSessionTitle(run, needle, options.sessionTitles) !== null;
   });
 };
 
 export type HistoryFilter = 'all' | 'not-an-issue' | 'has-mr' | 'no-mr';
+
+/**
+ * The tab a search's results actually live in, when none are on the one shown.
+ * A search that matches only finished runs under the open tab is not "nothing
+ * found": the answer is one tab away, and the list has to say so.
+ */
+export const crossTabOf = (
+  tab: WorkbenchTab,
+  query: string,
+  visible: readonly Run[],
+  openRuns: readonly Run[],
+): WorkbenchTab | null => {
+  if (!query.trim() || visible.length === 0) return null;
+  if (tab === 'workbench' && openRuns.length === 0) return 'history';
+  if (tab === 'history' && openRuns.length === visible.length) return 'workbench';
+  return null;
+};
 
 const matchesHistoryFilter = (run: Run, filter: HistoryFilter): boolean => {
   if (filter === 'all') return true;

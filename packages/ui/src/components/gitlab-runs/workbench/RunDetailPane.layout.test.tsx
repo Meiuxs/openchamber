@@ -4,6 +4,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import { I18nProvider } from '@/lib/i18n';
 
 import type { Run } from '../runModel';
+import { formatDuration } from './runCopy';
 import { makeRun } from './runFixture';
 
 const branch = 'openchamber/issue-1-docs-document-the-local-gitlab-port-in-runs';
@@ -70,6 +71,30 @@ describe('the run detail pane', () => {
     expect(html).toContain('#1');
     expect(html).toContain('openchamber');
     expect(html).toContain('Done');
+  });
+
+  test('names the issue once, in the identity row, not in the title', () => {
+    const html = render(target);
+    const header = html.slice(0, html.indexOf('<details'));
+
+    expect(header.match(/Issue #1/g)).toHaveLength(1);
+    // The title line holds the name alone; the number belongs to the row below.
+    expect(html).toContain('document the local GitLab port</h2>');
+  });
+
+  test('says a blocked run once, and names the stop it is stuck at', () => {
+    const html = render(makeRun({
+      phase: 'blocked',
+      blockedReason: 'timeout',
+      blockedFrom: 'implementing',
+      updatedAt: '2026-11-13T10:00:00.000Z',
+    }));
+    const duration = formatDuration('2026-11-13T10:00:00.000Z', NOW);
+
+    // The pill carries the state; the line beside it only carries the clock.
+    expect(html).not.toContain(`Blocked ${duration}`);
+    // The stop it is stuck at is named once, where the run's stops are listed.
+    expect(html).toContain('Implementing');
   });
 
   test('reads a closed not-an-issue run as finished', () => {

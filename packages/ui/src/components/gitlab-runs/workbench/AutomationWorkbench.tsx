@@ -18,17 +18,19 @@ import { useUIStore } from '@/stores/useUIStore';
 import { useSessionUIStore } from '@/sync/session-ui-store';
 import type { ProjectEntry } from '@/lib/api/types';
 
-import { clockOf, projectLabelOf, type Run } from '../runModel';
+import { clockOf, projectLabelOf, sessionTrailOf, type Run } from '../runModel';
 import { useGitlabRuns } from '../useGitlabRuns';
 import { useRunAccounts } from '../useRunAccounts';
 import { HistoryTab } from './HistoryTab';
 import { RunDetailPane } from './RunDetailPane';
 import { RunList } from './RunList';
-import { SessionsTab } from './SessionsTab';
+import { useSessionTitles } from './useSessionTitles';
 import {
   commentUrlOf,
+  crossTabOf,
   filterRuns,
   layoutOf,
+  matchedSessionTitle,
   stateOf,
   type RunIntent,
   type WorkbenchTab,
@@ -76,10 +78,44 @@ const WorkbenchBody: React.FC<{
     (run: Run) => projectLabelOf(projects.find((entry) => entry.id === run.projectEntryId)),
     [projects],
   );
+  // A session has no surface of its own; it is reached through its run. The
+  // titles are read only once the person is actually searching, and only after
+  // the typing pauses, so opening the page stays one request.
+  const [titlesQuery, setTitlesQuery] = React.useState('');
+  React.useEffect(() => {
+    const next = query.trim();
+    if (next.length < 2) {
+      setTitlesQuery('');
+      return undefined;
+    }
+    const timer = setTimeout(() => setTitlesQuery(next), 250);
+    return () => clearTimeout(timer);
+  }, [query]);
+  const sessionTitleRequests = React.useMemo(() => (
+    titlesQuery.length < 2
+      ? []
+      : allRuns.flatMap((run) => sessionTrailOf(run).map(({ sessionId }) => ({
+        sessionId,
+        directory: run.worktreePath,
+      })))
+  ), [allRuns, titlesQuery]);
+  const sessionTitles = useSessionTitles(sessionTitleRequests);
   const visible = React.useMemo(
-    () => filterRuns(allRuns, { query, projectFilter, projectLabelOf: labelOf }),
-    [allRuns, labelOf, projectFilter, query],
+    () => filterRuns(allRuns, { query, projectFilter, projectLabelOf: labelOf, sessionTitles }),
+    [allRuns, labelOf, projectFilter, query, sessionTitles],
   );
+  // Why a row is in the result, when only a session title matched: the row has
+  // to say so, or a run whose own fields look unrelated seems to appear at random.
+  const matchedSessions = React.useMemo(() => {
+    const needle = query.trim();
+    const map = new Map<string, string>();
+    if (!needle) return map;
+    for (const run of visible) {
+      const title = matchedSessionTitle(run, needle, sessionTitles);
+      if (title) map.set(run.key, title);
+    }
+    return map;
+  }, [query, sessionTitles, visible]);
   const selected = allRuns.find((run) => run.key === selectedKey) ?? null;
   const layout = width === null ? 'split' : layoutOf(width);
   const stacked = layout === 'stacked';
@@ -118,13 +154,6 @@ const WorkbenchBody: React.FC<{
   }, [t, vanished]);
 
   const selectTab = (next: WorkbenchTab) => {
-    // The sessions archive is the whole ledger, including finished runs, which
-    // only the global read returns; entering it moves the scope with it without
-    // forgetting the project the person was working in.
-    if (next === 'sessions' && !scopeGlobal) {
-      useUIStore.getState().openAutomationWorkbench({ scope: '__all__', tab: 'sessions', rememberScope: false });
-      return;
-    }
     useUIStore.getState().setAutomationWorkbenchMemory({ tab: next });
   };
   const select = (key: string) => {
@@ -182,6 +211,9 @@ const WorkbenchBody: React.FC<{
 
   const workbenchRuns = visible.filter((run) => stateOf(run) !== 'done');
   const filteredOut = visible.length === 0 && (query.trim().length > 0 || projectFilter !== '__all__');
+  // A search that matches only the other tab is not "nothing found": the person
+  // typed a real name, and the answer is one tab away.
+  const crossTab: WorkbenchTab | null = crossTabOf(tab, query, visible, workbenchRuns);
   const needsAccountBanner = !scopeGlobal && allRuns.length > 0
     && accountsFor(allRuns[0].origin).length === 0;
 
@@ -225,7 +257,6 @@ const WorkbenchBody: React.FC<{
         stacked && selected && 'hidden',
       )}
     >
-      {banners}
       <div className="flex items-center gap-1 border-b border-edge-muted px-3 py-1.5">
         <button
           type="button"
@@ -249,24 +280,13 @@ const WorkbenchBody: React.FC<{
         >
           {t('gitlabRuns.workbench.tab.history')}
         </button>
-        <button
-          type="button"
-          aria-pressed={tab === 'sessions'}
-          onClick={() => selectTab('sessions')}
-          className={cn(
-            'rounded-md px-2.5 py-1 typography-meta',
-            tab === 'sessions' ? 'bg-[var(--surface-elevated)] font-medium text-foreground' : 'text-muted-foreground hover:text-foreground',
-          )}
-        >
-          {t('gitlabRuns.workbench.tab.sessions')}
-        </button>
       </div>
       <div className="flex flex-wrap items-center gap-2 px-3 py-2">
         <input
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder={tab === 'sessions' ? t('gitlabRuns.archive.search') : t('gitlabRuns.filter.search')}
-          aria-label={tab === 'sessions' ? t('gitlabRuns.archive.search') : t('gitlabRuns.filter.search')}
+          placeholder={t('gitlabRuns.filter.search')}
+          aria-label={t('gitlabRuns.filter.search')}
           className="min-w-0 flex-1 rounded-md bg-[var(--surface-subtle)] px-2.5 py-1 typography-meta text-foreground placeholder:text-muted-foreground"
         />
         {scopeGlobal ? (
@@ -291,33 +311,33 @@ const WorkbenchBody: React.FC<{
         {notBound ? (
           <div className="mx-4 mt-8 rounded-lg px-4 py-6">
             <p className="typography-ui-label font-medium">{t('gitlabIssue.error.notGitlab')}</p>
+            <Button size="sm" variant="outline" className="mt-3" onClick={() => openSettings(project?.id ?? null)}>
+              {t('gitlabRuns.page.botInvalid.openSettings')}
+            </Button>
           </div>
         ) : loading && runs === null ? (
           <p className="mx-4 mt-8 typography-meta text-muted-foreground">{t('gitlabRuns.page.loading')}</p>
-        ) : tab === 'sessions' ? (
-          // The archive reads every run, not the searched list: a session's own
-          // title only takes part in the search once it has been read.
-          <SessionsTab
-            runs={allRuns}
-            projects={projects}
-            query={query}
-            now={now}
-            removedSessionIds={removedSessionIds}
-            onSessionRemoved={onSessionRemoved}
-            onOpenSession={(run, sessionId) => openSession(run, sessionId)}
-            onOpenRun={(key) => {
-              select(key);
-              selectTab('workbench');
-            }}
-          />
         ) : filteredOut ? (
           <p className="px-3 py-6 typography-meta text-muted-foreground">{t('gitlabRuns.filter.empty')}</p>
+        ) : crossTab ? (
+          <div className="px-3 py-6">
+            <button
+              type="button"
+              onClick={() => selectTab(crossTab)}
+              className="rounded-md px-1.5 py-1 typography-meta text-[var(--primary-text)] hover:bg-[var(--surface-subtle)] hover:underline"
+            >
+              {t('gitlabRuns.filter.elsewhere', {
+                tab: t(crossTab === 'history' ? 'gitlabRuns.workbench.tab.history' : 'gitlabRuns.workbench.tab.workbench'),
+              })}
+            </button>
+          </div>
         ) : tab === 'history' ? (
           <HistoryTab
             runs={visible}
             showProject={scopeGlobal}
             selectedKey={selectedKey}
             projects={projects}
+            matchedSessionOf={matchedSessions}
             onSelect={select}
           />
         ) : allRuns.length === 0 ? (
@@ -337,6 +357,7 @@ const WorkbenchBody: React.FC<{
             now={now}
             showProject={scopeGlobal}
             projectLabelOf={labelOf}
+            matchedSessionOf={matchedSessions}
             selectedKey={selectedKey}
             onSelect={select}
           />
@@ -383,8 +404,10 @@ const WorkbenchBody: React.FC<{
         onClose={close}
         showGlobalHint={scopeGlobal}
         onOpenSettings={() => openSettings(project?.id ?? null)}
-        titleKey={tab === 'sessions' ? 'gitlabRuns.archive.title' : undefined}
       />
+      <div className="pt-2">
+        {banners}
+      </div>
       <div className="flex min-h-0 flex-1">
         {listColumn}
         {stacked ? (

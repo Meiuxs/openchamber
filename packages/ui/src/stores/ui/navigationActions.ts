@@ -232,18 +232,13 @@ export const createNavigationActions: UIStoreSlice<
     // An explicit selection wins; `null` means "open with nothing selected".
     const selectedKey = options?.selectedKey !== undefined ? options.selectedKey : memory.selectedKey;
     const tab = options?.tab ?? memory.tab;
-    // A remembered project survives a visit to the sessions archive, which
-    // always reads the whole ledger and so cannot own the remembered scope.
-    const rememberScope = options?.rememberScope !== false;
     set({
       gitlabRunsPageProjectId: scope,
       automationWorkbenchMemory: {
         ...memory,
         tab,
-        lastScope: rememberScope ? scope : memory.lastScope,
-        lastProjectId: rememberScope
-          ? (scope === '__all__' ? memory.lastProjectId : scope)
-          : memory.lastProjectId,
+        lastScope: scope,
+        lastProjectId: scope === '__all__' ? memory.lastProjectId : scope,
         selectedKey,
       },
       spacesPageProjectId: null,
@@ -277,9 +272,6 @@ export const createNavigationActions: UIStoreSlice<
       gitlabRunsPageProjectId: scope,
       automationWorkbenchMemory: {
         ...memory,
-        // The sessions archive reads the whole ledger, which a project scope
-        // cannot answer (finished runs are only listed globally).
-        tab: scope !== '__all__' && memory.tab === 'sessions' ? 'workbench' : memory.tab,
         lastScope: scope,
         lastProjectId: scope === '__all__' ? memory.lastProjectId : scope,
         selectedKey: null,

@@ -22,9 +22,11 @@ export const RunList: React.FC<{
   now: number;
   showProject: boolean;
   projectLabelOf: (run: Run) => string;
+  /** Session titles a search matched, so a row can say why it is here. */
+  matchedSessionOf?: ReadonlyMap<string, string>;
   selectedKey: string | null;
   onSelect: (key: string) => void;
-}> = ({ runs, now, showProject, projectLabelOf, selectedKey, onSelect }) => {
+}> = ({ runs, now, showProject, projectLabelOf, matchedSessionOf, selectedKey, onSelect }) => {
   const { t } = useI18n();
   const groups = React.useMemo(() => {
     const blocked = sortRunsOfGroup('blocked', runs);
@@ -54,7 +56,7 @@ export const RunList: React.FC<{
             <span className="rounded-full bg-[var(--surface-subtle)] px-1.5 tabular-nums">{members.length}</span>
           ) : null}
         </h3>
-        <div className="space-y-0.5">
+        <div className="space-y-1">
           {[...members, ...trailing].map((run) => (
             <RunRow
               key={run.key}
@@ -64,6 +66,7 @@ export const RunList: React.FC<{
               selected={selectedKey === run.key}
               showProject={showProject}
               projectLabel={projectLabelOf(run)}
+              matchedSession={matchedSessionOf?.get(run.key) ?? null}
               onSelect={() => onSelect(run.key)}
             />
           ))}

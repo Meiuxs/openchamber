@@ -46,8 +46,10 @@ export const HistoryTab: React.FC<{
   showProject: boolean;
   selectedKey: string | null;
   projects: readonly ProjectEntry[];
+  /** Session titles a search matched, so a row can say why it is here. */
+  matchedSessionOf?: ReadonlyMap<string, string>;
   onSelect: (key: string) => void;
-}> = ({ runs, showProject, selectedKey, projects, onSelect }) => {
+}> = ({ runs, showProject, selectedKey, projects, matchedSessionOf, onSelect }) => {
   const { t } = useI18n();
   const now = useDurationTickerNow(true);
   const [filter, setFilter] = React.useState<HistoryFilter>('all');
@@ -81,6 +83,7 @@ export const HistoryTab: React.FC<{
           {visible.map((run) => {
             const conclusion = conclusionOf(run);
             const project = projects.find((entry) => entry.id === run.projectEntryId);
+            const matchedSession = matchedSessionOf?.get(run.key) ?? null;
             const recordPath = run.recordPath ?? null;
             const projectDirectory = run.projectDirectory ?? null;
             return (
@@ -91,19 +94,25 @@ export const HistoryTab: React.FC<{
                 aria-current={selectedKey === run.key ? 'true' : undefined}
                 onClick={() => onSelect(run.key)}
                 onKeyDown={(event) => {
+                  // The links and the note inside the row are interactive on
+                  // their own; a key pressed on them must not select the row.
+                  if (event.target !== event.currentTarget) return;
                   if (event.key === 'Enter' || event.key === ' ') {
                     event.preventDefault();
                     onSelect(run.key);
                   }
                 }}
+                style={selectedKey === run.key ? { boxShadow: 'inset 2px 0 0 var(--status-success)' } : undefined}
                 className={cn(
-                  'flex w-full cursor-pointer flex-col gap-1 rounded-lg px-3 py-2.5 text-start hover:bg-[var(--surface-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]',
+                  'flex w-full cursor-pointer flex-col gap-1 rounded-md px-3 py-2 text-start hover:bg-[var(--surface-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]',
                   selectedKey === run.key && 'bg-[var(--surface-subtle)]',
                 )}
               >
                 <div className="flex min-w-0 items-center gap-2">
                   <span className="shrink-0 typography-meta tabular-nums text-muted-foreground">#{run.iid}</span>
-                  <span className="truncate typography-ui-label font-medium text-foreground">{run.title ?? run.key}</span>
+                  <span className="truncate typography-ui-label font-medium text-foreground" title={run.title ?? run.key}>
+                    {run.title ?? run.key}
+                  </span>
                   {showProject && project ? (
                     <span className="ms-auto shrink-0 rounded-full bg-[var(--surface-subtle)] px-2 py-0.5 typography-meta text-muted-foreground">
                       {projectLabelOf(project)}
@@ -115,6 +124,11 @@ export const HistoryTab: React.FC<{
                     {t(conclusionKey(conclusion))}
                   </span>
                   <span>{t(ageKeyOf('done'), { duration: formatDuration(completionAt(run), now) })}</span>
+                  {matchedSession ? (
+                    <span className="min-w-0 truncate" title={matchedSession}>
+                      {t('gitlabRuns.filter.sessionMatch', { title: matchedSession })}
+                    </span>
+                  ) : null}
                   {run.mrUrl ? (
                     <a
                       href={run.mrUrl}

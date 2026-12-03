@@ -15,6 +15,7 @@ import { cn } from '@/lib/utils';
 import type { ProjectEntry } from '@/lib/api/types';
 
 import { clockOf, phaseLabelKey, sessionTrailOf, type Phase, type Run } from '../runModel';
+import { isAutoRetrying } from './runCopy';
 import { timelineOf, type TimelineStop, type TimelineStopState } from '../runTimeline';
 import { SessionDot } from '../SessionDot';
 import { SessionRenameDialog, type RenameTarget } from './SessionRenameDialog';
@@ -26,7 +27,7 @@ const markerClass = (state: TimelineStopState): string => cn(
   state === 'done' && 'bg-[var(--surface-elevated)] text-muted-foreground',
   state === 'current' && 'bg-[var(--status-info)] text-[var(--primary-foreground)]',
   state === 'blocked' && 'bg-[var(--status-error-background)] text-[var(--status-error-text)]',
-  state === 'pending' && 'border border-edge text-muted-foreground/60',
+  state === 'pending' && 'border border-edge text-muted-foreground',
 );
 
 export const RunTimeline: React.FC<{
@@ -48,6 +49,7 @@ export const RunTimeline: React.FC<{
   const [renaming, setRenaming] = React.useState<RenameTarget | null>(null);
 
   const stops = React.useMemo(() => timelineOf(run), [run]);
+  const retrying = isAutoRetrying(run);
   const titleRequests = React.useMemo(
     () => sessionTrailOf(run).map((session) => ({ sessionId: session.sessionId, directory: run.worktreePath })),
     [run],
@@ -62,7 +64,7 @@ export const RunTimeline: React.FC<{
   );
 
   return (
-    <div className="space-y-2">
+    <div className="space-y-4">
       <div className="flex flex-wrap items-baseline gap-2">
         <h3 className="typography-ui-label font-medium">{t('gitlabRuns.workbench.timeline')}</h3>
         {titleRequests.length > 0 ? (
@@ -72,18 +74,21 @@ export const RunTimeline: React.FC<{
         ) : null}
       </div>
 
-      <ol className="mt-1">
+      <ol>
         {stops.map((stop, position) => (
           <li
             key={stop.stage ?? `off-rail-${position}`}
             data-timeline-stop={stop.stage ?? 'unknown'}
             data-state={stop.state}
-            className="relative grid grid-cols-[20px_minmax(0,1fr)] gap-2.5"
+            className="relative grid grid-cols-[20px_minmax(0,1fr)] gap-3"
           >
             {position < stops.length - 1 ? (
               <span aria-hidden="true" className="absolute start-[9px] top-5 bottom-0 w-px bg-border" />
             ) : null}
-            <span className={markerClass(stop.state)}>
+            <span className={stop.state === 'blocked' && retrying
+              ? 'relative z-[1] flex size-5 shrink-0 items-center justify-center rounded-full bg-[var(--surface-elevated)] text-muted-foreground'
+              : markerClass(stop.state)}
+            >
               {stop.state === 'done' ? (
                 <Icon name="check" className="size-3" />
               ) : stop.state === 'blocked' ? (
@@ -93,21 +98,28 @@ export const RunTimeline: React.FC<{
               )}
             </span>
 
-            <div className="min-w-0 pb-3">
-              <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+            <div className="min-w-0 pb-4">
+              <div className="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-1">
                 <span
                   className={cn(
                     'typography-meta',
-                    stop.state === 'blocked' && 'font-medium text-[var(--status-error-text)]',
+                    stop.state === 'blocked' && !retrying && 'font-medium text-[var(--status-error-text)]',
+                    stop.state === 'blocked' && retrying && 'text-muted-foreground',
                     stop.state === 'current' && 'font-medium text-foreground',
                     stop.state === 'done' && 'text-muted-foreground',
-                    stop.state === 'pending' && 'text-muted-foreground/70',
+                    stop.state === 'pending' && 'text-muted-foreground',
                   )}
                 >
                   {labelOf(stop)}
                 </span>
                 {stop.state === 'blocked' ? (
-                  <span className="typography-meta text-[var(--status-error-text)]">{t('gitlabRuns.caption.blocked')}</span>
+                  <span className={cn(
+                    'typography-meta',
+                    retrying ? 'text-muted-foreground' : 'text-[var(--status-error-text)]',
+                  )}
+                  >
+                    {t(retrying ? 'gitlabRuns.workbench.autoRetrying' : 'gitlabRuns.caption.blocked')}
+                  </span>
                 ) : null}
                 <span className="ms-auto shrink-0 typography-meta tabular-nums text-muted-foreground">
                   {clockOf(stop.at)}
@@ -115,7 +127,7 @@ export const RunTimeline: React.FC<{
               </div>
 
               {stop.sessions.length > 0 ? (
-                <ol className="ms-0.5 mt-1 space-y-0.5 border-s border-edge ps-2.5">
+                <ol className="mt-2 space-y-1 border-s border-edge ps-3">
                   {stop.sessions.map(({ session, round }) => {
                     const removed = removedSessionIds.has(session.sessionId);
                     const removing = removingSessionIds.has(session.sessionId);
@@ -125,7 +137,7 @@ export const RunTimeline: React.FC<{
                         key={session.sessionId}
                         data-session-id={session.sessionId}
                         className={cn(
-                          'flex flex-wrap items-center gap-x-2 gap-y-0.5 py-0.5 typography-meta',
+                          'flex flex-wrap items-center gap-x-2 gap-y-1 py-1 typography-meta',
                           removed && 'line-through text-muted-foreground',
                         )}
                       >
@@ -140,21 +152,26 @@ export const RunTimeline: React.FC<{
                         {session.at ? (
                           <span className="shrink-0 tabular-nums text-muted-foreground">{clockOf(session.at)}</span>
                         ) : null}
-                        {session.sessionId === run.sessionId ? <SessionDot status={run.sessionStatus} /> : null}
+                        {session.sessionId === run.sessionId ? (
+                          <SessionDot
+                            status={run.sessionStatus}
+                            label={t(run.sessionStatus === 'busy' ? 'gitlabRuns.session.busy' : 'gitlabRuns.session.idle')}
+                          />
+                        ) : null}
                         {removed ? (
                           <span className="shrink-0 text-muted-foreground">{t('gitlabRuns.archive.deleted')}</span>
                         ) : (
                           <>
                             <button
                               type="button"
-                              className="shrink-0 text-foreground hover:underline"
+                              className="inline-flex min-h-6 shrink-0 items-center rounded px-1.5 text-foreground hover:bg-[var(--surface-elevated)] hover:underline"
                               onClick={() => onOpenSession(session.sessionId)}
                             >
                               {t('gitlabRuns.archive.openSession')}
                             </button>
                             <button
                               type="button"
-                              className="shrink-0 text-muted-foreground hover:underline"
+                              className="inline-flex min-h-6 shrink-0 items-center rounded px-1.5 text-muted-foreground hover:bg-[var(--surface-elevated)] hover:underline"
                               aria-label={t('gitlabRuns.session.rename.aria', { iid: run.iid })}
                               onClick={() => setRenaming({
                                 sessionId: session.sessionId,
@@ -168,7 +185,7 @@ export const RunTimeline: React.FC<{
                             </button>
                             <button
                               type="button"
-                              className="shrink-0 text-muted-foreground hover:underline"
+                              className="inline-flex min-h-6 shrink-0 items-center rounded px-1.5 text-[var(--status-error-text)] hover:bg-[var(--surface-elevated)] hover:underline"
                               aria-label={t('gitlabRuns.archive.deleteSession', { iid: run.iid })}
                               disabled={removing}
                               onClick={() => { void remove(run, session.sessionId); }}

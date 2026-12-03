@@ -41,10 +41,18 @@ const render = (run: Run) => renderToStaticMarkup(
   </I18nProvider>,
 );
 
-test('offers the delivery note beside the issue and merge request links', () => {
+test('offers the delivery note with the delivery report it belongs to', () => {
   const html = render(target);
 
-  expect(html).toContain('Delivery note');
+  const noteAt = html.indexOf('Delivery note');
+  expect(noteAt).toBeGreaterThan(-1);
+  // The pane's head carries identity and links; the note is an output, so it
+  // sits beside the report, below the Now block.
+  expect(noteAt).toBeGreaterThan(html.indexOf('>Now</h3>'));
+  // And it stays outside the summary, which is the report's own toggle.
+  const summaryAt = html.indexOf('<summary');
+  expect(summaryAt).toBeGreaterThan(-1);
+  expect(html.slice(summaryAt, html.indexOf('</summary>', summaryAt))).not.toContain('Delivery note');
 });
 
 test('leaves the delivery note out when the run has none', () => {

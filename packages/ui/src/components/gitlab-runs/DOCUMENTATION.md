@@ -28,7 +28,7 @@ one run that belongs to the item it has open.
   shown with a retry on the page and in the board's tab alike: with no list
   behind it, a tab that rendered nothing read as a load that never finished.
   `includeDone` adds the ledger's finished runs to the global answer
-  for the automation session archive.
+  for the history tab.
 - `requestRunAction` is the only write. It posts the action as the bound account
   the caller names; that account may be the project's bot account, because the
   dispatcher tags its own notes with a hidden `<!-- openchamber-automation -->`
@@ -48,9 +48,11 @@ returns.
 
 ## The runs page
 
-The page is a split view. The left column is the scanning list, in work-state
-order: what waits on the person, what is blocked, what is running, and the
-finished history. A row is two lines and holds nothing to press: the issue
+The page is a split view. The left column is the scanning list, with two tabs:
+"Open" holds what waits on the person, what is blocked and what is running, in
+work-state order; "History" holds the finished runs. The tab says the state, not
+a promise about it: a run that retries on its own is still open. A row is two
+lines and holds nothing to press: the issue
 title with its number, kind and (in the global view) project on the first, then
 the state once, the stop it is at, its plain duration and the branch on the
 second. A run that retries on its own says so in place of the state word,
@@ -59,20 +61,35 @@ Everything a person decides — the next step, the buttons, the links, the
 sessions — lives in the detail pane, so the list stays uniform enough to read
 down in one pass. Selecting a row marks it with a bar in its own state colour.
 The project is named the way the sidebar names it — its label, else its folder
-name, never the directory path (`projectLabelOf`).
+name, never the directory path (`projectLabelOf`); its tooltip adds the origin,
+because two connections can name a project alike.
 
-`RunDetail` is that pane. Its header names the run and the account acting on it
-(the account badge sits beside the title, and is left out when the action will
-ask which of several accounts to use), then one line of facts — the kind, the
-issue, the merge request, and the branch right-aligned with its icon, clipped
-visually while `title` keeps the whole name. The blocked explanation gets its
-own line there instead of competing with the facts for width. Below come the
-Now block with its buttons, the flow log, and the report sections:
-requirements and design, execution plan,
-changed files, review, impact, verification. `useRunFiles` reads
-the sessions' message histories and collects file-change tools by path, so the
-file list shows what the run produced before the audit trail explains how. One
-unreadable session leaves the other sessions' files in place.
+The search box filters on what the row can be recognised by: the title, `#iid`,
+`!mrIid`, the branch, the project label, and — once the query has two characters
+— the titles of the sessions the listed runs opened. A row that is only here
+because of a session says `Session: <title>` on its second line, so a run whose
+own words look unrelated does not seem to have matched at random. When the query
+matches only the other tab, the list says so and offers the switch
+(`crossTabOf`) rather than claiming nothing was found; the History tab answers
+the same way in reverse. The two tabs are never both searched blindly: the hint
+is a button, so the person sees the result set before leaving the tab they were
+reading.
+
+`RunDetail` is that pane. Its head answers "where is this" before "what do I
+press". The title line is the back button (stacked layout only), the run's name,
+one state pill and the run's age as a plain duration. The pill speaks the same
+four words at every phase — waiting, blocked, in progress, done — instead of the
+twelve phase names the ledger uses, and a run that retries on its own gets a
+neutral pill with the retry word, so the pane never reads as a call to act. The
+identity row under it holds the issue link (or its bare `#iid` when the ledger
+has no URL), the kind, the project, the merge request, and the branch
+right-aligned with its icon, clipped visually while `title` keeps the whole
+name. Below come the Now block with its buttons, the flow log, and the report
+sections: requirements and design, execution plan, changed files, review,
+impact, verification. `useRunFiles` reads the sessions' message histories and
+collects file-change tools by path, so the file list shows what the run produced
+before the audit trail explains how. One unreadable session leaves the other
+sessions' files in place.
 
 `RunTimeline` is the flow log: one vertical line, one row per `railOf(run)`
 stop, each with its state (done, current, blocked, pending), the time it was
@@ -115,9 +132,14 @@ their own clock for the same reason.
 
 The issue and merge-request links are anchors, not text-styled buttons: they open
 a page outside the app, and a link that only underlines on hover reads as text.
-The external-link mark beside them says the same thing before the pointer moves.
-When `recordPath` and `projectDirectory` are both set, `RunDetail` shows a
-delivery note action beside those links. It opens the note through
+The issue number sits in the identity row under the title, beside the kind and the
+project, and the merge request beside it; the title line keeps the name alone.
+When `recordPath` and `projectDirectory` are both set, `RunDetail` offers the
+delivery note beside the report's heading, as a sibling of the `<details>` rather
+than inside its `<summary>`: folding the report must not hide the note, and a
+control nested in a summary is a control the keyboard cannot reach on its own.
+The summary keeps a trailing margin so the two never overlap. It opens the note
+through
 `useUIStore.getState().openContextFile(projectDirectory, recordPath)`, the same
 local file path the app uses for any other file, so it works in web, desktop,
 VS Code and mobile. The action is absent when the note was never written or the
@@ -142,49 +164,40 @@ The confirmation before an action names the labels it moves (`+ ai-ready`,
 of an account is longer than the dialog and says less than the address that will
 appear on the issue.
 
-## The automation session archive
+## Automation sessions
 
-The archive is the workbench's third tab (`SessionsTab.tsx`), reached from the
-workbench tab strip or from the sidebar's "Automation sessions" entry. It asks
-for every project's runs with `includeDone` so finished runs stay reachable —
-which only a global read returns, so entering the tab moves the scope to all
-projects — then groups sessions by project (`sessionArchive.ts`) and lists them
-as flat rows, the way the sidebar lists a person's own sessions: the title, a
-quiet second line (`#iid`, kind, run, stop, round), the age on the right, and
-the whole row opens the session. Rename, the owning run and delete sit behind
-one `⋯` menu instead of three buttons competing with the title; a row whose
-session is gone stays, greyed, with only "View run" left. The search box takes
-part in the session title as well, once `useSessionTitles` has read it.
-Automation sessions are hidden from the global session list, so the ledger is
-the only index that names them; opening a row passes the run's `worktreePath` to
-`setCurrentSession`, which is what lets a hidden session be admitted and read by
-ID.
+Automation sessions have no list of their own. A session is part of the run that
+opened it, so it is read in that run's flow log and nowhere else: the runs page
+has two tabs, "Open" and "History", and a finished run in the history keeps
+its sessions in the same log. Automation sessions are hidden from the global
+session list, so the ledger is the only index that names them; opening a session
+row from the flow log passes the run's `worktreePath` to `setCurrentSession`,
+which is what lets a hidden session be admitted and read by ID.
 
-The sidebar has two entries over one page: "Automation runs" opens the workbench
-tab, "Automation sessions" opens the archive tab. Their selected marks both
-derive from `gitlabRunsPageProjectId` plus the remembered tab, so exactly one is
-marked. The archive entry opens globally without overwriting the remembered
-project (`rememberScope: false`), so the runs entry still lands where the person
-was working. The tab lives in `useUIStore.automationWorkbenchMemory`, not in the
-body's local state, because the sidebar entry may switch it while the workbench
-is already mounted.
+A session is still findable without knowing its run: the search box matches the
+run's title, `#iid`, `!mrIid`, branch and project, and — once the query has two
+characters — also the titles of the sessions the listed runs opened. Those
+titles are not in the ledger, so `useSessionTitles` reads them on demand and
+keeps them; the reads start only while a search is being typed, which keeps
+opening the page to one request. A match selects the run, and the session is
+then one row of its flow log. The matching row says `Session: <title>` so the
+match is visible without opening the run, and if every match is on the other tab
+the list offers that switch instead of an empty result.
 
-### Why the archive reads the ledger instead of the session list
-
-Hidden sessions are removed from `session.list`, so no session-list query can
-show them without undoing the hiding. The ledger already carries the session
-ID, stage and time under each run, plus the project and worktree needed to open
-it, so the archive needs no new route and stays consistent with the runs page.
+The sidebar has one entry over the page, "Automation runs". The tab lives in
+`useUIStore.automationWorkbenchMemory`, not in the body's local state, and the
+entry restores it with the selected run instead of resetting the page: a person
+who opened a session and came back lands where they left.
 
 ### Renaming a session
 
-The rename dialog is shared by the detail pane and the archive. It saves through
+The rename dialog is opened from the session row in the flow log. It saves through
 `renameUnlistedSession` in `sync/session-actions.ts`, which renames against the
 run's `worktreePath` and records `user.work.title` without calling
 `upsertSession`. That last part is the point: the sidebar reads
 `useGlobalSessionsStore.activeSessions`, so upserting a hidden session would put
 it in the user's own list. The title is cached per session by `useSessionTitles`
-and updated with `rememberSessionTitle`, so both surfaces show a rename at once
+and updated with `rememberSessionTitle`, so the row shows a rename at once
 without re-reading every session on each poll.
 
 ### Deleting a session

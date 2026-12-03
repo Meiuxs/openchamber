@@ -58,8 +58,10 @@ export const RunRow: React.FC<{
   selected: boolean;
   showProject: boolean;
   projectLabel: string;
+  /** The session whose title the current search matched, when one did. */
+  matchedSession: string | null;
   onSelect: () => void;
-}> = ({ run, state, now, selected, showProject, projectLabel, onSelect }) => {
+}> = ({ run, state, now, selected, showProject, projectLabel, matchedSession, onSelect }) => {
   const { t } = useI18n();
   // SAFETY: the ledger only fills `phase` with a phase name (or `blocked`).
   const phase = run.phase as Phase;
@@ -103,11 +105,13 @@ export const RunRow: React.FC<{
             {t(`gitlabRuns.kind.${run.kind}` as I18nKey)}
           </span>
         ) : null}
-        <span className="truncate typography-ui-label font-medium text-foreground">{run.title ?? run.key}</span>
+        <span className="truncate typography-ui-label font-medium text-foreground" title={run.title ?? run.key}>
+          {run.title ?? run.key}
+        </span>
         {showProject && projectLabel ? (
           <span
             className="ms-auto shrink-0 rounded-full bg-[var(--surface-subtle)] px-2 py-0.5 typography-meta text-muted-foreground"
-            title={run.origin}
+            title={`${projectLabel} · ${run.origin}`}
           >
             {projectLabel}
           </span>
@@ -128,6 +132,14 @@ export const RunRow: React.FC<{
           <>
             <span className="shrink-0 opacity-50" aria-hidden="true">·</span>
             <span className="shrink-0">{t(phaseLabelKey(nodePhase))}</span>
+          </>
+        ) : null}
+        {matchedSession ? (
+          <>
+            <span className="shrink-0 opacity-50" aria-hidden="true">·</span>
+            <span className="min-w-0 truncate" title={matchedSession}>
+              {t('gitlabRuns.filter.sessionMatch', { title: matchedSession })}
+            </span>
           </>
         ) : null}
         {duration ? (

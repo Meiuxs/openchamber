@@ -44,7 +44,7 @@ export type ChatWidth = 'default' | 'wider';
 
 export type SessionGoalChecker = 'classifier' | 'small-model';
 
-export type AutomationWorkbenchTab = 'workbench' | 'history' | 'sessions';
+export type AutomationWorkbenchTab = 'workbench' | 'history';
 
 /**
  * What the workbench keeps while the app runs: the tab, the run the person was
@@ -476,15 +476,13 @@ export interface UIStore {
   setWorktreesPageProjectId: (projectId: string | null) => void;
   setSpacesPageProjectId: (projectId: string | null) => void;
   /**
-   * Open the automation workbench on the given or remembered scope. `tab`
-   * chooses what the list shows; `rememberScope: false` opens the sessions
-   * archive without overwriting the scope the person was working in.
+   * Open the automation workbench on the given or remembered scope; `tab`
+   * chooses whether the list shows running runs or the history.
    */
   openAutomationWorkbench: (options?: {
     scope?: string | null;
     selectedKey?: string | null;
     tab?: AutomationWorkbenchTab;
-    rememberScope?: boolean;
   }) => void;
   /**
    * Close the workbench. `clearMemory` defaults to true: a deliberate close

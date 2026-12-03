@@ -87,7 +87,7 @@ describe('the workbench list', () => {
   test('names the project only when the list spans projects', () => {
     const run = makeRun({ projectEntryId: 'p1' });
 
-    expect(render([run], { showProject: true })).toContain('title="gitlab.example.com"');
-    expect(render([run], { showProject: false })).not.toContain('title="gitlab.example.com"');
+    expect(render([run], { showProject: true })).toContain('title="openchamber · gitlab.example.com"');
+    expect(render([run], { showProject: false })).not.toContain('title="openchamber · gitlab.example.com"');
   });
 });

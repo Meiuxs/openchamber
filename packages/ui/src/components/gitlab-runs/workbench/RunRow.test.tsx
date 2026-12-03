@@ -21,6 +21,7 @@ const renderRow = (run: Run, overrides: Partial<RowProps> = {}) => renderToStati
       selected={false}
       showProject={false}
       projectLabel="openchamber"
+      matchedSession={null}
       onSelect={() => undefined}
       {...overrides}
     />
@@ -76,8 +77,14 @@ describe('the run row', () => {
   test('names the project only when the list spans projects', () => {
     const run = makeRun({ projectEntryId: 'p1' });
 
-    expect(renderRow(run, { showProject: true })).toContain('title="gitlab.example.com"');
-    expect(renderRow(run, { showProject: false })).not.toContain('title="gitlab.example.com"');
+    expect(renderRow(run, { showProject: true })).toContain('title="openchamber · gitlab.example.com"');
+    expect(renderRow(run, { showProject: false })).not.toContain('title="openchamber · gitlab.example.com"');
+  });
+
+  test('says why the row is here when only a session title matched', () => {
+    const html = renderRow(makeRun({ title: 'Fix login' }), { matchedSession: 'The silent login loop' });
+
+    expect(html).toContain('Session: The silent login loop');
   });
 
   test('keeps the second line on one line even with a long branch', () => {
