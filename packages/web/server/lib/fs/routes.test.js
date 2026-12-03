@@ -567,7 +567,7 @@ describe('fs clone', () => {
 describe('fs write', () => {
   it('does not rewrite a file when content is unchanged', async () => {
     const fsPromises = {
-      readFile: vi.fn(async () => 'same'),
+      readFile: vi.fn(async () => Buffer.from('same')),
       mkdir: vi.fn(async () => undefined),
       writeFile: vi.fn(async () => undefined),
     };
@@ -583,9 +583,15 @@ describe('fs write', () => {
     let repo;
     let route;
     let createRoute;
-    const write = async (filePath, content) => {
+    let readRoute;
+    const read = async (filePath) => {
       const res = createMockResponse();
-      await route({ body: { path: filePath, content } }, res);
+      await readRoute({ query: { path: filePath } }, res);
+      return res;
+    };
+    const write = async (filePath, content, encoding) => {
+      const res = createMockResponse();
+      await route({ body: { path: filePath, content, encoding } }, res);
       return res;
     };
     const create = async (filePath) => {
@@ -610,6 +616,7 @@ describe('fs write', () => {
       });
       route = getRoute('POST', '/api/fs/write');
       createRoute = getRoute('POST', '/api/fs/create');
+      readRoute = getRoute('GET', '/api/fs/read');
     });
     afterEach(async () => {
       await rm(repo, { recursive: true, force: true });
@@ -646,6 +653,93 @@ describe('fs write', () => {
       expect(res.body).toEqual({ error: 'Access denied', reason: 'os-permission' });
       expect(await nativeFs.readFile(file, 'utf8')).toBe('keep');
       await nativeFs.chmod(file, 0o644);
+    });
+
+    // A file from an older Windows tool keeps its single-byte encoding: an edit
+    // to one line leaves every other byte of the file as it was (#7936).
+    it.each([
+      ['Windows-1252', Buffer.from('Price list\r\nCaf\xe9 au lait 3,50 \x80\r\nCr\xe8me br\xfbl\xe9e 4,00 \x80\r\nUpdated: 2026\r\n', 'latin1'), 'Price list\r\nCafé au lait 3,50 €\r\nCrème brûlée 4,00 €\r\nUpdated: 2026\r\n'],
+      ['ISO-8859-1', Buffer.from('Z\xfcrich \xa9 Ma\xf1ana\nl\xednea dos\n', 'latin1'), 'Zürich © Mañana\nlínea dos\n'],
+    ])('reads a %s file as its text and saves an edit in the same encoding', async (_name, bytes, text) => {
+      const file = path.join(repo, 'legacy.txt');
+      await nativeFs.writeFile(file, bytes);
+
+      const opened = await read(file);
+      expect(opened.body).toBe(text);
+      expect(opened.getHeader('x-file-encoding')).toBe('windows-1252');
+
+      const edited = text.replace(/\n$/, '-12\n');
+      expect(await write(file, edited)).toMatchObject({ body: { success: true } });
+      expect(await nativeFs.readFile(file)).toEqual(Buffer.concat([bytes.subarray(0, -1), Buffer.from('-12\n')]));
+    });
+
+    it('refuses a character the file\'s encoding cannot store and leaves the file as it was', async () => {
+      const file = path.join(repo, 'prices.txt');
+      const bytes = Buffer.from('Caf\xe9 3,50 \x80\n', 'latin1');
+      await nativeFs.writeFile(file, bytes);
+
+      const res = await write(file, 'Café 3,50 € 😀\n');
+
+      expect(res.statusCode).toBe(422);
+      expect(res.body).toMatchObject({ reason: 'unencodable', encoding: 'windows-1252', character: '😀' });
+      expect(await nativeFs.readFile(file)).toEqual(bytes);
+    });
+
+    // Polish in Windows-1250 decodes as Windows-1252 symbols inside words (za¿ó³æ):
+    // shown that way it cannot be edited correctly, so it opens read-only.
+    it.each([
+      ['Polish in Windows-1250', 'Lista zakup\xf3w\nza\xbf\xf3\xb3\xe6 g\xea\x9cl\xb9 ja\x9f\xf1\nmas\xb3o 5 z\xb3\n', 'unknown'],
+      ['Spanish and units in Windows-1252', '\xbfQu\xe9 tal? \xa3 5, 2 m\xb2\n', 'windows-1252'],
+    ])('reads %s as %s', async (_name, latin1, encoding) => {
+      const file = path.join(repo, 'legacy.txt');
+      await nativeFs.writeFile(file, Buffer.from(latin1, 'latin1'));
+
+      expect((await read(file)).getHeader('x-file-encoding')).toBe(encoding);
+    });
+
+    it('opens a file of unrecognized encoding but refuses to save over it', async () => {
+      const file = path.join(repo, 'cyrillic.txt');
+      const bytes = Buffer.from('\xcf\xf0\xe8\xe2\xb3\xf2 \xf1\xe2\xb3\xf2\n', 'latin1');
+      await nativeFs.writeFile(file, bytes);
+
+      expect((await read(file)).getHeader('x-file-encoding')).toBe('unknown');
+      const res = await write(file, 'replaced\n');
+
+      expect(res.statusCode).toBe(422);
+      expect(res.body).toMatchObject({ reason: 'unknown-encoding' });
+      expect(await nativeFs.readFile(file)).toEqual(bytes);
+    });
+
+    it('refuses a save in the encoding the file was read in when the file has another one now', async () => {
+      const file = path.join(repo, 'prices.txt');
+      const bytes = Buffer.from('Caf\xe9 3,50 \x80\n', 'latin1');
+      await nativeFs.writeFile(file, bytes);
+
+      const res = await write(file, 'CafÃ© 3,50 â‚¬ edited\n', 'utf-8');
+
+      expect(res.statusCode).toBe(409);
+      expect(res.body).toMatchObject({ reason: 'encoding-changed' });
+      expect(await nativeFs.readFile(file)).toEqual(bytes);
+    });
+
+    it('saves in the encoding the file was read in when the file on disk is plain ASCII', async () => {
+      const file = path.join(repo, 'prices.txt');
+      await nativeFs.writeFile(file, 'Cafe 3,50\n');
+
+      expect(await write(file, 'Café 3,50 €\n', 'windows-1252')).toMatchObject({ body: { success: true } });
+      expect(await nativeFs.readFile(file)).toEqual(Buffer.from('Caf\xe9 3,50 \x80\n', 'latin1'));
+    });
+
+    it('keeps reading and saving UTF-8 files as UTF-8', async () => {
+      const file = path.join(repo, 'notes.md');
+      await nativeFs.writeFile(file, '﻿Café 5€\n');
+
+      const opened = await read(file);
+      expect(opened.body).toBe('﻿Café 5€\n');
+      expect(opened.getHeader('x-file-encoding')).toBe('utf-8');
+
+      await write(file, '﻿Café 5€ 😀\n');
+      expect(await nativeFs.readFile(file, 'utf8')).toBe('﻿Café 5€ 😀\n');
     });
 
     it('creates a missing file and its folders', async () => {
@@ -801,7 +895,7 @@ describe('fs write', () => {
         if (targetPath === '/repo/link.txt') return '/outside/target.txt';
         return targetPath;
       }),
-      readFile: vi.fn(async () => 'old'),
+      readFile: vi.fn(async () => Buffer.from('old')),
       mkdir: vi.fn(async () => undefined),
       writeFile: vi.fn(async () => undefined),
       open: vi.fn(async () => { throw new Error('must not open'); }),
@@ -1302,7 +1396,7 @@ describe('fs read', () => {
     for (const filePath of ['/repo/  report.md', '/repo/report.md  ']) {
       for (const allowOutsideWorkspace of [undefined, 'true']) {
         const { app, getRoute } = createRouteRegistry();
-        const readFile = vi.fn(async () => 'edge-space file');
+        const readFile = vi.fn(async () => Buffer.from('edge-space file'));
         const open = openBytes(Buffer.from('edge-space file'));
         registerFsRoutes(app, {
           os: { homedir: () => '/home/user' },
@@ -1320,7 +1414,7 @@ describe('fs read', () => {
         const res = createMockResponse();
         await getRoute('GET', '/api/fs/read')({ query: { path: filePath, allowOutsideWorkspace } }, res);
         expect(res.statusCode).toBe(200);
-        expect(readFile).toHaveBeenCalledWith(filePath, 'utf8');
+        expect(readFile).toHaveBeenCalledWith(filePath);
         const statRes = createMockResponse();
         await getRoute('GET', '/api/fs/stat')({ query: { path: filePath, allowOutsideWorkspace } }, statRes);
         expect(statRes.body.path).toBe(filePath);
@@ -1338,7 +1432,7 @@ describe('fs read', () => {
         return targetPath;
       }),
       stat: vi.fn(async () => ({ isFile: () => true, size: 6 })),
-      readFile: vi.fn(async () => 'shared'),
+      readFile: vi.fn(async () => Buffer.from('shared')),
     };
     const handler = registerRead(fsPromises);
 
@@ -1346,13 +1440,13 @@ describe('fs read', () => {
 
     expect(res.statusCode).toBe(200);
     expect(res.body).toBe('shared');
-    expect(fsPromises.readFile).toHaveBeenCalledWith('/shared/target.txt', 'utf8');
+    expect(fsPromises.readFile).toHaveBeenCalledWith('/shared/target.txt');
   });
 
   it('reads outside workspace files without a grant', async () => {
     const fsPromises = {
       stat: vi.fn(async () => ({ isFile: () => true, size: 3 })),
-      readFile: vi.fn(async () => 'secret'),
+      readFile: vi.fn(async () => Buffer.from('secret')),
     };
     const handler = registerRead(fsPromises);
 
@@ -1360,14 +1454,14 @@ describe('fs read', () => {
 
     expect(res.statusCode).toBe(200);
     expect(res.body).toBe('secret');
-    expect(fsPromises.readFile).toHaveBeenCalledWith('/etc/passwd', 'utf8');
+    expect(fsPromises.readFile).toHaveBeenCalledWith('/etc/passwd');
   });
 
   it('allows outside workspace reads with an exact-path grant', async () => {
     const fsPromises = {
       realpath: vi.fn(async (targetPath) => targetPath),
       stat: vi.fn(async () => ({ isFile: () => true, size: 6 })),
-      readFile: vi.fn(async () => 'secret'),
+      readFile: vi.fn(async () => Buffer.from('secret')),
     };
     const grant = await mintOutsideFileGrant('/outside/plan.txt', {
       fsPromises,
@@ -1390,7 +1484,7 @@ describe('fs read', () => {
     const fsPromises = {
       realpath: vi.fn(async (targetPath) => targetPath),
       stat: vi.fn(async () => ({ isFile: () => true, size: 6 })),
-      readFile: vi.fn(async () => 'secret'),
+      readFile: vi.fn(async () => Buffer.from('secret')),
     };
     const grant = await mintOutsideFileGrant('/outside/a.txt', {
       fsPromises,
@@ -1407,7 +1501,7 @@ describe('fs read', () => {
 
     expect(res.statusCode).toBe(200);
     expect(res.body).toBe('secret');
-    expect(fsPromises.readFile).toHaveBeenCalledWith('/outside/b.txt', 'utf8');
+    expect(fsPromises.readFile).toHaveBeenCalledWith('/outside/b.txt');
   });
 
   it('reads outside raw files without a grant and sets no-referrer', async () => {
@@ -1544,7 +1638,7 @@ describe('fs read', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const fsPromises = {
       stat: vi.fn(async () => ({ isFile: () => true, size: 3 })),
-      readFile: vi.fn(async () => ''),
+      readFile: vi.fn(async () => Buffer.from('')),
     };
     const handler = registerRead(fsPromises);
 
@@ -1566,7 +1660,7 @@ describe('fs read', () => {
         return targetPath;
       }),
       stat: vi.fn(async () => ({ isFile: () => true, size: 5 })),
-      readFile: vi.fn(async () => 'hello'),
+      readFile: vi.fn(async () => Buffer.from('hello')),
     };
     const handler = registerRead(fsPromises);
 
@@ -1574,14 +1668,14 @@ describe('fs read', () => {
 
     expect(res.statusCode).toBe(200);
     expect(res.body).toBe('hello');
-    expect(fsPromises.readFile).toHaveBeenCalledWith('/outside/shared/file.txt', 'utf8');
+    expect(fsPromises.readFile).toHaveBeenCalledWith('/outside/shared/file.txt');
   });
 
   it('rejects reads of canonical paths outside the workspace that no workspace symlink reaches', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     const fsPromises = {
       stat: vi.fn(async () => ({ isFile: () => true, size: 6 })),
-      readFile: vi.fn(async () => 'secret'),
+      readFile: vi.fn(async () => Buffer.from('secret')),
     };
     const handler = registerRead(fsPromises);
 
@@ -1604,7 +1698,7 @@ describe('fs read', () => {
         return targetPath;
       }),
       stat: vi.fn(async () => ({ isFile: () => true, size: 4 })),
-      readFile: vi.fn(async () => 'data'),
+      readFile: vi.fn(async () => Buffer.from('data')),
     };
     const handler = registerRead(fsPromises, async () => ({
       directory: '/real/proj',
@@ -1619,7 +1713,7 @@ describe('fs read', () => {
 
     expect(res.statusCode).toBe(200);
     expect(res.body).toBe('data');
-    expect(fsPromises.readFile).toHaveBeenCalledWith('/real/proj/file.txt', 'utf8');
+    expect(fsPromises.readFile).toHaveBeenCalledWith('/real/proj/file.txt');
     warn.mockRestore();
   });
 
@@ -1631,7 +1725,7 @@ describe('fs read', () => {
         return targetPath;
       }),
       stat: vi.fn(async () => ({ isFile: () => true, size: 6 })),
-      readFile: vi.fn(async () => 'secret'),
+      readFile: vi.fn(async () => Buffer.from('secret')),
     };
     const handler = registerRead(fsPromises);
 
@@ -3329,7 +3423,7 @@ describe('fs stat directory error handling', () => {
       await mkdir(path.join(directory, 'fs'));
       await mkdir(path.join(directory, 'git'));
       await mkdir(path.join(directory, 'shared'));
-      const helpers = ['routes', 'canonical-path', 'workspace-target', 'byte-range', 'preview-bridge', 'workspace-file-names', 'content-search', 'search', 'windows-shell-open', 'exec-jobs', 'exec-output', 'exec-command', 'text-write', 'text-file-routes', 'git-directories'];
+      const helpers = ['routes', 'canonical-path', 'workspace-target', 'byte-range', 'preview-bridge', 'workspace-file-names', 'content-search', 'search', 'windows-shell-open', 'exec-jobs', 'exec-output', 'exec-command', 'text-encoding', 'text-read', 'text-write', 'text-file-routes', 'git-directories'];
       const require = createRequire(import.meta.url);
       const compiler = path.join(path.dirname(require.resolve('typescript/package.json')), 'bin/tsc');
       execFileSync(process.execPath, [
@@ -3342,6 +3436,7 @@ describe('fs stat directory error handling', () => {
         fileURLToPath(new URL('../git-process/index.ts', import.meta.url)),
          fileURLToPath(new URL('../shared/object-guards.ts', import.meta.url)),
          fileURLToPath(new URL('../path-realpath-cache.ts', import.meta.url)),
+        fileURLToPath(new URL('../process-title.ts', import.meta.url)),
         ...['index', 'probe-process', 'while-reachable'].map((name) => fileURLToPath(new URL(`../directory-reachability/${name}.ts`, import.meta.url))),
       ], { cwd: directory, stdio: 'pipe' });
       await copyFile(new URL('../shared/guards.ts', import.meta.url), path.join(directory, 'shared/guards.js'));

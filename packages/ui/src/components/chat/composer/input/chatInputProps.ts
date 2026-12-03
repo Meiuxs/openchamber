@@ -16,4 +16,5 @@ export type SubmitOptions = {
     delivery?: 'steer';
     presetText?: string;
     keepComposerDraft?: boolean;
+    startedInDraft?: string | null;
 };

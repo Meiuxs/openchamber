@@ -190,6 +190,17 @@ Model seçici, bağlam boyutlarını ve fiyatları `https://models.dev/api.json`
 - Liste boş olmadığında, yerleşik katalogları — gizli olsunlar ya da olmasın — değiştirir.
 - Dosyanın okuyamadığı bir madde tüm ilke dosyasını geçersiz kılar; o durumda hiçbir katalog sunulmaz.
 - Bunun için bir ortam değişkeni yoktur.
+### Masaüstü sunucusunun arka planda çalışmasını engelleme
+
+Masaüstü uygulaması kapatıldıktan sonra sunucusunu çalışır durumda bırakır; böylece ajanlar, zamanlanmış görevler ve uzaktan erişim devam eder. Sunucunun uygulamayla birlikte durması için bunu ilke dosyasında kapatın. Kurumsal mod açık olsun ya da olmasın çalışır.
+
+```json
+{
+  "desktopBackgroundServer": false
+}
+```
+
+Ayarlar bu seçeneği yönetici tarafından kapatılmış olarak gösterir ve uygulamadan çıkmak sunucuyu da durdurur. Kullanıcı bunu kendisi ayarlayabileceği için bir ortam değişkeni yoktur.
 
 ### Örnekler
 

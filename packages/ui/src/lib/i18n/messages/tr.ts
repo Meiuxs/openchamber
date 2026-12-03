@@ -28,6 +28,7 @@ import { webSearchI18n } from './websearch.i18n';
 import { sessionWarmingI18n } from './session-warming.i18n';
 import { sessionCostI18n } from './session-cost.i18n';
 import { connectionHeartbeatI18n } from './connection-heartbeat.i18n';
+import { openCodeProxyI18n } from './opencode-proxy.i18n';
 import { compactionSettingsI18n } from './compaction-settings.i18n';
 import { rateGateI18n } from './rate-gate.i18n';
 import { heapSnapshotI18n } from './heap-snapshot.i18n';
@@ -183,6 +184,7 @@ export const dict = {
   ...sessionWarmingI18n.tr,
   ...sessionCostI18n.tr,
   ...connectionHeartbeatI18n.tr,
+  ...openCodeProxyI18n.tr,
   ...compactionSettingsI18n.tr,
   ...rateGateI18n.tr,
   ...heapSnapshotI18n.tr,
@@ -969,11 +971,13 @@ export const dict = {
   'sessions.sidebar.sessionDialogs.worktree.label': 'Worktree',
   'sessions.sidebar.sessionDialogs.worktree.pathUnavailable': 'Worktree yolu kullanılamıyor.',
   'sessions.sidebar.sessionDialogs.worktree.uncommittedWarning': 'Commit edilmemiş değişiklikler atılacak.',
+  'sessions.sidebar.sessionDialogs.worktree.uncommittedCheckFailedWarning': 'Commit edilmemiş değişiklikler kontrol edilemedi. Bunlar kaybolacak.',
   'sessions.sidebar.sessionDialogs.actions.deleteRemoteBranch': 'Uzak branch\'i sil',
   'sessions.sidebar.sessionDialogs.actions.remoteBranchInfoUnavailable': 'Uzak branch bilgisi kullanılamıyor',
   'sessions.sidebar.sessionDialogs.actions.deleteLocalBranch': 'Yerel branch\'i sil',
   'sessions.sidebar.sessionDialogs.actions.deleting': 'Siliniyor…',
   'sessions.sidebar.sessionDialogs.actions.deleteWorktree': 'Worktree\'yi sil',
+  'sessions.sidebar.sessionDialogs.actions.deleteAnyway': 'Yine de sil',
   'gitView.branch.branchToMergeInto': '{branch} içine merge edilecek branch',
   'gitView.branch.branchToRebaseOnto': 'Üzerine rebase edilecek branch',
   'gitView.branch.create': 'Yeni branch oluştur...',
@@ -2481,6 +2485,7 @@ export const dict = {
   'chat.revert.toast.redo': 'Yinelendi',
   'chat.revert.toast.restored': 'Tüm mesajlar geri yüklendi',
   'chat.revert.toast.filesUnchanged': 'Sohbet geri alındı. Dosyalar değiştirilmedi.',
+  'chat.revert.toast.failed': 'Bu mesaja geri alınamadı',
   'chat.toast.opencodeRestartInterrupted.title': 'Sohbet kesildi',
   'chat.toast.opencodeRestartInterrupted.description': 'Yanıt hâlâ çalışırken OpenCode yeniden başlatıldı. Devam etmek için bir mesaj gönder.',
   'chat.toast.opencodeRestartInterrupted.autoResumeDescription': 'Yanıt hâlâ çalışırken OpenCode yeniden başlatıldı. Sohbet otomatik olarak devam edecek; devam etmezse bir mesaj gönder.',
@@ -3409,6 +3414,7 @@ export const dict = {
   'updateDialog.actions.openMobileUpdate': 'Güncellemeyi aç',
   'updateDialog.status.updating': 'Güncelleniyor...',
   'updateDialog.error.updateFailed': 'Güncelleme başarısız oldu',
+  'updateDialog.error.installFailed': 'Güncelleme başarısız oldu. OpenChamber {version} çalışmaya devam ediyor.',
   'updateDialog.error.takingLonger': 'Güncelleme beklenenden uzun sürüyor. Biraz bekleyip sayfayı yenileyin ya da şunu çalıştırın: openchamber update',
   'updateDialog.error.signatureRejected': 'İndirilen güncelleme reddedildi: kod imzası bu kurulumla eşleşmiyor. Bu genellikle çalışan kopyanın resmi imzalı bir sürümden kurulmadığı anlamına gelir. OpenChamber’ı resmi bir sürümden kurun ve yeniden güncelleyin.',
   'updateDialog.error.updaterDisabled': 'Başarısız bir kurulumdan sonra güncelleyici durdu. OpenChamber’dan çıkın, yeniden açın ve güncellemeyi tekrar deneyin.',
@@ -4018,6 +4024,8 @@ export const dict = {
   'multirun.overview.keep.confirmSingle': '{name} tutulsun mu? Diğer çalıştırma arşivlenir ve worktree\'si kaldırılır. Çalışması geri alınabilir kalır.',
   'multirun.overview.keep.done': '{name} tutuldu',
   'multirun.overview.keep.failed': 'Diğer çalıştırmalar temizlenemedi.',
+  'multirun.overview.keep.inUsePlural': '{name} tutuldu. {count} worktree kalıyor: içlerinde hâlâ açık sohbetler var.',
+  'multirun.overview.keep.inUseSingle': '{name} tutuldu. {other} worktree\'si kalıyor: içinde hâlâ açık bir sohbet var.',
   'multirun.overview.keep.partialPlural': '{name} tutuldu. {count} çalıştırma temizlenemedi ve olduğu gibi bırakıldı.',
   'multirun.overview.keep.partialSingle': '{name} tutuldu. Bir çalıştırma temizlenemedi ve olduğu gibi bırakıldı.',
   'multirun.overview.keep.working': 'Temizleniyor…',
