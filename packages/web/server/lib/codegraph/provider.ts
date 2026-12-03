@@ -64,11 +64,13 @@ const trimmed = (value: string | undefined) => (value ?? '').trim();
 
 export const globalInstallRoots = ({ platform, env, homedir }: { platform: NodeJS.Platform; env: NodeJS.ProcessEnv; homedir: () => string }): string[] => {
   const home = trimmed(homedir());
+  const custom = trimmed(env.CODEGRAPH_INSTALL_DIR);
   if (platform === 'win32') {
     const appData = trimmed(env.APPDATA);
     const programFiles = trimmed(env.ProgramFiles);
     const localAppData = trimmed(env.LOCALAPPDATA);
     return [
+      custom,
       localAppData,
       appData ? path.join(appData, 'npm') : '',
       trimmed(env.ProgramData),
@@ -79,6 +81,8 @@ export const globalInstallRoots = ({ platform, env, homedir }: { platform: NodeJ
     ].filter(Boolean);
   }
   return [
+    custom,
+    home ? path.join(home, '.codegraph') : '',
     home ? path.join(home, '.local', 'share') : '',
     '/usr/local/lib',
     '/opt',
@@ -100,6 +104,7 @@ const expandPnpmRoots = (roots: string[]): string[] => roots.flatMap((root) => {
 
 const globalCliCandidates = (root: string): Array<{ cliPath: string; installRoot: string }> => [
   { cliPath: path.join(root, 'codegraph', CODEGRAPH_GLOBAL_CLI_RELATIVE), installRoot: path.join(root, 'codegraph') },
+  { cliPath: path.join(root, CODEGRAPH_GLOBAL_CLI_RELATIVE), installRoot: root },
   { cliPath: path.join(root, CODEGRAPH_CLI_RELATIVE), installRoot: root },
   { cliPath: path.join(root, CODEGRAPH_MODULE_CLI_RELATIVE), installRoot: root },
 ];
