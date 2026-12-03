@@ -24,6 +24,7 @@ import { useRunAccounts } from '../useRunAccounts';
 import { HistoryTab } from './HistoryTab';
 import { RunDetailPane } from './RunDetailPane';
 import { RunList } from './RunList';
+import { SessionsTab } from './SessionsTab';
 import {
   commentUrlOf,
   filterRuns,
@@ -49,8 +50,10 @@ const WorkbenchBody: React.FC<{
   const lastProjectId = useUIStore((state) => state.automationWorkbenchMemory.lastProjectId);
   const removedSessionIdsList = useUIStore((state) => state.automationWorkbenchMemory.removedSessionIds);
 
-  // Read once: these are where the person left off, not state to follow.
-  const [tab, setTab] = React.useState<WorkbenchTab>(() => useUIStore.getState().automationWorkbenchMemory.tab);
+  // The tab lives in the store, not in this component: the sidebar entry for
+  // the sessions archive opens the same workbench and must be able to land on
+  // its own tab even when the workbench is already mounted.
+  const tab = useUIStore((state) => state.automationWorkbenchMemory.tab);
   const [selectedKey, setSelectedKey] = React.useState<string | null>(() => useUIStore.getState().automationWorkbenchMemory.selectedKey);
   const initialScrollTop = React.useRef(useUIStore.getState().automationWorkbenchMemory.scrollTop);
   const [query, setQuery] = React.useState('');
@@ -115,7 +118,13 @@ const WorkbenchBody: React.FC<{
   }, [t, vanished]);
 
   const selectTab = (next: WorkbenchTab) => {
-    setTab(next);
+    // The sessions archive is the whole ledger, including finished runs, which
+    // only the global read returns; entering it moves the scope with it without
+    // forgetting the project the person was working in.
+    if (next === 'sessions' && !scopeGlobal) {
+      useUIStore.getState().openAutomationWorkbench({ scope: '__all__', tab: 'sessions', rememberScope: false });
+      return;
+    }
     useUIStore.getState().setAutomationWorkbenchMemory({ tab: next });
   };
   const select = (key: string) => {
@@ -240,13 +249,24 @@ const WorkbenchBody: React.FC<{
         >
           {t('gitlabRuns.workbench.tab.history')}
         </button>
+        <button
+          type="button"
+          aria-pressed={tab === 'sessions'}
+          onClick={() => selectTab('sessions')}
+          className={cn(
+            'rounded-md px-2.5 py-1 typography-meta',
+            tab === 'sessions' ? 'bg-[var(--surface-elevated)] font-medium text-foreground' : 'text-muted-foreground hover:text-foreground',
+          )}
+        >
+          {t('gitlabRuns.workbench.tab.sessions')}
+        </button>
       </div>
       <div className="flex flex-wrap items-center gap-2 px-3 py-2">
         <input
           value={query}
           onChange={(event) => setQuery(event.target.value)}
-          placeholder={t('gitlabRuns.filter.search')}
-          aria-label={t('gitlabRuns.filter.search')}
+          placeholder={tab === 'sessions' ? t('gitlabRuns.archive.search') : t('gitlabRuns.filter.search')}
+          aria-label={tab === 'sessions' ? t('gitlabRuns.archive.search') : t('gitlabRuns.filter.search')}
           className="min-w-0 flex-1 rounded-md bg-[var(--surface-subtle)] px-2.5 py-1 typography-meta text-foreground placeholder:text-muted-foreground"
         />
         {scopeGlobal ? (
@@ -276,6 +296,18 @@ const WorkbenchBody: React.FC<{
           <p className="mx-4 mt-8 typography-meta text-muted-foreground">{t('gitlabRuns.page.loading')}</p>
         ) : filteredOut ? (
           <p className="px-3 py-6 typography-meta text-muted-foreground">{t('gitlabRuns.filter.empty')}</p>
+        ) : tab === 'sessions' ? (
+          <SessionsTab
+            runs={visible}
+            projects={projects}
+            removedSessionIds={removedSessionIds}
+            onSessionRemoved={onSessionRemoved}
+            onOpenSession={(run, sessionId) => openSession(run, sessionId)}
+            onOpenRun={(key) => {
+              select(key);
+              selectTab('workbench');
+            }}
+          />
         ) : tab === 'history' ? (
           <HistoryTab
             runs={visible}
@@ -351,6 +383,7 @@ const WorkbenchBody: React.FC<{
         onClose={close}
         showGlobalHint={scopeGlobal}
         onOpenSettings={() => openSettings(project?.id ?? null)}
+        titleKey={tab === 'sessions' ? 'gitlabRuns.archive.title' : undefined}
       />
       <div className="flex min-h-0 flex-1">
         {listColumn}

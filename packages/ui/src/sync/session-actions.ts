@@ -1089,12 +1089,13 @@ function isStaleRuntime(expectedRuntimeKey: string | undefined): boolean {
 
 export type MetadataWriteCondition = "preferred" | "required"
 
-export async function patchSessionMetadata(
+async function writeSessionMetadata(
   sessionId: string,
   directory: string | null | undefined,
   updater: (metadata: SessionMetadataRecord) => SessionMetadataRecord,
-  expectedRuntimeKey?: string,
-  condition?: MetadataWriteCondition,
+  expectedRuntimeKey: string | undefined,
+  condition: MetadataWriteCondition | undefined,
+  listed: boolean,
 ): Promise<Session> {
   if (isStaleRuntime(expectedRuntimeKey)) throw new Error("runtime changed")
   const targetDirectory = directory ?? getSessionDirectory(sessionId)
@@ -1116,11 +1117,53 @@ export async function patchSessionMetadata(
   if (result.outcome !== "updated") throw new Error(`session metadata update failed: ${result.reason}`)
   const updated = withSessionMetadata(current, result.metadata)
   if (isStaleRuntime(expectedRuntimeKey)) throw new Error("runtime changed")
-  useGlobalSessionsStore.getState().upsertSession(updated)
+  // A listed session belongs in the global listing; an unlisted one (a hidden
+  // automation session) must not be admitted to it, or the sidebar would start
+  // showing a session the server deliberately keeps out of `session.list`.
+  if (listed) useGlobalSessionsStore.getState().upsertSession(updated)
   const sessionDirectory = updated.directory || targetDirectory
   if (sessionDirectory) registerSessionDirectory(updated.id, sessionDirectory)
   mirrorSessionIntoLiveStores(updated, sessionDirectory ?? undefined)
   return updated
+}
+
+export async function patchSessionMetadata(
+  sessionId: string,
+  directory: string | null | undefined,
+  updater: (metadata: SessionMetadataRecord) => SessionMetadataRecord,
+  expectedRuntimeKey?: string,
+  condition?: MetadataWriteCondition,
+): Promise<Session> {
+  return writeSessionMetadata(sessionId, directory, updater, expectedRuntimeKey, condition, true)
+}
+
+/**
+ * Renames a session the server keeps out of the main listing, such as a hidden
+ * automation session. It renames on the server and records the user's title in
+ * the metadata (so title generation does not overwrite it), but never calls
+ * `upsertSession`: the sidebar reads the global listing, and admitting an
+ * unlisted session there would surface a session the user never asked to see
+ * among their own.
+ */
+export async function renameUnlistedSession(
+  sessionId: string,
+  title: string,
+  directory: string | null | undefined,
+  expectedRuntimeKey?: string,
+): Promise<void> {
+  if (isStaleRuntime(expectedRuntimeKey)) throw new Error("runtime changed")
+  cancelSessionTitleGeneration(sessionId)
+  const sessionDirectory = directory ?? getSessionDirectory(sessionId)
+  await opencodeClient.renameSession(sessionId, title, sessionDirectory)
+  if (isStaleRuntime(expectedRuntimeKey)) throw new Error("runtime changed")
+  await writeSessionMetadata(
+    sessionId,
+    sessionDirectory,
+    (metadata) => withUserWorkTitle(metadata, title),
+    expectedRuntimeKey,
+    undefined,
+    false,
+  ).catch(() => undefined)
 }
 
 async function patchShownSessionMetadata(sessionId: string, directory: string | null | undefined, updater: (metadata: SessionMetadataRecord) => SessionMetadataRecord, expectedRuntimeKey: string): Promise<Session> {

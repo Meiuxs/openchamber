@@ -85,6 +85,7 @@ export const SourceBoardGitlabRun: React.FC<{
           onClick={() => useUIStore.getState().openAutomationWorkbench({
             scope: run.projectEntryId ?? '__all__',
             selectedKey: run.key,
+            tab: 'workbench',
           })}
         >
           {t('sourceBoard.gitlabRun.viewRun')}

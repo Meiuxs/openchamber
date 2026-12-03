@@ -8,10 +8,10 @@
  */
 import type { I18nKey } from '@/lib/i18n';
 
-import { guideKey, type Run, type RunAction } from '../runModel';
+import { guideKey, sessionTrailOf, type Run, type RunAction } from '../runModel';
 
 export type RunState = 'waiting' | 'blocked' | 'active' | 'done';
-export type WorkbenchTab = 'workbench' | 'history';
+export type WorkbenchTab = 'workbench' | 'history' | 'sessions';
 export type WorkbenchLayout = 'split' | 'stacked';
 /** A button either writes to GitLab or opens a page there. */
 export type RunIntent = RunAction | 'open-issue' | 'view-comments';
@@ -66,9 +66,10 @@ export const stateOf = (run: Run): RunState => {
   return 'active';
 };
 
-export const isRunInTab = (run: Run, tab: WorkbenchTab): boolean => (
-  tab === 'history' ? stateOf(run) === 'done' : stateOf(run) !== 'done'
-);
+export const isRunInTab = (run: Run, tab: WorkbenchTab): boolean => {
+  if (tab === 'sessions') return sessionTrailOf(run).length > 0;
+  return tab === 'history' ? stateOf(run) === 'done' : stateOf(run) !== 'done';
+};
 
 /** Comments are on the merge request when the run opened one, else on the issue. */
 export const commentUrlOf = (run: Run): string | null => run.mrUrl ?? run.issueUrl ?? null;

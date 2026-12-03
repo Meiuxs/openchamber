@@ -64,6 +64,7 @@ const globalRemovedSessionIds: string[] = []
 // Sessions this client is holding. `archiveSessions` reads them to decide which
 // sessions can be archived by the server in one batch.
 let globalActiveSessions: Session[] = []
+let renameError: Error | null = null
 const openchamberRouteRequests: Array<{ path: string; body: Record<string, unknown> }> = []
 // Lets a test switch runtime while the archive/unarchive request is in flight.
 let beforeArchiveRouteResolve: ((path: string) => void) | null = null
@@ -160,6 +161,7 @@ mock.module("@/lib/opencode/client", () => ({
     }),
     renameSession: mock(async (sessionId: string, title: string, directory?: string | null) => {
       replyCalls.push({ method: "session.rename", params: { sessionID: sessionId, title, directory } })
+      if (renameError) throw renameError
       const record = sessionRecords.get(sessionId)
       if (record) sessionRecords.set(sessionId, { ...record, title })
     }),
@@ -1974,6 +1976,47 @@ describe("updateSessionTitle live state", () => {
     const renameCall = replyCalls.find((call) => call.method === "session.rename")
     expect(renameCall?.params.directory).toBe("/test/project/.worktrees/feature")
     globalActiveSessions = []
+  })
+})
+
+describe("renameUnlistedSession", () => {
+  beforeEach(() => {
+    replyCalls.length = 0
+    globalUpsertedSessions.length = 0
+    globalActiveSessions = []
+    sessionRecords.clear()
+  })
+
+  test("renames a session the listing does not hold without admitting it to the sidebar", async () => {
+    const hidden = { ...sessionFixture("session-hidden"), title: "Automation: issue #5" }
+    sessionRecords.set("session-hidden", hidden)
+    const { setActionRefs, renameUnlistedSession } = await import("./session-actions")
+    setActionRefs(createChildStores([]), () => "/current/project")
+
+    await renameUnlistedSession("session-hidden", "Fix the login loop", "/test/project/.worktrees/issue-5")
+
+    const renameCall = replyCalls.find((call) => call.method === "session.rename")
+    // The worktree is passed explicitly: a hidden session has no directory in
+    // any live store, and the project root would rename a session it cannot see.
+    expect(renameCall?.params).toEqual({
+      sessionID: "session-hidden",
+      title: "Fix the login loop",
+      directory: "/test/project/.worktrees/issue-5",
+    })
+    // Renaming is not opening: the hidden session stays out of the global list
+    // the sidebar renders.
+    expect(globalUpsertedSessions).toEqual([])
+  })
+
+  test("reports a rename the server refused instead of pretending it worked", async () => {
+    sessionRecords.set("session-hidden", { ...sessionFixture("session-hidden"), title: "Old" })
+    renameError = new Error("rename refused")
+    const { setActionRefs, renameUnlistedSession } = await import("./session-actions")
+    setActionRefs(createChildStores([]), () => "/current/project")
+
+    await expect(renameUnlistedSession("session-hidden", "New", "/test/project")).rejects.toThrow("rename refused")
+    expect(globalUpsertedSessions).toEqual([])
+    renameError = null
   })
 })
 

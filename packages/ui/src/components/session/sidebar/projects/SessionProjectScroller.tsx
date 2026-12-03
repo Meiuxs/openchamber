@@ -439,7 +439,7 @@ function SessionProjectScrollerComponent({ model, view, actions }: SessionProjec
         onManageSpaces={spacesPageAvailable ? () => useUIStore.getState().setSpacesPageProjectId(project.id) : undefined}
         onOpenSourceBoard={openProjectOnBoard ? () => openProjectOnBoard(project.id) : undefined}
         onOpenGitlabRuns={gitlabIssueProjectIds.has(project.id)
-          ? () => useUIStore.getState().openAutomationWorkbench({ scope: project.id })
+          ? () => useUIStore.getState().openAutomationWorkbench({ scope: project.id, tab: 'workbench' })
           : undefined}
         onNewFolder={() => {
           if (row.collapsed) actions.toggleProject(project.id);

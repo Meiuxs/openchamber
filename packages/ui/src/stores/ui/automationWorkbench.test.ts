@@ -101,6 +101,32 @@ describe('automation workbench store', () => {
     expect(memory()).toMatchObject({ tab: 'history', selectedKey: null, lastScope: 'p2', lastProjectId: 'p2' });
   });
 
+  test('opens the sessions archive globally without forgetting the project', () => {
+    const store = useUIStore.getState();
+    store.openAutomationWorkbench({ scope: 'p1', selectedKey: 'run-1' });
+    store.closeAutomationWorkbench({ clearMemory: false });
+
+    store.openAutomationWorkbench({ scope: '__all__', tab: 'sessions', rememberScope: false });
+
+    expect(useUIStore.getState().gitlabRunsPageProjectId).toBe('__all__');
+    expect(memory()).toMatchObject({ tab: 'sessions', lastScope: 'p1', lastProjectId: 'p1' });
+
+    // The runs entry still lands where the person was working.
+    store.openAutomationWorkbench({ tab: 'workbench' });
+    expect(useUIStore.getState().gitlabRunsPageProjectId).toBe('p1');
+    expect(memory().tab).toBe('workbench');
+  });
+
+  test('a project scope cannot keep the sessions tab, which reads the whole ledger', () => {
+    const store = useUIStore.getState();
+    store.openAutomationWorkbench({ scope: '__all__', tab: 'sessions', rememberScope: false });
+
+    store.setAutomationWorkbenchScope('p2');
+
+    expect(memory().tab).toBe('workbench');
+    expect(useUIStore.getState().gitlabRunsPageProjectId).toBe('p2');
+  });
+
   test('opening the workbench closes the other full-page surfaces', () => {
     useUIStore.getState().setArchivePageOpen(true);
 

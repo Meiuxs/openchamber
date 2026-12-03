@@ -8,7 +8,7 @@ import * as React from 'react';
 
 import { Icon } from '@/components/icon/Icon';
 import { Button } from '@/components/ui/button';
-import { useI18n } from '@/lib/i18n';
+import { useI18n, type I18nKey } from '@/lib/i18n';
 
 export const WorkbenchHeader: React.FC<{
   scope: 'global' | 'project';
@@ -21,6 +21,8 @@ export const WorkbenchHeader: React.FC<{
   onClose: () => void;
   showGlobalHint: boolean;
   onOpenSettings: () => void;
+  /** What the page calls itself; the sessions archive is the same page. */
+  titleKey?: I18nKey;
 }> = ({
   scope,
   projectLabel,
@@ -32,13 +34,14 @@ export const WorkbenchHeader: React.FC<{
   onClose,
   showGlobalHint,
   onOpenSettings,
+  titleKey,
 }) => {
   const { t } = useI18n();
 
   return (
     <header className="border-b border-edge-muted px-4 pb-2 pt-4">
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-        <span className="typography-ui-label font-medium">{t('gitlabRuns.page.title')}</span>
+        <span className="typography-ui-label font-medium">{t(titleKey ?? 'gitlabRuns.page.title')}</span>
         <div className="flex items-center gap-1 rounded-md bg-[var(--surface-subtle)] p-0.5">
           <Button
             size="sm"

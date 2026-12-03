@@ -10,7 +10,7 @@ import { useSessionDisplayStore } from '@/stores/useSessionDisplayStore';
 import { useUIStore } from '@/stores/useUIStore';
 import { orderSidebarPages } from './sidebarPageOrder';
 
-type BuiltinPageId = 'overview' | 'source-board' | 'scheduled' | 'archive' | 'automation-runs' | 'stats' | 'integrations';
+type BuiltinPageId = 'overview' | 'source-board' | 'scheduled' | 'archive' | 'automation-runs' | 'automation-sessions' | 'stats' | 'integrations';
 
 function builtinPageIcon(id: BuiltinPageId): IconName {
   switch (id) {
@@ -19,6 +19,7 @@ function builtinPageIcon(id: BuiltinPageId): IconName {
     case 'scheduled': return 'calendar-schedule';
     case 'archive': return 'archive';
     case 'automation-runs': return 'robot';
+    case 'automation-sessions': return 'chat-history';
     case 'stats': return 'bar-chart';
     case 'integrations': return 'apps-2-add';
   }
@@ -58,6 +59,9 @@ const useAvailableSidebarPages = (enabled: boolean): readonly SidebarPage[] => {
   const isScheduledOpen = useUIStore((state) => state.isScheduledTasksDialogOpen);
   const isArchiveOpen = useUIStore((state) => state.isArchivePageOpen);
   const isAutomationRunsOpen = useUIStore((state) => state.gitlabRunsPageProjectId !== null);
+  const automationTab = useUIStore((state) => state.automationWorkbenchMemory.tab);
+  const automationSessionsOpen = isAutomationRunsOpen && automationTab === 'sessions';
+  const automationRunsOpen = isAutomationRunsOpen && !automationSessionsOpen;
   const isUsageOpen = useUIStore((state) => state.isUsageStatsPageOpen);
   const isIntegrationsCatalogOpen = useUIStore((state) => state.isIntegrationsCatalogOpen);
   const openGuestPageId = useUIStore((state) => state.openGuestPageId);
@@ -78,9 +82,14 @@ const useAvailableSidebarPages = (enabled: boolean): readonly SidebarPage[] => {
       builtin('source-board', t('sourceBoard.title'), isSourceBoardOpen, (open) => ui().setSourceBoardOpen(open), 'toggle_source_board'),
       builtin('scheduled', t('sessions.sidebar.header.actions.scheduledTasks'), isScheduledOpen, (open) => ui().setScheduledTasksDialogOpen(open)),
       builtin('archive', t('sessions.sidebar.nav.archive'), isArchiveOpen, (open) => ui().setArchivePageOpen(open), 'open_archive'),
-      builtin('automation-runs', t('gitlabRuns.page.title'), isAutomationRunsOpen, (open) => (open
-        ? ui().openAutomationWorkbench()
-        : ui().closeAutomationWorkbench({ clearMemory: true }))),
+      builtin('automation-runs', t('gitlabRuns.page.title'), automationRunsOpen, (open) => (open
+        ? ui().openAutomationWorkbench({ tab: 'workbench' })
+        : ui().closeAutomationWorkbench({ clearMemory: false }))),
+      builtin('automation-sessions', t('gitlabRuns.archive.title'), automationSessionsOpen, (open) => (open
+        // The archive reads every project including finished runs, so it opens
+        // globally; the remembered project survives for the runs entry.
+        ? ui().openAutomationWorkbench({ scope: '__all__', tab: 'sessions', rememberScope: false })
+        : ui().closeAutomationWorkbench({ clearMemory: false }))),
       builtin('stats', t('usageStats.openAction'), isUsageOpen, (open) => ui().setUsageStatsPageOpen(open)),
     );
     if (!enterpriseMode) {
@@ -99,5 +108,5 @@ const useAvailableSidebarPages = (enabled: boolean): readonly SidebarPage[] => {
       });
     }
     return pages;
-  }, [enabled, enterpriseMode, guestPages, isArchiveOpen, isAutomationRunsOpen, isIntegrationsCatalogOpen, isOverviewOpen, isScheduledOpen, isSourceBoardOpen, isUsageOpen, openGuestPageId, overviewAvailable, t]);
+  }, [enabled, enterpriseMode, guestPages, isArchiveOpen, automationRunsOpen, automationSessionsOpen, isIntegrationsCatalogOpen, isOverviewOpen, isScheduledOpen, isSourceBoardOpen, isUsageOpen, openGuestPageId, overviewAvailable, t]);
 };
