@@ -1,0 +1,782 @@
+<title>自动化工作台改版稿</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&display=swap">
+<style>
+  /* 视觉方向：一张实机画面，左列表像目录，右详情像一条竖直的流程日志；侧栏的自动化会话与普通会话同构。 */
+  :root {
+    --bg: #f5f4f1;
+    --surface: #fbfaf8;
+    --surface-2: #eeede9;
+    --surface-3: #e6e5df;
+    --fg: #1d1e1b;
+    --muted: #6e706a;
+    --faint: #9b9d96;
+    --line: #dedcd5;
+    --line-strong: #cdcbc3;
+    --accent: #3d6b93;
+    --accent-soft: #e4ebf2;
+    --danger: #a8403a;
+    --danger-soft: #f5e3e0;
+    --warn: #8d6414;
+    --warn-soft: #f4ead5;
+    --ok: #3d6f4a;
+    --ok-soft: #e2ede4;
+    --info: #3d6b93;
+    --selected: #eceff2;
+    --shadow: 0 24px 60px -30px rgba(35, 33, 27, 0.35), 0 2px 6px rgba(35, 33, 27, 0.06);
+    --sans: "Inter", -apple-system, "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+    --mono: ui-monospace, "SF Mono", "Cascadia Mono", "JetBrains Mono", Menlo, Consolas, monospace;
+    color-scheme: light;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #151613;
+      --surface: #1c1e1a;
+      --surface-2: #23261f;
+      --surface-3: #2b2e26;
+      --fg: #e8e9e3;
+      --muted: #a0a39a;
+      --faint: #75786f;
+      --line: #32362d;
+      --line-strong: #444840;
+      --accent: #8aafd2;
+      --accent-soft: #22303c;
+      --danger: #e0887e;
+      --danger-soft: #3a2825;
+      --warn: #d3a757;
+      --warn-soft: #362c1d;
+      --ok: #84bd92;
+      --ok-soft: #223026;
+      --info: #8aafd2;
+      --selected: #262b31;
+      --shadow: 0 24px 60px -30px rgba(0, 0, 0, 0.7), 0 2px 6px rgba(0, 0, 0, 0.35);
+      color-scheme: dark;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #151613;
+    --surface: #1c1e1a;
+    --surface-2: #23261f;
+    --surface-3: #2b2e26;
+    --fg: #e8e9e3;
+    --muted: #a0a39a;
+    --faint: #75786f;
+    --line: #32362d;
+    --line-strong: #444840;
+    --accent: #8aafd2;
+    --accent-soft: #22303c;
+    --danger: #e0887e;
+    --danger-soft: #3a2825;
+    --warn: #d3a757;
+    --warn-soft: #362c1d;
+    --ok: #84bd92;
+    --ok-soft: #223026;
+    --info: #8aafd2;
+    --selected: #262b31;
+    --shadow: 0 24px 60px -30px rgba(0, 0, 0, 0.7), 0 2px 6px rgba(0, 0, 0, 0.35);
+    color-scheme: dark;
+  }
+
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    padding-left: max(16px, env(safe-area-inset-left, 0px));
+    padding-right: max(16px, env(safe-area-inset-right, 0px));
+    padding-block: 40px 64px;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: var(--sans);
+    font-size: 15px;
+    line-height: 1.55;
+    -webkit-font-smoothing: antialiased;
+  }
+  h1, h2, h3, p { margin: 0; }
+  h1 { font-size: 30px; line-height: 1.2; font-weight: 600; letter-spacing: -0.02em; text-wrap: balance; }
+  h2 { font-size: 19px; line-height: 1.3; font-weight: 600; letter-spacing: -0.01em; }
+  h3 { font-size: 13px; font-weight: 600; letter-spacing: 0.02em; }
+  code, .mono { font-family: var(--mono); }
+  button { font: inherit; color: inherit; }
+  .page { max-width: 1180px; margin: 0 auto; display: flex; flex-direction: column; gap: 44px; }
+  .eyebrow {
+    display: inline-flex; align-items: center; gap: 8px;
+    font-size: 11px; font-weight: 600; letter-spacing: 0.14em; text-transform: uppercase;
+    color: var(--muted);
+  }
+  .eyebrow::before { content: ""; width: 22px; height: 1px; background: var(--line-strong); }
+  .intro { display: flex; flex-direction: column; gap: 12px; max-width: 760px; }
+  .intro p { color: var(--muted); font-size: 15px; }
+  .legend { display: flex; flex-wrap: wrap; gap: 8px 18px; margin-top: 4px; }
+  .legend span { display: inline-flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--muted); }
+  .badge {
+    display: inline-grid; place-items: center; width: 19px; height: 19px; flex: none;
+    border-radius: 50%; background: var(--fg); color: var(--surface);
+    font-size: 11px; font-weight: 600; font-variant-numeric: tabular-nums;
+  }
+  .section-head { display: flex; align-items: baseline; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+  .section-head p { color: var(--muted); font-size: 13px; }
+
+  /* ---------- 实机画面 ---------- */
+  .window {
+    border: 1px solid var(--line);
+    border-radius: 14px;
+    background: var(--surface);
+    box-shadow: var(--shadow);
+    overflow: hidden;
+  }
+  .chrome {
+    display: flex; align-items: center; gap: 10px;
+    padding: 10px 14px;
+    background: var(--surface-2);
+    border-bottom: 1px solid var(--line);
+  }
+  .dots { display: flex; gap: 6px; }
+  .dots i { width: 10px; height: 10px; border-radius: 50%; background: var(--line-strong); }
+  .chrome .path { font-family: var(--mono); font-size: 11.5px; color: var(--muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .chrome .live { margin-inline-start: auto; display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--muted); }
+  .live-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+
+  .app { display: grid; grid-template-columns: 232px minmax(0, 1fr); min-height: 620px; }
+
+  /* 侧栏 */
+  .sidebar { background: var(--surface-2); border-inline-end: 1px solid var(--line); padding: 14px 10px; display: flex; flex-direction: column; gap: 14px; }
+  .side-brand { display: flex; align-items: center; gap: 8px; padding: 2px 8px 8px; font-size: 13px; font-weight: 600; }
+  .side-brand .mark { width: 18px; height: 18px; border-radius: 5px; background: var(--fg); color: var(--surface); display: grid; place-items: center; font-size: 10px; }
+  .side-nav { display: flex; flex-direction: column; gap: 1px; }
+  .nav-row {
+    display: flex; align-items: center; gap: 9px;
+    padding: 6px 8px; border-radius: 7px;
+    font-size: 12.5px; color: var(--muted);
+  }
+  .nav-row .ico { width: 15px; height: 15px; flex: none; opacity: 0.75; }
+  .nav-row .count { margin-inline-start: auto; margin-inline-end: 5px; font-size: 10.5px; font-variant-numeric: tabular-nums; color: var(--faint); }
+  .nav-row.active { background: var(--surface); color: var(--fg); font-weight: 500; box-shadow: inset 0 0 0 1px var(--line); }
+  .nav-row.subtle-open { color: var(--fg); }
+
+  .auto-section { display: flex; flex-direction: column; gap: 2px; margin: 2px 0 4px; }
+  .auto-project { display: flex; align-items: center; gap: 6px; padding: 5px 8px 3px 26px; font-size: 10.5px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--faint); }
+  .auto-row {
+    position: relative;
+    display: flex; flex-direction: column; gap: 1px;
+    margin-inline-start: 18px;
+    padding: 5px 8px 5px 10px;
+    border-radius: 6px;
+    cursor: pointer;
+  }
+  .auto-row:hover { background: var(--surface); }
+  .auto-row .t { font-size: 12px; color: var(--fg); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-inline-end: 14px; }
+  .auto-row .s { font-size: 10.5px; color: var(--faint); display: flex; align-items: center; gap: 5px; }
+  .auto-row .more { position: absolute; inset-inline-end: 6px; top: 50%; transform: translateY(-50%); color: var(--faint); font-size: 13px; opacity: 0; }
+  .auto-row:hover .more { opacity: 1; }
+  .run-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); flex: none; }
+  .run-dot.busy { background: var(--info); animation: pulse 1.6s ease-in-out infinite; }
+  @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.25; } }
+  @media (prefers-reduced-motion: reduce) { .run-dot.busy { animation: none; } }
+
+  .side-projects { margin-top: auto; border-top: 1px solid var(--line); padding-top: 10px; display: flex; flex-direction: column; gap: 1px; }
+  .side-projects .proj { display: flex; align-items: center; gap: 7px; padding: 5px 8px; font-size: 12px; font-weight: 500; }
+  .side-projects .sess { padding: 4px 8px 4px 29px; font-size: 11.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+  /* 主区 */
+  .main { display: flex; flex-direction: column; min-width: 0; }
+  .wb-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 14px 16px 6px; }
+  .wb-title { font-size: 14px; font-weight: 600; }
+  .scope { display: flex; gap: 1px; padding: 2px; border-radius: 6px; background: var(--surface-2); }
+  .scope span { padding: 2px 9px; border-radius: 5px; font-size: 11.5px; color: var(--muted); }
+  .scope span.on { background: var(--surface); color: var(--fg); box-shadow: 0 0 0 1px var(--line); }
+  .wb-meta { font-size: 11.5px; color: var(--faint); }
+  .wb-actions { margin-inline-start: auto; display: flex; gap: 4px; }
+  .ghost-btn { border: 0; background: transparent; padding: 4px 8px; border-radius: 6px; font-size: 11.5px; color: var(--muted); cursor: pointer; }
+  .ghost-btn:hover { background: var(--surface-2); color: var(--fg); }
+
+  .tabs { display: flex; gap: 2px; padding: 4px 16px 8px; border-bottom: 1px solid var(--line); }
+  .tab { padding: 4px 10px; border-radius: 6px; font-size: 12px; color: var(--muted); }
+  .tab.on { background: var(--surface-2); color: var(--fg); font-weight: 500; }
+  .tab .num { margin-inline-start: 4px; font-size: 10px; color: var(--faint); }
+
+  .workbench { display: grid; grid-template-columns: minmax(0, 0.82fr) minmax(0, 1.35fr); min-height: 540px; }
+  .list-col { border-inline-end: 1px solid var(--line); display: flex; flex-direction: column; min-width: 0; }
+  .search-row { padding: 10px 12px 6px; }
+  .search {
+    display: flex; align-items: center; gap: 7px;
+    padding: 6px 9px; border: 1px solid var(--line); border-radius: 7px;
+    background: var(--surface-2); color: var(--faint); font-size: 11.5px;
+  }
+  .list-group { padding: 8px 12px 3px; font-size: 11px; font-weight: 600; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+  .list-group .n { font-weight: 500; color: var(--faint); }
+
+  .run-row { position: relative; padding: 8px 12px 8px 14px; display: flex; flex-direction: column; gap: 3px; cursor: pointer; border-radius: 0; }
+  .run-row:hover { background: var(--surface-2); }
+  .run-row.selected { background: var(--selected); }
+  .run-row.selected::before { content: ""; position: absolute; inset-inline-start: 0; top: 6px; bottom: 6px; width: 2px; border-radius: 2px; background: var(--danger); }
+  .r1 { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .r1 .st { width: 7px; height: 7px; border-radius: 50%; flex: none; }
+  .r1 .iid { font-size: 11px; color: var(--faint); font-variant-numeric: tabular-nums; flex: none; }
+  .kind { flex: none; padding: 0 5px; border-radius: 3px; background: var(--surface-3); font-size: 10px; line-height: 16px; color: var(--muted); }
+  .r1 .ttl { font-size: 12px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .r1 .proj { margin-inline-start: auto; flex: none; font-size: 10px; color: var(--faint); background: var(--surface-2); border-radius: 9px; padding: 0 6px; }
+  .r2 { display: flex; align-items: center; gap: 6px; min-width: 0; padding-inline-start: 13px; font-size: 10.5px; color: var(--faint); white-space: nowrap; }
+  .r2 > * { flex: none; }
+  .r2 .state { font-weight: 600; }
+  .r2 .state.bad { color: var(--danger); }
+  .r2 .sep { color: var(--line-strong); }
+  .r2 .br { flex: 0 1 auto; font-family: var(--mono); font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+
+  /* 详情 */
+  .detail { display: flex; flex-direction: column; min-width: 0; }
+  .d-head { padding: 14px 18px 10px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; }
+  .d-title-row { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .d-title { font-size: 14px; font-weight: 600; line-height: 1.35; }
+  .pill { padding: 1px 8px; border-radius: 10px; font-size: 10.5px; font-weight: 600; }
+  .pill.bad { background: var(--danger-soft); color: var(--danger); }
+  .pill.warn { background: var(--warn-soft); color: var(--warn); }
+  .d-meta { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; font-size: 11px; color: var(--faint); }
+  .d-meta a { color: var(--accent); text-decoration: none; }
+  .d-meta .br { font-family: var(--mono); font-size: 10.5px; margin-inline-start: auto; max-width: min(220px, 46%); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  .now { margin: 12px 18px 0; padding: 12px 14px; border-radius: 9px; background: var(--surface-2); display: flex; flex-direction: column; gap: 8px; }
+  .now-line { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
+  .now-line h3 { font-size: 12.5px; }
+  .now-line .sub { font-size: 10.5px; color: var(--faint); }
+  .now p { font-size: 12px; color: var(--fg); }
+  .now .btns { display: flex; gap: 7px; flex-wrap: wrap; }
+  .btn { border: 1px solid var(--line-strong); background: var(--surface); padding: 4px 12px; border-radius: 6px; font-size: 11.5px; cursor: pointer; }
+  .btn.primary { background: var(--fg); border-color: var(--fg); color: var(--surface); font-weight: 500; }
+  .btn:hover { border-color: var(--faint); }
+
+  .flow-wrap { padding: 14px 18px 6px; }
+  .flow-head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+  .flow-head h3 { font-size: 12.5px; }
+  .flow-head span { font-size: 10.5px; color: var(--faint); }
+  .flow { list-style: none; margin: 0; padding: 0; }
+  .node { position: relative; display: grid; grid-template-columns: 22px minmax(0, 1fr); column-gap: 10px; padding-bottom: 2px; }
+  .node::before { content: ""; position: absolute; inset-inline-start: 10.5px; top: 20px; bottom: -2px; width: 1px; background: var(--line); }
+  .node:last-child::before { display: none; }
+  .marker { position: relative; z-index: 1; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-size: 10px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .marker.done { background: var(--surface-3); color: var(--muted); }
+  .marker.current { background: var(--accent); color: var(--surface); }
+  .marker.blocked { background: var(--danger-soft); color: var(--danger); box-shadow: inset 0 0 0 1px var(--danger); }
+  .marker.pending { background: transparent; color: var(--faint); box-shadow: inset 0 0 0 1px var(--line-strong); }
+  .node-body { min-width: 0; padding-bottom: 10px; }
+  .node-top { display: flex; align-items: baseline; gap: 8px; min-width: 0; }
+  .node-name { font-size: 12px; color: var(--fg); white-space: nowrap; }
+  .node.done .node-name { color: var(--muted); }
+  .node.pending .node-name { color: var(--faint); }
+  .node.blocked .node-name { color: var(--danger); font-weight: 600; }
+  .node.current .node-name { font-weight: 600; }
+  .node-state { font-size: 10px; color: var(--faint); }
+  .node-state.bad { color: var(--danger); }
+  .node-time { margin-inline-start: auto; font-size: 10px; color: var(--faint); font-variant-numeric: tabular-nums; }
+
+  .sessions { list-style: none; margin: 5px 0 0; padding: 0 0 0 9px; border-inline-start: 1px solid var(--line-strong); display: flex; flex-direction: column; gap: 2px; }
+  .session-row { display: flex; align-items: center; gap: 7px; min-width: 0; padding: 3px 6px; border-radius: 5px; font-size: 11px; color: var(--muted); }
+  .session-row:hover { background: var(--surface-2); }
+  .session-row .t { color: var(--fg); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; min-width: 0; }
+  .round { flex: none; font-size: 9.5px; color: var(--faint); background: var(--surface-2); border-radius: 8px; padding: 0 5px; }
+  .session-row .when { margin-inline-start: auto; flex: none; color: var(--faint); font-variant-numeric: tabular-nums; font-size: 10px; }
+  .session-row .acts { display: flex; gap: 7px; flex: none; }
+  .session-row .acts button { border: 0; background: transparent; padding: 0; font-size: 10px; color: var(--muted); cursor: pointer; }
+  .session-row .acts button:hover { color: var(--fg); text-decoration: underline; }
+  .session-row .acts .del:hover { color: var(--danger); }
+
+  .report { margin: 4px 18px 16px; border-top: 1px solid var(--line); padding-top: 9px; display: flex; align-items: center; gap: 7px; font-size: 11px; color: var(--muted); }
+  .report .chev { color: var(--faint); }
+
+  /* ---------- 会话列表画面 ---------- */
+  .archive { display: flex; flex-direction: column; min-height: 420px; }
+  .archive-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding: 14px 16px 8px; border-bottom: 1px solid var(--line); }
+  .archive-head .count { font-size: 11px; color: var(--faint); }
+  .archive-head .filters { margin-inline-start: auto; display: flex; gap: 6px; }
+  .chip { padding: 3px 9px; border-radius: 6px; background: var(--surface-2); font-size: 11px; color: var(--muted); }
+  .chip.on { background: var(--surface-3); color: var(--fg); }
+  .proj-head { display: flex; align-items: baseline; gap: 8px; padding: 12px 16px 4px; }
+  .proj-head h3 { font-size: 12px; }
+  .proj-head span { font-size: 10.5px; color: var(--faint); }
+  .sess-row { position: relative; display: flex; align-items: flex-start; gap: 10px; padding: 8px 16px; cursor: pointer; }
+  .sess-row:hover { background: var(--surface-2); }
+  .sess-main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 1px; }
+  .sess-title { font-size: 12px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sess-sub { font-size: 10.5px; color: var(--faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sess-aside { flex: none; display: flex; align-items: center; gap: 8px; font-size: 10.5px; color: var(--faint); padding-top: 2px; }
+  .sess-row .more { border: 0; background: transparent; color: var(--faint); font-size: 14px; line-height: 1; cursor: pointer; padding: 0 2px; }
+  .sess-row .more:hover { color: var(--fg); }
+  .menu {
+    position: absolute; inset-inline-end: 16px; top: 30px; z-index: 3;
+    min-width: 132px; padding: 4px; border-radius: 8px;
+    background: var(--surface); border: 1px solid var(--line); box-shadow: var(--shadow);
+    display: flex; flex-direction: column;
+  }
+  .menu span { padding: 5px 8px; border-radius: 5px; font-size: 11.5px; color: var(--fg); }
+  .menu span:hover { background: var(--surface-2); }
+  .menu span.danger { color: var(--danger); }
+
+  /* ---------- 改前 / 改后 ---------- */
+  .compare { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; }
+  .compare-card { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); padding: 14px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+  .compare-label { display: flex; align-items: center; gap: 7px; font-size: 11px; font-weight: 600; letter-spacing: 0.05em; text-transform: uppercase; color: var(--muted); }
+  .compare-label .tag { padding: 1px 7px; border-radius: 9px; background: var(--surface-2); color: var(--faint); font-size: 10px; letter-spacing: 0; text-transform: none; font-weight: 500; }
+  .compare-note { font-size: 12px; color: var(--muted); }
+  .old-row, .new-row { border-radius: 7px; padding: 8px 10px; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+  .old-row { background: var(--surface-2); }
+  .new-row { background: var(--surface-2); }
+  .dup { outline: 1px dashed var(--danger); outline-offset: 2px; border-radius: 3px; }
+  .moved { outline: 1px dashed var(--accent); outline-offset: 2px; border-radius: 3px; }
+  .old-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 10.5px; color: var(--faint); }
+  .old-line .ttl { font-size: 12px; font-weight: 500; color: var(--fg); }
+  .nextline { display: flex; align-items: center; gap: 7px; font-size: 10.5px; color: var(--muted); }
+  .nextline .b { border: 1px solid var(--line-strong); border-radius: 5px; padding: 1px 7px; font-size: 10px; color: var(--fg); }
+  .footnote { font-size: 12px; color: var(--faint); }
+
+  .callout {
+    position: absolute; z-index: 2;
+    width: 20px; height: 20px; border-radius: 50%;
+    display: grid; place-items: center;
+    background: var(--accent); color: #fff;
+    font-size: 11px; font-weight: 600;
+    box-shadow: 0 0 0 3px var(--surface);
+  }
+
+  @media (max-width: 980px) {
+    .app { grid-template-columns: minmax(0, 1fr); }
+    .sidebar { border-inline-end: 0; border-block-end: 1px solid var(--line); }
+    .side-projects { margin-top: 0; }
+  }
+  @media (max-width: 820px) {
+    .workbench { grid-template-columns: minmax(0, 1fr); }
+    .list-col { border-inline-end: 0; border-block-end: 1px solid var(--line); }
+    .compare { grid-template-columns: minmax(0, 1fr); }
+    .callout { display: none; }
+  }
+  @media (max-width: 520px) {
+    body { padding-block: 28px 48px; }
+    h1 { font-size: 24px; }
+    .wb-head { padding: 12px 12px 6px; }
+    .tabs { padding-inline: 12px; }
+    .d-head, .flow-wrap { padding-inline: 14px; }
+    .now, .report { margin-inline: 14px; }
+    .d-meta .br { max-width: 100%; margin-inline-start: 0; }
+  }
+</style>
+
+<div class="page">
+  <header class="intro">
+    <span class="eyebrow">设计稿 · 2026-12-03</span>
+    <h1>自动化工作台聚焦改版</h1>
+    <p>左侧只负责扫读，右侧只负责处理；会话列表回到普通会话的样子。示例数据取自当前工作台的真实 run 与会话。</p>
+    <div class="legend">
+      <span><i class="badge">1</i>列表两行封顶，状态只出现一次</span>
+      <span><i class="badge">2</i>详情改成纵向流程日志</span>
+      <span><i class="badge">3</i>会话列表与侧栏同构</span>
+    </div>
+  </header>
+
+  <section>
+    <div class="section-head">
+      <h2>工作台</h2>
+      <p>选中的 run 在右侧展开；节点与它开启的会话在同一组，视线只上下移动。</p>
+    </div>
+
+    <div class="window">
+      <div class="chrome">
+        <div class="dots"><i></i><i></i><i></i></div>
+        <span class="path">openchamber / 自动化运行</span>
+        <span class="live"><span class="live-dot"></span>轮询中 · 10s</span>
+      </div>
+
+      <div class="app">
+        <!-- 侧栏 -->
+        <aside class="sidebar">
+          <div class="side-brand"><span class="mark">OC</span>openchamber</div>
+          <nav class="side-nav">
+            <div class="nav-row"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><circle cx="8" cy="8" r="6"/><path d="M8 5v3l2 2"/></svg>概览</div>
+            <div class="nav-row"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M3 4h10M3 8h10M3 12h6"/></svg>Issues 和 PR</div>
+            <div class="nav-row"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="3" y="3" width="10" height="10" rx="2"/><path d="M5.5 1.5v3M10.5 1.5v3"/></svg>计划任务</div>
+            <div class="nav-row"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2.5 5.5h11v8h-11zM2.5 5.5 4 2.5h8l1.5 3"/></svg>归档</div>
+            <div class="nav-row active"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><rect x="3" y="5" width="10" height="8" rx="2"/><path d="M6 5V3.5h4V5M2 8h12"/></svg>自动化运行</div>
+
+            <div class="nav-row subtle-open">
+              <svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2.5 3.5h11v8h-11z"/><path d="M5 6.5h6M5 9h4"/></svg>
+              自动化会话
+              <span class="count">5</span>
+              <span class="callout" style="position:static; width:17px; height:17px; font-size:10px; box-shadow:none;">3</span>
+            </div>
+
+            <div class="auto-section">
+              <div class="auto-project">openchamber</div>
+              <div class="auto-row">
+                <span class="t">修复校验失败 · 第 1 轮</span>
+                <span class="s"><span class="run-dot busy"></span>#5 · 校验 · 运行中</span>
+                <span class="more">⋯</span>
+              </div>
+              <div class="auto-row">
+                <span class="t">实现 issue #5 · 第 1 轮</span>
+                <span class="s">#5 · 实现 · 2 分钟前</span>
+              </div>
+              <div class="auto-row">
+                <span class="t">复核 issue #5 · 第 1 轮</span>
+                <span class="s">#5 · 复核 · 18 分钟前</span>
+              </div>
+              <div class="auto-project">其他项目</div>
+              <div class="auto-row">
+                <span class="t">实现 issue #3 · 第 1 轮</span>
+                <span class="s">#3 · 实现 · 18 天前</span>
+              </div>
+              <div class="auto-row">
+                <span class="t">判定 issue #2 · 第 1 轮</span>
+                <span class="s">#2 · 判定 · 18 天前</span>
+              </div>
+            </div>
+
+            <div class="nav-row"><svg class="ico" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2.5 13V8M8 13V4M13.5 13V6"/></svg>统计</div>
+          </nav>
+
+          <div class="side-projects">
+            <div class="proj"><svg width="13" height="13" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M2.5 4.5 6 2.5l4 2 3.5-2v9l-3.5 2-4-2-3.5 2z"/></svg>openchamber</div>
+            <div class="sess">梳理自动化会话入口</div>
+            <div class="sess">修复 issue #5 的侧栏入口</div>
+            <div class="sess">看板状态色调整</div>
+          </div>
+        </aside>
+
+        <!-- 主区 -->
+        <div class="main">
+          <div class="wb-head">
+            <span class="wb-title">自动化运行</span>
+            <span class="scope"><span>本项目</span><span class="on">全部项目</span></span>
+            <span class="wb-meta">更新于 21:04</span>
+            <span class="wb-actions"><button class="ghost-btn">刷新</button><button class="ghost-btn">✕</button></span>
+          </div>
+          <div class="tabs">
+            <span class="tab on">工作台</span>
+            <span class="tab">历史</span>
+            <span class="tab">会话<span class="num">5</span></span>
+          </div>
+
+          <div class="workbench">
+            <!-- 列表 -->
+            <div class="list-col">
+              <div class="search-row"><div class="search">⌕ 搜索运行</div></div>
+              <div class="list-group">已阻塞 <span class="n">3</span><span class="callout" style="position:static; width:17px; height:17px; font-size:10px; box-shadow:none; margin-inline-start:auto;">1</span></div>
+
+              <div class="run-row selected">
+                <div class="r1">
+                  <span class="st" style="background:var(--danger)"></span>
+                  <span class="iid">#5</span>
+                  <span class="kind">缺陷</span>
+                  <span class="ttl">Sidebar project entry silently replaced the "new GitLab issue" shortcut…</span>
+                  <span class="proj">openchamber</span>
+                </div>
+                <div class="r2">
+                  <span class="state bad">已阻塞</span><span class="sep">·</span>
+                  <span>校验</span><span class="sep">·</span>
+                  <span>18天</span><span class="sep">·</span>
+                  <span class="br">ai-fixer/issue-5-sidebar-project-…</span>
+                </div>
+              </div>
+
+              <div class="run-row">
+                <div class="r1">
+                  <span class="st" style="background:var(--danger)"></span>
+                  <span class="iid">#3</span>
+                  <span class="kind">缺陷</span>
+                  <span class="ttl">自动化任务看板，为什么issue的地址多了个-，导致404…</span>
+                  <span class="proj">openchamber</span>
+                </div>
+                <div class="r2">
+                  <span class="state bad">已阻塞</span><span class="sep">·</span>
+                  <span>复核</span><span class="sep">·</span>
+                  <span>18天</span><span class="sep">·</span>
+                  <span class="br">ai-fixer/issue-3-issue-404-http-l…</span>
+                </div>
+              </div>
+
+              <div class="run-row">
+                <div class="r1">
+                  <span class="st" style="background:var(--danger)"></span>
+                  <span class="iid">#2</span>
+                  <span class="kind">需求</span>
+                  <span class="ttl">我现在是希望自动化 GitLab 运行任务看板放到和归档这些并排…</span>
+                  <span class="proj">openchamber</span>
+                </div>
+                <div class="r2">
+                  <span class="state bad">已阻塞</span><span class="sep">·</span>
+                  <span>准备</span><span class="sep">·</span>
+                  <span>18天</span><span class="sep">·</span>
+                  <span class="br">ai-fixer/issue-2-automation-board</span>
+                </div>
+              </div>
+            </div>
+
+            <!-- 详情 -->
+            <div class="detail">
+              <div class="d-head">
+                <div class="d-title-row">
+                  <span class="d-title">Sidebar project entry silently replaced the "new GitLab issue" shortcut with the runs page</span>
+                  <span class="pill bad">已阻塞 · 18天</span>
+                </div>
+                <div class="d-meta">
+                  <span class="kind">缺陷</span>
+                  <span>议题 #5</span>
+                  <a href="#">交付说明</a>
+                  <span class="br">ai-fixer/issue-5-sidebar-project-entry-silently-replaced</span>
+                </div>
+              </div>
+
+              <div class="now">
+                <div class="now-line">
+                  <h3>当前</h3>
+                  <span class="sub">校验 · 阻塞 18天</span>
+                </div>
+                <p>服务端拒绝了结果，通常是 diff 为空或 agent 输出不合法。看过评论后重置本次运行。</p>
+                <div class="btns">
+                  <button class="btn primary">重置</button>
+                  <button class="btn">查看评论</button>
+                </div>
+              </div>
+
+              <div class="flow-wrap">
+                <div class="flow-head">
+                  <h3>流程日志</h3>
+                  <span>8 个节点 · 4 个会话</span>
+                  <span class="callout" style="position:static; width:17px; height:17px; font-size:10px; box-shadow:none;">2</span>
+                </div>
+
+                <ol class="flow">
+                  <li class="node done">
+                    <span class="marker done">✓</span>
+                    <div class="node-body">
+                      <div class="node-top"><span class="node-name">已认领</span><span class="node-time">09:12</span></div>
+                    </div>
+                  </li>
+                  <li class="node done">
+                    <span class="marker done">✓</span>
+                    <div class="node-body">
+                      <div class="node-top"><span class="node-name">准备</span><span class="node-time">09:13</span></div>
+                    </div>
+                  </li>
+                  <li class="node done">
+                    <span class="marker done">✓</span>
+                    <div class="node-body">
+                      <div class="node-top"><span class="node-name">判定</span><span class="node-time">09:18</span></div>
+                      <ul class="sessions">
+                        <li class="session-row">
+                          <span class="run-dot"></span>
+                          <span class="t">判定 issue #5</span>
+                          <span class="round">第 1 轮</span>
+                          <span class="when">09:18</span>
+                          <span class="acts"><button>打开</button><button>重命名</button></span>
+                        </li>
+                      </ul>
+                    </div>
+                  </li>
+                  <li class="node done">
+                    <span class="marker done">✓</span>
+                    <div class="node-body">
+                      <div class="node-top"><span class="node-name">实现</span><span class="node-time">09:26</span></div>
+                      <ul class="sessions">
+                        <li class="session-row">
+                          <span class="run-dot"></span>
+                          <span class="t">实现 issue #5</span>
+                          <span class="round">第 1 轮</span>
+                          <span class="when">09:26</span>
+                          <span class="acts"><button>打开</button><button>重命名</button></span>
+                        </li>
+                      </ul>
+                    </div>
+                  </li>
+                  <li class="node done">
+                    <span class="marker done">✓</span>
+                    <div class="node-body">
+                      <div class="node-top"><span class="node-name">复核</span><span class="node-time">09:48</span></div>
+                      <ul class="sessions">
+                        <li class="session-row">
+                          <span class="run-dot"></span>
+                          <span class="t">复核 issue #5</span>
+                          <span class="round">第 1 轮</span>
+                          <span class="when">09:48</span>
+                          <span class="acts"><button>打开</button><button>重命名</button></span>
+                        </li>
+                      </ul>
+                    </div>
+                  </li>
+                  <li class="node done">
+                    <span class="marker done">✓</span>
+                    <div class="node-body">
+                      <div class="node-top"><span class="node-name">复核中</span><span class="node-time">09:52</span></div>
+                    </div>
+                  </li>
+                  <li class="node blocked">
+                    <span class="marker blocked">!</span>
+                    <div class="node-body">
+                      <div class="node-top">
+                        <span class="node-name">校验</span>
+                        <span class="node-state bad">阻塞 · 18天</span>
+                      </div>
+                      <ul class="sessions">
+                        <li class="session-row">
+                          <span class="run-dot busy"></span>
+                          <span class="t">修复校验失败</span>
+                          <span class="round">第 1 轮</span>
+                          <span class="when">运行中</span>
+                          <span class="acts"><button>打开</button><button>重命名</button><button class="del">删除</button></span>
+                        </li>
+                      </ul>
+                    </div>
+                  </li>
+                  <li class="node pending">
+                    <span class="marker pending">8</span>
+                    <div class="node-body">
+                      <div class="node-top"><span class="node-name">已建 MR</span><span class="node-time">—</span></div>
+                    </div>
+                  </li>
+                </ol>
+              </div>
+
+              <div class="report"><span class="chev">▸</span>交付报告</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="section-head">
+      <h2>会话列表</h2>
+      <p>工作台的“会话”标签，与侧栏普通会话同构：按项目分组、整行打开、行尾 <span class="mono">⋯</span> 菜单做重命名与删除。</p>
+    </div>
+
+    <div class="window">
+      <div class="chrome">
+        <div class="dots"><i></i><i></i><i></i></div>
+        <span class="path">openchamber / 自动化运行 / 会话</span>
+      </div>
+      <div class="archive">
+        <div class="archive-head">
+          <span class="wb-title">自动化会话</span>
+          <span class="count">5 个会话 · 2 个项目</span>
+          <div class="filters"><span class="chip">全部项目</span><span class="chip on">最近活动</span></div>
+        </div>
+        <div class="search-row" style="padding-top:8px;"><div class="search">⌕ 搜索会话、run 或 #编号</div></div>
+
+        <div class="proj-head"><h3>openchamber</h3><span>3 个会话</span></div>
+
+        <div class="sess-row">
+          <span class="run-dot busy" style="margin-top:7px;"></span>
+          <div class="sess-main">
+            <span class="sess-title">修复校验失败</span>
+            <span class="sess-sub">#5 缺陷 · Sidebar project entry silently replaced… · 校验 · 第 1 轮</span>
+          </div>
+          <div class="sess-aside">
+            <span>运行中</span>
+            <button class="more">⋯</button>
+          </div>
+        </div>
+
+        <div class="sess-row">
+          <div class="sess-main">
+            <span class="sess-title">实现 issue #5</span>
+            <span class="sess-sub">#5 缺陷 · Sidebar project entry silently replaced… · 实现 · 第 1 轮</span>
+          </div>
+          <div class="sess-aside">
+            <span>2 分钟前</span>
+            <button class="more">⋯</button>
+          </div>
+        </div>
+
+        <div class="sess-row">
+          <div class="sess-main">
+            <span class="sess-title">复核 issue #5</span>
+            <span class="sess-sub">#5 缺陷 · Sidebar project entry silently replaced… · 复核 · 第 1 轮</span>
+          </div>
+          <div class="sess-aside">
+            <span>18 分钟前</span>
+            <button class="more">⋯</button>
+          </div>
+          <div class="menu">
+            <span>重命名</span>
+            <span>查看运行</span>
+            <span class="danger">删除</span>
+          </div>
+        </div>
+
+        <div class="proj-head"><h3>其他项目</h3><span>2 个会话</span></div>
+
+        <div class="sess-row">
+          <div class="sess-main">
+            <span class="sess-title">实现 issue #3</span>
+            <span class="sess-sub">#3 缺陷 · 自动化任务看板，为什么issue的地址多了个-… · 实现 · 第 1 轮</span>
+          </div>
+          <div class="sess-aside">
+            <span>18 天前</span>
+            <button class="more">⋯</button>
+          </div>
+        </div>
+
+        <div class="sess-row" style="opacity:.55;">
+          <div class="sess-main">
+            <span class="sess-title" style="text-decoration:line-through;">判定 issue #2</span>
+            <span class="sess-sub">#2 需求 · 已删除 · 查看运行仍可用</span>
+          </div>
+          <div class="sess-aside">
+            <span>18 天前</span>
+            <button class="more">⋯</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section>
+    <div class="section-head">
+      <h2>列表行：改前 / 改后</h2>
+      <p>同一毫秒的信息，只保留能支持“点不点这一行”的部分。</p>
+    </div>
+    <div class="compare">
+      <div class="compare-card">
+        <div class="compare-label">改前 <span class="tag">当前</span></div>
+        <div class="old-row">
+          <div class="old-line">
+            <span style="width:7px;height:7px;border-radius:50%;background:var(--danger);"></span>
+            <span class="iid">#5</span><span class="kind">缺陷</span>
+            <span class="ttl">Sidebar project entry silently replaced the "new GitLab issue" shortcut…</span>
+          </div>
+          <div class="old-line">
+            <span class="dup" style="color:var(--danger);font-weight:600;">已阻塞</span>
+            <span class="dup">已阻塞 18天</span>
+            <span class="dup">卡在校验</span>
+            <span>ai-fixer/issue-5-sidebar-project-…</span>
+            <span style="color:var(--accent);">议题 #5</span>
+          </div>
+          <div class="nextline">
+            <span class="moved">下一步：服务端拒绝了结果，通常是 diff 为空或 agent 输出不合法…</span>
+            <span class="b moved">重置</span><span class="b moved">查看评论</span>
+          </div>
+        </div>
+        <p class="compare-note">状态出现两遍、阶段出现两遍，第三行把操作塞进列表，眼睛在“扫读”和“决策”之间来回切换。</p>
+      </div>
+
+      <div class="compare-card">
+        <div class="compare-label">改后 <span class="tag">本稿</span></div>
+        <div class="new-row">
+          <div class="r1">
+            <span class="st" style="background:var(--danger)"></span>
+            <span class="iid">#5</span><span class="kind">缺陷</span>
+            <span class="ttl">Sidebar project entry silently replaced the "new GitLab issue" shortcut…</span>
+            <span class="proj">openchamber</span>
+          </div>
+          <div class="r2">
+            <span class="state bad">已阻塞</span><span class="sep">·</span>
+            <span>校验</span><span class="sep">·</span>
+            <span>18天</span><span class="sep">·</span>
+            <span class="br">ai-fixer/issue-5-sidebar-project-…</span>
+          </div>
+        </div>
+        <p class="compare-note">两行封顶：是什么、在哪一步、多久了。下一步与按钮只在详情，选中行用左侧色条定位。</p>
+      </div>
+    </div>
+  </section>
+
+  <p class="footnote">实现要点：详情用 <span class="mono">railOf</span> + <span class="mono">sessionGroupsOf</span> 合成一条时间线；列表删掉 <span class="mono">nextStepOf</span> 与操作按钮；会话行复用现有的重命名对话框与删除流程，标题仍由 <span class="mono">useSessionTitles</span> 按需读取。</p>
+</div>
