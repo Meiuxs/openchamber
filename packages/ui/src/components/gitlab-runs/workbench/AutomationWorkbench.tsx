@@ -294,12 +294,14 @@ const WorkbenchBody: React.FC<{
           </div>
         ) : loading && runs === null ? (
           <p className="mx-4 mt-8 typography-meta text-muted-foreground">{t('gitlabRuns.page.loading')}</p>
-        ) : filteredOut ? (
-          <p className="px-3 py-6 typography-meta text-muted-foreground">{t('gitlabRuns.filter.empty')}</p>
         ) : tab === 'sessions' ? (
+          // The archive reads every run, not the searched list: a session's own
+          // title only takes part in the search once it has been read.
           <SessionsTab
-            runs={visible}
+            runs={allRuns}
             projects={projects}
+            query={query}
+            now={now}
             removedSessionIds={removedSessionIds}
             onSessionRemoved={onSessionRemoved}
             onOpenSession={(run, sessionId) => openSession(run, sessionId)}
@@ -308,6 +310,8 @@ const WorkbenchBody: React.FC<{
               selectTab('workbench');
             }}
           />
+        ) : filteredOut ? (
+          <p className="px-3 py-6 typography-meta text-muted-foreground">{t('gitlabRuns.filter.empty')}</p>
         ) : tab === 'history' ? (
           <HistoryTab
             runs={visible}

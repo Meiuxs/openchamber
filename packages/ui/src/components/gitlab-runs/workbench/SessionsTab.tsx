@@ -1,31 +1,37 @@
 /**
- * The automation sessions archive: every session an automation opened, under
- * the project and run that own it.
+ * Every automation session, listed the way the sidebar lists a person's own
+ * sessions: grouped by project, one row per session, the whole row opens it.
  *
- * These sessions are hidden from the main sidebar, so this is the only place a
- * person can find one by itself. Each row shows the stop the session served and
- * its title, and offers the two things the main list cannot: open it (with the
- * run's workspace as the hint) and rename it.
+ * These sessions are hidden from the main session list, so this is the only
+ * place one can be found by itself. The row keeps the sidebar's shape — title,
+ * a quiet second line, the age on the right — and puts rename, the run and
+ * delete behind one menu instead of three buttons competing with the title.
  */
 import * as React from 'react';
 
-import { useI18n } from '@/lib/i18n';
+import { useI18n, type I18nKey } from '@/lib/i18n';
+import { cn } from '@/lib/utils';
 import type { ProjectEntry } from '@/lib/api/types';
 
-import { clockOf, phaseLabelKey, projectLabelOf, type Phase, type Run } from '../runModel';
+import { phaseLabelKey, projectLabelOf, type Phase, type Run } from '../runModel';
+import { SessionDot } from '../SessionDot';
+import { formatDuration } from './runCopy';
 import { SessionRenameDialog, type RenameTarget } from './SessionRenameDialog';
-import { archiveSessionRequests, sessionArchiveOf, hasArchivedSessions } from './sessionArchive';
+import { archiveSessionRequests, sessionArchiveOf, hasArchivedSessions, type ArchiveSession } from './sessionArchive';
 import { useRemoveAutomationSession } from './useRemoveAutomationSession';
 import { useSessionTitles } from './useSessionTitles';
 
 export const SessionsTab: React.FC<{
   runs: readonly Run[];
   projects: readonly ProjectEntry[];
+  /** What the workbench search box holds; session titles take part once read. */
+  query: string;
+  now: number;
   removedSessionIds: ReadonlySet<string>;
   onSessionRemoved: (sessionId: string) => void;
   onOpenSession: (run: Run, sessionId: string) => void;
   onOpenRun: (runKey: string) => void;
-}> = ({ runs, projects, removedSessionIds, onSessionRemoved, onOpenSession, onOpenRun }) => {
+}> = ({ runs, projects, query, now, removedSessionIds, onSessionRemoved, onOpenSession, onOpenRun }) => {
   const { t } = useI18n();
   const { removingSessionIds, remove, dialog } = useRemoveAutomationSession({
     runs,
@@ -52,6 +58,25 @@ export const SessionsTab: React.FC<{
   );
   const titles = useSessionTitles(titleRequests);
 
+  const stageLabel = (stage: string | null): string => (stage
+    // SAFETY: a known stage comes from the rail, which lists phases.
+    ? t(phaseLabelKey(stage as Phase))
+    : t('gitlabRuns.workbench.sessions'));
+
+  const needle = query.trim().toLowerCase();
+  const matches = (row: ArchiveSession): boolean => {
+    if (!needle) return true;
+    const title = titles.get(row.session.sessionId) ?? null;
+    return [title, row.run.title, `#${row.run.iid}`, stageLabel(row.stage)]
+      .some((value) => (value ?? '').toLowerCase().includes(needle));
+  };
+  const rowsOf = (project: (typeof projectsWithSessions)[number]) => project.runs
+    .flatMap((entry) => entry.sessions)
+    .filter(matches);
+  const shown = projectsWithSessions
+    .map((project) => ({ ...project, rows: rowsOf(project) }))
+    .filter((project) => project.rows.length > 0);
+
   if (!hasArchivedSessions(runs)) {
     return (
       <div className="mx-4 mt-8 rounded-lg px-4 py-6">
@@ -61,117 +86,123 @@ export const SessionsTab: React.FC<{
     );
   }
 
+  if (shown.length === 0) {
+    return <p className="px-3 py-6 typography-meta text-muted-foreground">{t('gitlabRuns.filter.empty')}</p>;
+  }
+
   return (
     <div className="divide-y divide-edge-muted/60">
-      {projectsWithSessions.map((project) => (
+      {shown.map((project) => (
         <section
           key={project.id ?? 'other'}
           data-archive-project={project.id ?? 'other'}
-          className="px-3 py-2"
+          className="px-3 pb-2"
         >
           <div className="sticky top-0 z-[1] flex items-baseline gap-2 bg-[var(--surface-subtle)] py-1">
             <h3 className="min-w-0 flex-1 truncate typography-ui-label font-medium">{project.label}</h3>
             <span className="shrink-0 typography-meta text-muted-foreground">
-              {t('gitlabRuns.archive.sessionsCount', { count: project.sessionCount })}
+              {t('gitlabRuns.archive.sessionsCount', { count: project.rows.length })}
             </span>
           </div>
-          <ol className="mt-1 space-y-1.5">
-            {project.runs.map(({ run, sessions }) => (
-              <li
-                key={run.key}
-                data-archive-run={run.key}
-                className="overflow-hidden rounded-md border border-edge-muted/60"
-              >
-                <div className="flex flex-wrap items-baseline gap-x-2 gap-y-1 bg-[var(--surface-elevated)]/60 px-2.5 py-1">
-                  <span className="min-w-0 flex-1 truncate typography-meta font-medium text-foreground" title={run.title ?? run.key}>
-                    {run.title ?? run.key}
+
+          <ol>
+            {project.rows.map(({ run, session, stage, round }) => {
+              const removed = removedSessionIds.has(session.sessionId);
+              const removing = removingSessionIds.has(session.sessionId);
+              const title = titles.get(session.sessionId) ?? null;
+              const kindKey = run.kind ? `gitlabRuns.kind.${run.kind}` as I18nKey : null;
+              const subtitle = [
+                `#${run.iid}`,
+                kindKey ? t(kindKey) : null,
+                run.title ?? run.key,
+                stageLabel(stage),
+                round !== null ? `${t('gitlabRuns.archive.round')} ${round}` : null,
+                removed ? t('gitlabRuns.archive.deleted') : null,
+              ].filter((part): part is string => Boolean(part));
+
+              return (
+                <li
+                  key={session.sessionId}
+                  data-archive-session={session.sessionId}
+                  data-archive-run={run.key}
+                  className={cn('flex items-start gap-2 rounded-md px-2 py-1.5 hover:bg-[var(--surface-subtle)]', removed && 'opacity-60')}
+                >
+                  <span className="mt-1.5 flex size-1.5 shrink-0 items-center justify-center">
+                    {session.sessionId === run.sessionId ? <SessionDot status={run.sessionStatus} /> : null}
                   </span>
-                  <span className="shrink-0 typography-meta tabular-nums text-muted-foreground">#{run.iid}</span>
-                  <span className="shrink-0 typography-meta text-muted-foreground">
-                    {t('gitlabRuns.archive.sessionsCount', { count: sessions.length })}
+
+                  {removed ? (
+                    <span className="min-w-0 flex-1 text-start">
+                      <span className="block truncate typography-ui-label font-medium text-muted-foreground line-through">
+                        {title ?? stageLabel(stage)}
+                      </span>
+                      <span className="block truncate typography-meta text-muted-foreground">{subtitle.join(' · ')}</span>
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      data-open-session={session.sessionId}
+                      onClick={() => onOpenSession(run, session.sessionId)}
+                      className="min-w-0 flex-1 text-start"
+                    >
+                      <span className="block truncate typography-ui-label font-medium text-foreground">
+                        {title ?? stageLabel(stage)}
+                      </span>
+                      <span className="block truncate typography-meta text-muted-foreground">{subtitle.join(' · ')}</span>
+                    </button>
+                  )}
+
+                  <span className="mt-0.5 shrink-0 typography-meta tabular-nums text-muted-foreground">
+                    {session.at ? formatDuration(session.at, now) : ''}
                   </span>
-                  <button
-                    type="button"
-                    className="shrink-0 typography-meta text-[var(--primary-text)] hover:underline"
-                    onClick={() => onOpenRun(run.key)}
-                  >
-                    {t('gitlabRuns.archive.viewRun')}
-                  </button>
-                </div>
-                <ol className="divide-y divide-edge-muted/50">
-                  {sessions.map(({ session, stage, number, round }) => {
-                    const removed = removedSessionIds.has(session.sessionId);
-                    const removing = removingSessionIds.has(session.sessionId);
-                    const title = titles.get(session.sessionId) ?? null;
-                    return (
-                      <li
-                        key={session.sessionId}
-                        data-archive-session={session.sessionId}
-                        className={`flex flex-wrap items-center gap-x-2 gap-y-1 px-2.5 py-1.5 typography-meta${removed ? ' line-through text-muted-foreground' : ''}`}
+
+                  <details className="relative mt-0.5 shrink-0">
+                    <summary
+                      aria-label={t('gitlabRuns.workbench.more')}
+                      className="cursor-pointer list-none rounded px-1 typography-ui-label leading-none text-muted-foreground hover:text-foreground"
+                    >
+                      ⋯
+                    </summary>
+                    <div className="absolute end-0 z-10 mt-1 flex min-w-32 flex-col rounded-lg border border-edge bg-[var(--surface-elevated)] p-1 shadow-lg">
+                      {removed ? null : (
+                        <button
+                          type="button"
+                          className="rounded px-2 py-1 text-start typography-meta text-foreground hover:bg-[var(--surface-subtle)]"
+                          aria-label={t('gitlabRuns.session.rename.aria', { iid: run.iid })}
+                          onClick={() => setRenaming({
+                            sessionId: session.sessionId,
+                            directory: run.worktreePath,
+                            iid: run.iid,
+                            currentTitle: title,
+                            titleKnown: titles.has(session.sessionId),
+                          })}
+                        >
+                          {t('gitlabRuns.session.rename')}
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="rounded px-2 py-1 text-start typography-meta text-foreground hover:bg-[var(--surface-subtle)]"
+                        onClick={() => onOpenRun(run.key)}
                       >
-                        <span className="inline-flex shrink-0 items-center gap-1 rounded-full bg-[var(--surface-subtle)] px-1.5 py-0.5 text-[10px] text-muted-foreground">
-                          <span className="tabular-nums">{number ?? '·'}</span>
-                          <span>
-                            {stage
-                              // SAFETY: a known stage comes from the rail, which lists phases.
-                              ? t(phaseLabelKey(stage as Phase))
-                              : t('gitlabRuns.workbench.sessions')}
-                          </span>
-                        </span>
-                        {round !== null ? (
-                          <span className="shrink-0 text-[10px] text-muted-foreground">
-                            {t('gitlabRuns.archive.round')} {round}
-                          </span>
-                        ) : null}
-                        <span className="min-w-0 flex-1 truncate text-foreground" title={title ?? undefined}>
-                          {title ?? (stage
-                            // SAFETY: same rail-stage guarantee as above.
-                            ? t(phaseLabelKey(stage as Phase))
-                            : session.sessionId)}
-                        </span>
-                        {session.at ? <span className="shrink-0 tabular-nums text-muted-foreground">{clockOf(session.at)}</span> : null}
-                        {removed ? (
-                          <span className="shrink-0 text-muted-foreground">{t('gitlabRuns.archive.deleted')}</span>
-                        ) : (
-                          <>
-                            <button
-                              type="button"
-                              className="shrink-0 text-foreground hover:underline"
-                              onClick={() => onOpenSession(run, session.sessionId)}
-                            >
-                              {t('gitlabRuns.archive.openSession')}
-                            </button>
-                            <button
-                              type="button"
-                              className="shrink-0 text-muted-foreground hover:underline"
-                              aria-label={t('gitlabRuns.session.rename.aria', { iid: run.iid })}
-                              onClick={() => setRenaming({
-                                sessionId: session.sessionId,
-                                directory: run.worktreePath,
-                                iid: run.iid,
-                                currentTitle: title,
-                                titleKnown: titles.has(session.sessionId),
-                              })}
-                            >
-                              {t('gitlabRuns.session.rename')}
-                            </button>
-                            <button
-                              type="button"
-                              className="shrink-0 text-muted-foreground hover:underline"
-                              aria-label={t('gitlabRuns.archive.deleteSession', { iid: run.iid })}
-                              disabled={removing}
-                              onClick={() => { void remove(run, session.sessionId); }}
-                            >
-                              {t('gitlabRuns.archive.delete.action')}
-                            </button>
-                          </>
-                        )}
-                      </li>
-                    );
-                  })}
-                </ol>
-              </li>
-            ))}
+                        {t('gitlabRuns.archive.viewRun')}
+                      </button>
+                      {removed ? null : (
+                        <button
+                          type="button"
+                          className="rounded px-2 py-1 text-start typography-meta text-[var(--status-error-text)] hover:bg-[var(--surface-subtle)]"
+                          aria-label={t('gitlabRuns.archive.deleteSession', { iid: run.iid })}
+                          disabled={removing}
+                          onClick={() => { void remove(run, session.sessionId); }}
+                        >
+                          {t('gitlabRuns.archive.delete.action')}
+                        </button>
+                      )}
+                    </div>
+                  </details>
+                </li>
+              );
+            })}
           </ol>
         </section>
       ))}
