@@ -334,11 +334,7 @@ const WorkbenchBody: React.FC<{
             showProject={scopeGlobal}
             projectLabelOf={labelOf}
             selectedKey={selectedKey}
-            accountCountOf={(run) => accountsFor(run.origin).length}
             onSelect={select}
-            onIntent={onIntent}
-            onOpenSession={openSession}
-            onBindAccount={bindAccount}
           />
         )}
       </div>

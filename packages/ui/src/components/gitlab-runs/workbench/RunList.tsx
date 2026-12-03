@@ -13,7 +13,6 @@ import type { Run } from '../runModel';
 import {
   isAutoRetrying,
   sortRunsOfGroup,
-  type RunIntent,
 } from './runCopy';
 import { RunRow } from './RunRow';
 
@@ -24,12 +23,8 @@ export const RunList: React.FC<{
   showProject: boolean;
   projectLabelOf: (run: Run) => string;
   selectedKey: string | null;
-  accountCountOf: (run: Run) => number;
   onSelect: (key: string) => void;
-  onIntent: (run: Run, intent: RunIntent) => void;
-  onOpenSession: (run: Run, sessionId: string) => void;
-  onBindAccount: () => void;
-}> = ({ runs, now, showProject, projectLabelOf, selectedKey, accountCountOf, onSelect, onIntent, onOpenSession, onBindAccount }) => {
+}> = ({ runs, now, showProject, projectLabelOf, selectedKey, onSelect }) => {
   const { t } = useI18n();
   const groups = React.useMemo(() => {
     const blocked = sortRunsOfGroup('blocked', runs);
@@ -69,11 +64,7 @@ export const RunList: React.FC<{
               selected={selectedKey === run.key}
               showProject={showProject}
               projectLabel={projectLabelOf(run)}
-              accountCount={accountCountOf(run)}
               onSelect={() => onSelect(run.key)}
-              onIntent={onIntent}
-              onOpenSession={onOpenSession}
-              onBindAccount={onBindAccount}
             />
           ))}
         </div>
