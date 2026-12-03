@@ -98,10 +98,17 @@ session) and the sessions it opened, nested underneath. A blocked run marks the
 stop it was blocked from instead of adding one, because `blocked` is a state of
 the run and not a place in its sequence; a run whose ledger does not say where
 it blocked highlights no stop rather than guessing the first. Opening a session
-leaves for its chat tab, where its tools and output are readable: the ledger
+shows it read-only in the side panel, beside the run that opened it: the ledger
 only records session summaries, so the chat view is the log detail and the
-timeline is its index. `SessionTrail` stays the in-card version for the board's
-per-item status.
+timeline is its index. `openRunSession` owns that choice. On a desktop it admits
+the session's directory first (an automation session lives in a worktree the
+client has not otherwise seen) and then opens a pinned chat tab with
+`readOnly: true`; the tab's own menu still offers "open in the main chat" for a
+person who wants to reply. A phone, VS Code and a run that names no directory
+keep the old navigation — close the page and take the chat in the main view —
+and so does a failed admission, because a run page is a safer place to stand
+than a panel that cannot read its session. `SessionTrail` stays the in-card
+version for the board's per-item status.
 
 
 Which stops show is `railOf(run)`; a blocked run marks the stop it was blocked
@@ -173,9 +180,12 @@ Automation sessions have no list of their own. A session is part of the run that
 opened it, so it is read in that run's flow log and nowhere else: the runs page
 has two tabs, "Open" and "History", and a finished run in the history keeps
 its sessions in the same log. Automation sessions are hidden from the global
-session list, so the ledger is the only index that names them; opening a session
-row from the flow log passes the run's `worktreePath` to `setCurrentSession`,
-which is what lets a hidden session be admitted and read by ID.
+session list, so the ledger is the only index that names them. A session row
+opens the session read-only in the side panel beside the run, so reading one
+does not cost the page: `openRunSession` admits the run's `worktreePath` (or its
+`projectDirectory`) before it opens the tab, which is what lets a hidden
+session be read by ID. Where there is no side panel the session still takes the
+main view, with the same directory passed to `setCurrentSession`.
 
 A session is still findable without knowing its run: the search box matches the
 run's title, `#iid`, `!mrIid`, branch and project, and — once the query has two
@@ -190,7 +200,8 @@ the list offers that switch instead of an empty result.
 The sidebar has one entry over the page, "Automation runs". The tab lives in
 `useUIStore.automationWorkbenchMemory`, not in the body's local state, and the
 entry restores it with the selected run instead of resetting the page: a person
-who opened a session and came back lands where they left.
+who left the page for a session's chat on a phone lands where they left, and a
+desktop reader who closed the side panel still has the run in front of them.
 
 ### Renaming a session
 

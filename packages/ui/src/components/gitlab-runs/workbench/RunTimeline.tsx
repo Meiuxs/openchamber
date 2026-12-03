@@ -37,7 +37,7 @@ export const RunTimeline: React.FC<{
   /** Every session already deleted from this machine. */
   removedSessionIds: ReadonlySet<string>;
   onSessionRemoved: (sessionId: string) => void;
-  onOpenSession: (sessionId: string) => void;
+  onOpenSession: (sessionId: string, title?: string | null) => void;
 }> = ({ run, runs, projects, removedSessionIds, onSessionRemoved, onOpenSession }) => {
   const { t } = useI18n();
   const { removingSessionIds, remove, dialog } = useRemoveAutomationSession({
@@ -180,7 +180,7 @@ export const RunTimeline: React.FC<{
                             <button
                               type="button"
                               className="inline-flex min-h-6 shrink-0 items-center rounded px-1.5 text-foreground hover:bg-[var(--surface-elevated)] hover:underline"
-                              onClick={() => onOpenSession(session.sessionId)}
+                              onClick={() => onOpenSession(session.sessionId, title)}
                             >
                               {t('gitlabRuns.archive.openSession')}
                             </button>

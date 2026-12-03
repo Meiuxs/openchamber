@@ -49,7 +49,7 @@ export const RunReport: React.FC<{
   run: Run;
   files: readonly ChangedFile[];
   filesLoading: boolean;
-  onOpenSession: (sessionId: string) => void;
+  onOpenSession: (sessionId: string, title?: string | null) => void;
 }> = ({ run, files, filesLoading, onOpenSession }) => {
   const { t } = useI18n();
   const sections = reportSectionsOf(run, files, filesLoading);

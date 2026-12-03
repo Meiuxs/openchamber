@@ -15,7 +15,6 @@ import { useI18n } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { useProjectsStore } from '@/stores/useProjectsStore';
 import { useUIStore } from '@/stores/useUIStore';
-import { useSessionUIStore } from '@/sync/session-ui-store';
 import type { ProjectEntry } from '@/lib/api/types';
 
 import { clockOf, projectLabelOf, sessionTrailOf, type Run } from '../runModel';
@@ -24,6 +23,7 @@ import { useRunAccounts } from '../useRunAccounts';
 import { HistoryTab } from './HistoryTab';
 import { RunDetailPane } from './RunDetailPane';
 import { RunList } from './RunList';
+import { openRunSession } from './openRunSession';
 import { useSessionTitles } from './useSessionTitles';
 import {
   commentUrlOf,
@@ -56,6 +56,7 @@ const WorkbenchBody: React.FC<{
   // the sessions archive opens the same workbench and must be able to land on
   // its own tab even when the workbench is already mounted.
   const tab = useUIStore((state) => state.automationWorkbenchMemory.tab);
+  const isMobile = useUIStore((state) => state.isMobile);
   const [selectedKey, setSelectedKey] = React.useState<string | null>(() => useUIStore.getState().automationWorkbenchMemory.selectedKey);
   const initialScrollTop = React.useRef(useUIStore.getState().automationWorkbenchMemory.scrollTop);
   const [query, setQuery] = React.useState('');
@@ -183,9 +184,8 @@ const WorkbenchBody: React.FC<{
     ui.setSettingsPage('git');
     ui.setSettingsDialogOpen(true);
   };
-  const openSession = (run: Run, sessionId: string) => {
-    useUIStore.getState().closeAutomationWorkbench({ clearMemory: false });
-    useSessionUIStore.getState().setCurrentSession(sessionId, run.worktreePath ?? undefined);
+  const openSession = (run: Run, sessionId: string, title: string | null | undefined) => {
+    openRunSession(run, sessionId, title ?? null, { isMobile });
   };
   const onIntent = (run: Run, intent: RunIntent) => {
     if (intent === 'open-issue') {
@@ -380,7 +380,7 @@ const WorkbenchBody: React.FC<{
       onBack={back}
       onIntent={onIntent}
       onBindAccount={bindAccount}
-      onOpenSession={(sessionId) => openSession(selected, sessionId)}
+      onOpenSession={(sessionId, title) => openSession(selected, sessionId, title)}
       onOpenSettings={() => openSettings(selected.projectEntryId ?? null)}
       removedSessionIds={removedSessionIds}
       onSessionRemoved={onSessionRemoved}

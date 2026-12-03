@@ -52,7 +52,7 @@ export const RunDetailPane: React.FC<{
   onBack: () => void;
   onIntent: (run: Run, intent: RunIntent) => void;
   onBindAccount: () => void;
-  onOpenSession: (sessionId: string) => void;
+  onOpenSession: (sessionId: string, title?: string | null) => void;
   onOpenSettings: () => void;
   removedSessionIds: ReadonlySet<string>;
   onSessionRemoved: (sessionId: string) => void;

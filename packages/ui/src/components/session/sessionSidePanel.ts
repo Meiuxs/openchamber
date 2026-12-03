@@ -1,7 +1,12 @@
 import { resolveEffectiveDirectory } from '@/hooks/useEffectiveDirectory';
 import { useUIStore } from '@/stores/useUIStore';
 
-export const openSessionInSidePanel = (sessionId: string, sessionDirectory: string, title: string): void => {
+export const openSessionInSidePanel = (
+  sessionId: string,
+  sessionDirectory: string,
+  title: string,
+  options?: { readOnly?: boolean },
+): void => {
   const panelDirectory = resolveEffectiveDirectory() ?? sessionDirectory;
   useUIStore.getState().openContextPanelTab(panelDirectory, {
     mode: 'chat',
@@ -9,5 +14,6 @@ export const openSessionInSidePanel = (sessionId: string, sessionDirectory: stri
     label: title,
     sessionTitleFallback: title,
     targetDirectory: sessionDirectory,
+    readOnly: options?.readOnly ?? false,
   });
 };
