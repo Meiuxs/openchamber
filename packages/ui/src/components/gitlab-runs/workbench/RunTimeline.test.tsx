@@ -42,7 +42,7 @@ mock.module('./SessionRenameDialog', () => ({
   ) : null),
 }));
 
-const { RunSessions } = await import('./RunSessions');
+const { RunTimeline } = await import('./RunTimeline');
 
 const run = makeRun({
   phase: 'mr-open',
@@ -98,16 +98,16 @@ afterEach(async () => {
   mock.restore();
 });
 
-const mount = async () => {
+const mount = async (target: Run = run) => {
   const container = document.createElement('div');
   document.body.append(container);
   const root = createRoot(container);
   await act(async () => {
     root.render(
       <I18nProvider>
-        <RunSessions
-          run={run}
-          runs={[run]}
+        <RunTimeline
+          run={target}
+          runs={[target]}
           projects={[{ id: 'project-1', path: '/repo' }]}
           removedSessionIds={new Set()}
           onSessionRemoved={() => undefined}
@@ -119,16 +119,34 @@ const mount = async () => {
   return { container, root };
 };
 
-describe('the run session list', () => {
-  test('groups the sessions by the stop they served, in rail order', async () => {
+describe('the run timeline', () => {
+  test('draws every stop in rail order, with the one in progress marked', async () => {
     const { container } = await mount();
-    const groups = [...container.querySelectorAll('[data-session-group]')];
+    const stops = [...container.querySelectorAll('[data-timeline-stop]')];
 
-    expect(groups.map((group) => group.getAttribute('data-session-group'))).toEqual(['implementing', 'reviewing']);
-    expect(groups[0].textContent).toContain('Implementing');
-    expect(groups[1].textContent).toContain('Reviewing');
-    expect(groups[1].textContent).toContain('Round 1');
-    expect(groups[1].textContent).toContain('Round 2');
+    expect(stops.map((stop) => stop.getAttribute('data-timeline-stop')))
+      .toEqual(['claimed', 'preparing', 'triaging', 'implementing', 'reviewing', 'rechecking', 'verifying', 'mr-open']);
+    expect(stops[stops.length - 1].getAttribute('data-state')).toBe('current');
+    expect(stops.filter((stop) => stop.getAttribute('data-state') === 'done')).toHaveLength(7);
+  });
+
+  test('puts each session under the stop it served, numbering the rounds', async () => {
+    const { container } = await mount();
+    const implementing = container.querySelector('[data-timeline-stop="implementing"]');
+    const reviewing = container.querySelector('[data-timeline-stop="reviewing"]');
+
+    expect(implementing?.querySelector('[data-session-id="impl"]')).toBeTruthy();
+    expect(reviewing?.querySelectorAll('[data-session-id]')).toHaveLength(2);
+    expect(reviewing?.textContent).toContain('Round 1');
+    expect(reviewing?.textContent).toContain('Round 2');
+  });
+
+  test('marks a blocked run at the stop it was blocked from', async () => {
+    const { container } = await mount(makeRun({ phase: 'blocked', blockedFrom: 'reviewing' }));
+    const reviewing = container.querySelector('[data-timeline-stop="reviewing"]');
+
+    expect(reviewing?.getAttribute('data-state')).toBe('blocked');
+    expect(reviewing?.textContent).toContain('Blocked');
   });
 
   test('shows the title once it is known and falls back to the stop name', async () => {

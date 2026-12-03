@@ -15,7 +15,6 @@ import type { ProjectEntry } from '@/lib/api/types';
 import { useUIStore } from '@/stores/useUIStore';
 
 import { guideKey, phaseLabelKey, type Phase, type Run } from '../runModel';
-import { RunRail } from '../RunRail';
 import { useRunFiles } from '../useRunFiles';
 import {
   actionsOf,
@@ -30,7 +29,7 @@ import {
 } from './runCopy';
 import { RunReport } from './RunReport';
 import { hasReportOf, reportSectionsOf } from './reportSections';
-import { RunSessions } from './RunSessions';
+import { RunTimeline } from './RunTimeline';
 
 const pillClass = (state: ReturnType<typeof stateOf>): string => cn(
   'rounded-full px-2 py-0.5 typography-meta',
@@ -203,7 +202,6 @@ export const RunDetailPane: React.FC<{
               {t(phaseLabelKey(phase))} · {age}
             </span>
           </div>
-          <RunRail run={run} />
           <p className={cn(
             'mt-2 typography-meta',
             state === 'blocked' ? 'text-[var(--status-error-text)]' : 'text-foreground',
@@ -243,6 +241,17 @@ export const RunDetailPane: React.FC<{
           ) : null}
         </section>
 
+        <section className="mt-3 rounded-lg bg-[var(--surface-subtle)] px-4 py-3">
+          <RunTimeline
+            run={run}
+            runs={runs}
+            projects={projects}
+            removedSessionIds={removedSessionIds}
+            onSessionRemoved={onSessionRemoved}
+            onOpenSession={onOpenSession}
+          />
+        </section>
+
         {state === 'done' || hasReport ? (
           <details
             open={state === 'done'}
@@ -256,22 +265,6 @@ export const RunDetailPane: React.FC<{
             </div>
           </details>
         ) : null}
-
-        <details open className="mt-3 rounded-lg bg-[var(--surface-subtle)] px-4 py-3">
-          <summary className="cursor-pointer typography-ui-label font-medium">
-            {t('gitlabRuns.workbench.sessions')}
-          </summary>
-          <div className="mt-2">
-            <RunSessions
-              run={run}
-              runs={runs}
-              projects={projects}
-              removedSessionIds={removedSessionIds}
-              onSessionRemoved={onSessionRemoved}
-              onOpenSession={onOpenSession}
-            />
-          </div>
-        </details>
       </div>
     </div>
   );

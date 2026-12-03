@@ -14,7 +14,7 @@ import { useI18n, type I18nKey } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
 import { phaseLabelKey, type Phase, type Run } from '../runModel';
-import { SessionDot } from '../RunRail';
+import { SessionDot } from '../SessionDot';
 import {
   actionsOf,
   ageKeyOf,

@@ -28,7 +28,7 @@ mock.module('./useSessionTitles', () => ({
   rememberSessionTitle: () => undefined,
 }));
 
-const { RunSessions } = await import('./RunSessions');
+const { RunTimeline } = await import('./RunTimeline');
 
 const installDom = () => {
   const dom = new Window({ url: 'http://localhost' });
@@ -82,7 +82,7 @@ test('deleting a session removes it from this machine and keeps the run row', as
   const root = createRoot(container);
   const render = (removedSessionIds: ReadonlySet<string>) => (
     <I18nProvider>
-      <RunSessions
+      <RunTimeline
         run={target}
         runs={[target]}
         projects={[{ id: 'project-1', path: '/repo' }]}
