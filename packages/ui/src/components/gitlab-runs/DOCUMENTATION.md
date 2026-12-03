@@ -112,13 +112,17 @@ VS Code and mobile. The action is absent when the note was never written or the
 project entry is gone. The note is a separate document, not a section inside the
 panel, so the section nav does not change.
 
-A session is a link under the stop it served — the fix, and one per review round
-— because that is the question it answers: what did the run do here, and where
-can I read it. Its own clock tells the rounds apart, and only the session the run
-is polling right now carries the status dot. A ledger without `sessions` still
-offers the session in progress through `sessionId`. The blocked block prints the
-reason, its guide, and the server's own message (`lastError`) underneath: the
-guide says what to do, that line says what failed.
+Sessions are grouped under the stop they served — the fix, and every review or
+feedback round — because that is the question they answer: what did the run do
+here, and where can I read it. `sessionGroupsOf` orders the groups by the rail
+and numbers the rounds of a stop that opened more than one session; a stage this
+build does not know still gets a group, after the rail, so no session is lost.
+Each row shows its title when `useSessionTitles` has read it (the ledger records
+no titles), else the stop's name, plus its clock, the status dot for the session
+the run is polling right now, and three actions: open, rename, delete. A ledger
+without `sessions` still offers the session in progress through `sessionId`. The
+blocked block prints the reason, its guide, and the server's own message
+(`lastError`) underneath: the guide says what to do, that line says what failed.
 
 The confirmation before an action names the labels it moves (`+ ai-ready`,
 `− ai-blocked`) and the account as `@username`, because the whole identity string
@@ -127,14 +131,25 @@ appear on the issue.
 
 ## The automation session archive
 
-`AutomationSessionsView.tsx` is a separate page, reached from the sidebar. It
-asks for every project's runs with `includeDone` so finished runs stay
-reachable, then flattens each run's `sessions` into one row per session through
-`sessionsOf`. Rows group by the project that owns their run. Automation
-sessions are hidden from the global session list, so the ledger is the only
-index that names them; opening a row passes the run's `worktreePath` to
-`setCurrentSession`, which is what lets a hidden session be admitted and read
-by ID. "View run" moves to the runs page for the row's project.
+The archive is the workbench's third tab (`SessionsTab.tsx`), reached from the
+workbench tab strip or from the sidebar's "Automation sessions" entry. It asks
+for every project's runs with `includeDone` so finished runs stay reachable —
+which only a global read returns, so entering the tab moves the scope to all
+projects — then groups sessions by project (`sessionArchive.ts`), by run, and by
+the stop each session served. Automation sessions are hidden from the global
+session list, so the ledger is the only index that names them; opening a row
+passes the run's `worktreePath` to `setCurrentSession`, which is what lets a
+hidden session be admitted and read by ID. "View run" selects the run and moves
+back to the workbench tab.
+
+The sidebar has two entries over one page: "Automation runs" opens the workbench
+tab, "Automation sessions" opens the archive tab. Their selected marks both
+derive from `gitlabRunsPageProjectId` plus the remembered tab, so exactly one is
+marked. The archive entry opens globally without overwriting the remembered
+project (`rememberScope: false`), so the runs entry still lands where the person
+was working. The tab lives in `useUIStore.automationWorkbenchMemory`, not in the
+body's local state, because the sidebar entry may switch it while the workbench
+is already mounted.
 
 ### Why the archive reads the ledger instead of the session list
 
@@ -143,18 +158,30 @@ show them without undoing the hiding. The ledger already carries the session
 ID, stage and time under each run, plus the project and worktree needed to open
 it, so the archive needs no new route and stays consistent with the runs page.
 
+### Renaming a session
+
+The rename dialog is shared by the detail pane and the archive. It saves through
+`renameUnlistedSession` in `sync/session-actions.ts`, which renames against the
+run's `worktreePath` and records `user.work.title` without calling
+`upsertSession`. That last part is the point: the sidebar reads
+`useGlobalSessionsStore.activeSessions`, so upserting a hidden session would put
+it in the user's own list. The title is cached per session by `useSessionTitles`
+and updated with `rememberSessionTitle`, so both surfaces show a rename at once
+without re-reading every session on each poll.
+
 ### Deleting a session
 
 Each session row has a delete action (`automationSessionRemoval.ts`, after the
-confirm dialog). It removes the session on this machine only: the ledger keeps
-its record, so the row stays until the ledger's retention drops it and says the
-session is gone. An automation session never reached the client's session list,
-so the deletion registers the run's `worktreePath` as the session's folder
-first; otherwise the request would be answered in whichever folder happens to
-be open. Every stage of a run works in one worktree, so it is removed only once
-no session of that run still needs it (`worktreeFreedBy`) and no other run
-points at the same directory; a worktree that fails to go leaves the deletion
-intact and reports the failure.
+confirm dialog; wrapped once by `useRemoveAutomationSession` for both surfaces).
+It removes the session on this machine only: the ledger keeps its record, so the
+row stays until the ledger's retention drops it and says the session is gone. An
+automation session never reached the client's session list, so the deletion
+registers the run's `worktreePath` as the session's folder first; otherwise the
+request would be answered in whichever folder happens to be open. Every stage of
+a run works in one worktree, so it is removed only once no session of that run
+still needs it (`worktreeFreedBy`) and no other run points at the same
+directory; a worktree that fails to go leaves the deletion intact and reports
+the failure.
 
 ## The board's row
 
