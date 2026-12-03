@@ -32,7 +32,7 @@ mock.module('@/components/gitlab-runs/useRunAccounts', () => ({
 mock.module('@/components/gitlab-runs/useRunFiles', () => ({
   useRunFiles: () => ({ files: [], loading: false }),
 }));
-mock.module('./RunSessions', () => ({ RunSessions: () => null }));
+mock.module('./RunTimeline', () => ({ RunTimeline: () => null }));
 
 const { AutomationWorkbench } = await import('./AutomationWorkbench');
 

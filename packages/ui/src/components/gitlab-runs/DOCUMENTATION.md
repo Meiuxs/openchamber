@@ -50,12 +50,16 @@ returns.
 
 The page is a split view. The left column is the scanning list, in work-state
 order: what waits on the person, what is blocked, what is running, and the
-finished history. Each row carries the issue title, the owning project's path
-so two runs with similar titles stay apart in the global view, the phase with a
-dot while its session is working, its age, and the issue's own state with a dot
-per automation label. Selecting a row fills the right pane; the first row is
-selected until then. The project is named the way the sidebar names it — its
-label, else its folder name, never the directory path (`projectLabelOf`).
+finished history. A row is two lines and holds nothing to press: the issue
+title with its number, kind and (in the global view) project on the first, then
+the state once, the stop it is at, its plain duration and the branch on the
+second. A run that retries on its own says so in place of the state word,
+because "blocked" would invite an action the automation will take anyway.
+Everything a person decides — the next step, the buttons, the links, the
+sessions — lives in the detail pane, so the list stays uniform enough to read
+down in one pass. Selecting a row marks it with a bar in its own state colour.
+The project is named the way the sidebar names it — its label, else its folder
+name, never the directory path (`projectLabelOf`).
 
 `RunDetail` is that pane. Its header names the run and the account acting on it
 (the account badge sits beside the title, and is left out when the action will
@@ -63,17 +67,25 @@ ask which of several accounts to use), then one line of facts — the kind, the
 issue, the merge request, and the branch right-aligned with its icon, clipped
 visually while `title` keeps the whole name. The blocked explanation gets its
 own line there instead of competing with the facts for width. Below come the
-section nav and the report sections: requirements and design, execution plan,
+Now block with its buttons, the flow log, and the report sections:
+requirements and design, execution plan,
 changed files, review, impact, verification. `useRunFiles` reads
 the sessions' message histories and collects file-change tools by path, so the
 file list shows what the run produced before the audit trail explains how. One
-unreadable session leaves the other sessions' files in place. `FlowAudit` draws
-the stops, the events at each stop and one "open session" action per session;
-that action opens the session's chat view, where its tools and output are
-readable. The ledger only records event summaries, so the chat view is the log
-detail and the trail is its index. `SessionTrail` stays the in-card version for
-the board's per-item status, and `RunRail` stays the one-line version where
-there is no room for names.
+unreadable session leaves the other sessions' files in place.
+
+`RunTimeline` is the flow log: one vertical line, one row per `railOf(run)`
+stop, each with its state (done, current, blocked, pending), the time it was
+entered (`timelineOf` reads the first recorded event, else the stop's first
+session) and the sessions it opened, nested underneath. A blocked run marks the
+stop it was blocked from instead of adding one, because `blocked` is a state of
+the run and not a place in its sequence; a run whose ledger does not say where
+it blocked highlights no stop rather than guessing the first. Opening a session
+leaves for its chat tab, where its tools and output are readable: the ledger
+only records session summaries, so the chat view is the log detail and the
+timeline is its index. `SessionTrail` stays the in-card version for the board's
+per-item status.
+
 
 Which stops show is `railOf(run)`; a blocked run marks the stop it was blocked
 from instead of adding one, because `blocked` is a state of the run and not a
@@ -112,17 +124,18 @@ VS Code and mobile. The action is absent when the note was never written or the
 project entry is gone. The note is a separate document, not a section inside the
 panel, so the section nav does not change.
 
-Sessions are grouped under the stop they served — the fix, and every review or
-feedback round — because that is the question they answer: what did the run do
-here, and where can I read it. `sessionGroupsOf` orders the groups by the rail
-and numbers the rounds of a stop that opened more than one session; a stage this
-build does not know still gets a group, after the rail, so no session is lost.
-Each row shows its title when `useSessionTitles` has read it (the ledger records
-no titles), else the stop's name, plus its clock, the status dot for the session
-the run is polling right now, and three actions: open, rename, delete. A ledger
-without `sessions` still offers the session in progress through `sessionId`. The
-blocked block prints the reason, its guide, and the server's own message
-(`lastError`) underneath: the guide says what to do, that line says what failed.
+Sessions sit under the stop they served — the fix, and every review or feedback
+round — because that is the question they answer: what did the run do here, and
+where can I read it. `timelineOf` walks the rail, asks `sessionGroupsOf` what
+each stop opened, and numbers the rounds of a stop that opened more than one
+session; a stage this build does not know still gets a row, after the rail, so
+no session is lost. Each session row shows its title when `useSessionTitles` has
+read it (the ledger records no titles), else the stop's name, plus its clock, the
+status dot for the session the run is polling right now, and three actions:
+open, rename, delete. A ledger without `sessions` still offers the session in
+progress through `sessionId`. The blocked block prints the reason, its guide, and
+the server's own message (`lastError`) underneath: the guide says what to do,
+that line says what failed.
 
 The confirmation before an action names the labels it moves (`+ ai-ready`,
 `− ai-blocked`) and the account as `@username`, because the whole identity string
@@ -135,12 +148,17 @@ The archive is the workbench's third tab (`SessionsTab.tsx`), reached from the
 workbench tab strip or from the sidebar's "Automation sessions" entry. It asks
 for every project's runs with `includeDone` so finished runs stay reachable —
 which only a global read returns, so entering the tab moves the scope to all
-projects — then groups sessions by project (`sessionArchive.ts`), by run, and by
-the stop each session served. Automation sessions are hidden from the global
-session list, so the ledger is the only index that names them; opening a row
-passes the run's `worktreePath` to `setCurrentSession`, which is what lets a
-hidden session be admitted and read by ID. "View run" selects the run and moves
-back to the workbench tab.
+projects — then groups sessions by project (`sessionArchive.ts`) and lists them
+as flat rows, the way the sidebar lists a person's own sessions: the title, a
+quiet second line (`#iid`, kind, run, stop, round), the age on the right, and
+the whole row opens the session. Rename, the owning run and delete sit behind
+one `⋯` menu instead of three buttons competing with the title; a row whose
+session is gone stays, greyed, with only "View run" left. The search box takes
+part in the session title as well, once `useSessionTitles` has read it.
+Automation sessions are hidden from the global session list, so the ledger is
+the only index that names them; opening a row passes the run's `worktreePath` to
+`setCurrentSession`, which is what lets a hidden session be admitted and read by
+ID.
 
 The sidebar has two entries over one page: "Automation runs" opens the workbench
 tab, "Automation sessions" opens the archive tab. Their selected marks both

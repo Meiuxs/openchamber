@@ -111,11 +111,13 @@ export const SessionsTab: React.FC<{
               const removing = removingSessionIds.has(session.sessionId);
               const title = titles.get(session.sessionId) ?? null;
               const kindKey = run.kind ? `gitlabRuns.kind.${run.kind}` as I18nKey : null;
+              const stopLabel = stage ? stageLabel(stage) : null;
+              const rowTitle = title ?? stopLabel ?? run.title ?? run.key;
               const subtitle = [
                 `#${run.iid}`,
                 kindKey ? t(kindKey) : null,
                 run.title ?? run.key,
-                stageLabel(stage),
+                stopLabel,
                 round !== null ? `${t('gitlabRuns.archive.round')} ${round}` : null,
                 removed ? t('gitlabRuns.archive.deleted') : null,
               ].filter((part): part is string => Boolean(part));
@@ -134,7 +136,7 @@ export const SessionsTab: React.FC<{
                   {removed ? (
                     <span className="min-w-0 flex-1 text-start">
                       <span className="block truncate typography-ui-label font-medium text-muted-foreground line-through">
-                        {title ?? stageLabel(stage)}
+                        {rowTitle}
                       </span>
                       <span className="block truncate typography-meta text-muted-foreground">{subtitle.join(' · ')}</span>
                     </span>
@@ -146,7 +148,7 @@ export const SessionsTab: React.FC<{
                       className="min-w-0 flex-1 text-start"
                     >
                       <span className="block truncate typography-ui-label font-medium text-foreground">
-                        {title ?? stageLabel(stage)}
+                        {rowTitle}
                       </span>
                       <span className="block truncate typography-meta text-muted-foreground">{subtitle.join(' · ')}</span>
                     </button>
