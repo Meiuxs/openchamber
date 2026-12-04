@@ -33,6 +33,43 @@ const inside = async (root, relative) => {
   return resolved;
 };
 
+// Windows refuses to rename a directory while any process holds a handle inside
+// it, and a dev server or file watcher watching `server/` always does.
+const isDirectoryLock = (error) => process.platform === 'win32'
+  && (error.code === 'EPERM' || error.code === 'EACCES' || error.code === 'EBUSY');
+
+const replaceFile = async (from, to) => {
+  const temporary = `${to}.new-${randomUUID()}`;
+  await fs.copyFile(from, temporary);
+  try { await fs.rename(temporary, to); }
+  catch (error) { await fs.rm(temporary, { force: true }); throw error; }
+};
+
+// Mirrors a validated staging tree onto an existing bundle without renaming the
+// bundle directory. Files are swapped one at a time, `last` entries (the
+// registry) only once every package they point at is in place.
+const replaceInPlace = async (from, to, last = []) => {
+  await fs.mkdir(to, { recursive: true });
+  const entries = await fs.readdir(from, { withFileTypes: true });
+  const ordered = [...entries.filter((entry) => !last.includes(entry.name)), ...entries.filter((entry) => last.includes(entry.name))];
+  for (const entry of ordered) {
+    const source = path.join(from, entry.name);
+    const destination = path.join(to, entry.name);
+    const existing = await fs.lstat(destination).catch(() => null);
+    if (entry.isDirectory()) {
+      if (existing && !existing.isDirectory()) await fs.rm(destination, { recursive: true, force: true });
+      await replaceInPlace(source, destination);
+    } else {
+      if (existing && existing.isDirectory()) await fs.rm(destination, { recursive: true, force: true });
+      await replaceFile(source, destination);
+    }
+  }
+  const staged = new Set(entries.map((entry) => entry.name));
+  for (const name of await fs.readdir(to)) {
+    if (!staged.has(name)) await fs.rm(path.join(to, name), { recursive: true, force: true });
+  }
+};
+
 export const buildBuiltInExtensions = async ({ sourceRoot = path.join(repoRoot, 'packages/extensions'), outDir = DEFAULT_BUILTIN_ROOT } = {}) => {
   outDir = path.resolve(outDir);
   sourceRoot = await fs.realpath(sourceRoot);
@@ -87,12 +124,18 @@ export const buildBuiltInExtensions = async ({ sourceRoot = path.join(repoRoot, 
     await fs.writeFile(path.join(staging, 'registry.json'), `${JSON.stringify(registry, null, 2)}\n`);
     // mkdtemp creates an owner-only directory; runtime may use a different UID.
     await fs.chmod(staging, 0o755);
-    try { await fs.rename(outDir, previous); movedPrevious = true; }
-    catch (error) { if (error.code !== 'ENOENT') throw error; }
-    try { await fs.rename(staging, outDir); }
-    catch (error) {
-      if (movedPrevious) await fs.rename(previous, outDir);
-      throw error;
+    try {
+      try { await fs.rename(outDir, previous); movedPrevious = true; }
+      catch (error) { if (error.code !== 'ENOENT') throw error; }
+      await fs.rename(staging, outDir);
+    } catch (error) {
+      if (movedPrevious) {
+        try { await fs.rename(previous, outDir); movedPrevious = false; }
+        catch { /* replaceInPlace recreates outDir; the old copy is removed below. */ }
+      }
+      if (!isDirectoryLock(error)) throw error;
+      await replaceInPlace(staging, outDir, ['registry.json']);
+      console.warn(`The built-in bundle directory is open in another process (${error.code}); updated it in place.`);
     }
     if (movedPrevious) await fs.rm(previous, { recursive: true, force: true });
     return registry;
