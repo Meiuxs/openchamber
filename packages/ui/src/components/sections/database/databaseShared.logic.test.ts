@@ -1,14 +1,28 @@
 import { describe, expect, test } from 'bun:test';
 
+import type { ProjectEntry } from '@/lib/api/types';
 import type { SharedDbDefinition } from '@/lib/db-bindings/dsn';
 import type { McpServerWithScope } from '@/stores/useMcpConfigStore';
 
 import {
+  filterScopeProjects,
+  initialSharedScope,
   isSharedPointerMisconfigured,
   isSharedPointerStale,
+  missingScopeProjectIds,
+  newDefinitionProjectIds,
+  projectLabelOf,
+  resolveScopeProjects,
+  scopeCountKey,
   sharedDefinitionsToEnable,
   sharedScopePayload,
 } from './databaseSharedLogic';
+
+const project = (id: string, label?: string, path = `D:/work/${id}`): ProjectEntry => ({
+  id,
+  path,
+  ...(label ? { label } : {}),
+});
 
 const definition = (alias: string, projectIds?: string[]): SharedDbDefinition => ({
   alias,
@@ -38,8 +52,8 @@ const pointer = (overrides: Record<string, unknown> = {}): McpServerWithScope =>
 describe('database shared logic', () => {
   test('lists definitions that have no project pointer yet', () => {
     const definitions = [definition('a'), definition('b')];
-    expect(sharedDefinitionsToEnable(definitions, [])).toHaveLength(2);
-    expect(sharedDefinitionsToEnable(definitions, [pointer()]).map((entry) => entry.alias)).toEqual(['b']);
+    expect(sharedDefinitionsToEnable(definitions, [], null)).toHaveLength(2);
+    expect(sharedDefinitionsToEnable(definitions, [pointer()], null).map((entry) => entry.alias)).toEqual(['b']);
   });
 
   test('offers only the definitions whose scope includes the current project', () => {
@@ -75,5 +89,85 @@ describe('database shared logic', () => {
       command: ['npx', '-y', '@bytebase/dbhub', '--config', '/old/a.readonly.toml'],
     }), definition('a'))).toBe(true);
     expect(isSharedPointerMisconfigured(pointer({ command: ['npx', '-y', '@bytebase/dbhub'] }), definition('a'))).toBe(true);
+  });
+
+  test('starts a new definition in the current project', () => {
+    expect(newDefinitionProjectIds('path_a')).toEqual(['path_a']);
+    expect(newDefinitionProjectIds(null)).toBeUndefined();
+  });
+
+  test('resolves the starting scope from the edited definition and the project list', () => {
+    expect(initialSharedScope({
+      existingProjectIds: ['path_a', 'path_b'],
+      isNewDefinition: false,
+      defaultProjectId: 'path_c',
+      hasProjects: true,
+    })).toEqual({ mode: 'projects', selected: ['path_a', 'path_b'] });
+
+    expect(initialSharedScope({
+      existingProjectIds: null,
+      isNewDefinition: false,
+      defaultProjectId: 'path_a',
+      hasProjects: true,
+    })).toEqual({ mode: 'all', selected: [] });
+
+    expect(initialSharedScope({
+      existingProjectIds: null,
+      isNewDefinition: true,
+      defaultProjectId: 'path_a',
+      hasProjects: true,
+    })).toEqual({ mode: 'projects', selected: ['path_a'] });
+
+    // No project is selected in the settings, but projects exist: force an
+    // explicit choice instead of silently sharing with everyone.
+    expect(initialSharedScope({
+      existingProjectIds: null,
+      isNewDefinition: true,
+      defaultProjectId: null,
+      hasProjects: true,
+    })).toEqual({ mode: 'projects', selected: [] });
+
+    // Nothing to choose from yet, so a global definition is the only option.
+    expect(initialSharedScope({
+      existingProjectIds: null,
+      isNewDefinition: true,
+      defaultProjectId: null,
+      hasProjects: false,
+    })).toEqual({ mode: 'all', selected: [] });
+  });
+
+  test('uses a singular label when a definition is scoped to one project', () => {
+    expect(scopeCountKey(1)).toBe('settings.sharedDb.scope.countOne');
+    expect(scopeCountKey(0)).toBe('settings.sharedDb.scope.count');
+    expect(scopeCountKey(4)).toBe('settings.sharedDb.scope.count');
+  });
+
+  test('labels a project by its name, then its folder, then its id', () => {
+    expect(projectLabelOf(project('path_a', '  Team API  ', 'D:/work/api'))).toBe('Team API');
+    expect(projectLabelOf(project('path_b', '   ', 'D:/work/billing'))).toBe('billing');
+  });
+
+  test('filters projects by name and path without losing the stored order', () => {
+    const projects = [
+      project('path_a', 'Team API', 'D:/work/api'),
+      project('path_b', undefined, 'D:/work/billing'),
+    ];
+    expect(filterScopeProjects(projects, '').map((entry) => entry.id)).toEqual(['path_a', 'path_b']);
+    expect(filterScopeProjects(projects, 'team').map((entry) => entry.id)).toEqual(['path_a']);
+    expect(filterScopeProjects(projects, 'BILLING').map((entry) => entry.id)).toEqual(['path_b']);
+  });
+
+  test('reports selected projects that are no longer on this machine', () => {
+    const projects = [project('path_a', 'Team API')];
+    expect(missingScopeProjectIds(['path_a', 'path_gone'], projects)).toEqual(['path_gone']);
+    expect(missingScopeProjectIds([], projects)).toEqual([]);
+  });
+
+  test('resolves scope ids to projects in the selection order', () => {
+    const projects = [project('path_a', 'Team API'), project('path_b', 'Billing')];
+    expect(resolveScopeProjects(['path_b', 'path_gone', 'path_a', 'path_b'], projects)).toEqual({
+      targets: [projects[1], projects[0]],
+      missing: ['path_gone'],
+    });
   });
 });

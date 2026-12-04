@@ -25,7 +25,11 @@ import { useI18n } from '@/lib/i18n';
 import { createProjectIdFromPath } from '@/lib/projectId';
 import { useUIStore } from '@/stores/useUIStore';
 import { useDbSharedStore } from '@/stores/useDbSharedStore';
+import { useMcpConfigStore } from '@/stores/useMcpConfigStore';
+import { useProjectsStore } from '@/stores/useProjectsStore';
 import {
+  DEFAULT_DBHUB_VERSION,
+  bindingNameOf,
   specOfSharedDefinition,
   sharedInputOf,
   type DbBindingSpec,
@@ -34,6 +38,8 @@ import {
 
 import { BindingDialog } from './BindingDialog';
 import { emptySpec } from './bindingSpec';
+import { projectLabelOf, resolveScopeProjects, scopeCountKey } from './databaseSharedLogic';
+import { distributeSharedPointer } from './sharedDistribution';
 
 const relativeTimeOf = (iso: string): string => {
   const date = new Date(iso);
@@ -51,6 +57,7 @@ export const SharedLibraryView: React.FC = () => {
   const updateShared = useDbSharedStore((state) => state.updateShared);
   const removeShared = useDbSharedStore((state) => state.removeShared);
   const npmRegistry = useUIStore((state) => state.npmRegistry);
+  const projects = useProjectsStore((state) => state.projects);
   const settingsDirectory = useSettingsDirectory();
   const currentProjectId = React.useMemo(
     () => (settingsDirectory ? createProjectIdFromPath(settingsDirectory) : null),
@@ -61,6 +68,13 @@ export const SharedLibraryView: React.FC = () => {
   const [deleteTarget, setDeleteTarget] = React.useState<SharedDbDefinition | null>(null);
   const [deleteConfirm, setDeleteConfirm] = React.useState('');
   const [deleting, setDeleting] = React.useState(false);
+
+  // Keep the dialog's initial spec stable so a re-render of this page cannot
+  // reset the draft the user is typing into.
+  const dialogSpec = React.useMemo(
+    () => (dialog?.definition ? specOfSharedDefinition(dialog.definition) : emptySpec()),
+    [dialog],
+  );
 
   React.useEffect(() => {
     void ensureLoaded();
@@ -76,12 +90,63 @@ export const SharedLibraryView: React.FC = () => {
       .sort((left, right) => left.alias.localeCompare(right.alias));
   }, [definitionsBySlug, search]);
 
-  const handleSave = async (draft: DbBindingSpec, projectIds?: string[]) => {
+  const distributeToProjects = async (
+    definition: SharedDbDefinition,
+    projectIds: readonly string[],
+  ): Promise<string | undefined> => {
+    const { targets, missing } = resolveScopeProjects(projectIds, useProjectsStore.getState().projects);
+    const parts: string[] = [];
+    if (targets.length > 0) {
+      const mcp = useMcpConfigStore.getState();
+      const outcome = await distributeSharedPointer({
+        definition,
+        targets: targets.map((project) => ({ label: projectLabelOf(project), directory: project.path })),
+        version: DEFAULT_DBHUB_VERSION,
+        npmRegistry,
+        deps: {
+          loadProject: (directory) => mcp.loadMcpConfigs({ force: true, directory }),
+          existingServerOf: (directory) => mcp.getMcpByName(bindingNameOf(definition.alias), directory),
+          createPointer: (draft, directory) => mcp.createMcp(draft, directory),
+        },
+      });
+      if (outcome.enabled.length > 0) parts.push(t('settings.sharedDb.distribute.done', { projects: outcome.enabled.join(', ') }));
+      if (outcome.already.length > 0) parts.push(t('settings.sharedDb.distribute.already', { projects: outcome.already.join(', ') }));
+      if (outcome.conflict.length > 0) parts.push(t('settings.sharedDb.distribute.conflict', { projects: outcome.conflict.join(', ') }));
+      if (outcome.unavailable.length > 0) parts.push(t('settings.sharedDb.distribute.unavailable', { projects: outcome.unavailable.join(', ') }));
+      if (outcome.failed.length > 0) parts.push(t('settings.sharedDb.distribute.failed', { projects: outcome.failed.map((entry) => entry.project).join(', ') }));
+    }
+    if (missing.length > 0) parts.push(t('settings.sharedDb.distribute.missing'));
+    return parts.length > 0 ? parts.join('\n') : undefined;
+  };
+
+  const handleSave = async (
+    draft: DbBindingSpec,
+    projectIds?: string[],
+    options?: { distribute: boolean },
+  ) => {
     const input = { ...sharedInputOf(draft), ...(projectIds ? { projectIds } : {}) };
     const result = dialog?.definition
       ? await updateShared(dialog.definition.alias, input)
       : await createShared(input);
-    return result.ok ? { ok: true as const } : { ok: false as const, error: result.error };
+    if (!result.ok) return { ok: false as const, error: result.error };
+    let notice: string | undefined;
+    if (options?.distribute && projectIds && projectIds.length > 0) {
+      const definition = useDbSharedStore.getState().definitionsBySlug[input.alias];
+      if (definition) notice = await distributeToProjects(definition, projectIds);
+    }
+    return { ok: true as const, ...(notice ? { notice } : {}) };
+  };
+
+  const scopeLabelOf = (definition: SharedDbDefinition): string => {
+    const count = definition.projectIds?.length ?? 0;
+    return count > 0 ? t(scopeCountKey(count), { count }) : t('settings.sharedDb.scope.all');
+  };
+
+  const scopeNamesOf = (definition: SharedDbDefinition): string | undefined => {
+    const ids = definition.projectIds ?? [];
+    if (ids.length === 0) return undefined;
+    const byId = new Map(projects.map((project) => [project.id, projectLabelOf(project)]));
+    return ids.map((id) => byId.get(id) ?? id).join(', ');
   };
 
   const handleDelete = async () => {
@@ -134,9 +199,7 @@ export const SharedLibraryView: React.FC = () => {
               <>
                 <SettingsCardChip>{definition.engine === 'mysql' ? 'MySQL' : 'PostgreSQL'}</SettingsCardChip>
                 <SettingsCardPill tone="info">
-                  {definition.projectIds && definition.projectIds.length > 0
-                    ? t('settings.sharedDb.scope.count', { count: definition.projectIds.length })
-                    : t('settings.sharedDb.scope.all')}
+                  <span title={scopeNamesOf(definition)}>{scopeLabelOf(definition)}</span>
                 </SettingsCardPill>
               </>
             )}
@@ -155,7 +218,7 @@ export const SharedLibraryView: React.FC = () => {
         <BindingDialog
           open
           mode="shared"
-          spec={dialog.definition ? specOfSharedDefinition(dialog.definition) : emptySpec()}
+          spec={dialogSpec}
           existingName={dialog.definition ? `dbhub-${dialog.definition.alias}` : null}
           existingAliases={Object.keys(definitionsBySlug)}
           directory={null}

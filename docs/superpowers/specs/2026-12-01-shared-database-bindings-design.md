@@ -107,6 +107,14 @@
 - 路径校验：slug 白名单；拒绝 `..`、绝对路径、非 `dbhub-shared` 目录内的写入。
 - TOML 上限沿用 8 KB；DSN 非空；engine 仅 `mysql | postgresql`。
 
+### 5.4 可见范围（projectIds，2026-12-04 补充）
+
+- `projectIds?: string[]`：缺省/空 = 所有项目；存在时只有列出的项目能看到并在项目页启用。服务端限制 1–200 个、单个最长 512 字符，并去重。
+- 判定发生在 UI（`isSharedDefinitionInProjectScope`）。`GET /api/db/shared` 仍返回全部定义，供共享库管理；这不是权限边界。
+- 收窄范围不会禁用已启用的指针；已启用的项目继续工作，项目页用「不在范围内」提示。
+- 项目 id 由路径生成（`path_<base64>`），项目移动/改名后旧 id 会失效；编辑对话框会提示并允许移除。
+- 新建时默认指定当前项目；「存为共享」同样只对当前项目可见。可选择「在所选项目启用」批量写入只读指针。
+
 ## 6. 服务端接口
 
 新增 `packages/web/server/lib/db/shared-bindings.ts`：

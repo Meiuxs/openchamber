@@ -9,8 +9,8 @@ export const MAX_SHARED_TOML_BYTES = 8 * 1024;
 const ALIAS_SLUG = /^[a-z0-9][a-z0-9-]{0,39}$/;
 const ENGINE_SCHEMA = z.enum(['mysql', 'postgresql']);
 const SSL_SCHEMA = z.enum(['', 'disable', 'prefer', 'require', 'verify-ca', 'verify-full']);
-const MAX_SCOPE_PROJECTS = 200;
-const MAX_PROJECT_ID_LENGTH = 512;
+export const MAX_SCOPE_PROJECTS = 200;
+export const MAX_PROJECT_ID_LENGTH = 512;
 const PROJECT_IDS_SCHEMA = z.array(z.string().min(1).max(MAX_PROJECT_ID_LENGTH)).min(1).max(MAX_SCOPE_PROJECTS);
 
 const RECORD_SCHEMA = z.object({
