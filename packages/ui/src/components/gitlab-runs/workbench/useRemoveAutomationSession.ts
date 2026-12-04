@@ -63,7 +63,10 @@ export const useRemoveAutomationSession = ({
         {
           setSessionDirectory: (id, directory) => useSessionUIStore.getState().setSessionDirectory(id, directory),
           deleteSessions: (ids) => useSessionUIStore.getState().deleteSessions(ids),
-          removeWorktree: (target, worktree) => removeProjectWorktree(target, worktree, { deleteLocalBranch: true }),
+          removeWorktree: (target, worktree) => removeProjectWorktree(target, worktree, {
+            deleteLocalBranch: false,
+            requireClean: true,
+          }),
         },
       );
       if (!result.deleted) {
@@ -73,7 +76,12 @@ export const useRemoveAutomationSession = ({
       removedSessionIdsRef.current = removed;
       onSessionRemoved(sessionId);
       toast.success(t('gitlabRuns.archive.delete.done'));
-      if (result.worktree === 'failed') toast.error(t('gitlabRuns.archive.delete.worktreeFailed'));
+      if (result.worktree === 'failed') {
+        toast.error(
+          t('gitlabRuns.archive.delete.worktreeFailed'),
+          result.worktreeError ? { description: result.worktreeError } : undefined,
+        );
+      }
     } finally {
       setRemovingSessionIds((previous) => {
         const next = new Set(previous);

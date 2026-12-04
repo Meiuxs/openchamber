@@ -22,6 +22,7 @@ type AutomationRemoval = {
    * `removed` when it went, `failed` when its removal threw after the deletion.
    */
   worktree: 'removed' | 'failed' | 'unused';
+  worktreeError?: string;
 };
 
 export const removeAutomationSession = async (
@@ -36,6 +37,7 @@ export const removeAutomationSession = async (
   deps: AutomationRemovalDeps,
 ): Promise<AutomationRemoval> => {
   const { run, project } = input;
+  if (input.sessionId === run.sessionId) return { deleted: false, worktree: 'unused' };
   const directory = run.worktreePath ?? project?.path ?? null;
   // An automation session never reached this client's session list, so its
   // folder has to be registered first; otherwise the deletion would be answered
@@ -56,7 +58,11 @@ export const removeAutomationSession = async (
       label: run.branch ?? run.worktreePath,
     });
     return { deleted: true, worktree: 'removed' };
-  } catch {
-    return { deleted: true, worktree: 'failed' };
+  } catch (error) {
+    return {
+      deleted: true,
+      worktree: 'failed',
+      worktreeError: error instanceof Error ? error.message : String(error),
+    };
   }
 };

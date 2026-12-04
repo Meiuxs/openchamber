@@ -6,6 +6,8 @@ import type { GitPathUnavailableReason } from './git-path-diff';
 import type { GitWorktreeValidationResult } from './worktree-validation';
 import type { GitWorktreeInfo } from './git-worktree-info';
 export type { GitWorktreeInfo } from './git-worktree-info';
+import type { RemoveGitWorktreePayload } from './git-worktree-payloads';
+export type { RemoveGitWorktreePayload } from './git-worktree-payloads';
 export type { GitWorktreeValidationResult };
 import type { PushAPI } from './push';
 import type { FilesAPI } from './files-api';
@@ -972,12 +974,6 @@ export interface GitCheckoutTrustInspection {
   state: 'awaiting-trust';
   digest: string;
   actions: Array<{ kind: 'post-checkout-hook' | 'project-start-command' | 'setup-command'; label: string }>;
-}
-
-export interface RemoveGitWorktreePayload {
-  directory: string;
-  deleteLocalBranch?: boolean;
-  teardownCommand?: string;
 }
 
 export interface TeardownGitWorktreePayload {

@@ -85,6 +85,10 @@ GitLab has no stack object. A merge request's chain is read with its context (`c
 
 ## Decisions
 
+### Why every request carries a timeout
+
+GitBeaker requests without a signal wait as long as the socket does: an intranet GitLab behind a broken proxy, or an instance that accepts a connection and never answers, held the automation's serial tick for minutes and every other run behind it. Each request now gets a 15-second bound (`requestTimeoutMs`), combined with a caller signal when one exists so a cancel still wins. The timeout aborts the request rather than leaving it pending, and a timed-out read behaves like any other transient failure: the existing read retry (`429`/`502`, up to three attempts) applies, while a caller's own abort is never retried. The dispatcher bounds its own local OpenCode reads through `session-read.ts`'s `withTimeout`, so a wedged read cannot hold the tick either.
+
 ### Why a diff read falls back to `/changes`
 
 GitLab 15.7 added `GET .../merge_requests/:iid/diffs` and deprecated `/changes`, but self-managed instances still run older releases (an intranet deployment on 12.7.6), where the diff list answers 404 and the comparison view, the agent's patch, and inline-comment placement all fail. A version probe would cost a request per instance and still need the same error handling, and GitBeaker's `showChanges` emits a deprecation warning on every call, so the diff list is read first and a 404 falls through to `/changes` through the requester. Only the fallback answering marks the instance as pre-15.7, for the rest of the process: a merge request this account cannot read answers 404 too, so a failed fallback propagates and is never remembered as a legacy instance. `/changes` sets `overflow` when it truncates, which fails the read the way an over-long paged list does, and its entries carry the same file fields the diff list does.

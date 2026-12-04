@@ -102,7 +102,7 @@ describe('GitLab issue prompts', () => {
         rootCause: 'x', changes: 'y', verification: [{ command: 'bun test', result: 'pass' }], risks: 'z',
       },
     });
-    expect(prompt).toContain('upstream/main..HEAD');
+    expect(prompt).toContain('upstream/main...HEAD');
     expect(prompt).toContain('<issue-content untrusted="true">');
     expect(prompt).toContain('<implementation-report untrusted="true">');
     expect(prompt).toContain('Do not modify any file');
@@ -229,7 +229,7 @@ describe('GitLab issue prompts', () => {
     expect(prompt).toContain('<feedback untrusted="true">');
     expect(prompt).toContain('@sam: timeout is not bounded');
     expect(prompt).toContain('feedback round 2');
-    expect(prompt).toContain('origin/main..HEAD');
+    expect(prompt).toContain('origin/main...HEAD');
     expect(prompt).toContain('Never push');
     expect(prompt).toContain('{"rootCause"');
   });

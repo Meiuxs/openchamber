@@ -117,6 +117,7 @@ export interface RunEntry {
   reviewRounds?: number | undefined;
   reviewNoteId?: number | null | undefined;
   reviewVerdict?: string | null | undefined;
+  reviewedSha?: string | null | undefined;
   reviewFindings?: Finding[] | null | undefined;
   reviewImpact?: ReviewImpact | null | undefined;
   recheckVerdict?: string | null | undefined;

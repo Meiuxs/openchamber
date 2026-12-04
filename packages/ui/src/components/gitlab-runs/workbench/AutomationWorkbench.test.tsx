@@ -8,12 +8,13 @@ import { toast } from '@/components/ui';
 import { useProjectsStore } from '@/stores/useProjectsStore';
 import { useUIStore } from '@/stores/useUIStore';
 
-import type { Run } from '../runModel';
+import type { DispatchStatus, Run } from '../runModel';
 import { makeRun } from './runFixture';
 
 type RunsResult = {
   runs: Run[] | null;
   bot: 'valid' | 'invalid' | 'missing' | null;
+  dispatch: DispatchStatus | null;
   error: boolean;
   loading: boolean;
   notBound: boolean;
@@ -39,6 +40,7 @@ const { AutomationWorkbench } = await import('./AutomationWorkbench');
 const emptyRuns = (overrides: Partial<RunsResult> = {}): RunsResult => ({
   runs: [],
   bot: null,
+  dispatch: null,
   error: false,
   loading: false,
   notBound: false,
@@ -165,6 +167,26 @@ describe('the workbench shell', () => {
     try {
       expect(view.text()).toContain('Runs could not be loaded');
       expect(view.text()).toContain('Retry');
+    } finally {
+      await view.unmount();
+    }
+  });
+
+  test('surfaces a failed dispatcher tick instead of a quiet queue', async () => {
+    useUIStore.setState({ gitlabRunsPageProjectId: 'p1' });
+    runsState = emptyRuns({
+      dispatch: {
+        lastTickAt: '2026-11-12T10:00:00.000Z',
+        lastTickDurationMs: 12,
+        lastTickError: 'gitlab request failed',
+        ticking: false,
+      },
+    });
+    const view = await mount();
+    try {
+      expect(view.text()).toContain('The dispatcher’s last tick failed.');
+      expect(view.text()).toContain('gitlab request failed');
+      expect(view.text()).toContain('Dispatcher last ticked');
     } finally {
       await view.unmount();
     }

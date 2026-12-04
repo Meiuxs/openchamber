@@ -198,15 +198,17 @@ export const RunTimeline: React.FC<{
                             >
                               {t('gitlabRuns.session.rename')}
                             </button>
-                            <button
-                              type="button"
-                              className="inline-flex min-h-6 shrink-0 items-center rounded px-1.5 text-[var(--status-error-text)] hover:bg-[var(--surface-elevated)] hover:underline"
-                              aria-label={t('gitlabRuns.archive.deleteSession', { iid: run.iid })}
-                              disabled={removing}
-                              onClick={() => { void remove(run, session.sessionId); }}
-                            >
-                              {t('gitlabRuns.archive.delete.action')}
-                            </button>
+                            {session.sessionId === run.sessionId ? null : (
+                              <button
+                                type="button"
+                                className="inline-flex min-h-6 shrink-0 items-center rounded px-1.5 text-[var(--status-error-text)] hover:bg-[var(--surface-elevated)] hover:underline"
+                                aria-label={t('gitlabRuns.archive.deleteSession', { iid: run.iid })}
+                                disabled={removing}
+                                onClick={() => { void remove(run, session.sessionId); }}
+                              >
+                                {t('gitlabRuns.archive.delete.action')}
+                              </button>
+                            )}
                           </>
                         )}
                       </li>

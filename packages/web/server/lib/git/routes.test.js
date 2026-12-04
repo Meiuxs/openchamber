@@ -934,6 +934,35 @@ describe('git worktree teardown routes', () => {
     }
   });
 
+  it('forwards requireClean and answers a dirty worktree with its code', async () => {
+    gitLibraries.removeWorktree.mockRejectedValue(Object.assign(
+      new Error('The worktree has uncommitted changes, so it was kept.'),
+      { code: 'WORKTREE_DIRTY' },
+    ));
+    const { app, getRoute } = createRouteRegistry();
+    registerGitRoutes(app, { worktreeBootstrapStore });
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      const response = createMockResponse();
+      await getRoute('DELETE', '/api/git/worktrees')(
+        { query: { directory: '/repo' }, body: { directory: '/repo/wt', requireClean: true } },
+        response,
+      );
+      expect(gitLibraries.removeWorktree).toHaveBeenCalledWith(
+        '/repo',
+        expect.objectContaining({ directory: '/repo/wt', requireClean: true, deleteLocalBranch: false }),
+        { bootstrapStore: worktreeBootstrapStore },
+      );
+      expect(response.statusCode).toBe(500);
+      expect(response.body).toEqual({
+        error: 'The worktree has uncommitted changes, so it was kept.',
+        code: 'WORKTREE_DIRTY',
+      });
+    } finally {
+      consoleError.mockRestore();
+    }
+  });
+
   it('answers a failed teardown with its code, on a delete and on a teardown alone', async () => {
     gitLibraries.removeWorktree.mockRejectedValue(teardownFailure());
     gitLibraries.teardownWorktree.mockRejectedValue(teardownFailure());
@@ -1118,6 +1147,7 @@ describe('git worktree removal instance disposal', () => {
     expect(gitLibraries.removeWorktree).toHaveBeenCalledWith('/repo', {
       directory: '/repo/wt',
       deleteLocalBranch: false,
+      requireClean: false,
       disposeInstance: undefined,
     }, { bootstrapStore: worktreeBootstrapStore });
   });

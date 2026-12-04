@@ -12,6 +12,7 @@ export interface GitLabClientOptions {
   token: string | undefined;
   tokenType?: 'token' | 'oauth';
   fetch?: (request: Request) => Promise<Response>;
+  requestTimeoutMs?: number;
 }
 
 export interface GitLabRequesterService {
@@ -39,6 +40,20 @@ const hasErrorFields = (value: unknown): value is RequestErrorBody => value != n
 
 const RETRY_STATUSES = new Set([429, 502]);
 const MAX_READ_ATTEMPTS = 3;
+const DEFAULT_REQUEST_TIMEOUT_MS = 15_000;
+
+interface RequestSignal {
+  signal: AbortSignal;
+  timeoutSignal: AbortSignal;
+}
+
+function combineTimeoutSignal(callerSignal: AbortSignal | undefined | null, timeoutMs: number): RequestSignal {
+  const timeoutSignal = AbortSignal.timeout(timeoutMs);
+  return {
+    signal: callerSignal ? AbortSignal.any([callerSignal, timeoutSignal]) : timeoutSignal,
+    timeoutSignal,
+  };
+}
 
 const decamelize = (key: string) => key.replace(/([a-z\d])([A-Z])/g, '$1_$2').toLowerCase();
 
@@ -100,7 +115,7 @@ async function requestError(request: Request, response: Response) {
 
 const delay = (ms: number) => new Promise<void>((resolve) => { setTimeout(resolve, ms); });
 
-function createRequesterFn(fetchImpl: NonNullable<GitLabClientOptions['fetch']>) {
+function createRequesterFn(fetchImpl: NonNullable<GitLabClientOptions['fetch']>, requestTimeoutMs: number) {
   return (serviceOptions: GitLabRequesterService) => {
     const send = async (method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE', endpoint: string, { body, searchParams, sudo, signal, asStream = false }: GitLabRequesterOptions = {}) => {
       const headers = { ...serviceOptions.headers };
@@ -117,8 +132,17 @@ function createRequesterFn(fetchImpl: NonNullable<GitLabClientOptions['fetch']>)
       url.search = formatQuery(searchParams);
       const attempts = method === 'GET' ? MAX_READ_ATTEMPTS : 1;
       for (let attempt = 1; ; attempt += 1) {
-        const request = new Request(url, { method, headers, body: payload ?? null, signal: signal ?? null, redirect: 'error' });
-        const response = await fetchImpl(request);
+        const { signal: requestSignal, timeoutSignal } = combineTimeoutSignal(signal, requestTimeoutMs);
+        const request = new Request(url, { method, headers, body: payload ?? null, signal: requestSignal, redirect: 'error' });
+        let response: Response;
+        try {
+          response = await fetchImpl(request);
+        } catch (error) {
+          const timedOut = timeoutSignal.aborted && !signal?.aborted;
+          if (method !== 'GET' || attempt >= attempts || !timedOut) throw error;
+          await delay(2 ** attempt * 250);
+          continue;
+        }
         if (response.ok) {
           return { body: await parseBody(response, asStream), headers: Object.fromEntries(response.headers.entries()), status: response.status };
         }
@@ -163,8 +187,8 @@ const loadGitbeaker = () => {
   return loaded;
 };
 
-export function createGitLabClient({ origin, token, tokenType = 'token', fetch: fetchImpl = (request) => fetch(request) }: GitLabClientOptions): Gitlab {
-  const requesterFn = createRequesterFn(fetchImpl);
+export function createGitLabClient({ origin, token, tokenType = 'token', requestTimeoutMs = DEFAULT_REQUEST_TIMEOUT_MS, fetch: fetchImpl = (request) => fetch(request) }: GitLabClientOptions): Gitlab {
+  const requesterFn = createRequesterFn(fetchImpl, requestTimeoutMs);
   const { Gitlab: GitlabClient } = loadGitbeaker();
   return tokenType === 'oauth'
     ? new GitlabClient({ host: origin, oauthToken: token, requesterFn })

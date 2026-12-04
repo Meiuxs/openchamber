@@ -187,6 +187,7 @@ export interface WorktreeBootstrapTask extends WorktreeServerOptions {
 export interface WorktreeRemovalInput {
   directory?: string;
   deleteLocalBranch?: boolean;
+  requireClean?: boolean;
   createdBranch?: string;
   cancelSetup?: boolean;
   teardownCommand?: string | undefined;

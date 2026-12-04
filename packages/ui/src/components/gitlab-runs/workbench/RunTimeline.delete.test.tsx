@@ -62,6 +62,45 @@ const installDom = () => {
   };
 };
 
+test('the run\'s current session keeps open and rename but cannot be deleted', async () => {
+  const restoreDom = installDom();
+  const activeRun: Run = makeRun({
+    phase: 'implementing',
+    branch: 'ai/issue-5',
+    worktreePath: '/worktrees/issue-5',
+    sessionId: 'ses-live',
+    sessions: [{ sessionId: 'ses-live', stage: 'implementing', at: '2026-11-15T09:41:00.000Z' }],
+  });
+
+  const container = document.createElement('div');
+  document.body.append(container);
+  const root = createRoot(container);
+  try {
+    await act(async () => {
+      root.render(
+        <I18nProvider>
+          <RunTimeline
+            run={activeRun}
+            runs={[activeRun]}
+            projects={[{ id: 'project-1', path: '/repo' }]}
+            removedSessionIds={new Set()}
+            onSessionRemoved={() => undefined}
+            onOpenSession={() => undefined}
+          />
+        </I18nProvider>,
+      );
+    });
+
+    const buttons = [...container.querySelectorAll('button')];
+    expect(buttons.some((button) => (button.getAttribute('aria-label') ?? '').startsWith('Delete'))).toBe(false);
+    expect(buttons.some((button) => (button.getAttribute('aria-label') ?? '').startsWith('Rename'))).toBe(true);
+    expect(buttons.some((button) => (button.textContent ?? '').includes('Open session'))).toBe(true);
+  } finally {
+    await act(async () => { root.unmount(); });
+    await restoreDom();
+  }
+});
+
 test('deleting a session removes it from this machine and keeps the run row', async () => {
   const restoreDom = installDom();
   const deleted: string[][] = [];

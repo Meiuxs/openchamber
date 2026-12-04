@@ -71,9 +71,9 @@
 
 每 10 秒一轮 tick，扫描已绑定 GitLab 且开启 `autoDispatchGitlabIssues` 的项目，启动后延迟 30 秒开始首轮。issue 列表每 3 轮扫一次（30 秒发现延迟），请求带 `labels=ai-ready` 过滤，只读 `opened` 状态，每页 100 条，每项目每次最多扫描 3 页。活跃 run 的标签、issue 状态、审批评论和 MR 状态检查每轮都做。
 
-派发速率每项目每轮最多 1 个，全局每轮最多 3 个。活跃 run 并发上限每项目 1 个、全局 3 个。
+派发速率每项目每轮最多 1 个，全局每轮最多 3 个。活跃 run 并发上限每项目 1 个、全局 3 个。`waiting-approval` 占用所属项目的名额，但不占全局名额：等人的方案不消耗模型算力，计入全局会让三个待审批方案冻结其他所有项目。
 
-候选条件：`state=opened`、带 `ai-ready`、不带 `ai-working`、`ai-plan-review`、`ai-review`、`ai-blocked`、`ai-done`。
+候选条件：`state=opened`、带 `ai-ready`、不带 `ai-working`、`ai-plan-review`、`ai-review`、`ai-blocked`。`ai-done` 只在台账没有对应 run 时视为过期，认领前自动清除（连同 `ai-working`、`ai-plan-review`、`ai-review`）——否则一次误判的 `not-an-issue` 或崩溃遗留的标签会让 issue 永久无法再次认领。`ai-blocked` 始终是人工停止，不自动清除。
 
 认领步骤：
 

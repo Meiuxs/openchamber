@@ -11,11 +11,12 @@ import * as React from 'react';
 import { runtimeFetch } from '@/lib/runtime-fetch';
 
 import { shouldPollRuns } from './polling';
-import { POLL_INTERVAL_MS, runsResponseSchema, type Run } from './runModel';
+import { POLL_INTERVAL_MS, runsResponseSchema, type DispatchStatus, type Run } from './runModel';
 
 type RunsState = {
   runs: Run[] | null;
   bot: 'valid' | 'invalid' | 'missing' | null;
+  dispatch: DispatchStatus | null;
   error: boolean;
   loading: boolean;
   // The directory is not bound to GitLab at all. That is not a ledger failure,
@@ -32,7 +33,7 @@ export const useGitlabRuns = (
   const pollWhileActive = options?.pollWhileActive === true;
   const includeDone = options?.includeDone === true;
   const [state, setState] = React.useState<RunsState>({
-    runs: null, bot: null, error: false, loading: true, notBound: false,
+    runs: null, bot: null, dispatch: null, error: false, loading: true, notBound: false,
   });
   const revision = React.useRef(0);
 
@@ -53,7 +54,7 @@ export const useGitlabRuns = (
         const unbound = body?.error === 'not-gitlab-project' || body?.error === 'project-not-found';
         if (unbound) {
           if (current !== revision.current) return;
-          setState({ runs: [], bot: null, error: false, loading: false, notBound: true });
+          setState({ runs: [], bot: null, dispatch: null, error: false, loading: false, notBound: true });
           return;
         }
         throw new Error(`gitlab-runs ${response.status}`);
@@ -64,6 +65,7 @@ export const useGitlabRuns = (
       setState({
         runs: parsed.data.runs,
         bot: parsed.data.bot?.status ?? null,
+        dispatch: parsed.data.status,
         error: false,
         loading: false,
         notBound: false,

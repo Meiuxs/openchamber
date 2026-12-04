@@ -178,7 +178,10 @@ export function createFeedbackFlow(dependencies: FeedbackFlowDependencies) {
         attempts: 0,
         reviewRounds: 0,
         reviewImpact: null,
+        rechecked: false,
       });
+      await context.api.removeLabels(run.projectId, run.iid ?? 0, ['ai-review'])
+        .catch((error) => warn(`[gitlab-issues] ai-review clear failed for #${run.iid}:`, isErrorLike(error) ? error : undefined));
       await context.api.addLabels(run.projectId, run.iid ?? 0, ['ai-working'])
         .catch((error) => warn(`[gitlab-issues] ai-working label failed for #${run.iid}:`, isErrorLike(error) ? error : undefined));
       return next;

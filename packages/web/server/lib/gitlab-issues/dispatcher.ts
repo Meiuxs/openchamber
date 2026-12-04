@@ -17,8 +17,8 @@ import {
   BLOCKED_REASONS, FEEDBACK_MAX_ROUNDS, FEEDBACK_MIN_ACCESS_LEVEL, PHASES, canTransition, isActivePhase,
 } from './machine.js';
 import {
-  TemplateError, assistantText, buildIssueBranch, findAccountForUser, isBotNoteBody, labelNamesOf,
-  matchReusableBranch, parseIssueTemplate, resolveAccount, resolveProjectConfig,
+  findAccountForUser, isBotNoteBody, labelNamesOf,
+  matchReusableBranch, resolveAccount, resolveProjectConfig,
 } from './gitlab.js';
 import type { GitlabIssueApi } from './gitlab.js';
 import { withBotNoteMarker } from './bot-notes.js';
@@ -40,8 +40,11 @@ import { recordLocationFor, writeRunRecord } from './record.js';
 import { createFeedbackFlow } from './feedback-flow.js';
 import { buildMrDescription } from './mr-description.js';
 import type { IssueCredential } from './workspace.js';
-
-const BUSY_LABELS = ['ai-working', 'ai-plan-review', 'ai-review', 'ai-blocked', 'ai-done'];
+import { claimIssue } from './claim.js';
+import {
+  readSessionResult, sessionFailed, sessionFinished, withTimeout,
+} from './session-read.js';
+import type { ClientLike } from './session-read.js';
 
 const DEFAULT_STARTUP_DELAY_MS = 30_000;
 const DEFAULT_TICK_INTERVAL_MS = 10_000;
@@ -54,6 +57,11 @@ const SLOT_PHASES: readonly string[] = Object.freeze([
   PHASES.PREPARING, PHASES.IMPLEMENTING, PHASES.REVIEWING, PHASES.RECHECKING,
   PHASES.VERIFYING, PHASES.ADDRESSING,
 ]);
+const GLOBAL_SLOT_PHASES: readonly string[] = Object.freeze(
+  SLOT_PHASES.filter((phase) => phase !== PHASES.WAITING_APPROVAL),
+);
+const LABEL_GRACE_MS = 2 * 60 * 1000;
+const OPENCODE_READY_TIMEOUT_MS = 60_000;
 
 const SESSION_FAILED_DETAIL = '会话没有任何输出就结束了（常见原因：模型不可用、额度不足，或会话被中断）。';
 
@@ -132,19 +140,6 @@ type AuthStore = ReturnType<typeof createSourceControlAuthStore>;
 type BindingService = ReturnType<typeof registerSourceControlRoutes>;
 type CredentialResolver = ReturnType<typeof createGitCredentialResolver>;
 type OpencodeClient = ReturnType<typeof createOpenCodeClient>;
-
-interface ClientLike {
-  session: {
-    active(): Promise<JsonValue>;
-    create(payload: JsonObject): Promise<JsonValue>;
-    prompt(input: { sessionID: string; text: string }): Promise<JsonValue>;
-    interrupt(input: { sessionID: string }): Promise<JsonValue>;
-    get(input: { sessionID: string }): Promise<JsonValue>;
-  };
-  message: {
-    list(input: { sessionID: string; limit: number; order: string }): Promise<JsonValue>;
-  };
-}
 
 interface SessionCreatedLike {
   sessionID?: string | undefined;
@@ -237,13 +232,9 @@ export interface DispatchContext {
   defaultBranch: string | null;
   botAccount: AuthCredential;
   botUsername: string;
+  botEmail: string;
   api: GitlabIssueApi;
 }
-
-type SessionResult =
-  | { status: 'busy' }
-  | { status: 'failed' }
-  | { status: 'idle'; text: string; completedAt: number };
 
 const isJsonRecord = (value: unknown): value is JsonObject => isRecord(value);
 const isInteger = (value: unknown): value is number => Number.isInteger(value);
@@ -264,6 +255,12 @@ const readIssueComments = (notes: JsonObject[]): FeedbackLine[] => (Array.isArra
     };
   })
   .filter((item) => item.text.trim().length > 0);
+
+const issueInputFor = (issue: JsonObject | null | undefined, comments: FeedbackLine[] | null) => ({
+  title: isString(issue?.title) ? issue.title : null,
+  description: isString(issue?.description) ? issue.description : null,
+  comments,
+});
 
 export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies) {
   const {
@@ -302,11 +299,15 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
   let stopped = false;
   let tickCount = 0;
   let recovered = false;
+  let lastTickAt: string | null = null;
+  let lastTickDurationMs: number | null = null;
+  let lastTickError: string | null = null;
   const contextCache = new Map<string, { at: number; signature: string; context: DispatchContext }>();
 
   const isoNow = () => new Date(now()).toISOString();
   const keyOf = (run: RunEntry) => ledgerKey(run.origin, run.projectId, run.iid);
   const slotRuns = (runs: RunEntry[]) => runs.filter((run) => SLOT_PHASES.includes(run.phase));
+  const globalSlotRuns = (runs: RunEntry[]) => runs.filter((run) => GLOBAL_SLOT_PHASES.includes(run.phase));
   const warn = <Value>(message: string, error?: Value) => logger.warn?.(message, errorFields(error)?.message || error);
 
   const touch = (run: RunEntry) => ledger.update(keyOf(run), {
@@ -372,14 +373,6 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
     return writeRecord({ run, checkoutPath, excludePath });
   };
 
-  const writeRecordBestEffort = async (run: RunEntry, checkoutPath: string) => {
-    try {
-      await writeRecordFor(run, checkoutPath);
-    } catch (error) {
-      warn(`[gitlab-issues] delivery record write failed for #${run.iid}:`, error);
-    }
-  };
-
   const transition = async (run: RunEntry, to: string, patch: Partial<RunEntry> = {}) => {
     if (!canTransition(run.phase, to)) throw new Error(`Illegal transition ${run.phase} -> ${to}`);
     return ledger.update(keyOf(run), {
@@ -434,7 +427,14 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
     return null;
   };
 
-  const blockWithComment = async (run: RunEntry, context: DispatchContext, reason: string, detail: string, patch: Partial<RunEntry> = {}) => {
+  const blockWithComment = async (
+    run: RunEntry,
+    context: DispatchContext,
+    reason: string,
+    detail: string,
+    patch: Partial<RunEntry> = {},
+    afterNote?: ((noteId: number) => Promise<void>) | undefined,
+  ) => {
     const changes = await captureChanges(run, context);
     const retained = await cleanupWorktree(
       run,
@@ -447,8 +447,14 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
     await context.api
       .removeLabels(run.projectId, run.iid, ['ai-working', 'ai-plan-review', 'ai-review'])
       .catch((error) => warn(`[gitlab-issues] working label clear failed for #${run.iid}:`, error));
-    await context.api.postNote(run.projectId, run.iid, formatBlockedComment(reason, detail))
-      .catch((error) => warn(`[gitlab-issues] blocked note failed for #${run.iid}:`, error));
+    const noteId = await context.api.postNote(run.projectId, run.iid, formatBlockedComment(reason, detail))
+      .catch((error) => {
+        warn(`[gitlab-issues] blocked note failed for #${run.iid}:`, error);
+        return null;
+      });
+    if (noteId && afterNote) {
+      await afterNote(noteId).catch((error) => warn(`[gitlab-issues] blocked note follow-up failed for #${run.iid}:`, error));
+    }
     return next;
   };
 
@@ -471,9 +477,27 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
     patch: Partial<RunEntry> = {},
   ) => {
     const repeated = Boolean(run.lastError) && run.lastError === detail;
-    const exhausted = (run.attempts ?? 0) >= MAX_ATTEMPTS;
-    const nextReason = repeated || exhausted ? BLOCKED_REASONS.REPEATED_ERROR : reason;
+    const nextReason = repeated ? BLOCKED_REASONS.REPEATED_ERROR : reason;
     return blockWithComment(run, context, nextReason, detail, { attempts: run.attempts ?? 0, ...patch });
+  };
+
+  const retryOrFail = async (
+    run: RunEntry,
+    context: DispatchContext,
+    reason: string,
+    detail: string,
+    patch: Partial<RunEntry> = {},
+  ) => {
+    if ((run.attempts ?? 0) < MAX_ATTEMPTS) {
+      warn(`[gitlab-issues] retrying #${run.iid} (attempt ${run.attempts ?? 0}/${MAX_ATTEMPTS}): ${detail}`);
+      return ledger.update(keyOf(run), {
+        sessionId: null,
+        since: isoNow(),
+        leaseUntil: new Date(now() + leaseMs).toISOString(),
+        ...patch,
+      });
+    }
+    return failRun(run, context, reason, detail, patch);
   };
 
   const markBotUnauthorized = async (context: DispatchContext) => {
@@ -539,6 +563,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
       defaultBranch: isString(projectInfo.default_branch) ? projectInfo.default_branch : null,
       botAccount,
       botUsername: asText(botUser?.username),
+      botEmail: isString(botUser?.email) ? botUser.email.trim() : '',
       api,
     };
   };
@@ -583,35 +608,6 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
     return clientFactory({ directory: run.worktreePath ?? '' }) as ClientLike;
   };
 
-  const readSessionResult = async (client: ClientLike, sessionID: string): Promise<SessionResult> => {
-    const response = await client.session.active();
-    const active = isJsonRecord(response) && isJsonRecord(response.data) ? response.data : response;
-    if (isJsonRecord(active) && Object.hasOwn(active, sessionID)) return { status: 'busy' };
-    const listed = await client.message.list({ sessionID, limit: 50, order: 'desc' });
-    const records = (isJsonRecord(listed) && Array.isArray(listed.data) ? listed.data : [])
-      .map((item) => (isJsonRecord(item) ? item : {}));
-    const latestAssistant = records.find((record) => record?.type === 'assistant');
-    if (!latestAssistant) {
-      return { status: records.some((record) => record?.type === 'idle') ? 'failed' : 'busy' };
-    }
-    const time = isJsonRecord(latestAssistant?.time) ? latestAssistant.time : null;
-    const finishedAt = isInteger(time?.completed) ? time.completed : null;
-    if (!finishedAt) return { status: 'busy' };
-    const assistant = records.find((record) => record?.type === 'assistant' && assistantText(record).length > 0);
-    return {
-      status: 'idle',
-      text: assistantText(assistant),
-      completedAt: finishedAt,
-    };
-  };
-
-  const sessionFinished = (run: RunEntry, result: SessionResult) => result.status === 'idle'
-    && Number.isFinite(result.completedAt)
-    && result.completedAt >= Date.parse(run.since ?? '');
-
-  const sessionFailed = (run: RunEntry, result: SessionResult) => result.status === 'failed'
-    || (sessionFinished(run, result) && !String(result.status === 'idle' ? result.text : '').trim());
-
   const worktreeSetupCommand = async (project: SettingsProject) => {
     if (!resolveWorktreeSetup) return '';
     try {
@@ -623,30 +619,38 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
     }
   };
 
-  const ensureWorktree = async (run: RunEntry, context: DispatchContext): Promise<RunEntry> => {
-    if (run.worktreePath) return run;
+  const headShaOf = async (run: RunEntry): Promise<string | null> => {
+    if (!run.worktreePath) return null;
+    const result = await workspace.run(['rev-parse', 'HEAD'], { cwd: run.worktreePath }).catch(() => null);
+    return result?.code === 0 ? String(result.stdout ?? '').trim() || null : null;
+  };
+
+  const ensureWorktree = async (run: RunEntry, context: DispatchContext): Promise<RunEntry> => {    if (run.worktreePath) return run;
     if (!context.endpoint) {
       return blockWithComment(
         run, context, BLOCKED_REASONS.MISSING_CREDENTIAL,
         '主远端不是可用的 HTTPS 或 SSH 地址，无法拉取或推送。',
       );
     }
+    const identityDeferred = run.kind === 'feature' && !run.approvedBy;
     const actor = await resolveAccount(authStore, run.origin, run.actorAccountId);
-    if (!actor) {
+    if (!actor && !identityDeferred) {
       return blockWithComment(run, context, BLOCKED_REASONS.MISSING_CREDENTIAL, '触发者账号不可用。');
     }
-    const actorApi = apiFactory({ origin: run.origin, account: actor });
-    let actorUser: JsonObject | null;
-    try {
-      actorUser = await actorApi.currentUser();
-    } catch (error) {
-      if (unauthorized(error)) {
-        return blockWithComment(run, context, BLOCKED_REASONS.MISSING_CREDENTIAL, '触发者账号已失效。');
+    let actorUser: JsonObject | null = null;
+    if (actor) {
+      const actorApi = apiFactory({ origin: run.origin, account: actor });
+      try {
+        actorUser = await actorApi.currentUser();
+      } catch (error) {
+        if (unauthorized(error)) {
+          return blockWithComment(run, context, BLOCKED_REASONS.MISSING_CREDENTIAL, '触发者账号已失效。');
+        }
+        throw error;
       }
-      throw error;
     }
     const email = isString(actorUser?.email) ? actorUser.email.trim() : '';
-    if (!email) {
+    if (!email && !identityDeferred) {
       return blockWithComment(
         run, context, BLOCKED_REASONS.MISSING_CREDENTIAL,
         '触发者账号没有可见邮箱，无法写入提交身份。',
@@ -687,11 +691,15 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
         since: isoNow(),
         leaseUntil: new Date(now() + leaseMs).toISOString(),
       });
-      await workspace.configureIdentity({
-        cwd: worktree.path,
-        name: asText(actorUser?.name ?? actorUser?.username),
-        email,
-      });
+      const identityName = asText(actorUser?.name ?? actorUser?.username) || context.botUsername;
+      const identityEmail = email || context.botEmail;
+      if (identityEmail) {
+        await workspace.configureIdentity({
+          cwd: worktree.path,
+          name: identityName,
+          email: identityEmail,
+        });
+      }
       return recorded;
     } catch (error) {
       if (errorName(error) !== 'WorkspaceError') throw error;
@@ -707,7 +715,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
   };
 
   const startSession = async (run: RunEntry, context: DispatchContext, stage: string): Promise<RunEntry> => {
-    if (stage !== 'review' && stage !== 'recheck' && (run.attempts ?? 0) >= MAX_ATTEMPTS) {
+    if ((run.attempts ?? 0) >= MAX_ATTEMPTS) {
       return failRun(run, context, BLOCKED_REASONS.REPEATED_ERROR, 'Attempt limit reached');
     }
     let setupState: 'ready' | 'pending' | 'failed' = 'ready';
@@ -727,15 +735,18 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
     }
     const client = sessionClient(run);
     const issue = await context.api.getIssue(run.projectId, run.iid);
-    const triageComments = stage === 'triage'
-      ? await context.api.listNotes(run.projectId, run.iid ?? 0)
+    const issueComments = stage === 'feedback'
+      ? null
+      : await context.api.listNotes(run.projectId, run.iid ?? 0)
         .then(readIssueComments)
         .catch((error) => {
           warn(`[gitlab-issues] comment read failed for #${run.iid}:`, error);
           return null;
-        })
+        });
+    const fallbackAccountId = run.kind === 'feature' && (stage === 'triage' || stage === 'plan')
+      ? context.botAccount.credentialId
       : null;
-    const actor = await resolveAccount(authStore, run.origin, run.actorAccountId);
+    const actor = await resolveAccount(authStore, run.origin, run.actorAccountId ?? fallbackAccountId);
     if (!actor) {
       return blockWithComment(run, context, BLOCKED_REASONS.MISSING_CREDENTIAL, '触发者账号不可用。');
     }
@@ -786,8 +797,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
       sessions: withSession(run, { sessionId: sessionID, stage: nextPhase, at: isoNow() }),
       phase: nextPhase,
       since: isoNow(),
-      attempts: stage === 'triage' || stage === 'review' || stage === 'recheck' || stage === 'feedback'
-        ? (run.attempts ?? 0) : (run.attempts ?? 0) + 1,
+      attempts: (run.attempts ?? 0) + 1,
       leaseUntil: new Date(now() + leaseMs).toISOString(),
       events: withEvents(run, [
         { at: isoNow(), kind: 'phase', from: run.phase, to: nextPhase },
@@ -799,7 +809,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
         issue: {
           title: isString(issue?.title) ? issue.title : null,
           description: isString(issue?.description) ? issue.description : null,
-          comments: triageComments,
+          comments: issueComments,
         },
         iid: run.iid,
         projectPath: run.worktreePath ?? '',
@@ -808,11 +818,12 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
       })
       : stage === 'plan'
         ? buildPlanPrompt({
-          issue, iid: run.iid, projectPath: run.worktreePath ?? '', actorLogin: asText(actor.user.login),
+          issue: issueInputFor(issue, issueComments),
+          iid: run.iid, projectPath: run.worktreePath ?? '', actorLogin: asText(actor.user.login),
         })
         : stage === 'review'
         ? buildReviewPrompt({
-          issue,
+          issue: issueInputFor(issue, issueComments),
           iid: run.iid,
           projectPath: run.worktreePath ?? '',
           actorLogin: asText(actor.user.login),
@@ -822,7 +833,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
         })
         : stage === 'recheck'
         ? buildReviewPrompt({
-          issue,
+          issue: issueInputFor(issue, issueComments),
           iid: run.iid,
           projectPath: run.worktreePath ?? '',
           actorLogin: asText(actor.user.login),
@@ -845,7 +856,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
             maxRounds: FEEDBACK_MAX_ROUNDS,
           })
           : buildImplementPrompt({
-          issue,
+          issue: issueInputFor(issue, issueComments),
           iid: run.iid,
           projectPath: run.worktreePath ?? '',
           actorLogin: asText(actor.user.login),
@@ -871,175 +882,14 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
     return ledger.get(keyOf(run)) as Promise<RunEntry>;
   };
 
-  const claim = async (context: DispatchContext, issue: JsonObject): Promise<boolean> => {
-    const fresh = await context.api.getIssue(context.projectId, asIid(issue?.iid));
-    const labels = labelNamesOf(fresh);
-    if (fresh.state !== 'opened' || !labels.includes('ai-ready')
-      || labels.some((label) => BUSY_LABELS.includes(label))) return false;
-    const key = ledgerKey(context.instance, context.projectId, asIid(fresh.iid));
-    if (await ledger.get(key)) return false;
-
-    const baseEntry: RunEntry = {
-      origin: context.instance,
-      projectEntryId: context.project.id,
-      projectId: context.projectId,
-      projectPath: context.projectPath,
-      title: isString(fresh.title) ? fresh.title : null,
-      iid: asIid(fresh.iid),
-      kind: null,
-      phase: PHASES.BLOCKED,
-      targetBranch: '',
-      branch: '',
-      actorUserId: null,
-      actorAccountId: null,
-      sessionId: null,
-      sessions: [],
-      worktreePath: null,
-      mrIid: null,
-      attempts: 0,
-      leaseUntil: null,
-      since: isoNow(),
-      updatedAt: isoNow(),
-      lastError: null,
-      blockedReason: null,
-      blockedFrom: null,
-      triageVerdict: null,
-      triageNoteId: null,
-      triage: null,
-      outcome: null,
-      approvalNoteId: null,
-      planNoteId: null,
-      plan: null,
-      evidenceNoteId: null,
-      evidence: null,
-      reviewRounds: 0,
-      reviewNoteId: null,
-      reviewVerdict: null,
-      reviewFindings: null,
-      reviewImpact: null,
-      recheckVerdict: null,
-      recheckNoteId: null,
-      rechecked: false,
-      feedbackRounds: 0,
-      lastFeedbackActor: null,
-      feedbackItems: null,
-      noteWatermarks: null,
-    };
-
-    let template: ReturnType<typeof parseIssueTemplate>;
-    try {
-      template = parseIssueTemplate(fresh);
-    } catch (error) {
-      if (!(error instanceof TemplateError)) throw error;
-      await context.api.addLabels(context.projectId, asIid(fresh.iid), ['ai-blocked']).catch(() => {});
-      await context.api.postNote(
-        context.projectId,
-        asIid(fresh.iid),
-        `自动化已暂停，原因：\`${error.reason}\`。请按模板补充 \`类型:\` 和 \`目标分支:\` 行后重新添加 \`ai-ready\`。`,
-      ).catch(() => {});
-      await ledger.put({
-        ...baseEntry,
-        blockedReason: error.reason,
-        lastError: error.message,
-      });
-      return false;
-    }
-
-    const targetBranch = template.targetBranch || asText(context.defaultBranch);
-    try {
-      await context.api.showBranch(context.projectId, targetBranch);
-    } catch {
-      await context.api.addLabels(context.projectId, asIid(fresh.iid), ['ai-blocked']).catch(() => {});
-      await context.api.postNote(
-        context.projectId,
-        asIid(fresh.iid),
-        `自动化已暂停，原因：\`branch-missing\`。目标分支 \`${targetBranch}\` 不存在。`,
-      ).catch(() => {});
-      await ledger.put({
-        ...baseEntry,
-        kind: template.kind,
-        targetBranch,
-        blockedReason: BLOCKED_REASONS.BRANCH_MISSING,
-        lastError: `Target branch does not exist: ${targetBranch}`,
-      });
-      return false;
-    }
-
-    let triggerer: { userId: number } | null;
-    try {
-      triggerer = await context.api.latestTriggerer(context.projectId, asIid(fresh.iid));
-    } catch (error) {
-      if (unauthorized(error)) throw error;
-      await context.api.addLabels(context.projectId, asIid(fresh.iid), ['ai-blocked']).catch(() => {});
-      await context.api.postNote(
-        context.projectId,
-        asIid(fresh.iid),
-        '自动化已暂停，原因：`label-events-unavailable`。该实例读不到 `ai-ready` 的标签事件，无法确认触发者。',
-      ).catch(() => {});
-      await ledger.put({
-        ...baseEntry,
-        kind: template.kind,
-        targetBranch,
-        phase: PHASES.BLOCKED,
-        blockedFrom: PHASES.CLAIMED,
-        blockedReason: BLOCKED_REASONS.LABEL_EVENTS_UNAVAILABLE,
-        since: isoNow(),
-        lastError: isString(errorFields(error)?.message) ? String(errorFields(error)?.message) : 'Label events are unavailable',
-      });
-      return false;
-    }
-    const actor = triggerer
-      ? await findAccountForUser(authStore, context.instance, triggerer.userId)
-      : null;
-    const accessLevel = triggerer ? await context.api.accessLevelOf(context.projectId, triggerer.userId) : 0;
-    if (!triggerer || !actor || accessLevel < 30) {
-      await context.api.addLabels(context.projectId, asIid(fresh.iid), ['ai-blocked']).catch(() => {});
-      await context.api.postNote(
-        context.projectId,
-        asIid(fresh.iid),
-        '自动化已暂停，原因：`missing-credential`。触发者在 OpenChamber 中没有可用的同实例账号，或权限低于 Developer。',
-      ).catch(() => {});
-      await ledger.put({
-        ...baseEntry,
-        kind: template.kind,
-        targetBranch,
-        actorUserId: triggerer?.userId ?? null,
-        blockedReason: BLOCKED_REASONS.MISSING_CREDENTIAL,
-        lastError: 'Triggerer account is missing or lacks Developer access',
-      });
-      return false;
-    }
-
-    const reused = matchReusableBranch(
-      await context.api.listBranches(context.projectId, `issue-${fresh.iid}`),
-      context.config.prefix,
-      asIid(fresh.iid),
-    );
-    const entry: RunEntry = {
-      ...baseEntry,
-      kind: template.kind,
-      phase: PHASES.CLAIMED,
-      targetBranch,
-      branch: reused ?? buildIssueBranch(context.config.prefix, asIid(fresh.iid), fresh.title),
-      actorUserId: triggerer.userId,
-      actorAccountId: actor.credentialId,
-      leaseUntil: new Date(now() + leaseMs).toISOString(),
-      events: [{ at: isoNow(), kind: 'phase', from: null, to: PHASES.CLAIMED }],
-    };
-    await ledger.put(entry);
-    try {
-      await context.api.addLabels(context.projectId, asIid(fresh.iid), ['ai-working']);
-      await context.api.postNote(
-        context.projectId,
-        asIid(fresh.iid),
-        `已认领。分支：\`${entry.branch}\`，目标分支：\`${targetBranch}\`。`,
-      );
-    } catch (error) {
-      await ledger.remove(key);
-      throw error;
-    }
-    return true;
-  };
+  const claim = (context: DispatchContext, issue: JsonObject): Promise<boolean> => claimIssue({
+    authStore, ledger, leaseMs, now, isoNow, warn,
+    isUnauthorized: (error: unknown) => unauthorized(error),
+    errorMessage: (error: unknown) => {
+      const message = errorFields(error)?.message;
+      return isString(message) ? String(message) : 'Label events are unavailable';
+    },
+  }, context, issue);
 
   const scanProject = async (context: DispatchContext) => {
     const issues = await context.api.listOpenIssues(context.projectId);
@@ -1104,7 +954,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
     }
     const result = await readSessionResult(sessionClient(run), run.sessionId);
     if (sessionFailed(run, result)) {
-      return failRun(run, context, BLOCKED_REASONS.SESSION_FAILED, SESSION_FAILED_DETAIL);
+      return retryOrFail(run, context, BLOCKED_REASONS.SESSION_FAILED, SESSION_FAILED_DETAIL);
     }
     if (!sessionFinished(run, result)) return;
     let triage;
@@ -1120,6 +970,10 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
         context,
         BLOCKED_REASONS.INSUFFICIENT_INFO,
         `报告缺少可核验的信息：${triage.missing}`,
+        {},
+        async (noteId) => {
+          await ledger.update(keyOf(run), { triageNoteId: noteId });
+        },
       );
     }
     const noteId = await context.api.postNote(run.projectId, run.iid ?? 0, formatTriageComment(triage));
@@ -1143,7 +997,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
     }
     const result = await readSessionResult(sessionClient(run), run.sessionId);
     if (sessionFailed(run, result)) {
-      return failRun(run, context, BLOCKED_REASONS.SESSION_FAILED, SESSION_FAILED_DETAIL);
+      return retryOrFail(run, context, BLOCKED_REASONS.SESSION_FAILED, SESSION_FAILED_DETAIL);
     }
     if (!sessionFinished(run, result)) return;
     let plan;
@@ -1154,7 +1008,9 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
       return failRun(run, context, BLOCKED_REASONS.VERIFICATION_FAILED, error.message);
     }
     const noteId = await context.api.postNote(run.projectId, run.iid ?? 0, formatPlanComment(plan));
-    const next = await transition(run, PHASES.WAITING_APPROVAL, { planNoteId: noteId, plan, sessionId: null });
+    const next = await transition(run, PHASES.WAITING_APPROVAL, {
+      planNoteId: noteId, plan, sessionId: null, attempts: 0,
+    });
     await context.api.addLabels(run.projectId, run.iid ?? 0, ['ai-plan-review'])
       .catch((error) => warn(`[gitlab-issues] ai-plan-review label failed for #${run.iid}:`, error));
     await context.api.removeLabels(run.projectId, run.iid ?? 0, ['ai-working'])
@@ -1211,6 +1067,8 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
       approvalNoteId: command.noteId,
       actorUserId: command.userId,
       actorAccountId: approver.credentialId,
+      sessionId: null,
+      attempts: 0,
       approvedBy: {
         login: asText(approver.user.login),
         userId: command.userId,
@@ -1222,6 +1080,8 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
       .catch((error) => warn(`[gitlab-issues] ai-plan-review label failed for #${run.iid}:`, error));
     await context.api.addLabels(run.projectId, run.iid ?? 0, ['ai-working'])
       .catch((error) => warn(`[gitlab-issues] ai-working label failed for #${run.iid}:`, error));
+    await context.api.postNote(run.projectId, run.iid ?? 0, `已收到审批，开始实现。`)
+      .catch((error) => warn(`[gitlab-issues] approval note failed for #${run.iid}:`, error));
     return next;
   };
 
@@ -1286,6 +1146,20 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
       if (command) {
         const taker = await findAccountForUser(authStore, run.origin, command.userId);
         if (taker) {
+          let takerUser: JsonObject | null = null;
+          try {
+            takerUser = await apiFactory({ origin: run.origin, account: taker }).currentUser();
+          } catch (error) {
+            warn(`[gitlab-issues] takeover identity read failed for #${run.iid}:`, error);
+          }
+          const takerEmail = isString(takerUser?.email) ? takerUser.email.trim() : '';
+          if (run.worktreePath && takerEmail) {
+            await workspace.configureIdentity({
+              cwd: run.worktreePath,
+              name: asText(takerUser?.name ?? takerUser?.username),
+              email: takerEmail,
+            }).catch((error) => warn(`[gitlab-issues] takeover identity write failed for #${run.iid}:`, error));
+          }
           const next = await transition(run, PHASES.CLAIMED, {
             actorUserId: command.userId,
             actorAccountId: taker.credentialId,
@@ -1307,6 +1181,8 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
     }
     const issue = await context.api.getIssue(run.projectId, run.iid ?? 0);
     if (issue.state === 'opened' && hasLabel(issue, 'ai-ready') && !hasLabel(issue, 'ai-blocked')) {
+      await context.api.removeLabels(run.projectId, run.iid ?? 0, ['ai-working', 'ai-plan-review', 'ai-review'])
+        .catch((error) => warn(`[gitlab-issues] reset label clear failed for #${run.iid}:`, error));
       await ledger.remove(keyOf(run));
     }
   };
@@ -1319,7 +1195,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
     }
     const result = await readSessionResult(sessionClient(run), run.sessionId);
     if (sessionFailed(run, result)) {
-      return failRun(run, context, BLOCKED_REASONS.SESSION_FAILED, SESSION_FAILED_DETAIL);
+      return retryOrFail(run, context, BLOCKED_REASONS.SESSION_FAILED, SESSION_FAILED_DETAIL);
     }
     if (!sessionFinished(run, result)) return;
     let evidence: EvidenceResult;
@@ -1365,7 +1241,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
     }
     const result = await readSessionResult(sessionClient(run), run.sessionId);
     if (sessionFailed(run, result)) {
-      return failRun(run, context, BLOCKED_REASONS.SESSION_FAILED, SESSION_FAILED_DETAIL);
+      return retryOrFail(run, context, BLOCKED_REASONS.SESSION_FAILED, SESSION_FAILED_DETAIL);
     }
     if (!sessionFinished(run, result)) return;
     let review;
@@ -1401,6 +1277,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
           reviewVerdict: 'approve',
           reviewImpact: review.impact ?? null,
           sessionId: null,
+          attempts: 0,
           feedbackItems: null,
           reviewHistory,
         });
@@ -1409,6 +1286,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
         reviewNoteId: noteId,
         reviewVerdict: 'approve',
         reviewImpact: review.impact ?? null,
+        reviewedSha: await headShaOf(run),
         sessionId: null,
         feedbackItems: null,
         reviewHistory,
@@ -1452,7 +1330,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
     }
     const result = await readSessionResult(sessionClient(run), run.sessionId);
     if (sessionFailed(run, result)) {
-      return failRun(run, context, BLOCKED_REASONS.SESSION_FAILED, SESSION_FAILED_DETAIL);
+      return retryOrFail(run, context, BLOCKED_REASONS.SESSION_FAILED, SESSION_FAILED_DETAIL);
     }
     if (!sessionFinished(run, result)) return;
     let recheck;
@@ -1468,6 +1346,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
         recheckVerdict: 'approve',
         recheckNoteId: noteId,
         rechecked: true,
+        reviewedSha: await headShaOf(run),
         sessionId: null,
         reviewHistory: appendReviewHistory(run, {
           kind: 'recheck',
@@ -1548,7 +1427,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
     }
     const result = await readSessionResult(sessionClient(run), run.sessionId);
     if (sessionFailed(run, result)) {
-      return failRun(run, context, BLOCKED_REASONS.SESSION_FAILED, SESSION_FAILED_DETAIL);
+      return retryOrFail(run, context, BLOCKED_REASONS.SESSION_FAILED, SESSION_FAILED_DETAIL);
     }
     if (!sessionFinished(run, result)) return false;
     let evidence: EvidenceResult;
@@ -1595,6 +1474,13 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
     if (!changes) {
       return failRun(run, context, BLOCKED_REASONS.VERIFICATION_FAILED, 'The branch has no diff against the target');
     }
+    const reviewedHead = await headShaOf(run);
+    if (run.reviewedSha && reviewedHead && reviewedHead !== run.reviewedSha) {
+      return failRun(
+        run, context, BLOCKED_REASONS.VERIFICATION_FAILED,
+        '审核通过后工作区 HEAD 发生变化（审核会话或外部进程改动了提交），需要重新审核。',
+      );
+    }
     if (!run.evidenceNoteId) {
       return failRun(run, context, BLOCKED_REASONS.VERIFICATION_FAILED, 'Evidence note is missing');
     }
@@ -1627,6 +1513,16 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
           { verifyResult });
       }
       recordRun = await ledger.update(keyOf(run), { verifyResult });
+    }
+
+    if (run.reviewedSha) {
+      const afterVerify = await headShaOf(recordRun);
+      if (afterVerify && afterVerify !== run.reviewedSha) {
+        return failRun(
+          run, context, BLOCKED_REASONS.VERIFICATION_FAILED,
+          '服务端验证命令改变了 HEAD，验证过的提交不再是审核过的提交。',
+        );
+      }
     }
 
     const changePatch = await captureChanges(recordRun, context);
@@ -1667,21 +1563,44 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
       }
       throw error;
     }
+    if (run.reviewedSha && pushed.sha !== run.reviewedSha) {
+      return failRun(
+        run, context, BLOCKED_REASONS.VERIFICATION_FAILED,
+        `推送的 commit ${pushed.sha} 与审核通过的 commit ${run.reviewedSha} 不一致。`,
+      );
+    }
 
     let issue: JsonObject;
     let mr: JsonObject;
     try {
       issue = await context.api.getIssue(run.projectId, run.iid ?? 0);
-      const existing = await actor.api.listOpenMergeRequests(run.projectId, run.branch ?? '');
-      mr = existing[0] ?? {};
-      if (!existing[0]) {
+      const branchMrs = typeof actor.api.listBranchMergeRequests === 'function'
+        ? await actor.api.listBranchMergeRequests(run.projectId, run.branch ?? '')
+        : (await actor.api.listOpenMergeRequests(run.projectId, run.branch ?? ''))
+          .map((entry) => ({ ...entry, state: 'opened' }));
+      const existing = branchMrs.find((entry) => entry?.state === 'opened') ?? null;
+      const ended = branchMrs.find((entry) => entry?.state === 'closed' || entry?.state === 'merged') ?? null;
+      if (!existing && ended) {
+        const state = String(ended.state);
+        return blockWithComment(
+          run, context, BLOCKED_REASONS.MR_CLOSED,
+          `分支 \`${run.branch}\` 的合并请求已${state === 'merged' ? '合并' : '关闭'}，不会自动新建。`
+          + '如仍需继续，请移除 `ai-blocked` 并重新添加 `ai-ready` 开始新一轮。',
+        );
+      }
+      mr = existing ?? {};
+      if (!existing) {
         mr = await actor.api.createMergeRequest(
           run.projectId,
           run.branch ?? '',
           run.targetBranch ?? '',
           `${asText(issue.title)} (#${run.iid})`,
-          buildMrDescription(run),
+          buildMrDescription(recordRun),
         );
+      } else if ((run.feedbackRounds ?? 0) > 0 && isInteger(mr.iid)) {
+        await actor.api.updateMergeRequest(run.projectId, Number(mr.iid), {
+          description: buildMrDescription(recordRun),
+        }).catch((error) => warn(`[gitlab-issues] MR description update failed for #${run.iid}:`, error));
       }
     } catch (error) {
       const status = responseStatus(error);
@@ -1704,16 +1623,28 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
       ).catch((error) => warn(`[gitlab-issues] push note failed for #${run.iid}:`, error));
     }
     const next = await transition(run, PHASES.MR_OPEN, { mrIid: asIid(mr.iid) });
+    await context.api.removeLabels(run.projectId, run.iid ?? 0, ['ai-working'])
+      .catch((error) => warn(`[gitlab-issues] ai-working clear failed for #${run.iid}:`, error));
     await context.api.addLabels(run.projectId, run.iid ?? 0, ['ai-review'])
       .catch((error) => warn(`[gitlab-issues] ai-review label failed for #${run.iid}:`, error));
     return next;
   };
 
   const finishMerged = async (run: RunEntry, context: DispatchContext) => {
-    if (run.targetBranch !== context.defaultBranch) {
-      await context.api.closeIssue(run.projectId, run.iid ?? 0)
-        .catch((error) => warn(`[gitlab-issues] issue close failed for #${run.iid}:`, error));
+    const issue = await context.api.getIssue(run.projectId, run.iid ?? 0).catch(() => null);
+    if (issue && issue.state === 'opened') {
+      try {
+        await context.api.closeIssue(run.projectId, run.iid ?? 0);
+      } catch (error) {
+        warn(`[gitlab-issues] issue close after merge failed for #${run.iid}:`, error);
+        await context.api.postNote(
+          run.projectId, run.iid ?? 0,
+          '合并请求已合并，但 bot 无法关闭该 issue，请人工关闭。',
+        ).catch((noteError) => warn(`[gitlab-issues] close reminder failed for #${run.iid}:`, noteError));
+      }
     }
+    await context.api.removeLabels(run.projectId, run.iid ?? 0, ['ai-working', 'ai-plan-review', 'ai-review'])
+      .catch((error) => warn(`[gitlab-issues] working label clear failed for #${run.iid}:`, error));
     await context.api.addLabels(run.projectId, run.iid ?? 0, ['ai-done'])
       .catch((error) => warn(`[gitlab-issues] ai-done label failed for #${run.iid}:`, error));
     const retained = await cleanupWorktree(run, context, `MR 已合并，但工作区有未提交改动，已保留：\`${run.worktreePath}\``);
@@ -1754,6 +1685,8 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
     }
     const issue = await context.api.getIssue(run.projectId, run.iid ?? 0);
     if (issue.state !== 'opened') {
+      await context.api.removeLabels(run.projectId, run.iid ?? 0, ['ai-working', 'ai-plan-review', 'ai-review'])
+        .catch((error) => warn(`[gitlab-issues] working label clear failed for #${run.iid}:`, error));
       await context.api.addLabels(run.projectId, run.iid ?? 0, ['ai-done'])
         .catch((error) => warn(`[gitlab-issues] ai-done label failed for #${run.iid}:`, error));
       const retained = await cleanupWorktree(run, context, `issue 已关闭，工作区有未提交改动，已保留：\`${run.worktreePath}\``);
@@ -1774,7 +1707,10 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
       PHASES.TRIAGING, PHASES.PLANNING, PHASES.PREPARING, PHASES.IMPLEMENTING,
       PHASES.REVIEWING, PHASES.RECHECKING, PHASES.VERIFYING, PHASES.MR_OPEN, PHASES.ADDRESSING,
     ];
-    return watchers.includes(run.phase) && !hasLabel(issue, 'ai-working');
+    if (!watchers.includes(run.phase)) return false;
+    const expected = run.phase === PHASES.MR_OPEN ? 'ai-review' : 'ai-working';
+    const recent = now() - (Date.parse(run.since ?? '') || 0) < LABEL_GRACE_MS;
+    return !recent && !hasLabel(issue, expected);
   };
 
   const handleCancellation = async (run: RunEntry, context: DispatchContext) => {
@@ -1887,6 +1823,8 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
     if (stopped || ticking) return;
     ticking = true;
     tickCount += 1;
+    const startedAt = now();
+    lastTickError = null;
     try {
       const projects: { project: SettingsProject; config: ProjectConfig }[] = [];
       for (const project of await listProjects()) {
@@ -1894,7 +1832,9 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
         if (config.enabled) projects.push({ project, config });
       }
       if (!projects.length) return;
-      if (waitForOpenCodeReady) await waitForOpenCodeReady();
+      if (waitForOpenCodeReady) {
+        await withTimeout(waitForOpenCodeReady(), OPENCODE_READY_TIMEOUT_MS, 'OpenCode readiness');
+      }
 
       const projectContexts: DispatchContext[] = [];
       const contexts = new Map<string, DispatchContext>();
@@ -1936,7 +1876,11 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
           if (run.projectEntryId === null || run.projectEntryId === undefined) continue;
           const checkoutPath = checkoutPaths.get(String(run.projectEntryId));
           if (!checkoutPath) continue;
-          await writeRecordBestEffort(run, checkoutPath);
+          try {
+            await writeRecordFor(run, checkoutPath);
+          } catch (error) {
+            warn(`[gitlab-issues] delivery record write failed for #${run.iid}:`, error);
+          }
         }
       };
 
@@ -1963,14 +1907,17 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
       let dispatched = 0;
       const current = await ledger.list();
       let active = slotRuns(current);
+      let globalActive = globalSlotRuns(current);
       for (const context of projectContexts) {
-        if (stopped || dispatched >= maxPerTick || active.length >= maxActiveGlobal) break;
+        if (stopped || dispatched >= maxPerTick || globalActive.length >= maxActiveGlobal) break;
         if (active.filter((run) => run.projectId === context.projectId).length >= maxActivePerProject) continue;
         try {
           const claimedCount = await scanProject(context);
           if (claimedCount) {
             dispatched += claimedCount;
-            active = slotRuns(await ledger.list());
+            const latest = await ledger.list();
+            active = slotRuns(latest);
+            globalActive = globalSlotRuns(latest);
           }
         } catch (error) {
           if (unauthorized(error)) {
@@ -1982,8 +1929,11 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
       }
       await writeRecords();
     } catch (error) {
+      lastTickError = errorMessage(error);
       warn('[gitlab-issues] tick failed:', error);
     } finally {
+      lastTickAt = isoNow();
+      lastTickDurationMs = now() - startedAt;
       ticking = false;
     }
   };
@@ -2004,6 +1954,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
     tick,
     ledger,
     sessionStatus: sessionStatusOf,
+    status: () => ({ lastTickAt, lastTickDurationMs, lastTickError, ticking }),
     start() {
       if (stopped || timer || startupTimer) return;
       startupTimer = setTimeout(() => {

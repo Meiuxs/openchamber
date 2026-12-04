@@ -68,6 +68,53 @@ describe('GitLab client credentials', () => {
       vi.useRealTimers();
     }
   });
+
+  it('aborts a request that outlives the configured request timeout', async () => {
+    let requestSignal;
+    const fetch = vi.fn((request) => new Promise((_, reject) => {
+      requestSignal = request.signal;
+      request.signal.addEventListener('abort', () => reject(new Error('request aborted')), { once: true });
+    }));
+    vi.stubGlobal('fetch', fetch);
+    const client = createGitLabClient({ origin: 'https://gitlab.example.com', token: 'pat-token', requestTimeoutMs: 15 });
+
+    const startedAt = Date.now();
+    await expect(client.MergeRequests.create(1, 'feature', 'main', 'Title')).rejects.toThrow('request aborted');
+
+    expect(requestSignal.aborted).toBe(true);
+    expect(Date.now() - startedAt).toBeLessThan(1_000);
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not retry a read when the caller signal is already aborted', async () => {
+    const fetch = vi.fn(async (request) => {
+      if (request.signal.aborted) throw new Error('caller aborted');
+      return response();
+    });
+    vi.stubGlobal('fetch', fetch);
+    const client = createGitLabClient({ origin: 'https://gitlab.example.com', token: 'pat-token', requestTimeoutMs: 15 });
+    const controller = new AbortController();
+    controller.abort();
+
+    await expect(client.Users.requester.get('/user', { signal: controller.signal })).rejects.toThrow('caller aborted');
+    expect(fetch).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries a read after its own request timeout fires', async () => {
+    let calls = 0;
+    const fetch = vi.fn((request) => {
+      calls += 1;
+      if (calls > 1) return Promise.resolve(response());
+      return new Promise((_, reject) => {
+        request.signal.addEventListener('abort', () => reject(new Error('request timed out')), { once: true });
+      });
+    });
+    vi.stubGlobal('fetch', fetch);
+    const client = createGitLabClient({ origin: 'https://gitlab.example.com', token: 'pat-token', requestTimeoutMs: 10 });
+
+    await expect(client.Users.showCurrentUser()).resolves.toMatchObject({ id: 1 });
+    expect(fetch).toHaveBeenCalledTimes(2);
+  });
 });
 
 describe('GitLab file downloads', () => {

@@ -267,7 +267,7 @@ export function createGitlabIssueWorkspace({
       return Number.parseInt(result.stdout.trim(), 10) || 0;
     },
     async hasDiffSince({ cwd, baseRef }: { cwd: string; baseRef: string }) {
-      const exitCode = await run(['diff', '--quiet', `${baseRef}..HEAD`], { cwd })
+      const exitCode = await run(['diff', '--quiet', `${baseRef}...HEAD`], { cwd })
         .then(() => 0, (error) => (error instanceof WorkspaceError ? error.exitCode : null));
       if (exitCode === 0) return false;
       if (exitCode === 1) return true;

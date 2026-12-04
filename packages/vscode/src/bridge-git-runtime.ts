@@ -146,6 +146,7 @@ export async function handleStandardGitBridgeMessage(message: BridgeMessageInput
         body?: unknown;
         directoryPath?: string;
         deleteLocalBranch?: boolean;
+        requireClean?: boolean;
       };
       const dirError = requireDirectory(id, type, directory);
       if (dirError) return dirError;
@@ -164,9 +165,10 @@ export async function handleStandardGitBridgeMessage(message: BridgeMessageInput
 
       if (normalizedMethod === 'DELETE') {
         const removePayload = payload as {
-          body?: { directory?: string; deleteLocalBranch?: boolean; teardownCommand?: unknown };
+          body?: { directory?: string; deleteLocalBranch?: boolean; requireClean?: boolean; teardownCommand?: unknown };
           directory?: string;
           deleteLocalBranch?: boolean;
+          requireClean?: boolean;
         };
         const bodyDirectory = typeof removePayload?.body?.directory === 'string'
           ? removePayload.body.directory
@@ -180,6 +182,7 @@ export async function handleStandardGitBridgeMessage(message: BridgeMessageInput
         const removed = await gitService.removeWorktree(directory!, {
           directory: worktreeDirectory,
           deleteLocalBranch: removePayload?.body?.deleteLocalBranch === true || removePayload?.deleteLocalBranch === true,
+          requireClean: removePayload?.body?.requireClean === true || removePayload?.requireClean === true,
           teardownCommand: z.string().safeParse(removePayload?.body?.teardownCommand).data,
           disposeInstance: createWorktreeInstanceDisposer(ctx),
         });
