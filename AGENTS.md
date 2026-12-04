@@ -99,10 +99,13 @@ This checkout is a personal fork: `upstream` is the source repository, `fork`
 *Pull Request Handoff* below; fork-only work needs no upstream issue or pull request.
 
 To fold an upstream update in: `git fetch upstream`, `git merge upstream/main`, resolve
-conflicts, run `bun run check:changed`, then push the branch to `fork`. Merge rather
-than rebase: the fork carries long-lived customizations (the intranet policy features,
-for example), and one merge per upstream update resolves those conflicts once. Keep
-customizations small and layered so future merges stay cheap.
+conflicts, run `bun run check:changed`, land the merge on `main`, and push `main` to
+`fork`. Merge rather than rebase: the fork carries long-lived customizations (the
+intranet policy features, for example), and one merge per upstream update resolves
+those conflicts once. Keep customizations small and layered so future merges stay
+cheap. The full procedure —
+backup, merge branch, conflict rules, validation, publishing, and shared-checkout
+hazards — is the `upstream-merge` skill.
 
 ## Pull Request Handoff
 
