@@ -60,7 +60,6 @@ import type {
 } from './service-contracts.js';
 export type { RepositoryGitPaths } from './service-contracts.js';
 
-type ForkWorktreeServerOptions = WorktreeServerOptions & { reuseNodeModules?: boolean | undefined };
 type ForkWorktreeBootstrapTask = WorktreeBootstrapTask & { reuseNodeModules?: boolean | undefined };
 
 const fsp = fs.promises;
@@ -5167,7 +5166,7 @@ const { resumeFailedChangeRequestWorktree } = createWorktreeResume({
   startWorktreeBootstrap, normalizeGitOutputPath, checkPathExists,
 });
 
-async function attachGitWorktreeToCandidateWithoutRemoteRollback(context: WorktreeProjectContext, candidate: WorktreeCandidate, input: WorktreeCreateInput = {}, serverOptions: ForkWorktreeServerOptions = {}) {
+async function attachGitWorktreeToCandidateWithoutRemoteRollback(context: WorktreeProjectContext, candidate: WorktreeCandidate, input: WorktreeCreateInput = {}, serverOptions: WorktreeServerOptions & { reuseNodeModules?: boolean | undefined } = {}) {
   const mode = input?.mode === 'existing' ? 'existing' : 'new';
   const startRef = normalizeStartRef(input?.startRef);
   const ensureRemoteName = String(input?.ensureRemoteName || '').trim();
@@ -5376,8 +5375,7 @@ async function attachGitWorktreeToCandidateWithoutRemoteRollback(context: Worktr
     upstreamBranch,
     ensureRemoteName,
     ensureRemoteUrl,
-    startCommand: input?.startCommand,
-    reuseNodeModules: serverOptions.reuseNodeModules,
+    startCommand: input?.startCommand, reuseNodeModules: serverOptions.reuseNodeModules,
     contributorFork,
     hydrateCheckout: serverOptions.hydrateCheckout,
     checkoutRemoteName,
@@ -5400,7 +5398,7 @@ async function attachGitWorktreeToCandidateWithoutRemoteRollback(context: Worktr
   return result;
 }
 
-async function attachGitWorktreeToCandidate(context: WorktreeProjectContext, candidate: WorktreeCandidate, input: WorktreeCreateInput = {}, serverOptions: ForkWorktreeServerOptions = {}) {
+async function attachGitWorktreeToCandidate(context: WorktreeProjectContext, candidate: WorktreeCandidate, input: WorktreeCreateInput = {}, serverOptions: WorktreeServerOptions & { reuseNodeModules?: boolean | undefined } = {}) {
   const remoteName = String(input?.ensureRemoteName || '').trim();
   const remoteUrl = String(input?.ensureRemoteUrl || '').trim();
   if (!remoteName || !remoteUrl) {
@@ -5533,7 +5531,7 @@ const prepareWorktreeCreateSource = async (context: WorktreeProjectContext, inpu
   }
 };
 
-export async function createWorktree(directory: string, input: WorktreeCreateInput = {}, serverOptions: ForkWorktreeServerOptions = {}) {
+export async function createWorktree(directory: string, input: WorktreeCreateInput = {}, serverOptions: WorktreeServerOptions & { reuseNodeModules?: boolean | undefined } = {}) {
   const mode = input?.mode === 'existing' ? 'existing' : 'new';
   const context = await resolveWorktreeProjectContext(directory);
 
