@@ -31,6 +31,8 @@ function contextPreview(payload: ContextPartPayload): string {
             return payload.title || payload.host;
         case 'image-ocr':
             return payload.filename;
+        case 'lead-return':
+            return '';
     }
 }
 

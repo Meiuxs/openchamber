@@ -82,6 +82,8 @@ import { autocompleteScopeI18n } from './autocomplete-scope.i18n';
 import { chatExchangeI18n } from './chat-exchange.i18n';
 import { integrateConflictI18n } from './integrate-conflict.i18n';
 import { workflowsI18n } from './workflows.i18n';
+import { workflowsPanelI18n } from './workflows-panel.i18n';
+import { workflowWebhooksI18n } from './workflow-webhooks.i18n';
 import { subagentsI18n } from './subagents.i18n';
 import { sessionReferencesI18n } from './session-references.i18n';
 import { guestStatusViewI18n } from './guest-status-view.i18n';
@@ -299,6 +301,8 @@ export const dict: Record<string, string> = {
   ...chatExchangeI18n['fr'],
   ...integrateConflictI18n['fr'],
   ...workflowsI18n['fr'],
+  ...workflowsPanelI18n['fr'],
+  ...workflowWebhooksI18n['fr'],
   ...subagentsI18n['fr'],
   ...sessionReferencesI18n['fr'],
   ...guestStatusViewI18n['fr'],
@@ -3932,6 +3936,7 @@ export const dict: Record<string, string> = {
   'chat.formDock.linkInfo': 'Ouvrez le lien, puis continuez.',
   'chat.permissionCard.title': 'Autorisation requise',
   'chat.permissionCard.summary.externalDirectory': "Accéder à des fichiers hors du projet",
+  'chat.permissionCard.summary.anyFolderOutsideProject': "N'importe quel dossier hors du projet",
   'chat.permissionCard.summary.read': "Lire un fichier",
   'chat.permissionCard.summary.edit': "Modifier des fichiers",
   'chat.permissionCard.summary.shell': "Exécuter une commande",
@@ -3962,6 +3967,10 @@ export const dict: Record<string, string> = {
   'chat.dispatchedSession.completedUntitled': 'Session terminée',
   'chat.dispatchedSession.failedUntitled': 'Échec de la session',
   'chat.dispatchedSession.cancelledUntitled': 'Session arrêtée',
+  'chat.dispatchedSession.waiting': 'Session en attente : {title}',
+  'chat.dispatchedSession.waitingUntitled': 'Session en attente',
+  'chat.dispatchedSession.needsDecision': 'La session attend une décision : {title}',
+  'chat.dispatchedSession.needsDecisionUntitled': 'La session attend une décision',
   'chat.dispatchedSession.showAnswer': 'Afficher la réponse',
   'chat.dispatchedSession.hideAnswer': 'Masquer la réponse',
   'chat.dispatchedSession.open': 'Ouvrir la session',
@@ -4119,6 +4128,8 @@ export const dict: Record<string, string> = {
   'sessions.scheduledTasks.editor.useDefaults.hint': 'Chaque exécution prend, au démarrage, le modèle, le niveau de réflexion et l’agent par défaut de Réglages → Sessions (ou ceux du projet).',
   'sessions.scheduledTasks.editor.worktree.label': 'Exécuter chaque run dans un worktree neuf',
   'sessions.scheduledTasks.editor.worktree.hint': 'Chaque exécution obtient son propre worktree et sa propre branche.',
+  'sessions.scheduledTasks.editor.check.label': 'Exécuter seulement si',
+  'sessions.scheduledTasks.editor.check.hint': 'Lance cette commande dans le dossier du projet avant chaque exécution. Si elle n\'affiche rien ou se termine avec le code 1, l\'exécution est ignorée. Sinon, sa sortie est ajoutée au prompt.',
   'sessions.scheduledTasks.editor.worktree.baseBranch.label': 'Branche source',
   'sessions.scheduledTasks.editor.worktree.cleanup.label': 'Nettoyer le worktree après le run',
   'sessions.scheduledTasks.editor.worktree.cleanup.hint': 'Le worktree et sa branche sont supprimés à la fin du run.',

@@ -82,6 +82,8 @@ import { autocompleteScopeI18n } from './autocomplete-scope.i18n';
 import { chatExchangeI18n } from './chat-exchange.i18n';
 import { integrateConflictI18n } from './integrate-conflict.i18n';
 import { workflowsI18n } from './workflows.i18n';
+import { workflowsPanelI18n } from './workflows-panel.i18n';
+import { workflowWebhooksI18n } from './workflow-webhooks.i18n';
 import { subagentsI18n } from './subagents.i18n';
 import { sessionReferencesI18n } from './session-references.i18n';
 import { guestStatusViewI18n } from './guest-status-view.i18n';
@@ -299,6 +301,8 @@ export const dict = {
   ...chatExchangeI18n['nl'],
   ...integrateConflictI18n['nl'],
   ...workflowsI18n['nl'],
+  ...workflowsPanelI18n['nl'],
+  ...workflowWebhooksI18n['nl'],
   ...subagentsI18n['nl'],
   ...sessionReferencesI18n['nl'],
   ...guestStatusViewI18n['nl'],
@@ -3914,6 +3918,7 @@ export const dict = {
   'chat.formDock.linkInfo': 'Open de link en ga dan verder.',
   'chat.permissionCard.title': 'Toestemming vereist',
   'chat.permissionCard.summary.externalDirectory': "Bestanden buiten het project benaderen",
+  'chat.permissionCard.summary.anyFolderOutsideProject': "Elke map buiten het project",
   'chat.permissionCard.summary.read': "Een bestand lezen",
   'chat.permissionCard.summary.edit': "Bestanden bewerken",
   'chat.permissionCard.summary.shell': "Een opdracht uitvoeren",
@@ -3944,6 +3949,10 @@ export const dict = {
   'chat.dispatchedSession.completedUntitled': 'Sessie voltooid',
   'chat.dispatchedSession.failedUntitled': 'Sessie mislukt',
   'chat.dispatchedSession.cancelledUntitled': 'Sessie gestopt',
+  'chat.dispatchedSession.waiting': 'Sessie wacht: {title}',
+  'chat.dispatchedSession.waitingUntitled': 'Sessie wacht',
+  'chat.dispatchedSession.needsDecision': 'Sessie heeft een beslissing nodig: {title}',
+  'chat.dispatchedSession.needsDecisionUntitled': 'Sessie heeft een beslissing nodig',
   'chat.dispatchedSession.showAnswer': 'Antwoord tonen',
   'chat.dispatchedSession.hideAnswer': 'Antwoord verbergen',
   'chat.dispatchedSession.open': 'Sessie openen',
@@ -4120,6 +4129,8 @@ export const dict = {
   'sessions.scheduledTasks.editor.useDefaults.hint': 'Elke run neemt bij de start het standaardmodel, denkniveau en de agent uit Instellingen → Sessies (of de eigen standaarden van het project).',
   'sessions.scheduledTasks.editor.worktree.label': 'Elke uitvoering in een verse worktree uitvoeren',
   'sessions.scheduledTasks.editor.worktree.hint': 'Elke uitvoering krijgt een eigen worktree en branch.',
+  'sessions.scheduledTasks.editor.check.label': 'Alleen uitvoeren als',
+  'sessions.scheduledTasks.editor.check.hint': 'Voert deze opdracht vóór elke uitvoering uit in de projectmap. Als die niets uitvoert of eindigt met code 1, wordt de uitvoering overgeslagen. Anders wordt de uitvoer aan de prompt toegevoegd.',
   'sessions.scheduledTasks.editor.worktree.baseBranch.label': 'Bronbranch',
   'sessions.scheduledTasks.editor.worktree.cleanup.label': 'Worktree na de run opruimen',
   'sessions.scheduledTasks.editor.worktree.cleanup.hint': 'De worktree en zijn branch worden verwijderd als de run eindigt.',

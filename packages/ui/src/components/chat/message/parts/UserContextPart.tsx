@@ -18,6 +18,7 @@ import { ReceivedPageCard } from '../../sharePages/received/ReceivedPageCard';
 import { readBrowserAnnotationPrompt } from '@/lib/browser/annotationPrompt';
 import { chatQuoteExcerpt, quoteDisplayText } from '@/lib/messages/quoteDisplayText';
 import { ChatQuoteBody } from '../../ChatQuoteBody';
+import { leadReturnLabel } from '@/lib/messages/leadReturnLabel';
 
 
 const QUOTE_BAR_CLASS = 'border-s-3 border-primary/45 ps-3';
@@ -291,6 +292,8 @@ const UserContextPart: React.FC<{
                     {...shared}
                 />
             );
+        case 'lead-return':
+            return <ContextCard icon="history" summary={leadReturnLabel(payload, t)} body="" text="" {...shared} />;
     }
 };
 

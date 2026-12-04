@@ -82,6 +82,8 @@ import { autocompleteScopeI18n } from './autocomplete-scope.i18n';
 import { chatExchangeI18n } from './chat-exchange.i18n';
 import { integrateConflictI18n } from './integrate-conflict.i18n';
 import { workflowsI18n } from './workflows.i18n';
+import { workflowsPanelI18n } from './workflows-panel.i18n';
+import { workflowWebhooksI18n } from './workflow-webhooks.i18n';
 import { subagentsI18n } from './subagents.i18n';
 import { sessionReferencesI18n } from './session-references.i18n';
 import { guestStatusViewI18n } from './guest-status-view.i18n';
@@ -298,6 +300,8 @@ export const dict = {
   ...chatExchangeI18n['en'],
   ...integrateConflictI18n['en'],
   ...workflowsI18n['en'],
+  ...workflowsPanelI18n['en'],
+  ...workflowWebhooksI18n['en'],
   ...subagentsI18n['en'],
   ...sessionReferencesI18n['en'],
   ...guestStatusViewI18n['en'],
@@ -3913,6 +3917,7 @@ export const dict = {
   'chat.formDock.linkInfo': 'Open the link, then continue.',
   'chat.permissionCard.title': 'Permission required',
   'chat.permissionCard.summary.externalDirectory': "Access files outside the project",
+  'chat.permissionCard.summary.anyFolderOutsideProject': "Any folder outside the project",
   'chat.permissionCard.summary.read': "Read a file",
   'chat.permissionCard.summary.edit': "Edit files",
   'chat.permissionCard.summary.shell': "Run a command",
@@ -3943,6 +3948,10 @@ export const dict = {
   'chat.dispatchedSession.completedUntitled': 'Session finished',
   'chat.dispatchedSession.failedUntitled': 'Session failed',
   'chat.dispatchedSession.cancelledUntitled': 'Session stopped',
+  'chat.dispatchedSession.waiting': 'Session waiting: {title}',
+  'chat.dispatchedSession.waitingUntitled': 'Session waiting',
+  'chat.dispatchedSession.needsDecision': 'Session needs a decision: {title}',
+  'chat.dispatchedSession.needsDecisionUntitled': 'Session needs a decision',
   'chat.dispatchedSession.showAnswer': 'Show answer',
   'chat.dispatchedSession.hideAnswer': 'Hide answer',
   'chat.dispatchedSession.open': 'Open session',
@@ -4119,6 +4128,8 @@ export const dict = {
   'sessions.scheduledTasks.editor.useDefaults.hint': 'Each run takes the default model, thinking level and agent from Settings → Sessions (or the project\'s own defaults) at the time it starts.',
   'sessions.scheduledTasks.editor.worktree.label': 'Run each run in a fresh worktree',
   'sessions.scheduledTasks.editor.worktree.hint': 'Each run gets its own worktree and branch.',
+  'sessions.scheduledTasks.editor.check.label': 'Run only if',
+  'sessions.scheduledTasks.editor.check.hint': 'Runs this command in the project folder before each run. If it prints nothing or exits with code 1, the run is skipped. Otherwise its output is added to the prompt.',
   'sessions.scheduledTasks.editor.worktree.baseBranch.label': 'Source branch',
   'sessions.scheduledTasks.editor.worktree.cleanup.label': 'Clean up worktree after run',
   'sessions.scheduledTasks.editor.worktree.cleanup.hint': 'The worktree and its branch are removed when the run ends.',

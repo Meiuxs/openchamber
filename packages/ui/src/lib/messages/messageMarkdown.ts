@@ -54,6 +54,7 @@ function formatContext(payload: ContextPartPayload, originalText: string, fieldL
     case 'session':
     case 'session-message':
     case 'shared-page':
+    case 'lead-return':
       return fieldLimit ? excerptMarkdown(originalText, fieldLimit) : originalText;
     case 'image-ocr':
       return quoteContext(`Text recognized in the attached image \`${payload.filename}\`:`, payload.text, '', fieldLimit);

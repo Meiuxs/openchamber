@@ -83,6 +83,8 @@ import { autocompleteScopeI18n } from './autocomplete-scope.i18n';
 import { chatExchangeI18n } from './chat-exchange.i18n';
 import { integrateConflictI18n } from './integrate-conflict.i18n';
 import { workflowsI18n } from './workflows.i18n';
+import { workflowsPanelI18n } from './workflows-panel.i18n';
+import { workflowWebhooksI18n } from './workflow-webhooks.i18n';
 import { subagentsI18n } from './subagents.i18n';
 import { sessionReferencesI18n } from './session-references.i18n';
 import { guestStatusViewI18n } from './guest-status-view.i18n';
@@ -300,6 +302,8 @@ export const dict: Record<I18nKey, string> = {
   ...chatExchangeI18n['zh-TW'],
   ...integrateConflictI18n['zh-TW'],
   ...workflowsI18n['zh-TW'],
+  ...workflowsPanelI18n['zh-TW'],
+  ...workflowWebhooksI18n['zh-TW'],
   ...subagentsI18n['zh-TW'],
   ...sessionReferencesI18n['zh-TW'],
   ...guestStatusViewI18n['zh-TW'],
@@ -3933,6 +3937,7 @@ export const dict: Record<I18nKey, string> = {
   'chat.formDock.linkInfo': '開啟連結後再繼續。',
   'chat.permissionCard.title': '需要權限',
   'chat.permissionCard.summary.externalDirectory': "存取專案外的檔案",
+  'chat.permissionCard.summary.anyFolderOutsideProject': "專案外的任何資料夾",
   'chat.permissionCard.summary.read': "讀取檔案",
   'chat.permissionCard.summary.edit': "編輯檔案",
   'chat.permissionCard.summary.shell': "執行命令",
@@ -3963,6 +3968,10 @@ export const dict: Record<I18nKey, string> = {
   'chat.dispatchedSession.completedUntitled': '工作階段已完成',
   'chat.dispatchedSession.failedUntitled': '工作階段失敗',
   'chat.dispatchedSession.cancelledUntitled': '工作階段已停止',
+  'chat.dispatchedSession.waiting': '工作階段等待中：{title}',
+  'chat.dispatchedSession.waitingUntitled': '工作階段等待中',
+  'chat.dispatchedSession.needsDecision': '工作階段需要決定：{title}',
+  'chat.dispatchedSession.needsDecisionUntitled': '工作階段需要決定',
   'chat.dispatchedSession.showAnswer': '顯示回答',
   'chat.dispatchedSession.hideAnswer': '隱藏回答',
   'chat.dispatchedSession.open': '開啟工作階段',
@@ -4120,6 +4129,8 @@ export const dict: Record<I18nKey, string> = {
   'sessions.scheduledTasks.editor.useDefaults.hint': '每次執行在開始時都會使用「設定 → 工作階段」（或專案自身預設值）中的預設模型、思考等級與代理。',
   'sessions.scheduledTasks.editor.worktree.label': '在全新 worktree 中執行每次執行',
   'sessions.scheduledTasks.editor.worktree.hint': '每次執行都會建立自己的 worktree 與分支。',
+  'sessions.scheduledTasks.editor.check.label': '僅在以下條件下執行',
+  'sessions.scheduledTasks.editor.check.hint': '每次執行前先在專案資料夾中執行此命令。如果它沒有任何輸出或以結束代碼 1 結束，就略過本次執行；否則會將其輸出附加到提示詞中。',
   'sessions.scheduledTasks.editor.worktree.baseBranch.label': '來源分支',
   'sessions.scheduledTasks.editor.worktree.cleanup.label': '執行結束後清理 worktree',
   'sessions.scheduledTasks.editor.worktree.cleanup.hint': '執行結束後會移除 worktree 及其分支。',
