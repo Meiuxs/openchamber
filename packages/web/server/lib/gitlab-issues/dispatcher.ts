@@ -625,7 +625,8 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
     return result?.code === 0 ? String(result.stdout ?? '').trim() || null : null;
   };
 
-  const ensureWorktree = async (run: RunEntry, context: DispatchContext): Promise<RunEntry> => {    if (run.worktreePath) return run;
+  const ensureWorktree = async (run: RunEntry, context: DispatchContext): Promise<RunEntry> => {
+    if (run.worktreePath) return run;
     if (!context.endpoint) {
       return blockWithComment(
         run, context, BLOCKED_REASONS.MISSING_CREDENTIAL,

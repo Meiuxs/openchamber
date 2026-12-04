@@ -156,10 +156,10 @@ export const claimIssue = async (
     ? await findAccountForUser(authStore, context.instance, triggerer.userId)
     : null;
   const accessLevel = triggerer ? await context.api.accessLevelOf(context.projectId, triggerer.userId) : 0;
-  const identityDeferred = template.kind === 'feature';
-  if (!triggerer || (!identityDeferred && (!actor || accessLevel < 30))) {
+  const featureIdentityBoundAtApproval = template.kind === 'feature';
+  if (!triggerer || (!featureIdentityBoundAtApproval && (!actor || accessLevel < 30))) {
     await context.api.addLabels(context.projectId, asIid(fresh.iid), ['ai-blocked']).catch(() => {});
-    const credentialNote = identityDeferred
+    const credentialNote = featureIdentityBoundAtApproval
       ? '自动化已暂停，原因：`missing-credential`。读不到 `ai-ready` 的触发者，无法确定提交身份。'
       : '自动化已暂停，原因：`missing-credential`。触发者在 OpenChamber 中没有可用的同实例账号，或权限低于 Developer。';
     await context.api.postNote(context.projectId, asIid(fresh.iid), credentialNote).catch(() => {});
@@ -169,7 +169,7 @@ export const claimIssue = async (
       targetBranch,
       actorUserId: triggerer?.userId ?? null,
       blockedReason: BLOCKED_REASONS.MISSING_CREDENTIAL,
-      lastError: identityDeferred
+      lastError: featureIdentityBoundAtApproval
         ? 'Triggerer is unknown'
         : 'Triggerer account is missing or lacks Developer access',
     });
