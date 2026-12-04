@@ -64,8 +64,10 @@ import { SharedLibraryView } from './SharedLibraryView';
 import { SharedPointerDialog } from './SharedPointerDialog';
 import { ENGINE_LABELS, emptySpec } from './bindingSpec';
 import {
+  isSharedDefinitionInProjectScope,
   isSharedPointerMisconfigured,
   isSharedPointerStale,
+  newDefinitionProjectIds,
   sharedDefinitionsToEnable,
 } from './databaseSharedLogic';
 
@@ -349,7 +351,13 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
         return;
       }
     } else {
-      const created = await createShared(input);
+      // A binding promoted from this project starts visible to this project,
+      // not to every project by accident.
+      const scopedProjectIds = newDefinitionProjectIds(currentProjectId);
+      const created = await createShared({
+        ...input,
+        ...(scopedProjectIds ? { projectIds: scopedProjectIds } : {}),
+      });
       if (!created.ok) {
         toast.error(t('settings.sharedDb.toast.saveFailed'), { description: created.error });
         return;
@@ -475,6 +483,7 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
           if (sharedDefinition) {
             const stale = isSharedPointerStale(server, sharedDefinition);
             const misconfigured = isSharedPointerMisconfigured(server, sharedDefinition);
+            const outOfScope = !isSharedDefinitionInProjectScope(sharedDefinition, currentProjectId);
             return (
               <SettingsCard
                 key={server.name}
@@ -490,6 +499,7 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
                     ) : stale ? (
                       <SettingsCardPill tone="warning">{t('settings.sharedDb.project.staleBadge')}</SettingsCardPill>
                     ) : null}
+                    {outOfScope ? <SettingsCardPill tone="warning">{t('settings.sharedDb.project.outOfScope')}</SettingsCardPill> : null}
                     {isPrimary ? <SettingsCardPill tone="info">{t('settings.db.grid.primaryBadge')}</SettingsCardPill> : null}
                     <StatusPill status={mcpStatus[server.name]?.status.status} enabled={enabled} />
                   </>

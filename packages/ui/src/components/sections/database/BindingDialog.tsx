@@ -2,6 +2,7 @@ import React from 'react';
 import { useShallow } from 'zustand/react/shallow';
 
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import {
   Dialog,
   DialogContent,
@@ -14,6 +15,7 @@ import { toast } from '@/components/ui';
 import { useI18n } from '@/lib/i18n';
 import { useDbBindingStore } from '@/stores/useDbBindingStore';
 import { useMcpConfigStore } from '@/stores/useMcpConfigStore';
+import { useProjectsStore } from '@/stores/useProjectsStore';
 import {
   bindingNameOf,
   buildDbhubMcpDraft,
@@ -26,7 +28,7 @@ import {
 
 import { DbConnectionFields } from './DbConnectionFields';
 import { SharedScopeField, type SharedScopeMode } from './SharedScopeField';
-import { sharedScopePayload } from './databaseSharedLogic';
+import { initialSharedScope, sharedScopePayload } from './databaseSharedLogic';
 import { ENGINE_LABELS } from './bindingSpec';
 import { removeBindingToml, runTestConnection, writeBindingToml, type TestState } from './bindingFiles';
 
@@ -43,7 +45,11 @@ export interface BindingDialogProps {
   /** `shared` hides the read-only and version controls; both live elsewhere. */
   mode?: 'local' | 'shared';
   /** Replaces the built-in local save when present (shared page). */
-  onSave?: (spec: DbBindingSpec, projectIds?: string[]) => Promise<{ ok: true } | { ok: false; error: string }>;
+  onSave?: (
+    spec: DbBindingSpec,
+    projectIds?: string[],
+    options?: { distribute: boolean },
+  ) => Promise<{ ok: true; notice?: string } | { ok: false; error: string }>;
   /** Visibility of the edited shared definition; `null` or empty means every project. */
   sharedProjectIds?: string[] | null;
   /** Pre-checked for a new shared definition so it starts in the current project. */
@@ -78,6 +84,7 @@ export const BindingDialog: React.FC<BindingDialogProps> = ({
   const [makePrimary, setMakePrimary] = React.useState(isPrimary);
   const [scopeMode, setScopeMode] = React.useState<SharedScopeMode>('all');
   const [scopeProjects, setScopeProjects] = React.useState<string[]>([]);
+  const [distribute, setDistribute] = React.useState(false);
   const aliasTouched = React.useRef(false);
   const { createMcp, updateMcp, deleteMcp, loadMcpConfigs } = useMcpConfigStore(useShallow((s) => ({
     createMcp: s.createMcp,
@@ -95,14 +102,17 @@ export const BindingDialog: React.FC<BindingDialogProps> = ({
       setDsnInvalid(false);
       setRevealPassword(false);
       setMakePrimary(isPrimary);
-      const scoped = sharedProjectIds !== null && sharedProjectIds.length > 0;
-      const startScoped = scoped || (existingName === null && defaultProjectId !== null);
-      setScopeMode(startScoped ? 'projects' : 'all');
-      setScopeProjects(
-        sharedProjectIds && sharedProjectIds.length > 0
-          ? [...sharedProjectIds]
-          : (existingName === null && defaultProjectId ? [defaultProjectId] : []),
-      );
+      const scope = initialSharedScope({
+        existingProjectIds: sharedProjectIds,
+        isNewDefinition: existingName === null,
+        defaultProjectId,
+        hasProjects: useProjectsStore.getState().projects.length > 0,
+      });
+      setScopeMode(scope.mode);
+      setScopeProjects(scope.selected);
+      // A new definition is meant to be used, so offer to enable it now; an
+      // edit stays quiet unless the user asks for the same.
+      setDistribute(existingName === null);
       aliasTouched.current = false;
     }
   }, [open, spec, isPrimary, sharedProjectIds, defaultProjectId, existingName]);
@@ -197,9 +207,17 @@ export const BindingDialog: React.FC<BindingDialogProps> = ({
     setSaving(true);
     try {
       if (onSave) {
-        const result = await onSave(draft, sharedScopePayload(scopeMode === 'all', scopeProjects));
+        const wantsDistribution = scopeMode === 'projects' && distribute;
+        const result = await onSave(
+          draft,
+          sharedScopePayload(scopeMode === 'all', scopeProjects),
+          { distribute: wantsDistribution },
+        );
         if (!result.ok) throw new Error(result.error);
-        toast.success(t(mode === 'shared' ? 'settings.sharedDb.toast.saved' : 'settings.db.toast.saved', { name: targetName }));
+        toast.success(
+          t(mode === 'shared' ? 'settings.sharedDb.toast.saved' : 'settings.db.toast.saved', { name: targetName }),
+          result.notice ? { description: result.notice } : undefined,
+        );
         onClose();
         return;
       }
@@ -287,6 +305,20 @@ export const BindingDialog: React.FC<BindingDialogProps> = ({
             onSelectedChange={setScopeProjects}
             defaultProjectId={defaultProjectId}
           />
+        ) : null}
+
+        {mode === 'shared' && scopeMode === 'projects' ? (
+          <label className="flex cursor-pointer items-start gap-2 rounded-lg border border-[var(--interactive-border)] p-2">
+            <Checkbox
+              checked={distribute}
+              onChange={setDistribute}
+              ariaLabel={t('settings.sharedDb.distribute.label')}
+            />
+            <span className="min-w-0">
+              <span className="block typography-meta">{t('settings.sharedDb.distribute.label')}</span>
+              <span className="block typography-micro text-muted-foreground">{t('settings.sharedDb.distribute.hint')}</span>
+            </span>
+          </label>
         ) : null}
 
         {test.kind === 'ok' ? (

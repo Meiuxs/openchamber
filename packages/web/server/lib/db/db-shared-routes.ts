@@ -2,7 +2,7 @@ import express from 'express';
 import { z } from 'zod';
 
 import type { Application, Request, Response } from '../shared/http-contracts.js';
-import { createSharedBindingStore, sharedDirectoryOf } from './shared-bindings.js';
+import { createSharedBindingStore, MAX_PROJECT_ID_LENGTH, MAX_SCOPE_PROJECTS, sharedDirectoryOf } from './shared-bindings.js';
 
 const SSL_MODES = ['', 'disable', 'prefer', 'require', 'verify-ca', 'verify-full'] as const;
 
@@ -17,7 +17,7 @@ const inputSchema = z.object({
   sslMode: z.enum(SSL_MODES),
   tomlReadonly: z.string(),
   tomlReadwrite: z.string(),
-  projectIds: z.array(z.string().min(1).max(512)).min(1).max(200).optional(),
+  projectIds: z.array(z.string().min(1).max(MAX_PROJECT_ID_LENGTH)).min(1).max(MAX_SCOPE_PROJECTS).optional(),
 });
 
 const store = () => createSharedBindingStore(sharedDirectoryOf());
@@ -26,6 +26,8 @@ const failureStatus = (code: 'invalid' | 'exists' | 'not-found' | 'io'): number 
   code === 'exists' ? 409 : code === 'not-found' ? 404 : code === 'invalid' ? 400 : 500;
 
 export const registerDbSharedRoutes = (app: Application): void => {
+  // `projectIds` is a visibility rule enforced by the client: the shared
+  // library itself needs every definition, so this endpoint returns them all.
   app.get('/api/db/shared', (_req: Request, res: Response) => {
     void (async () => {
       try {
