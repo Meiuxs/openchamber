@@ -11,6 +11,7 @@ import { runAsUserAction } from '../environment/refresh-scope.js';
 import { isDiskPathRemoteUrl, redactRemoteUrl } from '../source-control/url-redaction.js';
 import { parsePublicGitIdentityProfile, toPublicGitIdentityProfile } from './identity-storage.js';
 import { WorktreeCreationError, createWorktreeCreation, hasClientContributorAuthority } from './worktree-creation.js';
+import { worktreeRemovalCodeOf, worktreeRemovalFlagsOf } from './worktree-safety.js';
 import type { Application, NextFunction, Request, Response } from '../shared/http-contracts.js';
 import type { JsonValue } from '../shared/json-values.js';
 import type { registerSourceControlRoutes } from '../source-control/routes.js';
@@ -60,7 +61,7 @@ type UncheckedFields = {
   readonly branch?: unknown; readonly message?: unknown; readonly addAll?: unknown; readonly files?: unknown;
   readonly stageFiles?: unknown; readonly branches?: unknown; readonly name?: unknown; readonly startPoint?: unknown;
   readonly force?: unknown; readonly oldName?: unknown; readonly newName?: unknown; readonly hash?: unknown;
-  readonly mode?: unknown; readonly deleteLocalBranch?: unknown; readonly teardownCommand?: unknown;
+  readonly mode?: unknown; readonly deleteLocalBranch?: unknown; readonly requireClean?: unknown; readonly teardownCommand?: unknown;
   readonly ref?: unknown; readonly id?: unknown; readonly sessionIds?: unknown; readonly title?: unknown;
   readonly deleteBranch?: unknown; readonly worktreeRoot?: unknown; readonly user?: unknown;
   readonly login?: unknown; readonly username?: unknown;
@@ -245,7 +246,6 @@ export function registerGitRoutes(app: Application, {
     }
     return { ...provenance, sourceSha };
   };
-  const worktreeTeardownCodeOf = <Cause>(error: Cause) => (errorFields(error)?.code === 'WORKTREE_TEARDOWN_FAILED' ? 'WORKTREE_TEARDOWN_FAILED' : undefined);
 
   const NETWORK_ERROR_MESSAGES = {
     NOT_FOUND: 'Git network operation was not found',
@@ -1826,7 +1826,7 @@ export function registerGitRoutes(app: Application, {
 
       const result = await removeWorktree(directory, {
         directory: worktreeDirectory,
-        deleteLocalBranch: fieldsOf(req.body)?.deleteLocalBranch === true,
+        ...worktreeRemovalFlagsOf(fieldsOf(req.body)),
         teardownCommand: z.string().safeParse(fieldsOf(req.body)?.teardownCommand).data,
         isContributorCheckout,
         disposeInstance: instanceDisposer(),
@@ -1836,7 +1836,7 @@ export function registerGitRoutes(app: Application, {
       res.json({ success: Boolean(result) });
     } catch (error) {
       console.error('Failed to remove worktree:', error);
-      res.status(500).json({ error: messageOf(error) || 'Failed to remove worktree', code: worktreeTeardownCodeOf(error) });
+      res.status(500).json({ error: messageOf(error) || 'Failed to remove worktree', code: worktreeRemovalCodeOf(error) });
     }
   }));
 
@@ -1855,7 +1855,7 @@ export function registerGitRoutes(app: Application, {
       res.json({ success: true });
     } catch (error) {
       console.error('Failed to tear down worktree:', error);
-      res.status(500).json({ error: messageOf(error) || 'Failed to tear down worktree', code: worktreeTeardownCodeOf(error) });
+      res.status(500).json({ error: messageOf(error) || 'Failed to tear down worktree', code: worktreeRemovalCodeOf(error) });
     }
   }));
 

@@ -46,7 +46,7 @@ const WorkbenchBody: React.FC<{
   const { t } = useI18n();
   const scopeGlobal = scope === '__all__';
   const directory = scopeGlobal ? null : (project?.path ?? null);
-  const { runs, bot, error, loading, notBound, refresh } = useGitlabRuns(directory, { includeDone: scopeGlobal });
+  const { runs, bot, dispatch, error, loading, notBound, refresh } = useGitlabRuns(directory, { includeDone: scopeGlobal });
   const accountsFor = useRunAccounts();
   const now = useDurationTickerNow(true);
   const lastProjectId = useUIStore((state) => state.automationWorkbenchMemory.lastProjectId);
@@ -238,6 +238,14 @@ const WorkbenchBody: React.FC<{
           </Button>
         </div>
       ) : null}
+      {dispatch?.lastTickError ? (
+        <div className="mx-3 mb-2 rounded-lg bg-[var(--status-warning-background)] px-4 py-3">
+          <p className="typography-ui-label font-medium text-[var(--status-warning-text)]">
+            {t('gitlabRuns.page.dispatchError')}
+          </p>
+          <p className="mt-1 typography-meta text-muted-foreground">{dispatch.lastTickError}</p>
+        </div>
+      ) : null}
       {needsAccountBanner ? (
         <div className="mx-3 mb-2 flex items-center justify-between rounded-lg bg-[var(--status-warning-background)] px-3 py-2">
           <span className="typography-meta text-[var(--status-warning-text)]">{t('gitlabRuns.action.settings')}</span>
@@ -400,6 +408,7 @@ const WorkbenchBody: React.FC<{
         projectScopeId={project?.id ?? lastProjectId}
         onScopeChange={(next) => useUIStore.getState().setAutomationWorkbenchScope(next)}
         updatedLabel={clockOf(new Date(lastUpdated).toISOString())}
+        dispatchLabel={dispatch?.lastTickAt ? t('gitlabRuns.workbench.dispatch', { time: clockOf(dispatch.lastTickAt) }) : null}
         onRefresh={refresh}
         onClose={close}
         showGlobalHint={scopeGlobal}

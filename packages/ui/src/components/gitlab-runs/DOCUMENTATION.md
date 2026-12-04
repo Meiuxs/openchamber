@@ -28,7 +28,10 @@ one run that belongs to the item it has open.
   shown with a retry on the page and in the board's tab alike: with no list
   behind it, a tab that rendered nothing read as a load that never finished.
   `includeDone` adds the ledger's finished runs to the global answer
-  for the history tab.
+  for the history tab. `dispatch` carries the response's dispatcher status:
+  the workbench shows the last tick time in its header and a failed tick as a
+  warning above the list, so a quiet queue and a stopped dispatcher look
+  different.
 - `requestRunAction` is the only write. It posts the action as the bound account
   the caller names; that account may be the project's bot account, because the
   dispatcher tags its own notes with a hidden `<!-- openchamber-automation -->`

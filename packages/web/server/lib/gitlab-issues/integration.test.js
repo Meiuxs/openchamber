@@ -106,6 +106,7 @@ async function createFixture() {
     configureIdentity: vi.fn(async (input) => { state.calls.identity = input; }),
     commitCountSince: vi.fn(async () => 1),
     hasDiffSince: vi.fn(async () => true),
+    diffSince: vi.fn(async () => ''),
     describeChanges: vi.fn(async () => ({
       baseRef: 'origin/main',
       files: [{ path: 'src/a.ts', status: 'modified', added: 1, removed: 0 }],
@@ -117,6 +118,10 @@ async function createFixture() {
       return { branch, sha: 'abc123' };
     }),
     removeWorktreeSafely: vi.fn(async () => ({ removed: true, dirty: false })),
+    // The review gate binds the approval to the commit HEAD points at.
+    run: vi.fn(async (args) => (args[0] === 'rev-parse' && args[1] === 'HEAD'
+      ? { code: 0, stdout: 'abc123', stderr: '' }
+      : { code: 0, stdout: '', stderr: '' })),
   };
 
   const client = {

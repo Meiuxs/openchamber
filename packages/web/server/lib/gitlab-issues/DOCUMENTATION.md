@@ -21,9 +21,10 @@ The GitLab labels are a mirror for humans. A label change a human makes is read 
 ## Invariants
 
 - The ledger is authoritative. A label that announces a transition follows its ledger write. A comment the ledger must reference (the plan, the evidence, the merge request) is posted first so its note id can be recorded, and the transition itself is still written before the next phase does anything — a comment alone never announces a move the ledger has not made.
-- One run per project and three globally occupy a dispatch slot. A slot covers `claimed`, `preparing`, `triaging`, `planning`, `waiting-approval`, `implementing`, `reviewing`, `rechecking`, `verifying`, and `addressing`.
+- One run per project and three globally occupy a dispatch slot. A slot covers `claimed`, `preparing`, `triaging`, `planning`, `waiting-approval`, `implementing`, `reviewing`, `rechecking`, `verifying`, and `addressing`. `waiting-approval` occupies its project's slot but not one of the three global slots: a plan parked on a person costs no model capacity, and counting it let three unreviewed plans freeze every other project.
 - One claim per project per tick and three globally. The issue list is read every third tick, at most three pages of 100; active runs are checked every tick.
-- The agent never pushes. The server pushes only after the branch prefix, a non-empty tree diff against the target, the evidence note, an approving review — plus, while the project keeps the second review on, an approving blind recheck — and, when a verify command is configured, that command's own green exit all validate.
+- The agent never pushes. The server pushes only after the branch prefix, a non-empty tree diff against the target, the evidence note, an approving review — plus, while the project keeps the second review on, an approving blind recheck — and, when a verify command is configured, that command's own green exit all validate. The push must carry the exact commit the approving review (and recheck) saw: the run records `reviewedSha`, verifying refuses to push when HEAD or the pushed sha moved away from it, and it re-checks HEAD after the verify command runs.
+- A session that ends without an answer is retried up to `MAX_ATTEMPTS` before it blocks. The retry clears `sessionId` and reopens the same stage, so a provider hiccup or an interrupted turn costs an attempt, not the run.
 - A worktree is created with the project's own setup commands (`setup-worktree`: shared ones the project trusted, plus personal ones) and its session starts only after that setup reports `setup-ready`. A failed setup blocks the run with the reason; a slow one leaves the run in `preparing` and the next tick asks again.
 - Push and merge-request creation use the triggerer's credential. Fetch and comments use the bot credential. Neither token enters the prompt, a log line, a commit, or the merge request body. An SSH remote uses neither token for git transport: the build account's SSH key, or the managed key selected in the binding, carries fetch and push.
 - The server never force-pushes and never writes to the default or a protected branch.
@@ -38,15 +39,19 @@ The GitLab labels are a mirror for humans. A label change a human makes is read 
 
 ### Why a feature rebinds its actor at approval
 
-The spec defines the triggerer of a bug as whoever added `ai-ready`, and of a feature as whoever answers `/ai-approve`. A plan therefore starts under the `ai-ready` adder (that account still has to exist to claim the issue), but the transition to `implementing` rewrites `actorUserId` and `actorAccountId` to the approver and rewrites the worktree identity with the approver's name and email. Push and merge request then belong to the approver, which is what the contribution history is expected to show.
+The spec defines the triggerer of a bug as whoever added `ai-ready`, and of a feature as whoever answers `/ai-approve`. A feature may therefore be claimed by an `ai-ready` adder who has no bound OpenChamber account: its triage and plan sessions run under the project's bot account, because those stages only read the repository and neither commits nor pushes. The transition to `implementing` rewrites `actorUserId` and `actorAccountId` to the approver and rewrites the worktree identity with the approver's name and email; a missing approver account blocks the run at approval, not at claim. A bug still needs the `ai-ready` adder's account at claim, because its implementation commits under that identity. Push and merge request then belong to the actor, which is what the contribution history is expected to show.
 
 ### Why the finish check compares trees, not commits
 
-`rev-list --count base..HEAD` counts commits, and a commit that changes nothing still counts. The verifying step runs `git diff --quiet base..HEAD`, which is exactly the spec's "diff against the target is non-empty"; a throwing comparison blocks the run through `failRun` instead of rejecting into the tick log.
+`rev-list --count base..HEAD` counts commits, and a commit that changes nothing still counts. The verifying step runs `git diff --quiet base...HEAD` (three dots, so the comparison starts at the merge base), which is exactly the spec's "diff against the target is non-empty" even when the target branch has moved on since the worktree was cut; a two-dot diff would report the target's own new commits as the branch's change. A throwing comparison blocks the run through `failRun` instead of rejecting into the tick log.
 
 ### Why the claim block clears the working labels
 
 Manual reset is "remove `ai-blocked` and keep `ai-ready`". If a block left `ai-working` or `ai-review` on the issue, the re-claim would fail the busy-label check and the issue would be silently dead. Every block removes the working labels before announcing itself, so the reset the comment describes actually works.
+
+### Why an orphan bot label does not keep an issue claimed
+
+`ai-working`, `ai-plan-review`, `ai-review`, and `ai-done` are a mirror of the ledger, but they can outlive it: a deleted run, a crashed claim before the ledger write, or a `not-an-issue` verdict later corrected. With no ledger entry there is nothing those labels can describe, so treating them as busy stranded the issue forever — `ai-done` after a wrong verdict was the documented recovery path and the one that failed. A claim that finds no ledger entry removes these four labels before the busy check. `ai-blocked` is a deliberate human stop and is never cleared automatically.
 
 ### Why the startup recovery ignores an unexpired lease
 
@@ -60,9 +65,9 @@ Two settings entries can point at the same GitLab project (two checkouts). The l
 
 The same issue number exists in every project, and the same project path may be served by more than one instance. The three values together identify one issue without relying on a local project id that the settings file could change.
 
-### Why waiting-approval counts toward the active cap but mr-open does not
+### Why waiting-approval counts toward the project cap but not the global one
 
-The cap exists to bound the number of issues the automation holds at once, and a feature waiting for approval still holds the branch, the worktree, and the labels. Counting it also keeps a project from collecting several half-finished feature plans. A run in `mr-open` has no session and belongs to its reviewers; counting it would stop a project from starting the next issue until the open merge request is merged or closed.
+The project cap exists to bound the work a single checkout holds at once, and a feature waiting for approval still holds the branch, the worktree, and the labels; counting it keeps a project from collecting several half-finished feature plans. The global cap exists to bound model capacity, and a plan parked on a person runs no session. Counting it there meant three unreviewed plans could stop every other project from claiming anything until a human approved one. A run in `mr-open` counts toward neither: it has no session and belongs to its reviewers.
 
 ### Why the commit identity lives in the worktree config
 
@@ -99,6 +104,14 @@ The commit was made by the agent in the worktree, where a repository hook can be
 ### Why an existing open merge request is adopted
 
 A crash between push and the ledger write can leave a branch with an open merge request and a run still in `verifying`. Creating another merge request would duplicate the review. The verifying step lists open merge requests for the branch first and records the one it finds.
+
+### Why verifying also reads closed merge requests
+
+A reviewer may close the merge request while a feedback round is still running. Listing only open merge requests then finds nothing, and verifying would create a fresh merge request for the same branch — resurfacing the change the reviewer had just rejected. Verifying therefore lists the branch's merge requests in every state and blocks with `mr-closed` when the only match is closed or merged. An injected API that predates `listBranchMergeRequests` still falls back to the open listing, because it can adopt an open request even though it cannot see a closed one.
+
+### Why the approved commit is pinned
+
+The review and recheck approve a specific tree, not “the branch”. A review session or an external process can still move HEAD between the approve and the push — a stray commit, a rebase, a fetch in the worktree. The approve therefore records `reviewedSha`, and verifying refuses to push when HEAD differs, when the pushed sha differs from it, or when the verify command itself changes HEAD. The block reason is `verification-failed` with a comment saying re-review is needed; without it the server would ship a tree no reviewer saw, which erases the value of the review gate.
 
 ### Why a dirty worktree stays on disk
 
@@ -162,9 +175,21 @@ A run that never moves holds the project slot and one of the three global slots,
 
 A session that never produced the json block a phase needs used to reach the phase timeout, which then reported `timeout` about a model that had already refused the request. A turn that ends unanswered — the provider rejects the model id, the quota is spent, the turn is interrupted before its first token — is now blocked by the phase that opened it, with the session failure as the reason, so the issue comment names the likely cause. The evidence is the `idle` record OpenCode appends when a run ends, never an empty record page: a prompt that has not reached the server yet lists no records either, and failing on that would block a session that is only starting. A finished turn that carries no text counts as the same failure, because `parseAgentOutput` can only answer with its own missing json. The panel's session dot keeps its two states — `busy` and `idle` — so a session that ended unanswered reports no status at all; forwarding a third value would fail the panel's schema and hide every run in the list, not just this one.
 
+### Why a session failure retries before it blocks
+
+`MAX_ATTEMPTS` was only checked when a run was claimed, so the first unanswered turn blocked the run and the budget the settings name never applied to the failure it was meant for. The phases now route an unanswered turn through `retryOrFail`: while `attempts` is below the limit the session is cleared, the same stage opens a fresh session on the next tick, and the blocked comment is not posted; at the limit the run blocks with `session-failed` (a repeated failure is reported as `repeated-error`). The retry does not set `lastError`, because the reason a phase retries is not the run's final error. Triage and feedback sessions still reset `attempts` at their outcome, so their own round limits remain the only bound on them.
+
 ### Why the panel acts through GitLab instead of the ledger
 
 The ledger is the dispatcher's write. A route that wrote it could move a run into a phase the state machine never approved, and the next tick would fight it. Label and comment actions are the same inputs a person typing in GitLab produces, so attribution lands on the acting account's GitLab identity and the dispatcher stays the only writer.
+
+### Why an action names the settings entry that claimed the run
+
+Two settings entries can point at one GitLab project. The action route resolves the directory the person is looking at into an entry, and must not let that entry cancel, approve, or reset a run another entry claimed — the worktree and the labels belong to the claiming entry. When the ledger row records `projectEntryId`, the action requires it to match; a row written before that field existed falls back to matching `projectPath`.
+
+### Why the panel's delete refuses a dirty worktree
+
+Deleting a session from the panel is a convenience, and the worktree behind it can hold the only copy of an unfinished change. The route therefore forwards `requireClean`; the git service runs `git status --porcelain` before teardown or removal and refuses with `WORKTREE_DIRTY` when anything is uncommitted or untracked. The UI also refuses to delete the session the active run is currently polling, because the dispatcher would treat the vanished session as a lost one and reopen it.
 
 ### Why a run keeps its own event trail
 
@@ -278,7 +303,11 @@ The verdict is already written in the comment, so leaving the close to a human w
 
 ### Why triage does not consume the retry budget
 
-`MAX_ATTEMPTS` bounds infrastructure retries, and a triage pass is neither an implementation attempt nor the run's real work. Counting it would leave a run only one attempt for the session that actually edits files. The verdict branch resets `attempts` to zero and the triage session starts without incrementing it, which is how the review rounds already behave.
+`MAX_ATTEMPTS` bounds infrastructure retries, and a triage pass is neither an implementation attempt nor the run's real work. Counting it against the implementation would leave a run only one attempt for the session that actually edits files. The claim starts `attempts` at zero, the verdict branch resets it to zero, and every later session stage enters from its own zero — implementing from the approval, reviewing from the implementation, rechecking from the review, feedback from the merge-request round — so the retry budget belongs to the stage that is running rather than to the run as a whole.
+
+### Why a triage resume needs a comment newer than its question
+
+An `insufficient-info` block keeps the issue open and waits for the reporter. Any comment in the thread — including the ones that were there before the bot asked — would resume the run, so a block resumed on the same evidence, triaged the same way, and looped. The bot records the id of the comment that states what is missing (`triageNoteId`); only a non-bot comment with a higher id from the triggerer or a Developer resumes the run. The stored watermark is cleared on resume, so the next block records its own question.
 
 ### Why a wrong not-an-issue verdict needs the ledger row removed
 
@@ -287,6 +316,10 @@ Reopening the issue is not enough to make the automation look at it again: `clai
 ### Why the server writes the delivery note and not the agent
 
 The agent already returns structured fields for each phase, and the server validates them, posts them as issue comments, and stores them in the ledger. Rendering the note from the ledger gives the same content on every pass, covers read-only phases such as triage and planning that cannot write files at all, and survives a lost session. An agent-written note would depend on prompt compliance, and a note written in the worktree would leave the worktree dirty, which the cleanup rule keeps forever.
+
+### Why the review diff is persisted beside the note
+
+The note lists changed files and commits, but a reviewer still has to reconstruct the patch from the branch or the merge request. The worktree is removed after a merge, and a closed merge request may not stay reachable, so the last reviewed patch is written next to the note as `issue-<iid>.diff`. It is generated server-side with the same `origin/<target>...HEAD` range the review gate uses, which makes it the committed change that was approved rather than anything the agent chose to report. The write is capped and reuses the note's atomic temp-file rename; an unchanged diff is not rewritten on every tick. Unlike the note, a diff write failure is only logged: the patch is still recoverable from git while the branch exists, so a full disk should not strand a push that the note gate already cleared.
 
 ### Why only `issue-records/` is excluded
 
@@ -331,6 +364,12 @@ The reply to a bare mention, and the note that opens a feedback round, name what
 ### Why the issue-creation dialog is a confirmation, not a second entry point
 
 The create route files the issue through the project's configured bot account without `ai-ready`. The visual dialog is a confirmation step, not a second automation entry: a person still decides when the dispatcher picks the issue up.
+
+The route also asks GitLab for the target branch before it creates the issue. The dispatcher would refuse the claim when the branch is missing, but by then the issue exists with a template that can never run; answering `branch-missing` on the create keeps that dead issue out of the tracker. Only a 404 on the branch check means missing — any other GitLab failure is a request failure, so an unreachable instance does not get reported as a bad branch.
+
+### Why the runs answer carries the dispatcher's last tick
+
+A panel that shows only runs cannot tell a quiet queue from a stopped dispatcher. The runs route adds `status: { lastTickAt, lastTickDurationMs, lastTickError, ticking }` from the dispatcher, so the panel can say when the last scan finished and whether it failed, without reading logs or the ledger's timestamps.
 
 ### Why path and branch inputs are normalized at the boundary
 

@@ -17,6 +17,7 @@ import { readProjectStartCommand } from '../../web/server/lib/opencode/project-s
 import { readSubmoduleState, resolveGitPathTarget, type GitPathUnavailable, type GitSubmoduleState } from './gitPathDiff';
 import { parseGitRemoteListing, type GitRemote } from './gitRemoteListing';
 import { recordWorktreeBranchParent } from './worktreeBranchParent';
+import { assertWorktreeRemovable, type WorktreeRemovalSafety } from '../../web/server/lib/git/worktree-safety.js';
 import {
   parseRawBranchListing,
   parseRemoteDefaultBranches,
@@ -770,7 +771,7 @@ export interface CreateGitWorktreePayload {
   returnAfterDirectoryCreated?: boolean;
 }
 
-export interface RemoveGitWorktreePayload {
+export interface RemoveGitWorktreePayload extends WorktreeRemovalSafety {
   directory: string;
   deleteLocalBranch?: boolean;
   teardownCommand?: string;
@@ -2328,9 +2329,8 @@ export async function removeWorktree(directory: string, input: RemoveGitWorktree
 
   const targetCanonical = await canonicalPath(targetDirectory);
   const primaryCanonical = await canonicalPath(context.primaryWorktree);
-  if (targetCanonical === primaryCanonical) {
-    throw new Error('Cannot remove the primary workspace');
-  }
+  await assertWorktreeRemovable({ targetDirectory, targetCanonical, primaryCanonical,
+    requireClean: input?.requireClean === true, deps: { checkPathExists, runGitCommand } });
 
   const entries = await listWorktreeEntries(context.primaryWorktree);
   const matchedEntry = await (async () => {

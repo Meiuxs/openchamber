@@ -26,6 +26,7 @@ import type {
   GitChangeRequestSourceRequest,
   GitWorktreeArchive,
   GitAPI,
+  RemoveGitWorktreePayload,
   SourceControlAPI,
 } from '@/lib/api/types';
 import { useSessionUIStore } from '@/sync/session-ui-store';
@@ -707,6 +708,7 @@ export async function archiveProjectWorktree(
 export async function removeProjectWorktree(project: ProjectRef, worktree: WorktreeMetadata, options?: {
   deleteRemoteBranch?: boolean;
   deleteLocalBranch?: boolean;
+  requireClean?: boolean;
   remoteName?: string;
   network?: {
     sourceControl: Pick<SourceControlAPI, 'repositoryBinding'>;
@@ -740,11 +742,13 @@ export async function removeProjectWorktree(project: ProjectRef, worktree: Workt
       });
       teardownCommand = undefined;
     }
-    const raw = await git.worktree.remove(projectDirectory, {
+    const removalPayload: RemoveGitWorktreePayload = {
       directory: worktree.path,
       deleteLocalBranch,
       teardownCommand,
-    });
+    };
+    if (options?.requireClean === true) removalPayload.requireClean = true;
+    const raw = await git.worktree.remove(projectDirectory, removalPayload);
     if (!raw?.success) {
       throw new Error('Worktree removal failed');
     }

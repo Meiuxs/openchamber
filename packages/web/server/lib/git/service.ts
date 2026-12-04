@@ -27,6 +27,7 @@ import { readWorktreeTopologyFingerprint } from './worktree-fingerprint.js';
 import { readIsLinkedWorktree } from './worktree-type.js';
 import { createWorktreeRegistry } from './worktree-registry.js';
 import { createSubmoduleArchive } from './worktree-archive-submodules.js';
+import { assertWorktreeRemovable } from './worktree-safety.js';
 import {
   WORKTREE_ARCHIVE_REF_PREFIX, assertWorktreeArchiveId, formatWorktreeArchiveMessage, parseArchivedSubmodules, parseWorktreeArchiveMessage, sessionIdListSchema,
 } from './worktree-archive-record.js';
@@ -6092,9 +6093,8 @@ export async function removeWorktree(directory: string, input: WorktreeRemovalIn
   const deleteLocalBranch = input?.deleteLocalBranch === true;
 
   const primaryCanonical = await canonicalPath(context.primaryWorktree);
-  if (targetCanonical === primaryCanonical) {
-    throw new Error('Cannot remove the primary workspace');
-  }
+  await assertWorktreeRemovable({ targetDirectory, targetCanonical, primaryCanonical,
+    requireClean: input?.requireClean === true, deps: { checkPathExists, runGitCommand } });
   const worktreeRootCanonical = await canonicalPath(context.worktreeRoot);
   const legacyWorktreeRootCanonical = context.legacyWorktreeRoot
     ? await canonicalPath(context.legacyWorktreeRoot)

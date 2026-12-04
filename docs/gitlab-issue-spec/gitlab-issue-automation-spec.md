@@ -71,9 +71,9 @@
 
 每 10 秒一轮 tick，扫描已绑定 GitLab 且开启 `autoDispatchGitlabIssues` 的项目，启动后延迟 30 秒开始首轮。issue 列表每 3 轮扫一次（30 秒发现延迟），请求带 `labels=ai-ready` 过滤，只读 `opened` 状态，每页 100 条，每项目每次最多扫描 3 页。活跃 run 的标签、issue 状态、审批评论和 MR 状态检查每轮都做。
 
-派发速率每项目每轮最多 1 个，全局每轮最多 3 个。活跃 run 并发上限每项目 1 个、全局 3 个。
+派发速率每项目每轮最多 1 个，全局每轮最多 3 个。活跃 run 并发上限每项目 1 个、全局 3 个。`waiting-approval` 占用所属项目的名额，但不占全局名额：等人的方案不消耗模型算力，计入全局会让三个待审批方案冻结其他所有项目。
 
-候选条件：`state=opened`、带 `ai-ready`、不带 `ai-working`、`ai-plan-review`、`ai-review`、`ai-blocked`、`ai-done`。
+候选条件：`state=opened`、带 `ai-ready`、不带 `ai-working`、`ai-plan-review`、`ai-review`、`ai-blocked`。`ai-done` 只在台账没有对应 run 时视为过期，认领前自动清除（连同 `ai-working`、`ai-plan-review`、`ai-review`）——否则一次误判的 `not-an-issue` 或崩溃遗留的标签会让 issue 永久无法再次认领。`ai-blocked` 始终是人工停止，不自动清除。
 
 认领步骤：
 
@@ -119,9 +119,10 @@
 每个 GitLab issue 对应一份 Markdown 交付说明，跨多次运行复用同一文件，供评审和交接使用。台账是唯一事实来源，服务端每一轮 tick 都从台账重新渲染并写回该文件，不依赖 agent 写文件，也不改动 issue 评论、MR 正文或标签。
 
 - 位置：`<checkout>/.openchamber/issue-records/<namespace>/<repo>/issue-<iid>.md`。`<checkout>` 是认领该 run 的设置项对应的项目目录，`<namespace>/<repo>` 是 run 上已存的 GitLab `projectPath`。同一 checkout 服务两个 GitLab 项目时文件不冲突；文件按 issue 号命名，标题修改不会移动文件；人工重置后的重跑复用同一文件。
+- 评审差异：同一目录下写 `issue-<iid>.diff`，由服务端在 worktree 仍存在时执行 `git diff <primaryRemote>/<目标分支>...HEAD` 生成，内容与随后推送的已提交改动一致；`.diff` 带范围头，超过 1,500,000 字符时截断并在文件内标注。它和说明一起被 `.git/info/exclude` 排除，不随提交。生成失败只记日志，不阻塞推送；worktree 清理后保留最后一份。
 - 不入库：只把 `.openchamber/issue-records/` 追加一次到 `.git/info/exclude`，该文件属于本地 clone，不会被提交。不排除整个 `.openchamber/`，因为 `project.json`、`plans/`、`notes-todos.json`、`workflows/` 等受版本控制的文件也在其中。exclude 文件不可写时，说明改写到 `<checkout>/.git/openchamber/issue-records/...`，该路径同样不出现在 `git status` 中，也不阻塞推送。说明从不 stage、commit 或 push，也不修改仓库的 `.gitignore`。
-- 内容：小节标题为中文，与自动化发的 issue 评论一致；包含交付摘要（判定、方案、证据）、变更文件、提交、验证、审核（含历次审核与复核）、反馈修复、运行时间线和未完成与阻塞，没有数据的段落省略。页头使用 `since` 和最近事件时间，不使用每轮都会变化的 `updatedAt`。issue 标题、审核发现和反馈文本按普通文本转义或放入围栏块，避免伪造标题、表格或提前关闭围栏。脚注说明该文件由自动化生成、不随提交。
-- 采集点：`workspace.describeChanges` 在 worktree 仍存在时执行 `git diff --numstat base...HEAD`、`git diff --name-status base...HEAD` 和 `git log base..HEAD`，采集变更文件与提交。采集发生在实现或反馈会话产出证据后、阻塞清理 worktree 前，以及 `verifying` 推送前。台账新增的 `changeSummary`、`verifyResult`、`approvedBy`、`reviewHistory`、`feedbackHistory` 都是可选字段，旧记录照常读取和渲染。
+- 内容：小节标题为中文，与自动化发的 issue 评论一致；包含交付摘要（判定、方案、证据）、变更文件、提交、验证、审核（含历次审核与复核）、反馈修复、运行时间线和未完成与阻塞，没有数据的段落省略。页头使用 `since` 和最近事件时间，不使用每轮都会变化的 `updatedAt`。issue 标题、审核发现和反馈文本按普通文本转义或放入围栏块，避免伪造标题、表格或提前关闭围栏。脚注说明该文件由自动化生成、不随提交，并指向同目录的 `.diff`。
+- 采集点：`workspace.describeChanges` 在 worktree 仍存在时执行 `git diff --numstat base...HEAD`、`git diff --name-status base...HEAD` 和 `git log base..HEAD`，采集变更文件与提交。`workspace.diffSince` 用同一条 `base...HEAD` 范围生成 `.diff`，每轮重写，内容不变时跳过。采集发生在实现或反馈会话产出证据后、阻塞清理 worktree 前，以及 `verifying` 推送前。台账新增的 `changeSummary`、`verifyResult`、`approvedBy`、`reviewHistory`、`feedbackHistory` 都是可选字段，旧记录照常读取和渲染。
 - 写入与闸门：`verifying` 在请求推送凭据前严格写入说明；写失败或取不到 checkout 路径时，run 以 `record-write-failed` 阻塞，保留 worktree，不执行推送。该阻塞原因每轮原地重试：成功则移除 `ai-blocked`、加 `ai-working` 并回到 `verifying`，失败则继续阻塞且不重复评论；人工重置路径不变。其他阶段的写入是尽力而为，失败只记 warn，不改变 run。
 
 ### 4.6 评论反馈修复

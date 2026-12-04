@@ -17,6 +17,7 @@ export const WorkbenchHeader: React.FC<{
   projectScopeId: string | null;
   onScopeChange: (scope: string) => void;
   updatedLabel: string;
+  dispatchLabel?: string | null;
   onRefresh: () => void;
   onClose: () => void;
   showGlobalHint: boolean;
@@ -28,6 +29,7 @@ export const WorkbenchHeader: React.FC<{
   projectScopeId,
   onScopeChange,
   updatedLabel,
+  dispatchLabel,
   onRefresh,
   onClose,
   showGlobalHint,
@@ -62,6 +64,9 @@ export const WorkbenchHeader: React.FC<{
         <span className="typography-meta text-muted-foreground">
           {t('gitlabRuns.workbench.updated', { time: updatedLabel })}
         </span>
+        {dispatchLabel ? (
+          <span className="typography-meta text-muted-foreground">{dispatchLabel}</span>
+        ) : null}
         <div className="ms-auto flex items-center gap-2">
           <Button size="sm" variant="ghost" onClick={onRefresh}>{t('gitlabRuns.workbench.refresh')}</Button>
           <Button size="sm" variant="ghost" onClick={onClose} aria-label={t('gitlabRuns.page.close')}>

@@ -208,6 +208,9 @@ export function createGitlabIssueApi({ client }: { client: Client }) {
     Issues: Client['Issues'] & { create(projectId: string | number, title: string, options: { description: string }): Promise<Reply> };
     Branches: Client['Branches'] & { show(projectId: string | number, branch: string): Promise<Reply> };
     IssueLabelEvents: { all(projectId: string | number, iid: number, options: PageRequest): Promise<Reply> };
+    MergeRequests: Client['MergeRequests'] & {
+      edit(projectId: string | number, iid: number, options: { description?: string; title?: string }): Promise<Reply>;
+    };
   };
   const editLabels = async (projectId: string | number, iid: number, change: (current: string[]) => string[]) => {
     const current = labelNamesOf(readRecord(await client.Issues.show(iid, { projectId })));
@@ -323,6 +326,19 @@ export function createGitlabIssueApi({ client }: { client: Client }) {
       page: page.page,
       showExpanded: true,
     })),
+    listBranchMergeRequests: (projectId: string | number, sourceBranch: string) => readAll((page) => client.MergeRequests.all({
+      projectId,
+      state: 'all',
+      sourceBranch,
+      orderBy: 'updated_at',
+      sort: 'desc',
+      perPage: page.perPage,
+      page: page.page,
+      showExpanded: true,
+    })),
+    updateMergeRequest: async (projectId: string | number, iid: number, options: { description?: string; title?: string }) => readRecord(
+      await extended.MergeRequests.edit(projectId, iid, options),
+    ),
     createMergeRequest: async (projectId: string | number, sourceBranch: string, targetBranch: string, title: string, description: string) => readRecord(await client.MergeRequests.create(
       projectId,
       sourceBranch,

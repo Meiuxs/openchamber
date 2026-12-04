@@ -106,6 +106,7 @@ async function harness({
     mrs: [],
     sessionId: null,
     sessionGone: false,
+    activeFails: false,
     idle: true,
     unauthorized: false,
     labelEventsFail: false,
@@ -191,6 +192,12 @@ async function harness({
       listBranches: async () => state.branches,
       showBranch: async () => ({ name: 'main' }),
       listOpenMergeRequests: async () => state.mrs.filter((mr) => mr.state === 'opened'),
+      listBranchMergeRequests: async () => state.mrs,
+      updateMergeRequest: async (_projectId, iid, options) => {
+        const mr = state.mrs.find((entry) => entry.iid === iid);
+        if (mr) mr.description = options.description;
+        return mr ?? {};
+      },
       createMergeRequest: async (...args) => {
         state.calls.createMr = args;
         const mr = { iid: 5, state: 'opened', web_url: `${INSTANCE}/mr/5` };
@@ -218,7 +225,9 @@ async function harness({
     })),
     runVerifyCommand: vi.fn(async () => ({ code: 0, stdout: '', stderr: '' })),
     describeChanges: vi.fn(async () => state.changeSummary),
+    diffSince: vi.fn(async () => 'diff --git a/src/a.ts b/src/a.ts\n'),
     run: vi.fn(async (args) => {
+      if (args[0] === 'rev-parse' && args[1] === 'HEAD') return { code: 0, stdout: 'abc123', stderr: '' };
       if (args[0] === 'rev-parse') return { code: 0, stdout: path.join('.git', 'info', 'exclude'), stderr: '' };
       return { code: 0, stdout: '', stderr: '' };
     }),
@@ -226,9 +235,10 @@ async function harness({
 
   const client = {
     session: {
-      active: async () => ({
-        data: state.idle ? {} : { [state.sessionId]: { type: 'running' } },
-      }),
+      active: async () => {
+        if (state.activeFails) throw new Error('opencode unreachable');
+        return { data: state.idle ? {} : { [state.sessionId]: { type: 'running' } } };
+      },
       create: async (payload) => {
         state.calls.sessionCreates += 1;
         state.calls.sessionCreate = payload;
@@ -342,13 +352,87 @@ describe('GitLab issue dispatcher claim', () => {
     });
   });
 
-  it('respects the global active run cap', async () => {
+  it('keeps a plan waiting for approval inside its project slot', async () => {
     const { dispatcher, ledger } = await harness();
     for (let iid = 1; iid <= 3; iid += 1) {
       await ledger.put(runEntry({ iid, phase: 'waiting-approval', attempts: 1 }));
     }
     await dispatcher.tick();
     expect(await ledger.list()).toHaveLength(3);
+  });
+
+  it('does not spend a global slot on a plan waiting for a person', async () => {
+    const { dispatcher, ledger } = await harness();
+    // Three projects are parked on approval. They hold no model capacity, so
+    // another project must still be able to claim work.
+    for (let index = 0; index < 3; index += 1) {
+      await ledger.put(runEntry({
+        projectId: 100 + index, projectEntryId: `other-${index}`, iid: 30 + index,
+        phase: 'waiting-approval', attempts: 1,
+      }));
+    }
+
+    await dispatcher.tick();
+
+    const runs = await ledger.list();
+    expect(runs).toHaveLength(4);
+    expect(runs.some((run) => run.projectId === 42 && run.iid === 17)).toBe(true);
+  });
+
+  it('stops claiming when three runs occupy the global model slots', async () => {
+    const { dispatcher, ledger } = await harness();
+    for (let index = 0; index < 3; index += 1) {
+      await ledger.put(runEntry({
+        projectId: 200 + index, projectEntryId: `busy-${index}`, iid: 40 + index,
+        phase: 'implementing', attempts: 1,
+      }));
+    }
+
+    await dispatcher.tick();
+
+    expect((await ledger.list()).some((run) => run.projectId === 42)).toBe(false);
+  });
+
+  it('reclaims an issue whose only working label is a stale ai-done', async () => {
+    const { dispatcher, ledger, state } = await harness({
+      issueOverrides: { labels: ['ai-ready', 'ai-done'] },
+    });
+
+    await dispatcher.tick();
+
+    expect(await ledger.list()).toHaveLength(1);
+    expect(state.calls.labels).toContainEqual(['remove', ['ai-done']]);
+    expect(state.calls.labels).toContainEqual(['add', ['ai-working']]);
+  });
+
+  it('queues a feature even when the label adder has no bound account', async () => {
+    const { dispatcher, ledger, state } = await harness({
+      issueOverrides: { description: '类型: feature\n目标分支: ``' },
+      accounts: {
+        'actor-acc': {
+          credentialId: 'actor-acc', credentialRevision: 1, status: 'valid', source: 'pat', token: 'a',
+          providerUserId: `${INSTANCE}#99`,
+          user: { id: 99, login: 'other', name: 'Other', email: 'other@example.com' }, role: 'actor',
+        },
+      },
+    });
+
+    await dispatcher.tick();
+
+    const runs = await ledger.list();
+    expect(runs).toHaveLength(1);
+    // The approver's identity is bound when the plan is approved, so a PM with
+    // no OpenChamber account may still queue the feature.
+    expect(runs[0]).toMatchObject({ kind: 'feature', phase: 'claimed', actorAccountId: null });
+    expect(state.calls.labels).not.toContainEqual(['add', ['ai-blocked']]);
+
+    // Triage reads the checkout and never commits, so it runs under the bot
+    // rather than blocking the queue on the label adder's missing account.
+    await dispatcher.tick();
+    await dispatcher.tick();
+    expect((await ledger.list())[0].phase).toBe('triaging');
+    expect(state.calls.sessionCreates).toBe(1);
+    expect(state.calls.labels).not.toContainEqual(['add', ['ai-blocked']]);
   });
 
   it('marks the bot account invalid when the instance refuses it', async () => {
@@ -684,6 +768,10 @@ describe('GitLab issue dispatcher session start and outcome', () => {
     }));
     state.messages = [{ type: 'idle', time: { created: NOW + 1000 } }];
 
+    // The first empty answer is retried under the attempt budget; the second
+    // one exhausts it and blocks with the readable reason.
+    await dispatcher.tick();
+    await dispatcher.tick();
     await dispatcher.tick();
 
     expect((await ledger.list())[0]).toMatchObject({
@@ -701,6 +789,8 @@ describe('GitLab issue dispatcher session start and outcome', () => {
     }));
     state.messages = [message('')];
 
+    await dispatcher.tick();
+    await dispatcher.tick();
     await dispatcher.tick();
 
     expect((await ledger.list())[0]).toMatchObject({
@@ -785,6 +875,10 @@ describe('GitLab issue dispatcher session start and outcome', () => {
   it('reports only the statuses the panel knows', async () => {
     const { dispatcher, state } = await harness();
     const run = { sessionId: 'ses_impl', worktreePath: 'D:/wt/17' };
+    state.activeFails = true;
+    await expect(dispatcher.sessionStatus(run)).resolves.toBeNull();
+    state.activeFails = false;
+
     state.messages = [{ type: 'idle', time: { created: NOW + 1000 } }];
     await expect(dispatcher.sessionStatus(run)).resolves.toBeNull();
 
@@ -807,6 +901,24 @@ describe('GitLab issue dispatcher recheck and gates', () => {
 
     await dispatcher.tick();
     expect((await ledger.list())[0]).toMatchObject({ phase: 'verifying', reviewVerdict: 'approve' });
+  });
+
+  it('starts the recheck from a clean retry budget after a review retry', async () => {
+    const { dispatcher, ledger, state } = await harness();
+    state.issue.labels = ['ai-ready', 'ai-working'];
+    await ledger.put(runEntry({
+      phase: 'reviewing', sessionId: 'ses_rev', worktreePath: 'D:/wt/17', attempts: 2,
+      evidence, evidenceNoteId: 1,
+    }));
+    state.messages = [message(reviewApproveJson)];
+
+    await dispatcher.tick();
+    expect((await ledger.list())[0]).toMatchObject({ phase: 'rechecking', attempts: 0 });
+
+    await dispatcher.tick();
+    const run = (await ledger.list())[0];
+    expect(run).toMatchObject({ phase: 'rechecking', blockedReason: null });
+    expect(state.calls.sessionCreates).toBe(1);
   });
 
   it('feeds a rejecting recheck into the revision loop and never rechecks twice', async () => {
@@ -860,6 +972,28 @@ describe('GitLab issue dispatcher recheck and gates', () => {
     expect(state.calls.labels).toContainEqual(['remove', ['ai-blocked']]);
     expect(state.calls.labels).toContainEqual(['add', ['ai-working']]);
     expect(state.notes.some((note) => note.body.includes('收到补充信息'))).toBe(true);
+  });
+
+  it('does not resume an insufficient-info block on a comment older than its note', async () => {
+    const { dispatcher, ledger, state } = await harness();
+    state.issue.labels = ['ai-ready', 'ai-blocked'];
+    await ledger.put(runEntry({
+      phase: 'blocked', blockedReason: 'insufficient-info', attempts: 0,
+      worktreePath: 'D:/wt/17', triageNoteId: 100,
+    }));
+    // A comment that predates the bot's question cannot be the answer to it.
+    state.notes.push({
+      id: 90, body: 'old context, not an answer', system: false,
+      created_at: new Date(NOW - 60_000).toISOString(), author: { id: 7, username: 'sam' },
+    });
+
+    await dispatcher.tick();
+
+    expect((await ledger.list())[0]).toMatchObject({
+      phase: 'blocked', blockedReason: 'insufficient-info',
+    });
+    expect(state.calls.labels).not.toContainEqual(['add', ['ai-working']]);
+    expect(state.notes.some((note) => note.body.includes('收到补充信息'))).toBe(false);
   });
 
   it('runs the configured verify command before pushing and blocks on its failure', async () => {
@@ -1124,6 +1258,8 @@ describe('GitLab issue dispatcher cleanup and recovery', () => {
     state.issue.labels = ['ai-ready'];
     await ledger.put(runEntry({
       phase: 'implementing', sessionId: 'ses_9', worktreePath: 'D:/wt/17', attempts: 2,
+      // Past the post-transition grace: a missing working label is a human act.
+      since: new Date(NOW - 3 * 60_000).toISOString(),
     }));
 
     await dispatcher.tick();
@@ -1812,7 +1948,7 @@ describe('GitLab issue dispatcher delivery record', () => {
   });
 
   it('writes a record for a run whose checkout resolves', async () => {
-    const { dispatcher, ledger, state, dir } = await harness();
+    const { dispatcher, ledger, state, workspace, dir } = await harness();
     state.issue.labels = ['ai-ready', 'ai-working'];
     await ledger.put(runEntry({
       phase: 'triaging', sessionId: 'ses_triage', worktreePath: 'D:/wt/17', attempts: 0,
@@ -1821,9 +1957,12 @@ describe('GitLab issue dispatcher delivery record', () => {
 
     await dispatcher.tick();
 
+    expect(workspace.diffSince).toHaveBeenCalledWith({ cwd: 'D:/wt/17', baseRef: 'origin/main' });
     const recordPath = path.join(dir, '.openchamber', 'issue-records', 'team', 'repo', 'issue-17.md');
     const text = await fs.readFile(recordPath, 'utf8');
     expect(text).toContain('# Fix login (#17)');
+    const diffPath = path.join(dir, '.openchamber', 'issue-records', 'team', 'repo', 'issue-17.diff');
+    expect(await fs.readFile(diffPath, 'utf8')).toContain('diff --git a/src/a.ts b/src/a.ts');
   });
 
   it('stores the verify command result on success and failure', async () => {
@@ -1901,5 +2040,63 @@ describe('GitLab issue dispatcher delivery record', () => {
       for (const item of entry.items) expect(item.text.length).toBeLessThanOrEqual(2000);
     }
     expect(feedbackHistory[feedbackHistory.length - 1].items[0].text).toHaveLength(2000);
+  });
+});
+
+describe('GitLab issue dispatcher delivery gates', () => {
+  const verifyingRun = (overrides = {}) => runEntry({
+    phase: 'verifying', worktreePath: 'D:/wt/17', attempts: 1, evidenceNoteId: 1,
+    reviewVerdict: 'approve', evidence,
+    ...overrides,
+  });
+
+  it('refuses to push when the worktree head moved after the approve', async () => {
+    const { dispatcher, ledger, state } = await harness();
+    state.issue.labels = ['ai-ready', 'ai-working', 'ai-review'];
+    // The review approved `feedface`; the worktree now sits on another commit,
+    // so the diff a person approved is no longer the diff being pushed.
+    await ledger.put(verifyingRun({ reviewedSha: 'feedface' }));
+
+    await dispatcher.tick();
+
+    expect((await ledger.list())[0]).toMatchObject({
+      phase: 'blocked', blockedReason: 'verification-failed',
+    });
+    expect(state.calls.pushes).toEqual([]);
+    expect(state.calls.createMr).toBeNull();
+  });
+
+  it('refuses a pushed sha that is not the reviewed commit', async () => {
+    const { dispatcher, ledger, state, workspace } = await harness();
+    state.issue.labels = ['ai-ready', 'ai-working', 'ai-review'];
+    workspace.pushBranch.mockResolvedValue({
+      branch: 'openchamber/issue-17-fix-login', sha: 'deadbeef',
+    });
+    await ledger.put(verifyingRun({ reviewedSha: 'abc123' }));
+
+    await dispatcher.tick();
+
+    expect((await ledger.list())[0]).toMatchObject({
+      phase: 'blocked', blockedReason: 'verification-failed',
+    });
+    // The push happened, but its sha is not the commit the review approved, so
+    // no merge request may be opened for it.
+    expect(workspace.pushBranch).toHaveBeenCalledTimes(1);
+    expect(state.calls.createMr).toBeNull();
+  });
+
+  it('blocks instead of recreating an MR a reviewer closed during a feedback round', async () => {
+    const { dispatcher, ledger, state } = await harness();
+    state.issue.labels = ['ai-ready', 'ai-working', 'ai-review'];
+    state.mrs = [{ iid: 5, state: 'closed', web_url: `${INSTANCE}/mr/5` }];
+    await ledger.put(verifyingRun({ feedbackRounds: 1 }));
+
+    await dispatcher.tick();
+
+    expect((await ledger.list())[0]).toMatchObject({
+      phase: 'blocked', blockedReason: 'mr-closed',
+    });
+    expect(state.calls.createMr).toBeNull();
+    expect(state.calls.labels).toContainEqual(['add', ['ai-blocked']]);
   });
 });

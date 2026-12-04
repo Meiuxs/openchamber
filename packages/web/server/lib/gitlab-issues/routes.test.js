@@ -94,6 +94,14 @@ const createHarness = (options = {}) => {
     normalizeDirectoryPath,
     apiFactory: () => ({
       createIssue, addLabels, removeLabels, postNote, accessLevelOf,
+      showBranch: vi.fn(async () => {
+        if (options.branchMissing) {
+          const error = new Error('404 Branch Not Found');
+          error.response = { status: 404 };
+          throw error;
+        }
+        return { name: 'release/2.9' };
+      }),
     }),
     dispatcher: {
       ledger: { list: listRuns, get: getRun },
@@ -217,6 +225,18 @@ describe('GitLab issue create route', () => {
       expect(res.statusCode).toBe(status);
       expect(res.body).toEqual({ error });
     }
+    expect(createIssue).not.toHaveBeenCalled();
+  });
+
+  it('refuses a target branch the project does not have', async () => {
+    const { handler, createIssue } = createHarness({ branchMissing: true });
+    const res = createResponse();
+
+    await handler({ body: validBody }, res);
+
+    // Creating the issue anyway would queue a run that can never start.
+    expect(res.statusCode).toBe(409);
+    expect(res.body).toEqual({ error: 'branch-missing' });
     expect(createIssue).not.toHaveBeenCalled();
   });
 
@@ -502,6 +522,29 @@ describe('GitLab run panel routes', () => {
 
     expect(res.statusCode).toBe(409);
     expect(res.body).toEqual({ error: 'phase-mismatch', phase: 'implementing' });
+  });
+
+  it('refuses an action cast from another settings entry for the same GitLab project', async () => {
+    // Two directories may point at one GitLab project; the run belongs to the
+    // entry that started it, so the other entry must not mutate it.
+    const { actionHandler, removeLabels, addLabels } = createHarness({
+      run: runRecord({ projectEntryId: 'p2' }),
+    });
+    const res = createResponse();
+
+    await actionHandler({
+      body: {
+        directory: '/repo',
+        key: 'https://gitlab.example.com|42|17',
+        action: 'cancel',
+        accountId: 'acc-2',
+      },
+    }, res);
+
+    expect(res.statusCode).toBe(404);
+    expect(res.body).toEqual({ error: 'unknown-run' });
+    expect(addLabels).not.toHaveBeenCalled();
+    expect(removeLabels).not.toHaveBeenCalled();
   });
 
   it('refuses an acting account below Developer', async () => {

@@ -111,6 +111,22 @@ describe('automation session removal', () => {
     expect(result).toEqual({ deleted: true, worktree: 'unused' });
   });
 
+  test('never deletes the run\'s current session', async () => {
+    const calls: string[] = [];
+    const target = run({
+      sessionId: 'live',
+      sessions: [{ sessionId: 'live', stage: 'implementing', at: null }],
+    });
+
+    const result = await removeAutomationSession(
+      { run: target, sessionId: 'live', project, runs: [target], removedSessionIds: new Set(['live']) },
+      recordingDeps(calls),
+    );
+
+    expect(calls).toEqual([]);
+    expect(result).toEqual({ deleted: false, worktree: 'unused' });
+  });
+
   test('keeps the deletion when the worktree removal throws', async () => {
     const target = run({ sessions: [{ sessionId: 'stage', stage: 'implementing', at: null }] });
 
@@ -119,6 +135,6 @@ describe('automation session removal', () => {
       recordingDeps([], { removeWorktree: async () => { throw new Error('folder in use'); } }),
     );
 
-    expect(result).toEqual({ deleted: true, worktree: 'failed' });
+    expect(result).toEqual({ deleted: true, worktree: 'failed', worktreeError: 'folder in use' });
   });
 });

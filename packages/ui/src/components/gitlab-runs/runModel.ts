@@ -249,13 +249,23 @@ const runSchema = z.object({
   projectDirectory: z.string().nullish().transform((value) => value ?? null).optional(),
 });
 
+export const dispatchStatusSchema = z.object({
+  lastTickAt: z.string().nullable(),
+  lastTickDurationMs: z.number().nullable(),
+  lastTickError: z.string().nullable(),
+  ticking: z.boolean(),
+});
+
 export const runsResponseSchema = z.object({
   runs: z.array(runSchema),
+  status: dispatchStatusSchema.nullish().transform((value) => value ?? null),
   bot: z.object({
     status: z.enum(['valid', 'invalid', 'missing']),
     accountId: z.string().nullable(),
   }).optional(),
 });
+
+export type DispatchStatus = z.infer<typeof dispatchStatusSchema>;
 
 export type Run = z.infer<typeof runSchema>;
 

@@ -50,6 +50,14 @@ const errorMessage = <Value>(error: Value) => {
   const fields: ErrorFields | null = isErrorFields(error) ? error : null;
   return isString(fields?.message) ? fields.message : String(error);
 };
+const responseStatusOf = <Value>(error: Value) => {
+  if (!isRecord(error)) return undefined;
+  const response = isRecord(error.response) ? error.response : null;
+  if (response?.status !== undefined) return Number(response.status);
+  const cause = isRecord(error.cause) ? error.cause : null;
+  const causeResponse = isRecord(cause?.response) ? cause.response : null;
+  return causeResponse?.status === undefined ? undefined : Number(causeResponse.status);
+};
 
 const isJsonRecord = (value: unknown): value is JsonObject => isPlainObject(value);
 const bodyOf = <Value>(value: Value): JsonObject => (isJsonRecord(value) ? value : {});
@@ -181,6 +189,18 @@ export const registerGitlabIssueRoutes = (app: Application, dependencies: Gitlab
     }
     if ('error' in target) {
       return res.status(409).json({ error: target.error });
+    }
+
+    if (targetBranch) {
+      try {
+        await target.api.showBranch(target.projectPath, targetBranch);
+      } catch (error) {
+        if (responseStatusOf(error) === 404) {
+          return res.status(409).json({ error: 'branch-missing' });
+        }
+        logger.warn?.('[gitlab-issues] branch check failed:', errorMessage(error));
+        return res.status(502).json({ error: 'gitlab-request-failed' });
+      }
     }
 
     try {
@@ -383,6 +403,7 @@ export const registerGitlabIssueRoutes = (app: Application, dependencies: Gitlab
             status: !config.botAccountId ? 'missing' : account ? 'valid' : 'invalid',
             accountId: config.botAccountId || null,
           },
+          status: dispatcher.status?.() ?? null,
           runs: await Promise.all(scoped.map((run) => toRunView(run, states.get(runViewKey(run)) ?? null, project.path))),
         });
       }
@@ -391,6 +412,7 @@ export const registerGitlabIssueRoutes = (app: Application, dependencies: Gitlab
       const scoped = runs.filter((run) => (includeDone || run.phase !== 'done') && byEntryId.has(String(run.projectEntryId)));
       const states = await issueStatesOf(scoped);
       return res.json({
+        status: dispatcher.status?.() ?? null,
         runs: await Promise.all(scoped.map((run) => toRunView(
           run,
           states.get(runViewKey(run)) ?? null,
@@ -419,6 +441,14 @@ export const registerGitlabIssueRoutes = (app: Application, dependencies: Gitlab
       if (!target) return res.status(409).json({ error: 'not-gitlab-project' });
       const run = await dispatcher.ledger.get(key);
       if (!run || run.origin !== target.instance) return res.status(404).json({ error: 'unknown-run' });
+      if (run.projectEntryId !== null && run.projectEntryId !== undefined
+        && String(run.projectEntryId) !== String(project.id)) {
+        return res.status(404).json({ error: 'unknown-run' });
+      }
+      if ((run.projectEntryId === null || run.projectEntryId === undefined)
+        && run.projectPath && run.projectPath !== target.projectPath) {
+        return res.status(404).json({ error: 'unknown-run' });
+      }
       if (!ACTION_PHASES[action]?.has(run.phase)) {
         return res.status(409).json({ error: 'phase-mismatch', phase: run.phase });
       }

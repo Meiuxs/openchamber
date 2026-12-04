@@ -51,9 +51,9 @@ UI 原稿：`work-panel-mockup.html`（维护者已过目）；实现稿必须�
 
 `implementing` 的结构化证据校验通过后，run 进入新阶段 `reviewing`，实现会话结束，`sessionId` 清空。每轮审核：
 
-1. 服务端在 worktree 上生成 `git diff <primaryRemote>/<targetBranch>..HEAD`，连同 issue 内容（标注为不可信数据）和证据字段一起交给审核会话。审核会话只读，不写文件、不跑修改性命令。
+1. 服务端在 worktree 上生成 `git diff <primaryRemote>/<targetBranch>...HEAD`（三点，从 merge base 起算，避免目标分支此后的新提交被算成本分支的改动），连同 issue 内容（标注为不可信数据）和证据字段一起交给审核会话。审核会话只读，不写文件、不跑修改性命令。
 2. 审核会话输出结构化结论：`{ verdict: approve | request-changes, summary, findings: [{ file, line?, severity: blocker | minor, note }] }`。字段校验失败按 `AgentOutputError` 走 `failRun`，与实现路径同规则。
-3. `approve`：bot 代发审核评论（结论、摘要、发现），台账记 `reviewVerdict`、`reviewNoteId`，进 `verifying`。后续推送、建 MR 与基础规格一致。
+3. `approve`：bot 代发审核评论（结论、摘要、发现），台账记 `reviewVerdict`、`reviewNoteId` 和 `reviewedSha`（审核看到的 HEAD），进 `verifying`。后续推送、建 MR 与基础规格一致；推送前若 HEAD 或实际推送的 sha 不再等于 `reviewedSha`（包括 verify 命令自己改了 HEAD），按 `verification-failed` 阻塞，避免推送没人审过的树。
 4. `request-changes`：bot 代发审核评论，`reviewRounds` 加一。超过 3 轮：`ai-blocked`，`blockedReason` 记 `review-rejected`，block 评论完整保留累计发现。未超限：回 `implementing` 开新实现会话，上一轮发现作为数据段嵌入实现提示词（重新包裹为不可信内容，不与指令位混排）。
 
 审核会话与实现会话一样计入取消检查（`watchers` 含 `reviewing`）、租约续期、崩溃恢复（会话消失但分支已有提交时回到 `implementing` 走重审；无提交回到 `claimed`）。
@@ -64,7 +64,7 @@ UI 原稿：`work-panel-mockup.html`（维护者已过目）；实现稿必须�
 
 ### 3.3 对既有路径的影响
 
-bug 与 feature 的实现阶段都过审核门；feature 的 `/ai-approve` 发生在审核门之前，不变。标签时间线无变化：`ai-working` 从认领保持到进 `verifying`，人从 issue 评论感知审核进行中。
+bug 与 feature 的实现阶段都过审核门；feature 的 `/ai-approve` 发生在审核门之前，不变。标签时间线与基础规格的差异：`ai-working` 从认领保持到建 MR，进 `mr-open` 时移除并加 `ai-review`；反馈轮 `addressing` 移除 `ai-review`、加回 `ai-working`，回到 `mr-open` 时再交换。人从 issue 评论感知审核进行中。
 
 ## 4. 工作面板
 
@@ -76,7 +76,7 @@ bug 与 feature 的实现阶段都过审核门；feature 的 `/ai-approve` 发�
 
 `GET /api/gitlab-issues/runs?directory=<path>` 返回该项目 `origin|projectId` 下全部台账条目；不带 `directory` 时返回所有启用项目的条目并排除 `done`。每条 run 的字段：`key`、`iid`、`kind`、`phase`、`blockedReason`、`lastError`、`branch`、`targetBranch`、`mrIid`、`issueUrl`、`mrUrl`、`attempts`、`reviewRounds`、`reviewVerdict`、`since`、`updatedAt`、`sessionId`、`sessionStatus`。
 
-`sessionStatus` 只对持有会话的 run 解析（复用 `readSessionResult` 的空闲判定，短超时），取值 `busy`、`idle`、`null`；解析失败一律 `null`，不编造状态。台账读取失败返回错误，不得表现为空成功列表；单条 enrich 失败降级为 `null` 字段，不影响整页。目录不是 Git 仓库（普通文件夹，或 git 元数据已丢失的 worktree）时回答 `not-gitlab-project`，面板显示"不是 GitLab 项目"：项目属性本身就是答案，不得以 500 代替，否则面板只能显示读取失败。
+`sessionStatus` 只对持有会话的 run 解析（复用 `readSessionResult` 的空闲判定，短超时），取值 `busy`、`idle`、`null`；解析失败一律 `null`，不编造状态。响应另带 `status`：`lastTickAt`、`lastTickDurationMs`、`lastTickError`、`ticking`，供面板区分“队列安静”和“调度停摆”。台账读取失败返回错误，不得表现为空成功列表；单条 enrich 失败降级为 `null` 字段，不影响整页。目录不是 Git 仓库（普通文件夹，或 git 元数据已丢失的 worktree）时回答 `not-gitlab-project`，面板显示"不是 GitLab 项目"：项目属性本身就是答案，不得以 500 代替，否则面板只能显示读取失败。
 
 ### 4.3 写操作
 
