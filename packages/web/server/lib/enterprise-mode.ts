@@ -33,6 +33,7 @@ export interface EnterprisePolicy {
   ocrEndpoint: string | null;
   jev: { url: string; model: string | null; apiKey: string | null } | null;
   allowNetworkAccess: boolean;
+  allowWebhooks: boolean;
   allowedExtensions: string[];
   allowLocalExtensions: boolean;
   allowUnlistedExtensionSources: boolean;
@@ -108,6 +109,7 @@ const policyFileSchema = z.object({
   relayUrl: optionalText,
   ocrEndpoint: optionalText,
   allowNetworkAccess: z.boolean().optional(),
+  allowWebhooks: z.boolean().optional(),
   allowedExtensions: z.array(z.string().trim().min(1)).max(200).optional(),
   allowLocalExtensions: z.boolean().optional(),
   allowUnlistedExtensionSources: z.boolean().optional(),
@@ -163,13 +165,14 @@ const parsePolicyFile = (text: string) => {
     const field = issue.path.length > 0 ? `"${issue.path.join('.')}": ` : '';
     throw new Error(`${field}${issue.message}`);
   }
-  const { enterpriseMode, organization, relayUrl, ocrEndpoint, allowNetworkAccess, allowedExtensions, allowLocalExtensions, allowUnlistedExtensionSources, codegraph, jev, opencodeBinary, hideBuiltinSkillCatalogs, allowedInsecureGitOrigins, modelsDevUrl, npmRegistry, skillsCatalogSources, modelRateLimit, desktopBackgroundServer } = parsed.data;
+  const { enterpriseMode, organization, relayUrl, ocrEndpoint, allowNetworkAccess, allowWebhooks, allowedExtensions, allowLocalExtensions, allowUnlistedExtensionSources, codegraph, jev, opencodeBinary, hideBuiltinSkillCatalogs, allowedInsecureGitOrigins, modelsDevUrl, npmRegistry, skillsCatalogSources, modelRateLimit, desktopBackgroundServer } = parsed.data;
   return {
     enterpriseMode: enterpriseMode === true,
     organization: organization ?? null,
     relayUrl,
     ocrEndpoint: ocrEndpoint ?? null,
     allowNetworkAccess,
+    allowWebhooks,
     allowedExtensions,
     allowLocalExtensions,
     allowUnlistedExtensionSources,
@@ -261,6 +264,7 @@ export const readEnterprisePolicy = (options: EnterprisePolicyOptions = {}): Ent
       ocrEndpoint: null,
       jev: null,
       allowNetworkAccess: false,
+      allowWebhooks: false,
       allowedExtensions: [],
       allowLocalExtensions: false,
       allowUnlistedExtensionSources: false,
@@ -288,6 +292,8 @@ export const readEnterprisePolicy = (options: EnterprisePolicyOptions = {}): Ent
   const ocrEndpoint = fromFile?.ocrEndpoint ?? (fileGoverns ? null : envString(env, 'OPENCHAMBER_OCR_ENDPOINT'));
   const allowNetworkAccess = fromFile?.allowNetworkAccess
     ?? (fileGoverns ? false : envFlag(env, 'OPENCHAMBER_ALLOW_NETWORK_ACCESS'));
+  const allowWebhooks = fromFile?.allowWebhooks
+    ?? (fileGoverns ? false : envFlag(env, 'OPENCHAMBER_ALLOW_WEBHOOKS'));
   const allowedExtensions = fromFile?.allowedExtensions
     ?? (fileGoverns ? [] : envList(env, 'OPENCHAMBER_ALLOWED_EXTENSIONS'));
   const allowLocalExtensions = fromFile?.allowLocalExtensions
@@ -304,6 +310,7 @@ export const readEnterprisePolicy = (options: EnterprisePolicyOptions = {}): Ent
     ocrEndpoint,
     jev,
     allowNetworkAccess,
+    allowWebhooks,
     allowedExtensions,
     allowLocalExtensions,
     allowUnlistedExtensionSources,
@@ -427,6 +434,11 @@ export const allowedInsecureGitOrigins = (options?: EnterprisePolicyOptions): Se
 export const isNetworkAccessBlocked = (options?: EnterprisePolicyOptions) => {
   const policy = readEnterprisePolicy(options);
   return policy.enterpriseMode && !policy.allowNetworkAccess;
+};
+
+export const areWebhooksBlocked = (options?: EnterprisePolicyOptions) => {
+  const policy = readEnterprisePolicy(options);
+  return policy.enterpriseMode && !policy.allowWebhooks;
 };
 
 export const NETWORK_ACCESS_BLOCKED_ERROR = 'Enterprise mode keeps OpenChamber on this machine: it does not listen on a network address. '

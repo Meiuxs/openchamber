@@ -15,6 +15,8 @@ import {
 } from "./attachment-files"
 import { getChatDraftIdentityKey, subscribeChatDraftDeletion, type ChatDraftIdentity } from "@/lib/chatDraftPersistence"
 import { pathForDroppedFile } from "@/lib/desktop"
+import { discardWindowAttachmentDraft } from "./windowAttachmentDrafts"
+import { hydrateWindowAttachmentDraft, installWindowAttachmentDraftSync, recordWindowAttachmentClear } from "./windowAttachmentDraftSync"
 import { assignFileAttachmentFilenames, attachmentBasename } from "@/lib/attachmentIdentity"
 import { formatFileSize } from "@/lib/fileSize"
 import { formatMessage, useI18nStore } from "@/lib/i18n/store"
@@ -418,6 +420,13 @@ export const useInputStore = create<InputState>()((set, get) => ({
     if (key) drafts.delete(key)
     attachmentReadGeneration += 1
     set({ attachmentDraftKey: key, attachmentDrafts: drafts, attachedFiles: files })
+    if (key && target) {
+      hydrateWindowAttachmentDraft(
+        key,
+        () => get().getAttachedFiles(target),
+        (stored) => get().restoreAttachedFiles(stored, target),
+      )
+    }
   },
   restoreAttachedFiles: (files, target) => {
     const state = get()
@@ -663,7 +672,11 @@ export const useInputStore = create<InputState>()((set, get) => ({
     set({ attachedFiles: files })
   },
 
-  clearAttachedFiles: (target) => get().setAttachedFiles([], target),
+  clearAttachedFiles: (target) => {
+    const key = target === undefined ? get().attachmentDraftKey : target ? getChatDraftIdentityKey(target) : null
+    if (key) recordWindowAttachmentClear(key)
+    get().setAttachedFiles([], target)
+  },
 
   addVSCodeFileAttachment: (path: string, name: string, fileSize: number | null) => {
     if (fileSize !== null && fileSize > MAX_ATTACHMENT_BYTES) {
@@ -759,6 +772,8 @@ export const useInputStore = create<InputState>()((set, get) => ({
 
 const NO_ATTACHMENTS: AttachedFile[] = []
 
+installWindowAttachmentDraftSync(useInputStore)
+
 export const useDraftAttachedFiles = (target: ChatDraftIdentity | null | undefined): AttachedFile[] => {
   const key = target === undefined ? undefined : target ? getChatDraftIdentityKey(target) : null
   return useInputStore((state) => {
@@ -768,5 +783,6 @@ export const useDraftAttachedFiles = (target: ChatDraftIdentity | null | undefin
 }
 
 subscribeChatDraftDeletion((identity) => {
-  useInputStore.getState().setAttachedFiles([], identity)
+  useInputStore.getState().clearAttachedFiles(identity)
+  void discardWindowAttachmentDraft(getChatDraftIdentityKey(identity)).catch(() => undefined)
 })

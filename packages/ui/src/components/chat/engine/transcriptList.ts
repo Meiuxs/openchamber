@@ -8,6 +8,8 @@ import { anchorAtTop, nearestKeptAnchor, type RowAnchor } from './transcriptAnch
 import { afterDelay } from '@/lib/timing/afterDelay';
 import { onEachFrame } from '@/lib/timing/onEachFrame';
 import { placeChildren } from './placeChildren';
+import { OWN_ANSWER_TURN } from '../lib/scroll/turnAnchor';
+import { UI_BLOCK_ANSWER_METADATA_KEY } from '../uiBlocks/answer';
 
 const DEFAULT_ROW_ESTIMATE_PX = 320;
 const BUILD_VIEWPORTS = 3;
@@ -79,6 +81,11 @@ export type TranscriptListState = {
 
 type Anchor = RowAnchor<Slot>;
 
+const opensWithOwnAnswer = (row: TimelineRow): boolean => {
+    if (row.kind === 'ungrouped') return false;
+    const { info } = row.entry.turn.userMessage;
+    return info.role === 'synthetic' && info.metadata?.[UI_BLOCK_ANSWER_METADATA_KEY] !== undefined;
+};
 const turnIdOf = (row: TimelineRow): string | null => (row.kind === 'ungrouped' ? null : row.entry.turn.turnId);
 
 const setStyleHeight = (carrier: HTMLElement, height: number | null): void => {
@@ -319,6 +326,10 @@ export class TranscriptList {
         const target = top - (options.viewOffset ?? 0) - viewPosition * (scroller.clientHeight - carrier.offsetHeight);
         scroller.scrollTo({ top: target, behavior: options.animated ? 'smooth' : 'auto' });
         return true;
+    }
+
+    takeAnchor(): void {
+        if (this.connected) this.captureAnchor();
     }
 
     readMetrics(): ListMetrics {
@@ -574,6 +585,7 @@ export class TranscriptList {
                 group = document.createElement('div');
                 group.setAttribute('data-transcript-turn', turnId);
             }
+            group.toggleAttribute(OWN_ANSWER_TURN, opensWithOwnAnswer(this.slots[index].row));
             usedGroups.add(group);
             const carriers: HTMLDivElement[] = [];
             while (index < this.slots.length && turnIdOf(this.slots[index].row) === turnId) {

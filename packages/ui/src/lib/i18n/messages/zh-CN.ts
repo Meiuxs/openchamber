@@ -83,6 +83,8 @@ import { autocompleteScopeI18n } from './autocomplete-scope.i18n';
 import { chatExchangeI18n } from './chat-exchange.i18n';
 import { integrateConflictI18n } from './integrate-conflict.i18n';
 import { workflowsI18n } from './workflows.i18n';
+import { workflowsPanelI18n } from './workflows-panel.i18n';
+import { workflowWebhooksI18n } from './workflow-webhooks.i18n';
 import { subagentsI18n } from './subagents.i18n';
 import { sessionReferencesI18n } from './session-references.i18n';
 import { guestStatusViewI18n } from './guest-status-view.i18n';
@@ -299,6 +301,8 @@ export const dict: Record<I18nKey, string> = {
   ...chatExchangeI18n['zh-CN'],
   ...integrateConflictI18n['zh-CN'],
   ...workflowsI18n['zh-CN'],
+  ...workflowsPanelI18n['zh-CN'],
+  ...workflowWebhooksI18n['zh-CN'],
   ...subagentsI18n['zh-CN'],
   ...sessionReferencesI18n['zh-CN'],
   ...guestStatusViewI18n['zh-CN'],
@@ -3933,6 +3937,7 @@ export const dict: Record<I18nKey, string> = {
   'chat.formDock.linkInfo': '打开链接后再继续。',
   'chat.permissionCard.title': '需要权限',
   'chat.permissionCard.summary.externalDirectory': "访问项目外的文件",
+  'chat.permissionCard.summary.anyFolderOutsideProject': "项目外的任意文件夹",
   'chat.permissionCard.summary.read': "读取文件",
   'chat.permissionCard.summary.edit': "编辑文件",
   'chat.permissionCard.summary.shell': "运行命令",
@@ -3963,6 +3968,10 @@ export const dict: Record<I18nKey, string> = {
   'chat.dispatchedSession.completedUntitled': '会话已完成',
   'chat.dispatchedSession.failedUntitled': '会话失败',
   'chat.dispatchedSession.cancelledUntitled': '会话已停止',
+  'chat.dispatchedSession.waiting': '会话等待中：{title}',
+  'chat.dispatchedSession.waitingUntitled': '会话等待中',
+  'chat.dispatchedSession.needsDecision': '会话需要决定：{title}',
+  'chat.dispatchedSession.needsDecisionUntitled': '会话需要决定',
   'chat.dispatchedSession.showAnswer': '显示回答',
   'chat.dispatchedSession.hideAnswer': '隐藏回答',
   'chat.dispatchedSession.open': '打开会话',
@@ -4120,6 +4129,8 @@ export const dict: Record<I18nKey, string> = {
   'sessions.scheduledTasks.editor.useDefaults.hint': '每次运行在开始时都会使用“设置 → 会话”（或项目自身默认设置）中的默认模型、思考级别和代理。',
   'sessions.scheduledTasks.editor.worktree.label': '在全新 worktree 中运行每次执行',
   'sessions.scheduledTasks.editor.worktree.hint': '每次执行都会创建自己的 worktree 和分支。',
+  'sessions.scheduledTasks.editor.check.label': '仅在以下条件下运行',
+  'sessions.scheduledTasks.editor.check.hint': '每次执行前先在项目文件夹中运行此命令。如果它没有任何输出或以退出码 1 结束，则跳过本次执行；否则将其输出附加到提示词中。',
   'sessions.scheduledTasks.editor.worktree.baseBranch.label': '源分支',
   'sessions.scheduledTasks.editor.worktree.cleanup.label': '运行结束后清理 worktree',
   'sessions.scheduledTasks.editor.worktree.cleanup.hint': '运行结束后会移除 worktree 及其分支。',

@@ -83,6 +83,8 @@ import { autocompleteScopeI18n } from './autocomplete-scope.i18n';
 import { chatExchangeI18n } from './chat-exchange.i18n';
 import { integrateConflictI18n } from './integrate-conflict.i18n';
 import { workflowsI18n } from './workflows.i18n';
+import { workflowsPanelI18n } from './workflows-panel.i18n';
+import { workflowWebhooksI18n } from './workflow-webhooks.i18n';
 import { subagentsI18n } from './subagents.i18n';
 import { sessionReferencesI18n } from './session-references.i18n';
 import { guestStatusViewI18n } from './guest-status-view.i18n';
@@ -3788,6 +3790,7 @@ export const dict: Record<I18nKey, string> = {
   'chat.formDock.linkInfo': 'افتح الرابط ثم تابع.',
   'chat.permissionCard.title': 'مطلوب إذن',
   'chat.permissionCard.summary.externalDirectory': 'الوصول إلى ملفات خارج المشروع',
+  'chat.permissionCard.summary.anyFolderOutsideProject': "أي مجلد خارج المشروع",
   'chat.permissionCard.summary.read': 'قراءة ملف',
   'chat.permissionCard.summary.edit': 'تعديل الملفات',
   'chat.permissionCard.summary.shell': 'تشغيل أمر',
@@ -3818,6 +3821,10 @@ export const dict: Record<I18nKey, string> = {
   'chat.dispatchedSession.completedUntitled': 'انتهت الجلسة',
   'chat.dispatchedSession.failedUntitled': 'فشلت الجلسة',
   'chat.dispatchedSession.cancelledUntitled': 'توقفت الجلسة',
+  'chat.dispatchedSession.waiting': 'الجلسة تنتظر: {title}',
+  'chat.dispatchedSession.waitingUntitled': 'الجلسة تنتظر',
+  'chat.dispatchedSession.needsDecision': 'الجلسة تحتاج إلى قرار: {title}',
+  'chat.dispatchedSession.needsDecisionUntitled': 'الجلسة تحتاج إلى قرار',
   'chat.dispatchedSession.showAnswer': 'إظهار الإجابة',
   'chat.dispatchedSession.hideAnswer': 'إخفاء الإجابة',
   'chat.dispatchedSession.open': 'فتح الجلسة',
@@ -3993,6 +4000,8 @@ export const dict: Record<I18nKey, string> = {
   'sessions.scheduledTasks.editor.useDefaults.hint': 'يأخذ كل تشغيل النموذج ومستوى التفكير والوكيل الافتراضية من الإعدادات → الجلسات (أو الإعدادات الافتراضية الخاصة بالمشروع) وقت بدئه.',
   'sessions.scheduledTasks.editor.worktree.label': 'تشغيل كل تشغيل في شجرة عمل جديدة',
   'sessions.scheduledTasks.editor.worktree.hint': 'يحصل كل تشغيل على شجرة عمل وفرع خاصين به.',
+  'sessions.scheduledTasks.editor.check.label': 'التشغيل فقط إذا',
+  'sessions.scheduledTasks.editor.check.hint': 'يشغّل هذا الأمر في مجلد المشروع قبل كل تشغيل. إذا لم يطبع شيئًا أو انتهى برمز الخروج 1، يتم تخطي التشغيل. وإلا تُضاف مخرجاته إلى الطلب.',
   'sessions.scheduledTasks.editor.worktree.baseBranch.label': 'الفرع المصدر',
   'sessions.scheduledTasks.editor.worktree.cleanup.label': 'تنظيف شجرة العمل بعد التشغيل',
   'sessions.scheduledTasks.editor.worktree.cleanup.hint': 'تُحذف شجرة العمل وفرعها عند انتهاء التشغيل.',
@@ -4108,6 +4117,8 @@ export const dict: Record<I18nKey, string> = {
   ...chatExchangeI18n['ar'],
   ...integrateConflictI18n['ar'],
   ...workflowsI18n['ar'],
+  ...workflowsPanelI18n['ar'],
+  ...workflowWebhooksI18n['ar'],
   ...subagentsI18n['ar'],
   ...sessionReferencesI18n['ar'],
   ...guestStatusViewI18n['ar'],

@@ -22,6 +22,8 @@ export function parseRoute(searchParams?: URLSearchParams): RouteState {
     diffFile: parseDiffFile(params),
     reference: parseReference(params),
     trackerItem: parseTrackerItem(params),
+    workflowRunId: parseSessionId(params) || parseWorkflowDirectory(params) ? params.get(ROUTE_PARAMS.WORKFLOW_RUN)?.trim() || null : null,
+    workflowRunDirectory: parseSessionId(params) ? null : parseWorkflowDirectory(params),
   };
 }
 
@@ -50,6 +52,10 @@ function getSearchParams(): URLSearchParams {
   } catch {
     return new URLSearchParams();
   }
+}
+
+function parseWorkflowDirectory(params: URLSearchParams): string | null {
+  return params.get(ROUTE_PARAMS.WORKFLOW_DIRECTORY)?.trim() || null;
 }
 
 /**
@@ -175,6 +181,7 @@ export function hasRouteParams(): boolean {
     const params = new URLSearchParams(window.location.search);
     return (
       params.has(ROUTE_PARAMS.SESSION) ||
+      params.has(ROUTE_PARAMS.WORKFLOW_DIRECTORY) ||
       params.has(ROUTE_PARAMS.TAB) ||
       params.has(ROUTE_PARAMS.SETTINGS) ||
       params.has(ROUTE_PARAMS.FILE) ||
