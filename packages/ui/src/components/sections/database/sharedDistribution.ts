@@ -42,7 +42,12 @@ export const distributeSharedPointer = async (input: {
   };
 
   for (const project of input.targets) {
-    const loaded = await input.deps.loadProject(project.directory);
+    let loaded: boolean;
+    try {
+      loaded = await input.deps.loadProject(project.directory);
+    } catch {
+      loaded = false;
+    }
     if (!loaded) {
       outcome.unavailable.push(project.label);
       continue;
@@ -64,9 +69,16 @@ export const distributeSharedPointer = async (input: {
       revision: input.definition.updatedAt,
       npmRegistry: input.npmRegistry,
     });
-    const created = await input.deps.createPointer(draft, project.directory);
-    if (created.ok) outcome.enabled.push(project.label);
-    else outcome.failed.push({ project: project.label, error: created.message ?? 'unknown' });
+    try {
+      const created = await input.deps.createPointer(draft, project.directory);
+      if (created.ok) outcome.enabled.push(project.label);
+      else outcome.failed.push({ project: project.label, error: created.message ?? 'unknown' });
+    } catch (error) {
+      outcome.failed.push({
+        project: project.label,
+        error: error instanceof Error ? error.message : 'unknown',
+      });
+    }
   }
 
   return outcome;

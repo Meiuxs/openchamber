@@ -118,4 +118,27 @@ describe('shared definition distribution', () => {
     expect(outcome.enabled).toEqual(['Billing']);
     expect(outcome.failed).toEqual([{ project: 'Team API', error: 'permission denied' }]);
   });
+
+  test('reports a project that throws instead of aborting the rest', async () => {
+    const outcome = await distributeSharedPointer({
+      definition,
+      targets: [target('Broken', '/work/broken'), target('Locked', '/work/locked')],
+      version: '2.1.0',
+      npmRegistry: null,
+      deps: {
+        loadProject: async (directory) => {
+          if (directory === '/work/broken') throw new Error('boom');
+          return true;
+        },
+        existingServerOf: () => undefined,
+        createPointer: async (_draft, directory) => {
+          if (directory === '/work/locked') throw new Error('read-only');
+          return { ok: true };
+        },
+      },
+    });
+
+    expect(outcome.unavailable).toEqual(['Broken']);
+    expect(outcome.failed).toEqual([{ project: 'Locked', error: 'read-only' }]);
+  });
 });
