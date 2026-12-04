@@ -68,6 +68,17 @@ describe('record helpers', () => {
     expect(other.primary).not.toBe(location.primary);
   });
 
+  it('moves the primary record under the configured artifacts root', () => {
+    const location = recordLocationFor({
+      checkoutPath: 'D:/repo', projectPath: 'group/repo', iid: 17, artifactRoot: 'D:/artifacts',
+    });
+    expect(location.artifact).toBe(path.join(path.resolve('D:/artifacts'), 'gitlab-issues', 'group', 'repo', 'issue-17.md'));
+    expect(location.primary).toBe(location.artifact);
+    expect(location.legacyPrimary).toBe(path.join('D:/repo', '.openchamber', 'issue-records', 'group', 'repo', 'issue-17.md'));
+    expect(location.legacyFallback).toBe(path.join('D:/repo', '.git', 'openchamber', 'issue-records', 'group', 'repo', 'issue-17.md'));
+    expect(recordLocationFor({ checkoutPath: 'D:/repo', projectPath: 'group/repo', iid: 17, artifactRoot: '  ' }).artifact).toBeNull();
+  });
+
   it('escapes table cells, block markers, and fences', () => {
     expect(escapeMarkdownCell('a | b\nc')).toBe('a \\| b c');
     expect(escapeMarkdownText('## forged\n- item')).toContain('\\#\\# forged');
@@ -174,6 +185,47 @@ describe('writeRunRecord', () => {
     const second = await writeRunRecord({ run: run(), checkoutPath: checkout, excludePath: exclude, diff, fsImpl });
     expect(second.written).toBe(false);
     expect(diffWrites).toBe(1);
+  });
+
+  it('writes the record and diff under the artifacts root without an exclude entry', async () => {
+    const checkout = await fs.mkdtemp(path.join(os.tmpdir(), 'record-checkout-'));
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'record-artifacts-'));
+    dirs.push(checkout, root);
+    const exclude = path.join(checkout, '.git', 'info', 'exclude');
+    await fs.mkdir(path.dirname(exclude), { recursive: true });
+    const diff = renderRunDiff({ iid: 17, baseRef: 'origin/main', diff: 'diff --git a/src/a.ts b/src/a.ts\n' });
+    const result = await writeRunRecord({ run: run(), checkoutPath: checkout, excludePath: exclude, artifactRoot: root, diff });
+    expect(result.path).toBe(path.join(path.resolve(root), 'gitlab-issues', 'group', 'repo', 'issue-17.md'));
+    expect(result.diffPath).toBe(path.join(path.resolve(root), 'gitlab-issues', 'group', 'repo', 'issue-17.diff'));
+    expect(await fs.readFile(result.path, 'utf8')).toContain('# Fix login (#17)');
+    expect(await fs.readFile(exclude, 'utf8').catch(() => '')).not.toContain('.openchamber/issue-records/');
+    const location = recordLocationFor({ checkoutPath: checkout, projectPath: 'group/repo', iid: 17, artifactRoot: root });
+    expect(await recordExists(location)).toBe(result.path);
+    const movedRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'record-artifacts-'));
+    dirs.push(movedRoot);
+    expect(await recordExists(recordLocationFor({
+      checkoutPath: checkout, projectPath: 'group/repo', iid: 17, artifactRoot: movedRoot,
+    }))).toBeNull();
+  });
+
+  it('falls back to the checkout when the artifacts root cannot be written', async () => {
+    const checkout = await fs.mkdtemp(path.join(os.tmpdir(), 'record-checkout-'));
+    dirs.push(checkout);
+    const exclude = path.join(checkout, '.git', 'info', 'exclude');
+    await fs.mkdir(path.dirname(exclude), { recursive: true });
+    const failingFs = {
+      ...fs,
+      mkdir: async (target, options) => {
+        if (String(target).includes('unwritable-artifacts')) throw new Error('artifacts root is read-only');
+        return fs.mkdir(target, options);
+      },
+    };
+    const artifactRoot = path.join(checkout, 'unwritable-artifacts');
+    const result = await writeRunRecord({
+      run: run(), checkoutPath: checkout, excludePath: exclude, artifactRoot, fsImpl: failingFs,
+    });
+    expect(result.path).toContain(path.join('.openchamber', 'issue-records'));
+    expect(await fs.readFile(result.path, 'utf8')).toContain('# Fix login (#17)');
   });
 
   it('keeps the note when the diff cannot be written', async () => {

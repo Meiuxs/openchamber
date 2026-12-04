@@ -301,6 +301,20 @@ describe('settings normalization runtime - symlink resolution', () => {
       expect(result.settings.lastDirectory).toBe('/workplace/user/LyraRefactoring');
     });
 
+    it('resolves symlinks in artifactsDirectory', () => {
+      const runtime = createTestRuntime({
+        canonicalPathOf: (p) =>
+          p === '/home/user/artifacts' ? '/data/artifacts' : p,
+      });
+
+      const result = runtime.normalizeSettingsPaths({
+        artifactsDirectory: '/home/user/artifacts',
+      });
+
+      expect(result.changed).toBe(true);
+      expect(result.settings.artifactsDirectory).toBe('/data/artifacts');
+    });
+
     it('does not flag as changed when path is already canonical', () => {
       const runtime = createTestRuntime();
 

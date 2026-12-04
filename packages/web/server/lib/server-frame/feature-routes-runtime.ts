@@ -108,8 +108,7 @@ import { registerGitlabIssueRoutes } from '../gitlab-issues/routes.js';
 import { createSourceControlProviders } from '../source-control/provider-registry.js';
 import { createGitCredentialResolver, createHttpsCredentialReference, parseGitCredentialReference } from '../git/credential-resolver.js';
 import { createGitRepositoryCredentialRuntime } from '../git/repository-credential-runtime.js';
-import { managedSshCommand } from '../git/network-operations.js';
-import { createNetworkOperations, createTrustedDirectoriesConfig } from '../git/network-operations.js';
+import { createNetworkOperations, createTrustedDirectoriesConfig, managedSshCommand } from '../git/network-operations.js';
 import { createManagedSshCredentialStore } from '../git/ssh-credential-storage.js';
 import { createManagedSshInventory } from '../git/credentials.js';
 import { createSshPassphraseStore } from '../git/ssh-passphrases.js';
@@ -858,6 +857,7 @@ export const createFeatureRoutesRuntime = (dependencies: FeatureRuntimeDependenc
       }),
       waitForOpenCodeReady,
       onSessionCreated: emitSessionCreatedEvent,
+      artifactsDirectory: async () => { const value = (await readSettingsFromDiskMigrated())?.artifactsDirectory; return isString(value) ? value : null; },
       ledgerPath: path.join(openchamberDataDir, 'gitlab-issue-runs.json'),
       logger: console,
     });

@@ -13,7 +13,9 @@ This module turns one labeled GitLab issue into a reviewable merge request. It o
 - `workspace.ts` creates and removes worktrees, writes the commit identity, runs the project's verify command, and runs fetch and push over HTTPS through a one-shot credential lease or over SSH with the binding's managed key, falling back to the machine's SSH configuration.
 - `prompts.ts` builds the triage, plan, implementation, review, recheck, and feedback prompts and validates the agent's structured output.
 - `routes.ts` serves the issue-creation route and the panel's read/act routes. The act route changes GitLab labels or posts a command comment as the operator's bound account; it never writes the ledger.
-- `record.ts` renders the delivery note from a ledger entry, resolves the note's path inside the checkout, keeps it out of git, and writes it atomically.
+- `record.ts` renders the delivery note from a ledger entry, resolves the note's path under the artifacts root, keeps the legacy in-checkout path readable, and writes both the note and its diff atomically.
+- `record-writer.ts` turns a finished run into that note: it captures the reviewed diff, resolves the configured artifacts root, and reports a diff-write failure without failing the record.
+- `artifacts.ts` resolves one root for every artifact the automation produces: the `artifactsDirectory` setting when set, otherwise `<data dir>/artifacts`.
 
 
 The GitLab labels are a mirror for humans. A label change a human makes is read back each tick; a label change the bot makes follows a ledger write.
@@ -33,7 +35,7 @@ The GitLab labels are a mirror for humans. A label change a human makes is read 
 - A failed issue list read is a skipped tick, not an empty result.
 - Every session a run opens stays on the ledger as `sessions` (`{ sessionId, stage, at }`, oldest first, at most 20), because a phase clears `sessionId` when it moves on. The runs route is its only reader.
 - A session the dispatcher creates carries `metadata.hidden: true` and `metadata.openchamber.kind: 'gitlab-automation'`, with the run's origin, project entry and issue number. The hidden-session proxy keeps it out of the main session list and event stream; the runs panel and the automation session archive reach it by ID through the ledger, using the worktree path, which the runs route exposes as `worktreePath`.
-- Every run keeps one Markdown delivery note for its issue at `<checkout>/.openchamber/issue-records/<namespace>/<repo>/issue-<iid>.md`, falling back to `<checkout>/.git/openchamber/issue-records/...` when the exclude file cannot be written. The note is a rendering of the ledger: one issue has one file reused across runs, git facts are captured only while the worktree exists (at evidence, before block cleanup, and before the verifying push), and the file is never staged, committed, pushed, or hidden by a tracked `.gitignore`. Only `.openchamber/issue-records/` is appended once to `.git/info/exclude`; the rest of `.openchamber/` stays visible to `git status`.
+- Every run keeps one Markdown delivery note for its issue at `<artifacts root>/gitlab-issues/<namespace>/<repo>/issue-<iid>.md`, with the reviewed diff beside it as `issue-<iid>.diff`. The root is the instance-wide `artifactsDirectory` setting, or `<data dir>/artifacts` when the setting is empty; every project shares the root and gets its own subdirectory. A note written before this setting existed, under `<checkout>/.openchamber/issue-records/...` or `<checkout>/.git/openchamber/issue-records/...`, is still read. The note is a rendering of the ledger: one issue has one file reused across runs, git facts are captured only while the worktree exists (at evidence, before block cleanup, and before the verifying push), and nothing is staged, committed, pushed, or hidden by a tracked `.gitignore`. When the artifacts root cannot be written, the writer falls back to the checkout and appends `.openchamber/issue-records/` once to `.git/info/exclude`; the rest of `.openchamber/` stays visible to `git status`.
 
 ## Decisions
 
@@ -391,3 +393,7 @@ The panel resolves the project's instance and path without requiring a usable bo
 
 The panel draws the rail up to the stage that blocked, and a session start is recorded as an event just like a phase move, so the step line can show every move without the server keeping any UI text.
 
+
+### Why artifacts live outside every worktree
+
+Worktrees are disposable: a finished or reset run deletes its worktree, and a delivery note written inside one disappeared with the cleanup that needed it most. One instance-wide root — configurable in General settings, defaulting to `<data dir>/artifacts` — keeps the delivery note, its diff, and the AI review artifacts in a place the user owns, and project and namespace segments below it keep one project's files apart from another's. The root is resolved on every write rather than cached, so changing the setting moves the next record without a restart. The legacy in-checkout path stays readable because notes written before the setting existed are still the delivery history of their issues, and the file reader already opens paths outside the workspace, so records under the new root stay a click away in the panel.

@@ -18,6 +18,7 @@ import { OutboundProxySettings } from './OutboundProxySettings';
 import { EnvironmentVariablesSettings } from './EnvironmentVariablesSettings';
 import { IsolatedSpacesSettings } from './IsolatedSpacesSettings';
 import { OpenChamberToolsSettings } from './OpenChamberToolsSettings';
+import { ArtifactsSettings } from './ArtifactsSettings';
 import { DesktopNetworkSettings } from './DesktopNetworkSettings';
 import { DesktopAppSettings, DesktopQuickAccessSettings } from './DesktopAppSettings';
 import { ChatSettings } from './ChatSettings';
@@ -117,6 +118,7 @@ const GeneralSectionContent: React.FC = () => {
             {isDesktopShell() && <DesktopAppSettings />}
             <MobileAppSettings />
             {!isVSCode && <OpenChamberToolsSettings />}
+            <ArtifactsSettings />
             {isLocalDesktop && <DesktopNetworkSettings />}
             {showPasskeySettings && <PasskeySettings />}
             <GeneralInterfaceSettings />

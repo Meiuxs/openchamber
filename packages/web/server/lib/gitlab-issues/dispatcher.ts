@@ -1,4 +1,5 @@
 import fs from 'node:fs/promises';
+import path from 'node:path';
 import { parseGitLabRemoteUrl } from '../gitlab/repo.js';
 import { normalizeGitLabInstance } from '../gitlab/instance.js';
 import { sshRemoteUrlsReaching } from '../git/ssh-host-alias.js';
@@ -36,7 +37,8 @@ import {
 } from './prompts.js';
 import type { EvidenceResult, Finding, FeedbackLine } from './prompts.js';
 import { recordLocationFor, writeRunRecord } from './record.js';
-import { createRecordWriter } from './record-writer.js';
+import { resolveArtifactsRoot } from './artifacts.js';
+import { captureChangeSummary, createRecordWriter } from './record-writer.js';
 import { createFeedbackFlow } from './feedback-flow.js';
 import { buildMrDescription } from './mr-description.js';
 import type { IssueCredential } from './workspace.js';
@@ -178,10 +180,11 @@ export interface DispatcherDependencies {
   ledger?: GitlabIssueLedger | undefined;
   ledgerPath?: string | undefined;
   writeRecord?: ((input: {
-    run: RunEntry; checkoutPath: string; excludePath: string | null; diff?: string | null | undefined;
+    run: RunEntry; checkoutPath: string; excludePath: string | null; artifactRoot?: string | null | undefined; diff?: string | null | undefined;
   }) => Promise<{
     path: string; written: boolean; diffPath?: string | null | undefined; diffError?: string | null | undefined;
   }>) | undefined;
+  artifactsDirectory?: (() => Promise<string | null>) | undefined;
 }
 
 interface CredentialRequestLike {
@@ -294,6 +297,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
     contextTtlMs = 60_000,
     ledger = createGitlabIssueLedger({ filePath: dependencies.ledgerPath, now }),
     writeRecord = writeRunRecord,
+    artifactsDirectory,
   } = dependencies;
 
   let timer: ReturnType<typeof setInterval> | null = null;
@@ -351,15 +355,9 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
     return [...history, { ...entry, items }].slice(-FEEDBACK_HISTORY_MAX);
   };
 
-  const captureChanges = async (run: RunEntry, context: DispatchContext): Promise<Partial<Pick<RunEntry, 'changeSummary'>>> => {
-    if (!run.worktreePath) return {};
-    const baseRef = `${context.primaryRemote}/${run.targetBranch ?? ''}`;
-    const summary = await workspace.describeChanges({ cwd: run.worktreePath, baseRef })
-      .catch(() => null);
-    return summary ? { changeSummary: summary } : {};
-  };
-
-  const writeRecordFor = createRecordWriter({ workspace, writeRecord, warn });
+  const ledgerDirectory = dependencies.ledgerPath ? path.dirname(dependencies.ledgerPath) : null;
+  const artifactRootFor = async () => resolveArtifactsRoot({ configured: artifactsDirectory ? await artifactsDirectory().catch(() => null) : null, dataDirectory: ledgerDirectory });
+  const writeRecordFor = createRecordWriter({ workspace, writeRecord, warn, artifactsDirectory: artifactRootFor });
 
   const transition = async (run: RunEntry, to: string, patch: Partial<RunEntry> = {}) => {
     if (!canTransition(run.phase, to)) throw new Error(`Illegal transition ${run.phase} -> ${to}`);
@@ -423,7 +421,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
     patch: Partial<RunEntry> = {},
     afterNote?: ((noteId: number) => Promise<void>) | undefined,
   ) => {
-    const changes = await captureChanges(run, context);
+    const changes = await captureChangeSummary(workspace, run, context);
     const retained = await cleanupWorktree(
       run,
       context,
@@ -1195,7 +1193,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
       return failRun(run, context, BLOCKED_REASONS.VERIFICATION_FAILED, error.message);
     }
     const noteId = await context.api.postNote(run.projectId, run.iid ?? 0, formatEvidenceComment(evidence));
-    const changes = await captureChanges(run, context);
+    const changes = await captureChangeSummary(workspace, run, context);
     return transition(run, PHASES.REVIEWING, {
       evidenceNoteId: noteId, evidence, sessionId: null, attempts: 0, reviewFindings: null, ...changes,
     });
@@ -1427,7 +1425,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
       return failRun(run, context, BLOCKED_REASONS.VERIFICATION_FAILED, error.message);
     }
     const noteId = await context.api.postNote(run.projectId, run.iid ?? 0, formatEvidenceComment(evidence));
-    const changes = await captureChanges(run, context);
+    const changes = await captureChangeSummary(workspace, run, context);
     return transition(run, PHASES.REVIEWING, {
       evidenceNoteId: noteId, evidence, sessionId: null, attempts: 0, reviewFindings: null, ...changes,
     });
@@ -1514,7 +1512,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
       }
     }
 
-    const changePatch = await captureChanges(recordRun, context);
+    const changePatch = await captureChangeSummary(workspace, recordRun, context);
     if (changePatch.changeSummary) {
       recordRun = await ledger.update(keyOf(run), changePatch);
     }
@@ -1943,6 +1941,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
   return {
     tick,
     ledger,
+    artifactsDirectory: artifactRootFor,
     sessionStatus: sessionStatusOf,
     status: () => ({ lastTickAt, lastTickDurationMs, lastTickError, ticking }),
     start() {

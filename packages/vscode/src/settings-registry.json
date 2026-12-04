@@ -31,6 +31,9 @@
     "homeDirectory": {
       "scope": "instance"
     },
+    "artifactsDirectory": {
+      "scope": "instance"
+    },
     "opencodeBinary": {
       "scope": "instance"
     },

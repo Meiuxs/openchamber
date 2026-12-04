@@ -316,10 +316,13 @@ export const registerGitlabIssueRoutes = (app: Application, dependencies: Gitlab
 
   const recordPathOf = async (run: RunEntry, projectDirectory: string | null) => {
     if (!projectDirectory) return null;
+    const resolveArtifactRoot = dispatcher.artifactsDirectory;
+    const artifactRoot = resolveArtifactRoot ? await resolveArtifactRoot().catch(() => null) : null;
     const location = recordLocationFor({
       checkoutPath: projectDirectory,
       projectPath: run.projectPath ?? '',
       iid: run.iid,
+      artifactRoot,
     });
     return recordExists(location).catch(() => null);
   };

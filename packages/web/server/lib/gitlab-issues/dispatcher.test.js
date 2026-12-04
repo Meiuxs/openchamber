@@ -70,7 +70,7 @@ const evidence = {
 
 async function harness({
   issueOverrides = {}, accounts: accountOverrides = {}, members, primaryRemote = 'origin',
-  resolveWorktreeSetup, worktreeSetupState, projectOverrides = {}, writeRecord,
+  resolveWorktreeSetup, worktreeSetupState, projectOverrides = {}, writeRecord, artifactsDirectory,
   remoteUrl = `${INSTANCE}/team/repo.git`, bindingRemotes = [], resolveSshCommand,
 } = {}) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'gitlab-dispatch-'));
@@ -316,6 +316,7 @@ async function harness({
     ledger,
     ledgerPath: path.join(dir, 'runs.json'),
     writeRecord,
+    artifactsDirectory,
     logger: { info() {}, warn() {} },
     now: () => NOW,
     issueScanEveryTicks: 1,
@@ -1958,11 +1959,30 @@ describe('GitLab issue dispatcher delivery record', () => {
     await dispatcher.tick();
 
     expect(workspace.diffSince).toHaveBeenCalledWith({ cwd: 'D:/wt/17', baseRef: 'origin/main' });
-    const recordPath = path.join(dir, '.openchamber', 'issue-records', 'team', 'repo', 'issue-17.md');
+    const recordPath = path.join(dir, 'artifacts', 'gitlab-issues', 'team', 'repo', 'issue-17.md');
     const text = await fs.readFile(recordPath, 'utf8');
     expect(text).toContain('# Fix login (#17)');
-    const diffPath = path.join(dir, '.openchamber', 'issue-records', 'team', 'repo', 'issue-17.diff');
+    const diffPath = path.join(dir, 'artifacts', 'gitlab-issues', 'team', 'repo', 'issue-17.diff');
     expect(await fs.readFile(diffPath, 'utf8')).toContain('diff --git a/src/a.ts b/src/a.ts');
+  });
+
+  it('honors a configured artifacts directory for records and diffs', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'gitlab-artifacts-'));
+    dirs.push(root);
+    const { dispatcher, ledger, state } = await harness({ artifactsDirectory: async () => root });
+    state.issue.labels = ['ai-ready', 'ai-working'];
+    await ledger.put(runEntry({
+      phase: 'triaging', sessionId: 'ses_triage', worktreePath: 'D:/wt/17', attempts: 0,
+      title: 'Fix login', projectPath: 'team/repo', projectEntryId: 'proj-1',
+    }));
+
+    await dispatcher.tick();
+
+    expect(await dispatcher.artifactsDirectory()).toBe(path.resolve(root));
+    const recordPath = path.join(path.resolve(root), 'gitlab-issues', 'team', 'repo', 'issue-17.md');
+    expect(await fs.readFile(recordPath, 'utf8')).toContain('# Fix login (#17)');
+    expect(await fs.readFile(path.join(path.dirname(recordPath), 'issue-17.diff'), 'utf8'))
+      .toContain('diff --git a/src/a.ts b/src/a.ts');
   });
 
   it('stores the verify command result on success and failure', async () => {

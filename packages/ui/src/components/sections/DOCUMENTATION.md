@@ -1176,3 +1176,7 @@ No combobox primitive exists. A Custom… item keeps blends like `af_bella+af_sk
 ### Why the voice-list line wraps instead of truncating
 
 The line has a reserved one-line slot, so the common messages move nothing below it. It wraps because a phone has no tooltips and two of its messages are the fix itself (an environment variable, the address form); a longer message appears only after the user typed that address, below the field they typed into.
+
+### Why the artifacts directory is one instance-wide field
+
+Delivery notes, their diffs, and the review artifacts outlive every worktree, so they belong in a root the user chooses once, not in each project's checkout. The field lives on the General page because it applies to every project, and each project still gets its own subdirectory under the root. The value commits on blur or Enter instead of on every keystroke, so typing a path does not write half of it, and an empty value is stored as the default rather than as a missing setting. The directory picker is offered only where the desktop bridge can open one; elsewhere the field is typed. Loading and saving live in `useArtifactsDirectorySetting` because product components take no new effects.

@@ -9,17 +9,22 @@ type AccessFileSystem = Pick<typeof fs, 'access'>;
 export interface RecordLocation {
   primary: string;
   fallback: string;
+  artifact: string | null;
+  legacyPrimary: string;
+  legacyFallback: string;
 }
 
 export interface WriteRunRecordInput {
   run: RunEntry;
   checkoutPath: string;
   excludePath: string | null;
+  artifactRoot?: string | null | undefined;
   diff?: string | null | undefined;
   fsImpl?: RecordFileSystem | undefined;
 }
 
 export const MAX_RECORD_DIFF_CHARS = 1_500_000;
+export const ISSUE_ARTIFACTS_SUBDIRECTORY = 'gitlab-issues';
 
 const EXCLUDE_ENTRY = '.openchamber/issue-records/';
 const RECORD_DIRECTORY = path.join('.openchamber', 'issue-records');
@@ -31,20 +36,38 @@ const sanitizeSegment = (segment: string): string => {
   return cleaned === '.' || cleaned === '..' ? '__' : cleaned;
 };
 
-export function recordLocationFor(input: { checkoutPath: string; projectPath: string; iid: number }): RecordLocation {
+export function recordLocationFor(input: {
+  checkoutPath: string;
+  projectPath: string;
+  iid: number;
+  artifactRoot?: string | null | undefined;
+}): RecordLocation {
   const segments = String(input.projectPath ?? '')
     .split(/[\\/]+/)
     .filter((segment) => segment.length > 0)
     .map(sanitizeSegment);
   const fileName = `issue-${input.iid}.md`;
+  const legacyPrimary = path.join(input.checkoutPath, RECORD_DIRECTORY, ...segments, fileName);
+  const legacyFallback = path.join(input.checkoutPath, FALLBACK_DIRECTORY, ...segments, fileName);
+  const root = isString(input.artifactRoot) ? input.artifactRoot.trim() : '';
+  const artifact = root.length > 0
+    ? path.join(path.resolve(root), ISSUE_ARTIFACTS_SUBDIRECTORY, ...segments, fileName)
+    : null;
   return {
-    primary: path.join(input.checkoutPath, RECORD_DIRECTORY, ...segments, fileName),
-    fallback: path.join(input.checkoutPath, FALLBACK_DIRECTORY, ...segments, fileName),
+    primary: artifact ?? legacyPrimary,
+    fallback: legacyFallback,
+    artifact,
+    legacyPrimary,
+    legacyFallback,
   };
 }
 
+const recordCandidates = (location: RecordLocation): string[] => [
+  ...new Set([location.primary, location.legacyPrimary, location.legacyFallback]),
+];
+
 export async function recordExists(location: RecordLocation, fsImpl: AccessFileSystem = fs): Promise<string | null> {
-  for (const candidate of [location.primary, location.fallback]) {
+  for (const candidate of recordCandidates(location)) {
     try {
       await fsImpl.access(candidate);
       return candidate;
@@ -398,6 +421,19 @@ const ensureExcludeEntry = async (excludePath: string, fsImpl: RecordFileSystem)
   await fsImpl.writeFile(excludePath, `${existing}${separator}${EXCLUDE_ENTRY}\n`, 'utf8');
 };
 
+const writeTextIfChanged = async (
+  fsImpl: RecordFileSystem,
+  target: string,
+  content: string,
+): Promise<boolean> => {
+  const current = await fsImpl.readFile(target, 'utf8').catch(() => null);
+  if (current === content) return false;
+  const temporary = `${target}.${process.pid}.${Date.now()}.tmp`;
+  await fsImpl.writeFile(temporary, content, 'utf8');
+  await fsImpl.rename(temporary, target);
+  return true;
+};
+
 export async function writeRunRecord(input: WriteRunRecordInput): Promise<{
   path: string;
   written: boolean;
@@ -410,44 +446,43 @@ export async function writeRunRecord(input: WriteRunRecordInput): Promise<{
     checkoutPath: input.checkoutPath,
     projectPath: input.run.projectPath ?? '',
     iid: input.run.iid,
+    artifactRoot: input.artifactRoot,
   });
-  let target = location.fallback;
-  if (isString(input.excludePath) && input.excludePath.length > 0) {
-    try {
-      await ensureExcludeEntry(input.excludePath, fsImpl);
-      target = location.primary;
-    } catch {
-      target = location.fallback;
-    }
-  }
-  await fsImpl.mkdir(path.dirname(target), { recursive: true });
-  const current = await fsImpl.readFile(target, 'utf8').catch(() => null);
-  let written = false;
-  if (current !== content) {
-    const temporary = `${target}.${process.pid}.${Date.now()}.tmp`;
-    await fsImpl.writeFile(temporary, content, 'utf8');
-    await fsImpl.rename(temporary, target);
-    written = true;
-  }
-
   const diffContent = isString(input.diff) && input.diff.trim().length > 0
     ? normalizeNewlines(input.diff)
     : null;
-  let diffPath: string | null = null;
-  let diffError: string | null = null;
-  if (diffContent !== null) {
+
+  const legacyTarget = async (): Promise<string> => {
+    if (!isString(input.excludePath) || input.excludePath.length === 0) return location.legacyFallback;
     try {
-      diffPath = path.join(path.dirname(target), `issue-${input.run.iid}.diff`);
-      const currentDiff = await fsImpl.readFile(diffPath, 'utf8').catch(() => null);
-      if (currentDiff !== diffContent) {
-        const temporary = `${diffPath}.${process.pid}.${Date.now()}.tmp`;
-        await fsImpl.writeFile(temporary, diffContent, 'utf8');
-        await fsImpl.rename(temporary, diffPath);
-      }
-    } catch (error) {
-      diffPath = null;
-      diffError = error instanceof Error ? error.message : String(error);
+      await ensureExcludeEntry(input.excludePath, fsImpl);
+      return location.legacyPrimary;
+    } catch {
+      return location.legacyFallback;
     }
+  };
+
+  const writeAt = async (target: string) => {
+    await fsImpl.mkdir(path.dirname(target), { recursive: true });
+    const written = await writeTextIfChanged(fsImpl, target, content);
+    let diffPath: string | null = null;
+    let diffError: string | null = null;
+    if (diffContent !== null) {
+      try {
+        diffPath = path.join(path.dirname(target), `issue-${input.run.iid}.diff`);
+        await writeTextIfChanged(fsImpl, diffPath, diffContent);
+      } catch (error) {
+        diffPath = null;
+        diffError = error instanceof Error ? error.message : String(error);
+      }
+    }
+    return { path: target, written, diffPath, diffError };
+  };
+
+  try {
+    return await writeAt(location.artifact ?? await legacyTarget());
+  } catch (error) {
+    if (!location.artifact) throw error;
+    return await writeAt(await legacyTarget());
   }
-  return { path: target, written, diffPath, diffError };
 }

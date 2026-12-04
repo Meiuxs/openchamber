@@ -463,19 +463,15 @@ export const createSettingsHelpers = (dependencies: SettingsHelpersDependencies)
     if (isString(candidate.splashFgDark) && candidate.splashFgDark.trim().length > 0) {
       result.splashFgDark = candidate.splashFgDark.trim();
     }
-    if (candidate.lastDirectory === '') {
-      result.lastDirectory = '';
-    } else if (isString(candidate.lastDirectory)) {
-      const normalized = normalizePathForPersistence(candidate.lastDirectory);
-      if (normalized.length > 0) {
-        result.lastDirectory = normalized;
+    if (candidate.lastDirectory === '') result.lastDirectory = '';
+    for (const key of ['lastDirectory', 'homeDirectory'] as const) {
+      if (isString(candidate[key]) && candidate[key].trim().length > 0) {
+        const normalized = normalizePathForPersistence(candidate[key]);
+        if (normalized.length > 0) result[key] = normalized;
       }
     }
-    if (isString(candidate.homeDirectory) && candidate.homeDirectory.length > 0) {
-      const normalized = normalizePathForPersistence(candidate.homeDirectory);
-      if (normalized.length > 0) {
-        result.homeDirectory = normalized;
-      }
+    if (isString(candidate.artifactsDirectory)) {
+      result.artifactsDirectory = normalizePathForPersistence(candidate.artifactsDirectory).trim();
     }
 
     if (isString(candidate.opencodeBinary)) {
