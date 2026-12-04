@@ -1,9 +1,10 @@
 import type { Application, Request, Response } from '../shared/http-contracts.js';
+import path from 'node:path';
 import express from 'express';
 import { z } from 'zod';
 
-import { probeDbhubConnection, type DbProbeFields } from './dbhub-probe.js';
-import { executeDbSql, parseDbExecuteRequest } from './db-execute.js';
+import { probeDbhubConfigPath, probeDbhubConnection, type DbProbeFields } from './dbhub-probe.js';
+import { dbConfigPathOf, executeDbSql, parseDbExecuteRequest } from './db-execute.js';
 import {
   readPrimaryBinding,
   removeBindingConfig,
@@ -21,10 +22,20 @@ const directoryOf = (req: Request): string => {
   }
 };
 
+const probeRequestSchema = z.object({
+  alias: z.string(),
+  dbhubVersion: z.string().optional(),
+});
+
+const PROBE_ALIAS_SLUG = /^[a-z0-9][a-z0-9-]*$/;
+
 /**
  * Database binding routes.
  *
  * POST /api/db/test     — one-shot dbhub probe against the candidate TOML.
+ * POST /api/db/probe    — one-shot dbhub probe against an entry that already
+ *                         exists in the project, so it tests exactly the
+ *                         `--config` the MCP process will load.
  * POST /api/db/binding  — writes the TOML the binding's command will load and
  *                         answers with its absolute path.
  * DELETE /api/db/binding — removes it again (binding deleted or renamed).
@@ -41,10 +52,55 @@ export const registerDbTestRoutes = (app: Application): void => {
         if (result.ok) {
           res.json({ ok: true, detail: result.detail });
         } else {
-          res.status(400).json({ ok: false, error: result.error });
+          res.status(400).json(result);
         }
       } catch (error) {
         res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'Connection test failed' });
+      }
+    })();
+  });
+
+  app.post('/api/db/probe', express.json({ limit: '16kb' }), (req: Request, res: Response) => {
+    void (async () => {
+      const refuse = (error: string) => {
+        res.status(400).json({ ok: false, kind: 'config', error });
+      };
+      try {
+        const directory = directoryOf(req);
+        if (!path.isAbsolute(directory)) {
+          refuse('A valid project directory is required');
+          return;
+        }
+        const parsed = probeRequestSchema.safeParse(req.body);
+        if (!parsed.success) {
+          refuse('A valid binding name is required');
+          return;
+        }
+        const alias = parsed.data.alias.trim().toLowerCase();
+        if (!PROBE_ALIAS_SLUG.test(alias)) {
+          refuse('A valid binding name is required');
+          return;
+        }
+        const configPath = await dbConfigPathOf(directory, alias);
+        if (!configPath) {
+          refuse('That database binding does not exist');
+          return;
+        }
+        const result = await probeDbhubConfigPath({
+          configPath,
+          dbhubVersion: parsed.data.dbhubVersion ?? '',
+        });
+        if (result.ok) {
+          res.json(result);
+          return;
+        }
+        res.status(400).json(result);
+      } catch (error) {
+        res.status(500).json({
+          ok: false,
+          kind: 'startup',
+          error: error instanceof Error ? error.message : 'Connection test failed',
+        });
       }
     })();
   });

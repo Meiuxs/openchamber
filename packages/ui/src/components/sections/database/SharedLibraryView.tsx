@@ -24,20 +24,25 @@ import { useSettingsDirectory } from '@/hooks/useSettingsDirectory';
 import { useI18n } from '@/lib/i18n';
 import { createProjectIdFromPath } from '@/lib/projectId';
 import { useUIStore } from '@/stores/useUIStore';
+import { useDbHealthStore } from '@/stores/useDbHealthStore';
 import { useDbSharedStore } from '@/stores/useDbSharedStore';
 import { useMcpConfigStore } from '@/stores/useMcpConfigStore';
 import { useProjectsStore } from '@/stores/useProjectsStore';
 import {
   DEFAULT_DBHUB_VERSION,
   bindingNameOf,
+  bindingSlugOf,
   specOfSharedDefinition,
   sharedInputOf,
   type DbBindingSpec,
   type SharedDbDefinition,
 } from '@/lib/db-bindings/dsn';
+import { sharedHealthKeyOf } from '@/lib/db-bindings/health';
 
 import { BindingDialog } from './BindingDialog';
+import { DatabaseHealthPill } from './DatabaseHealthPill';
 import { emptySpec } from './bindingSpec';
+import { healthBadgeOf } from './healthPresentation';
 import { projectLabelOf, resolveScopeProjects, scopeCountKey } from './databaseSharedLogic';
 import { distributeSharedPointer } from './sharedDistribution';
 
@@ -57,6 +62,9 @@ export const SharedLibraryView: React.FC = () => {
   const updateShared = useDbSharedStore((state) => state.updateShared);
   const removeShared = useDbSharedStore((state) => state.removeShared);
   const npmRegistry = useUIStore((state) => state.npmRegistry);
+  const healthByKey = useDbHealthStore((state) => state.byKey);
+  const probeSharedDefinition = useDbHealthStore((state) => state.probeShared);
+  const forgetHealth = useDbHealthStore((state) => state.forget);
   const projects = useProjectsStore((state) => state.projects);
   const settingsDirectory = useSettingsDirectory();
   const currentProjectId = React.useMemo(
@@ -149,6 +157,18 @@ export const SharedLibraryView: React.FC = () => {
     return ids.map((id) => byId.get(id) ?? id).join(', ');
   };
 
+  const handleTestShared = async (definition: SharedDbDefinition) => {
+    const entry = await probeSharedDefinition(definition, { force: true });
+    if (!entry) return;
+    if (entry.ok) {
+      toast.success(t('settings.db.dialog.testOk', { detail: entry.detail ?? '' }));
+      return;
+    }
+    toast.error(t('settings.db.dialog.testFailed', {
+      detail: healthBadgeOf(entry, t)?.description ?? entry.error ?? '',
+    }));
+  };
+
   const handleDelete = async () => {
     if (!deleteTarget) return;
     setDeleting(true);
@@ -158,6 +178,7 @@ export const SharedLibraryView: React.FC = () => {
       toast.error(t('settings.sharedDb.toast.deleteFailed'), { description: result.error });
       return;
     }
+    forgetHealth(null, `shared:${deleteTarget.alias}`);
     toast.success(t('settings.sharedDb.toast.deleted', { name: deleteTarget.alias }));
     setDeleteTarget(null);
     setDeleteConfirm('');
@@ -189,29 +210,36 @@ export const SharedLibraryView: React.FC = () => {
           onClick={() => setDialog({ definition: null })}
           settingsItem="db.shared.create"
         />
-        {definitions.map((definition) => (
-          <SettingsCard
-            key={definition.alias}
-            icon={<SettingsCardIcon name="database-2" />}
-            title={definition.alias}
-            subtitle={`${definition.host}:${definition.port}/${definition.database}`}
-            badges={(
-              <>
-                <SettingsCardChip>{definition.engine === 'mysql' ? 'MySQL' : 'PostgreSQL'}</SettingsCardChip>
-                <SettingsCardPill tone="info">
-                  <span title={scopeNamesOf(definition)}>{scopeLabelOf(definition)}</span>
-                </SettingsCardPill>
-              </>
-            )}
-            footer={<SettingsCardChip>{t('settings.sharedDb.grid.updatedAt', { time: relativeTimeOf(definition.updatedAt) })}</SettingsCardChip>}
-            onOpen={() => setDialog({ definition })}
-            actionsLabel={t('settings.mcp.grid.actionsAria', { name: definition.alias })}
-            actions={[
-              { label: t('settings.sharedDb.grid.action.edit'), icon: 'edit', onSelect: () => setDialog({ definition }) },
-              { label: t('settings.common.actions.delete'), icon: 'delete-bin', destructive: true, onSelect: () => setDeleteTarget(definition) },
-            ]}
-          />
-        ))}
+        {definitions.map((definition) => {
+          const health = healthByKey[sharedHealthKeyOf(definition.alias)];
+          const badge = healthBadgeOf(health, t);
+          return (
+            <SettingsCard
+              key={definition.alias}
+              icon={<SettingsCardIcon name="database-2" />}
+              title={definition.alias}
+              subtitle={`${definition.host}:${definition.port}/${definition.database}`}
+              description={badge && health && !health.ok ? badge.description : undefined}
+              badges={(
+                <>
+                  <SettingsCardChip>{definition.engine === 'mysql' ? 'MySQL' : 'PostgreSQL'}</SettingsCardChip>
+                  <SettingsCardPill tone="info">
+                    <span title={scopeNamesOf(definition)}>{scopeLabelOf(definition)}</span>
+                  </SettingsCardPill>
+                  <DatabaseHealthPill entry={health} />
+                </>
+              )}
+              footer={<SettingsCardChip>{t('settings.sharedDb.grid.updatedAt', { time: relativeTimeOf(definition.updatedAt) })}</SettingsCardChip>}
+              onOpen={() => setDialog({ definition })}
+              actionsLabel={t('settings.mcp.grid.actionsAria', { name: definition.alias })}
+              actions={[
+                { label: t('settings.db.grid.action.test'), icon: 'refresh', onSelect: () => void handleTestShared(definition) },
+                { label: t('settings.sharedDb.grid.action.edit'), icon: 'edit', onSelect: () => setDialog({ definition }) },
+                { label: t('settings.common.actions.delete'), icon: 'delete-bin', destructive: true, onSelect: () => setDeleteTarget(definition) },
+              ]}
+            />
+          );
+        })}
       </div>
 
       {dialog ? (
@@ -228,6 +256,7 @@ export const SharedLibraryView: React.FC = () => {
           aliasLocked={dialog.definition !== null}
           sharedProjectIds={dialog.definition?.projectIds ?? null}
           defaultProjectId={currentProjectId}
+          onSaved={(name) => forgetHealth(null, `shared:${bindingSlugOf(name)}`)}
           onSave={handleSave}
           onClose={() => setDialog(null)}
         />

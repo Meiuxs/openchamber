@@ -23,6 +23,7 @@ const { ChatColumnSessionContext } = await import('../chatColumnSession');
 const { useMcpConfigStore } = await import('@/stores/useMcpConfigStore');
 const { useDbBindingStore } = await import('@/stores/useDbBindingStore');
 const { useSqlExecutionStore } = await import('@/stores/useSqlExecutionStore');
+const { useDbHealthStore } = await import('@/stores/useDbHealthStore');
 const { useInputStore } = await import('@/sync/input-store');
 type McpServerWithScope = import('@/stores/useMcpConfigStore').McpServerWithScope;
 
@@ -30,11 +31,12 @@ const originalFetch = globalThis.fetch;
 let fetchCalls: Array<{ url: string; init: RequestInit }> = [];
 type ExecutePayload =
   | { ok: true; statements: Array<{ sql: string; rows: Array<{ n: number }>; count: number }> }
-  | { ok: false; error: string; code: string };
+  | { ok: false; error: string; code?: string };
 let nextPayload: ExecutePayload = { ok: true, statements: [{ sql: 'SELECT 1 AS n;', rows: [{ n: 1 }], count: 1 }] };
+let nextStatus = 200;
 globalThis.fetch = async (input: string | URL | Request, init?: RequestInit) => {
   fetchCalls.push({ url: String(input), init: init ?? {} });
-  return new Response(JSON.stringify(nextPayload), { status: 200, headers: { 'Content-Type': 'application/json' } });
+  return new Response(JSON.stringify(nextPayload), { status: nextStatus, headers: { 'Content-Type': 'application/json' } });
 };
 
 const host = document.createElement('div');
@@ -59,9 +61,11 @@ const bindingServer = (readonly: boolean): McpServerWithScope => ({
 beforeEach(() => {
   fetchCalls = [];
   nextPayload = { ok: true, statements: [{ sql: 'SELECT 1 AS n;', rows: [{ n: 1 }], count: 1 }] };
+  nextStatus = 200;
   useMcpConfigStore.setState({ serversByDirectory: {} });
   useDbBindingStore.setState({ primaryByDirectory: {}, selectionBySession: {} });
   useSqlExecutionStore.setState({ byKey: {} });
+  useDbHealthStore.setState({ byKey: {}, probing: {} });
   useInputStore.setState({ sessionSyntheticParts: new Map() });
 });
 
@@ -192,4 +196,46 @@ test('a rejected write on a read-only binding is localized and still reaches the
   const parts = useInputStore.getState().sessionSyntheticParts.get('parent-1') ?? [];
   expect(parts[0]?.text).toContain('SQL execution failed');
   expect(parts[0]?.text).toContain('Read-only mode is enabled.');
+});
+
+test('a transport failure leaves a health signal on the binding', async () => {
+  useMcpConfigStore.setState({ serversByDirectory: { '/repo': [bindingServer(true)] } });
+  nextStatus = 502;
+  nextPayload = { ok: false, error: 'dbhub exited before answering' };
+  await render(assistantCode(SQL));
+  const button = executeButton();
+  if (!button) throw new Error('Run action is missing');
+  await act(async () => { button.click(); });
+  await waitFor(() => host.querySelector('[data-sql-result]') !== null);
+
+  const health = useDbHealthStore.getState().getHealth('/repo', 'dbhub-orders');
+  expect(health?.ok).toBe(false);
+  expect(health?.source).toBe('execute');
+  expect(health?.kind).toBe('connection');
+  expect(health?.error).toBe('dbhub exited before answering');
+});
+
+test('a SQL error is not treated as a database outage', async () => {
+  useMcpConfigStore.setState({ serversByDirectory: { '/repo': [bindingServer(true)] } });
+  nextPayload = { ok: false, error: 'syntax error at or near "SELEC"', code: '42601' };
+  await render(assistantCode(SQL));
+  const button = executeButton();
+  if (!button) throw new Error('Run action is missing');
+  await act(async () => { button.click(); });
+  await waitFor(() => host.querySelector('[data-sql-result]') !== null);
+
+  expect(useDbHealthStore.getState().getHealth('/repo', 'dbhub-orders')).toBeUndefined();
+});
+
+test('a successful query leaves a healthy signal on the binding', async () => {
+  useMcpConfigStore.setState({ serversByDirectory: { '/repo': [bindingServer(true)] } });
+  await render(assistantCode(SQL));
+  const button = executeButton();
+  if (!button) throw new Error('Run action is missing');
+  await act(async () => { button.click(); });
+  await waitFor(() => host.querySelector('[data-sql-result]') !== null);
+
+  const health = useDbHealthStore.getState().getHealth('/repo', 'dbhub-orders');
+  expect(health?.ok).toBe(true);
+  expect(health?.source).toBe('execute');
 });

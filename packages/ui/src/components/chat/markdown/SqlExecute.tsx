@@ -21,6 +21,7 @@ import {
 import { copyTextToClipboard } from '@/lib/clipboard';
 import { useI18n } from '@/lib/i18n';
 import { runtimeFetch } from '@/lib/runtime-fetch';
+import { useDbHealthStore } from '@/stores/useDbHealthStore';
 import { bindingSlugOf, listDbBindings, resolveEffectiveBinding, type DbBindingChoice } from '@/lib/db-bindings/dsn';
 import {
   SQL_DISPLAY_ROW_LIMIT,
@@ -110,6 +111,7 @@ export const useSqlExecution = (input: {
     setConfirming(false);
     useSqlExecutionStore.getState().setRun(resultKey);
     let result: SqlExecutionResult;
+    let transportError: string | undefined;
     try {
       const response = await runtimeFetch('/api/db/execute', {
         method: 'POST',
@@ -122,8 +124,24 @@ export const useSqlExecution = (input: {
       });
       const payload = await response.json().catch(() => null);
       result = parseSqlExecuteResponse(payload);
+      // A 5xx is dbhub or the database failing to answer, unlike a SQL error
+      // the server returns as a normal tool result.
+      if (!response.ok) transportError = result.ok ? `HTTP ${response.status}` : result.error;
     } catch (error) {
       result = { ok: false, error: error instanceof Error ? error.message : String(error) };
+      transportError = result.error;
+    }
+    const health = useDbHealthStore.getState();
+    if (result.ok) {
+      health.recordQuery({ directory: input.directory, name: binding.entryName, ok: true });
+    } else if (transportError) {
+      health.recordQuery({
+        directory: input.directory,
+        name: binding.entryName,
+        ok: false,
+        error: transportError,
+        kind: 'connection',
+      });
     }
     useSqlExecutionStore.getState().setResult(resultKey, result);
     useInputStore.getState().appendSessionSyntheticPart(input.sessionId, {
