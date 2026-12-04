@@ -317,6 +317,10 @@ Reopening the issue is not enough to make the automation look at it again: `clai
 
 The agent already returns structured fields for each phase, and the server validates them, posts them as issue comments, and stores them in the ledger. Rendering the note from the ledger gives the same content on every pass, covers read-only phases such as triage and planning that cannot write files at all, and survives a lost session. An agent-written note would depend on prompt compliance, and a note written in the worktree would leave the worktree dirty, which the cleanup rule keeps forever.
 
+### Why the review diff is persisted beside the note
+
+The note lists changed files and commits, but a reviewer still has to reconstruct the patch from the branch or the merge request. The worktree is removed after a merge, and a closed merge request may not stay reachable, so the last reviewed patch is written next to the note as `issue-<iid>.diff`. It is generated server-side with the same `origin/<target>...HEAD` range the review gate uses, which makes it the committed change that was approved rather than anything the agent chose to report. The write is capped and reuses the note's atomic temp-file rename; an unchanged diff is not rewritten on every tick. Unlike the note, a diff write failure is only logged: the patch is still recoverable from git while the branch exists, so a full disk should not strand a push that the note gate already cleared.
+
 ### Why only `issue-records/` is excluded
 
 `.openchamber/` also holds tracked files the app and server write for the project (`project.json`, `plans/`, `notes-todos.json`, `workflows/`). Excluding the whole directory would hide new notes and workflows from `git status` and make them look lost. Only the generated `issue-records/` subtree is ignored, appended once to `.git/info/exclude`, which is local to the clone and never committed. When that file cannot be read or written, the note moves to `<checkout>/.git/openchamber/issue-records/...`; git never reports that path either, so the no-commit promise holds without blocking a push on a read-only `.git`.

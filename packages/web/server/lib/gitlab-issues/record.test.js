@@ -4,7 +4,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   escapeMarkdownCell, escapeMarkdownText, fencedText,
-  recordExists, recordLocationFor, renderRunRecord, writeRunRecord,
+  recordExists, recordLocationFor, renderRunDiff, renderRunRecord, writeRunRecord,
 } from './record.js';
 
 const dirs = [];
@@ -86,6 +86,7 @@ describe('renderRunRecord', () => {
     expect(text).toContain('bun test auth');
     expect(text).toContain('review');
     expect(text).toContain('Please rename this');
+    expect(text).toContain('issue-17.diff');
   });
 
   it('omits sections with no data and never throws on an old entry', () => {
@@ -151,5 +152,59 @@ describe('writeRunRecord', () => {
     const result = await writeRunRecord({ run: run(), checkoutPath: checkout, excludePath: null });
     expect(result.path).toContain(path.join('.git', 'openchamber', 'issue-records'));
     expect(await recordExists(recordLocationFor({ checkoutPath: checkout, projectPath: 'group/repo', iid: 17 }))).toBe(result.path);
+  });
+
+  it('writes the review diff beside the note and does not rewrite an identical diff', async () => {
+    const checkout = await fs.mkdtemp(path.join(os.tmpdir(), 'record-checkout-'));
+    dirs.push(checkout);
+    const exclude = path.join(checkout, '.git', 'info', 'exclude');
+    await fs.mkdir(path.dirname(exclude), { recursive: true });
+    const diff = renderRunDiff({ iid: 17, baseRef: 'origin/main', diff: 'diff --git a/src/a.ts b/src/a.ts\n' });
+    let diffWrites = 0;
+    const fsImpl = {
+      ...fs,
+      writeFile: async (file, data, options) => {
+        if (String(file).includes('issue-17.diff')) diffWrites += 1;
+        return fs.writeFile(file, data, options);
+      },
+    };
+    const first = await writeRunRecord({ run: run(), checkoutPath: checkout, excludePath: exclude, diff, fsImpl });
+    expect(first.diffPath).toBe(path.join(path.dirname(first.path), 'issue-17.diff'));
+    expect(await fs.readFile(first.diffPath, 'utf8')).toBe(diff);
+    const second = await writeRunRecord({ run: run(), checkoutPath: checkout, excludePath: exclude, diff, fsImpl });
+    expect(second.written).toBe(false);
+    expect(diffWrites).toBe(1);
+  });
+
+  it('keeps the note when the diff cannot be written', async () => {
+    const checkout = await fs.mkdtemp(path.join(os.tmpdir(), 'record-checkout-'));
+    dirs.push(checkout);
+    const exclude = path.join(checkout, '.git', 'info', 'exclude');
+    await fs.mkdir(path.dirname(exclude), { recursive: true });
+    const failingFs = {
+      ...fs,
+      writeFile: async (file, data, options) => {
+        if (String(file).includes('issue-17.diff')) throw new Error('disk is read-only');
+        return fs.writeFile(file, data, options);
+      },
+    };
+    const result = await writeRunRecord({
+      run: run(), checkoutPath: checkout, excludePath: exclude,
+      diff: 'diff --git a/src/a.ts b/src/a.ts\n', fsImpl: failingFs,
+    });
+    expect(result.written).toBe(true);
+    expect(result.diffPath).toBeNull();
+    expect(result.diffError).toContain('disk is read-only');
+    expect(await fs.readFile(result.path, 'utf8')).toContain('# Fix login (#17)');
+  });
+});
+
+describe('renderRunDiff', () => {
+  it('labels the range and truncates a diff that exceeds the cap', () => {
+    const text = renderRunDiff({ iid: 17, baseRef: 'origin/main', diff: 'x'.repeat(20), maxChars: 8 });
+    expect(text).toContain('# GitLab issue #17 review diff');
+    expect(text).toContain('# Range: origin/main...HEAD');
+    expect(text).toContain('xxxxxxxx');
+    expect(text).toContain('[truncated after 8 characters');
   });
 });

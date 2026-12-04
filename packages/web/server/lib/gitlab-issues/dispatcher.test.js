@@ -225,6 +225,7 @@ async function harness({
     })),
     runVerifyCommand: vi.fn(async () => ({ code: 0, stdout: '', stderr: '' })),
     describeChanges: vi.fn(async () => state.changeSummary),
+    diffSince: vi.fn(async () => 'diff --git a/src/a.ts b/src/a.ts\n'),
     run: vi.fn(async (args) => {
       if (args[0] === 'rev-parse' && args[1] === 'HEAD') return { code: 0, stdout: 'abc123', stderr: '' };
       if (args[0] === 'rev-parse') return { code: 0, stdout: path.join('.git', 'info', 'exclude'), stderr: '' };
@@ -1947,7 +1948,7 @@ describe('GitLab issue dispatcher delivery record', () => {
   });
 
   it('writes a record for a run whose checkout resolves', async () => {
-    const { dispatcher, ledger, state, dir } = await harness();
+    const { dispatcher, ledger, state, workspace, dir } = await harness();
     state.issue.labels = ['ai-ready', 'ai-working'];
     await ledger.put(runEntry({
       phase: 'triaging', sessionId: 'ses_triage', worktreePath: 'D:/wt/17', attempts: 0,
@@ -1956,9 +1957,12 @@ describe('GitLab issue dispatcher delivery record', () => {
 
     await dispatcher.tick();
 
+    expect(workspace.diffSince).toHaveBeenCalledWith({ cwd: 'D:/wt/17', baseRef: 'origin/main' });
     const recordPath = path.join(dir, '.openchamber', 'issue-records', 'team', 'repo', 'issue-17.md');
     const text = await fs.readFile(recordPath, 'utf8');
     expect(text).toContain('# Fix login (#17)');
+    const diffPath = path.join(dir, '.openchamber', 'issue-records', 'team', 'repo', 'issue-17.diff');
+    expect(await fs.readFile(diffPath, 'utf8')).toContain('diff --git a/src/a.ts b/src/a.ts');
   });
 
   it('stores the verify command result on success and failure', async () => {

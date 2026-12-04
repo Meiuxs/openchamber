@@ -106,6 +106,7 @@ async function createFixture() {
     configureIdentity: vi.fn(async (input) => { state.calls.identity = input; }),
     commitCountSince: vi.fn(async () => 1),
     hasDiffSince: vi.fn(async () => true),
+    diffSince: vi.fn(async () => ''),
     describeChanges: vi.fn(async () => ({
       baseRef: 'origin/main',
       files: [{ path: 'src/a.ts', status: 'modified', added: 1, removed: 0 }],

@@ -196,6 +196,10 @@ export function createGitlabIssueWorkspace({
   return {
     run,
     describeChanges,
+    async diffSince({ cwd, baseRef }: { cwd: string; baseRef: string }) {
+      const result = await run(['diff', '--no-color', '--no-ext-diff', `${baseRef}...HEAD`], { cwd });
+      return result.stdout;
+    },
     async remoteUrl({ cwd, remote }: { cwd: string; remote: string }) {
       const result = await run(['remote', 'get-url', remote], { cwd });
       return result.stdout.trim();

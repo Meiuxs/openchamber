@@ -1,5 +1,4 @@
 import fs from 'node:fs/promises';
-import path from 'node:path';
 import { parseGitLabRemoteUrl } from '../gitlab/repo.js';
 import { normalizeGitLabInstance } from '../gitlab/instance.js';
 import { sshRemoteUrlsReaching } from '../git/ssh-host-alias.js';
@@ -37,6 +36,7 @@ import {
 } from './prompts.js';
 import type { EvidenceResult, Finding, FeedbackLine } from './prompts.js';
 import { recordLocationFor, writeRunRecord } from './record.js';
+import { createRecordWriter } from './record-writer.js';
 import { createFeedbackFlow } from './feedback-flow.js';
 import { buildMrDescription } from './mr-description.js';
 import type { IssueCredential } from './workspace.js';
@@ -178,8 +178,10 @@ export interface DispatcherDependencies {
   ledger?: GitlabIssueLedger | undefined;
   ledgerPath?: string | undefined;
   writeRecord?: ((input: {
-    run: RunEntry; checkoutPath: string; excludePath: string | null;
-  }) => Promise<{ path: string; written: boolean }>) | undefined;
+    run: RunEntry; checkoutPath: string; excludePath: string | null; diff?: string | null | undefined;
+  }) => Promise<{
+    path: string; written: boolean; diffPath?: string | null | undefined; diffError?: string | null | undefined;
+  }>) | undefined;
 }
 
 interface CredentialRequestLike {
@@ -217,6 +219,7 @@ interface CreateGitlabIssueWorkspaceLike {
   run(args: string[], options?: { cwd?: string | undefined }): Promise<WorkspaceCommandResult>;
   runVerifyCommand(input: { cwd: string; command: string; timeoutMs: number }): Promise<WorkspaceCommandResult>;
   describeChanges(input: { cwd: string; baseRef: string }): Promise<ChangeSummary | null>;
+  diffSince(input: { cwd: string; baseRef: string }): Promise<string>;
 }
 
 export interface DispatchContext {
@@ -356,22 +359,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
     return summary ? { changeSummary: summary } : {};
   };
 
-  const excludePathFor = async (checkoutPath: string): Promise<string | null> => {
-    try {
-      const result = await workspace.run(['rev-parse', '--git-path', 'info/exclude'], { cwd: checkoutPath });
-      if (result.code !== 0) return null;
-      const answer = String(result.stdout ?? '').trim();
-      if (!answer) return null;
-      return path.isAbsolute(answer) ? answer : path.join(checkoutPath, answer);
-    } catch {
-      return null;
-    }
-  };
-
-  const writeRecordFor = async (run: RunEntry, checkoutPath: string) => {
-    const excludePath = await excludePathFor(checkoutPath);
-    return writeRecord({ run, checkoutPath, excludePath });
-  };
+  const writeRecordFor = createRecordWriter({ workspace, writeRecord, warn });
 
   const transition = async (run: RunEntry, to: string, patch: Partial<RunEntry> = {}) => {
     if (!canTransition(run.phase, to)) throw new Error(`Illegal transition ${run.phase} -> ${to}`);
@@ -1125,7 +1113,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
   const handleBlocked = async (run: RunEntry, context: DispatchContext): Promise<RunEntry | void> => {
     if (run.blockedReason === BLOCKED_REASONS.RECORD_WRITE_FAILED) {
       try {
-        await writeRecordFor(run, context.project.path);
+        await writeRecordFor(run, context.project.path, context);
       } catch {
         return;
       }
@@ -1531,7 +1519,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
       recordRun = await ledger.update(keyOf(run), changePatch);
     }
     try {
-      await writeRecordFor(recordRun, context.project.path);
+      await writeRecordFor(recordRun, context.project.path, context);
     } catch (error) {
       warn(`[gitlab-issues] delivery record gate failed for #${run.iid}:`, error);
       const location = recordLocationFor({
@@ -1877,8 +1865,9 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
           if (run.projectEntryId === null || run.projectEntryId === undefined) continue;
           const checkoutPath = checkoutPaths.get(String(run.projectEntryId));
           if (!checkoutPath) continue;
+          const context = contextFor(run);
           try {
-            await writeRecordFor(run, checkoutPath);
+            await writeRecordFor(run, checkoutPath, context);
           } catch (error) {
             warn(`[gitlab-issues] delivery record write failed for #${run.iid}:`, error);
           }
