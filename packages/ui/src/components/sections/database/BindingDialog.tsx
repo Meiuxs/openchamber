@@ -14,6 +14,7 @@ import {
 import { toast } from '@/components/ui';
 import { useI18n } from '@/lib/i18n';
 import { useDbBindingStore } from '@/stores/useDbBindingStore';
+import { useDbHealthStore } from '@/stores/useDbHealthStore';
 import { useMcpConfigStore } from '@/stores/useMcpConfigStore';
 import { useProjectsStore } from '@/stores/useProjectsStore';
 import {
@@ -55,6 +56,8 @@ export interface BindingDialogProps {
   /** Pre-checked for a new shared definition so it starts in the current project. */
   defaultProjectId?: string | null;
   aliasLocked?: boolean;
+  /** Lets the page drop a cached health result after the entry changes. */
+  onSaved?: (name: string, spec: DbBindingSpec) => void;
 }
 
 export const BindingDialog: React.FC<BindingDialogProps> = ({
@@ -72,6 +75,7 @@ export const BindingDialog: React.FC<BindingDialogProps> = ({
   sharedProjectIds = null,
   defaultProjectId = null,
   aliasLocked = false,
+  onSaved,
 }) => {
   const { t } = useI18n();
   const [draft, setDraft] = React.useState<DbBindingSpec>(spec);
@@ -188,7 +192,18 @@ export const BindingDialog: React.FC<BindingDialogProps> = ({
     setTest({ kind: 'running' });
     // Shared definitions always ship a read-only TOML; testing it is enough to
     // prove the connection before anything is saved.
-    setTest(await runTestConnection(mode === 'shared' ? { ...draft, readonly: true } : draft, directory));
+    const result = await runTestConnection(mode === 'shared' ? { ...draft, readonly: true } : draft, directory);
+    setTest(result);
+    // A manual test is a real health signal: leave it on the card so the user
+    // does not have to remember what the dialog said.
+    const entry = result.kind === 'ok'
+      ? { ok: true, detail: result.detail, at: Date.now(), source: 'test' as const }
+      : { ok: false, error: result.detail, at: Date.now(), source: 'test' as const };
+    useDbHealthStore.getState().recordEntry(
+      mode === 'shared' ? null : directory,
+      mode === 'shared' ? `shared:${draft.alias.trim().toLowerCase()}` : bindingNameOf(draft.alias),
+      entry,
+    );
   };
 
   const handleSave = async () => {
@@ -218,6 +233,7 @@ export const BindingDialog: React.FC<BindingDialogProps> = ({
           t(mode === 'shared' ? 'settings.sharedDb.toast.saved' : 'settings.db.toast.saved', { name: targetName }),
           result.notice ? { description: result.notice } : undefined,
         );
+        onSaved?.(targetName, draft);
         onClose();
         return;
       }
@@ -250,6 +266,7 @@ export const BindingDialog: React.FC<BindingDialogProps> = ({
         await useDbBindingStore.getState().setPrimary(directory, null);
       }
       toast.success(t('settings.db.toast.saved', { name: nextDraft.name }));
+      onSaved?.(nextDraft.name, draft);
       onClose();
     } catch (error) {
       toast.error(t(mode === 'shared' ? 'settings.sharedDb.toast.saveFailed' : 'settings.db.toast.saveFailed'), {

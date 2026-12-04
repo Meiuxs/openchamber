@@ -29,6 +29,7 @@ import { createProjectIdFromPath } from '@/lib/projectId';
 import { cn } from '@/lib/utils';
 import { useUIStore } from '@/stores/useUIStore';
 import { useDbBindingStore } from '@/stores/useDbBindingStore';
+import { useDbHealthStore } from '@/stores/useDbHealthStore';
 import { useDbSharedStore } from '@/stores/useDbSharedStore';
 import {
   envRecordToArray,
@@ -39,8 +40,15 @@ import {
 import { useMcpStore } from '@/stores/useMcpStore';
 import type { McpServerStatus } from '@/lib/opencode/model';
 import {
+  healthKeyOf,
+  probeInBatches,
+  sharedHealthKeyOf,
+  type DbHealthEntry,
+} from '@/lib/db-bindings/health';
+import {
   DBHUB_NAME_PREFIX,
   bindingNameOf,
+  bindingSlugOf,
   buildDbDsn,
   buildSharedPointerDraft,
   dbhubVersionOfServer,
@@ -56,10 +64,12 @@ import {
 } from '@/lib/db-bindings/dsn';
 
 import { BindingDialog } from './BindingDialog';
+import { DatabaseHealthPill as HealthPill } from './DatabaseHealthPill';
 import { DatabaseScopeSwitcher } from './DatabaseScopeSwitcher';
 import { removeBindingToml } from './bindingFiles';
 import type { DatabaseSettingsView } from './databaseView';
 import { EnableSharedBindingDialog, type SharedBindingMode } from './EnableSharedBindingDialog';
+import { healthBadgeOf, mcpStatusDescription } from './healthPresentation';
 import { SharedLibraryView } from './SharedLibraryView';
 import { SharedPointerDialog } from './SharedPointerDialog';
 import { ENGINE_LABELS, emptySpec } from './bindingSpec';
@@ -74,7 +84,8 @@ import {
 const StatusPill: React.FC<{
   status: McpServerStatus['status']['status'] | undefined;
   enabled: boolean;
-}> = ({ status, enabled }) => {
+  error?: string;
+}> = ({ status, enabled, error }) => {
   const { t } = useI18n();
   if (!enabled) return <SettingsCardPill tone="neutral">{t('settings.mcp.grid.status.disabled')}</SettingsCardPill>;
   const pill: { tone: SettingsCardTone; label: string } | null = status === 'connected'
@@ -84,7 +95,9 @@ const StatusPill: React.FC<{
       : status === 'pending'
         ? { tone: 'neutral', label: t('settings.mcp.grid.status.pending') }
         : null;
-  return pill ? <SettingsCardPill tone={pill.tone}>{pill.label}</SettingsCardPill> : null;
+  return pill
+    ? <SettingsCardPill tone={pill.tone}><span title={error}>{pill.label}</span></SettingsCardPill>
+    : null;
 };
 
 export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view }) => {
@@ -117,6 +130,10 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
   const ensureShared = useDbSharedStore((state) => state.ensureLoaded);
   const retryShared = useDbSharedStore((state) => state.reload);
   const createShared = useDbSharedStore((state) => state.createShared);
+  const healthByKey = useDbHealthStore((state) => state.byKey);
+  const probeHealth = useDbHealthStore((state) => state.probe);
+  const probeSharedDefinition = useDbHealthStore((state) => state.probeShared);
+  const forgetHealth = useDbHealthStore((state) => state.forget);
   const [isRefreshing, setIsRefreshing] = React.useState(false);
   const [dialogSpec, setDialogSpec] = React.useState<DbBindingSpec | null>(null);
   const [dialogExistingName, setDialogExistingName] = React.useState<string | null>(null);
@@ -144,6 +161,86 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
     setEnableTarget(null);
     setPointerTarget(null);
   }, [view]);
+
+  /**
+   * Probe every enabled binding once. Results are cached for a minute and
+   * concurrent probes share one process, so opening the page repeatedly is
+   * cheap; the refresh button passes `force` to check the database again.
+   */
+  const probeEnabledBindings = React.useCallback(async (force: boolean) => {
+    // The shared library is not a project view: probing project bindings there
+    // would start processes the user did not ask for.
+    if (view !== 'project' || !settingsDirectory) return;
+    const targets = servers
+      .filter((server) => server.disabled !== true)
+      .map((server) => ({
+        directory: settingsDirectory,
+        name: server.name,
+        alias: bindingSlugOf(server.name),
+        dbhubVersion: dbhubVersionOfServer(server),
+      }));
+    await probeInBatches(targets, 3, (target) => probeHealth({
+      ...target,
+      ...(force ? { force: true } : {}),
+    }));
+  }, [servers, settingsDirectory, probeHealth, view]);
+
+  React.useEffect(() => {
+    void probeEnabledBindings(false);
+  }, [probeEnabledBindings]);
+
+  const healthOf = React.useCallback(
+    (name: string): DbHealthEntry | undefined => healthByKey[healthKeyOf(settingsDirectory, name)],
+    [healthByKey, settingsDirectory],
+  );
+
+  const mcpErrorOf = React.useCallback(
+    (name: string): string | undefined =>
+      (mcpStatus[name]?.status.status === 'failed' ? mcpStatus[name]?.status.error : undefined),
+    [mcpStatus],
+  );
+
+  // A probe failure explains itself; otherwise show why the MCP process failed.
+  const cardDescriptionOf = React.useCallback(
+    (name: string): string | undefined => {
+      const entry = healthOf(name);
+      const badge = healthBadgeOf(entry, t);
+      if (badge && entry && !entry.ok && badge.description) return badge.description;
+      return mcpStatusDescription(mcpErrorOf(name));
+    },
+    [healthOf, mcpErrorOf, t],
+  );
+
+  const handleTestBinding = async (server: McpServerWithScope) => {
+    if (!settingsDirectory) return;
+    const entry = await probeHealth({
+      directory: settingsDirectory,
+      name: server.name,
+      alias: bindingSlugOf(server.name),
+      dbhubVersion: dbhubVersionOfServer(server),
+      force: true,
+    });
+    if (!entry) return;
+    if (entry.ok) {
+      toast.success(t('settings.db.dialog.testOk', { detail: entry.detail ?? '' }));
+      return;
+    }
+    toast.error(t('settings.db.dialog.testFailed', {
+      detail: healthBadgeOf(entry, t)?.description ?? entry.error ?? '',
+    }));
+  };
+
+  const handleTestSharedDefinition = async (definition: SharedDbDefinition) => {
+    const entry = await probeSharedDefinition(definition, { force: true });
+    if (!entry) return;
+    if (entry.ok) {
+      toast.success(t('settings.db.dialog.testOk', { detail: entry.detail ?? '' }));
+      return;
+    }
+    toast.error(t('settings.db.dialog.testFailed', {
+      detail: healthBadgeOf(entry, t)?.description ?? entry.error ?? '',
+    }));
+  };
 
   // With a single binding there is nothing to choose from, so it is the primary
   // without anything being written to disk.
@@ -183,7 +280,7 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
       refreshStatus({ directory: settingsDirectory, silent: true }),
       retryShared(),
       minSpin,
-    ]).finally(() => setIsRefreshing(false));
+    ]).then(() => probeEnabledBindings(true)).finally(() => setIsRefreshing(false));
   };
 
   const handleAdd = () => {
@@ -208,6 +305,7 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
         ? deleteTarget.slice(DBHUB_NAME_PREFIX.length)
         : deleteTarget;
       await removeBindingToml(alias, settingsDirectory);
+      forgetHealth(settingsDirectory, deleteTarget);
       if (deleteTarget === effectivePrimary) {
         await setPrimary(settingsDirectory, null);
       }
@@ -238,6 +336,7 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
         }
         await loadMcpConfigs({ force: true, directory: settingsDirectory });
       }
+      forgetHealth(settingsDirectory, name);
       toast.success(t('settings.sharedDb.toast.enabled', { name: enableDefinition.alias }));
       return true;
     }
@@ -255,6 +354,7 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
       return false;
     }
     await loadMcpConfigs({ force: true, directory: settingsDirectory });
+    forgetHealth(settingsDirectory, name);
     toast.success(t('settings.sharedDb.toast.enabled', { name: enableDefinition.alias }));
     return true;
   };
@@ -267,6 +367,7 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
       return;
     }
     await loadMcpConfigs({ force: true, directory: settingsDirectory });
+    forgetHealth(settingsDirectory, server.name);
     toast.success(t(nextDisabled ? 'settings.sharedDb.toast.disabled' : 'settings.sharedDb.toast.enabled', {
       name: server.name.slice(DBHUB_NAME_PREFIX.length),
     }));
@@ -289,6 +390,7 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
       return;
     }
     await loadMcpConfigs({ force: true, directory: settingsDirectory });
+    forgetHealth(settingsDirectory, server.name);
     toast.success(t(next === 'readonly' ? 'settings.sharedDb.toast.readonly' : 'settings.sharedDb.toast.readwrite'));
   };
 
@@ -300,6 +402,7 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
       return;
     }
     await loadMcpConfigs({ force: true, directory: settingsDirectory });
+    forgetHealth(settingsDirectory, server.name);
     toast.success(t('settings.sharedDb.toast.reloaded'));
   };
 
@@ -320,6 +423,7 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
       return;
     }
     await loadMcpConfigs({ force: true, directory: settingsDirectory });
+    forgetHealth(settingsDirectory, server.name);
     toast.success(t('settings.sharedDb.toast.reloaded'));
   };
 
@@ -333,6 +437,7 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
       await setPrimary(settingsDirectory, null);
     }
     await loadMcpConfigs({ force: true, directory: settingsDirectory });
+    forgetHealth(settingsDirectory, server.name);
     setPointerTarget(null);
     toast.success(t('settings.sharedDb.toast.removed', { name: server.name.slice(DBHUB_NAME_PREFIX.length) }));
   };
@@ -381,6 +486,7 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
     }
     await removeBindingToml(server.name, settingsDirectory);
     await loadMcpConfigs({ force: true, directory: settingsDirectory });
+    forgetHealth(settingsDirectory, server.name);
     toast.success(t(existing ? 'settings.sharedDb.toast.saveAsSharedIdentical' : 'settings.sharedDb.toast.saved', {
       name: definition.alias,
     }));
@@ -464,10 +570,16 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
                 icon={<SettingsCardIcon name="database-2" />}
                 title={sharedSlug}
                 subtitle={t('settings.sharedDb.project.missingDefinition')}
+                description={cardDescriptionOf(server.name)}
                 badges={(
                   <>
                     <SettingsCardPill tone="error">{t('settings.sharedDb.project.missingDefinition')}</SettingsCardPill>
-                    <StatusPill status={mcpStatus[server.name]?.status.status} enabled={enabled} />
+                    <HealthPill entry={healthOf(server.name)} />
+                    <StatusPill
+                      status={mcpStatus[server.name]?.status.status}
+                      enabled={enabled}
+                      error={mcpErrorOf(server.name)}
+                    />
                   </>
                 )}
                 muted={!enabled}
@@ -490,6 +602,7 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
                 icon={<SettingsCardIcon name="database-2" />}
                 title={sharedDefinition.alias}
                 subtitle={`${sharedDefinition.host}:${sharedDefinition.port}/${sharedDefinition.database}`}
+                description={cardDescriptionOf(server.name)}
                 badges={(
                   <>
                     <SettingsCardChip>{ENGINE_LABELS[sharedDefinition.engine]}</SettingsCardChip>
@@ -501,7 +614,12 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
                     ) : null}
                     {outOfScope ? <SettingsCardPill tone="warning">{t('settings.sharedDb.project.outOfScope')}</SettingsCardPill> : null}
                     {isPrimary ? <SettingsCardPill tone="info">{t('settings.db.grid.primaryBadge')}</SettingsCardPill> : null}
-                    <StatusPill status={mcpStatus[server.name]?.status.status} enabled={enabled} />
+                    <HealthPill entry={healthOf(server.name)} />
+                    <StatusPill
+                      status={mcpStatus[server.name]?.status.status}
+                      enabled={enabled}
+                      error={mcpErrorOf(server.name)}
+                    />
                   </>
                 )}
                 muted={!enabled}
@@ -515,6 +633,7 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
                 actionsLabel={t('settings.mcp.grid.actionsAria', { name: server.name })}
                 actions={[
                   ...(stale ? [{ label: t('settings.sharedDb.project.action.reload'), icon: 'refresh' as const, onSelect: () => void handleReloadShared(server, sharedDefinition) }] : []),
+                  { label: t('settings.db.grid.action.test'), icon: 'refresh' as const, onSelect: () => void handleTestBinding(server) },
                   { label: t('settings.sharedDb.project.action.editShared'), icon: 'edit' as const, onSelect: () => setPointerTarget(server.name) },
                   ...(servers.length > 1
                     ? [isPrimary
@@ -533,11 +652,17 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
               icon={<SettingsCardIcon name="database-2" />}
               title={spec?.alias || server.name}
               subtitle={spec ? `${spec.host}:${spec.port}/${spec.database}` : undefined}
+              description={cardDescriptionOf(server.name)}
               badges={(
                 <>
                   <SettingsCardChip>{ENGINE_LABELS[spec?.engine ?? 'mysql']}</SettingsCardChip>
                   {isPrimary ? <SettingsCardPill tone="info">{t('settings.db.grid.primaryBadge')}</SettingsCardPill> : null}
-                  <StatusPill status={mcpStatus[server.name]?.status.status} enabled={enabled} />
+                  <HealthPill entry={healthOf(server.name)} />
+                  <StatusPill
+                    status={mcpStatus[server.name]?.status.status}
+                    enabled={enabled}
+                    error={mcpErrorOf(server.name)}
+                  />
                 </>
               )}
               muted={!enabled}
@@ -551,6 +676,7 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
               actionsLabel={t('settings.mcp.grid.actionsAria', { name: server.name })}
               actions={[
                 { label: t('settings.db.grid.action.edit'), icon: 'edit', onSelect: () => handleEdit(server.name) },
+                { label: t('settings.db.grid.action.test'), icon: 'refresh', onSelect: () => void handleTestBinding(server) },
                 ...(spec ? [{ label: t('settings.sharedDb.project.action.saveAsShared'), icon: 'link' as const, onSelect: () => void handleSaveAsShared(server, spec) }] : []),
                 ...(servers.length > 1
                   ? [isPrimary
@@ -569,19 +695,30 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
           <h3 className="typography-ui-label font-medium">{t('settings.sharedDb.project.sectionTitle')}</h3>
           <p className="pb-3 typography-micro text-muted-foreground">{t('settings.sharedDb.project.sectionHint')}</p>
           <div className={SETTINGS_CARD_GRID_CLASS}>
-            {availableShared.map((definition) => (
-              <SettingsCard
-                key={definition.alias}
-                icon={<SettingsCardIcon name="database-2" />}
-                title={definition.alias}
-                subtitle={`${definition.host}:${definition.port}/${definition.database}`}
-                badges={<SettingsCardChip>{t('settings.sharedDb.grid.globalBadge')}</SettingsCardChip>}
-                actionsLabel={t('settings.mcp.grid.actionsAria', { name: definition.alias })}
-                actions={[
-                  { label: t('settings.sharedDb.project.enable'), icon: 'add', onSelect: () => setEnableTarget(definition.alias) },
-                ]}
-              />
-            ))}
+            {availableShared.map((definition) => {
+              const health = healthByKey[sharedHealthKeyOf(definition.alias)];
+              const badge = healthBadgeOf(health, t);
+              return (
+                <SettingsCard
+                  key={definition.alias}
+                  icon={<SettingsCardIcon name="database-2" />}
+                  title={definition.alias}
+                  subtitle={`${definition.host}:${definition.port}/${definition.database}`}
+                  description={badge && health && !health.ok ? badge.description : undefined}
+                  badges={(
+                    <>
+                      <SettingsCardChip>{t('settings.sharedDb.grid.globalBadge')}</SettingsCardChip>
+                      <HealthPill entry={health} />
+                    </>
+                  )}
+                  actionsLabel={t('settings.mcp.grid.actionsAria', { name: definition.alias })}
+                  actions={[
+                    { label: t('settings.db.grid.action.test'), icon: 'refresh', onSelect: () => void handleTestSharedDefinition(definition) },
+                    { label: t('settings.sharedDb.project.enable'), icon: 'add', onSelect: () => setEnableTarget(definition.alias) },
+                  ]}
+                />
+              );
+            })}
           </div>
         </section>
       ) : null}
@@ -613,6 +750,7 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
           npmRegistry={npmRegistry}
           isPrimary={dialogExistingName !== null && effectivePrimary === dialogExistingName}
           showPrimarySwitch={dialogExistingName === null ? servers.length > 0 : servers.length > 1}
+          onSaved={(name) => forgetHealth(settingsDirectory, name)}
           onClose={() => setDialogSpec(null)}
         />
       ) : null}
