@@ -37,11 +37,10 @@ import { registerProjectDirectoryRoutes, registerProjectSetupRoutes } from '../p
 import { registerAgentMemoryRoutes } from '../agent-memory/routes.js';
 import { registerSessionKnowledgeRoutes } from '../session-knowledge/routes.js';
 import { registerMessageSearchRoutes } from '../message-search/routes.js';
-import { registerPermissionAutoAcceptRoutes } from '../permission-auto-accept/runtime.js';
 import { registerMessageQueueRoutes } from '../message-queue/routes.js';
 import { registerAutoReviewRoutes } from '../auto-review/runtime.js';
-import { registerPrWatchRoutes } from '../pr-watch/runtime.js';
-import { registerExtensionWaitsRoutes } from '../extension-waits/runtime.js';
+import { registerPrWatchRoutes } from '../pr-watch/routes.js';
+import { registerExtensionWaitsRoutes } from '../extension-waits/routes.js';
 import { registerWorkflowRoutes } from '../workflows/routes.js';
 import { registerRoutingPromptRewrite, registerRoutingRoutes } from '../routing/routes.js';
 import { registerConfigEntityRoutes } from '../opencode/config-entity-routes.js';
@@ -204,7 +203,6 @@ type RouteDependencies =
     sessionFoldersStore?: SessionFoldersStore;
     getOpenChamberEventClients: () => Set<EventClient>;
     writeSseEvent: ReturnType<typeof createNotificationEmitterRuntime>['writeSseEvent'];
-    permissionAutoAcceptRuntime: Parameters<typeof registerPermissionAutoAcceptRoutes>[1];
     worktreeBootstrapStore: ReturnType<typeof createWorktreeBootstrapStore>;
     scheduledWorktreeBridge: Parameters<typeof fillScheduledWorktreeBridge>[0];
     messageQueueRuntime: Parameters<typeof registerMessageQueueRoutes>[1];
@@ -385,7 +383,6 @@ export const createFeatureRoutesRuntime = (dependencies: FeatureRuntimeDependenc
       getOpenChamberEventClients,
       writeSseEvent,
       emitSessionCreatedEvent,
-      permissionAutoAcceptRuntime,
       worktreeBootstrapStore,
       messageQueueRuntime,
       autoReviewRuntime,
@@ -408,7 +405,6 @@ export const createFeatureRoutesRuntime = (dependencies: FeatureRuntimeDependenc
       clientReloadDelayMs,
     });
 
-    registerPermissionAutoAcceptRoutes(app, permissionAutoAcceptRuntime);
     registerMessageQueueRoutes(app, messageQueueRuntime);
     registerAutoReviewRoutes(app, autoReviewRuntime);
     if (prWatchRuntime) registerPrWatchRoutes(app, prWatchRuntime);

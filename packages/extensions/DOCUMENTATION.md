@@ -9,6 +9,10 @@
 - That all-locales rule binds the built-ins here only. An external extension keeps its own dictionaries, reads the app language from `HostReadyContext.locale` in frames and `query.locale` on a status source, and may ship any subset: untranslated text falls back to English, so a contribution of one language is accepted. The SDK has no translation mechanism and needs none. Either way, `zh-TW` never gets simplified strings, keys are semantic, and names, file names and log text stay verbatim.
 - `packages/web/server/built-in-extensions/` is generated app code, not user data. Web builds, web prepack and root postinstall prepare it. Packaged Electron keeps it in `app.asar.unpacked/node_modules/@openchamber/web/server/built-in-extensions` and supplies that physical root to the in-process backend.
 
+### Why Windows rebuilds the bundle in place
+
+Replacing the bundle renames its directory, and Windows refuses that while a process holds a handle inside the old bundle. A dev server or file watcher over `server/` holds one for as long as it runs, so the rename fails for a developer who keeps the dev app open. The build keeps the rename as its normal path and, when Windows reports the directory as locked, writes the validated staging tree over the existing directory file by file with the registry last. Deleting the old directory and renaming in a fresh one would fail for the same reason.
+
 ## Runtime authority
 
 - `server/lib/guests/builtins.js` parses the registry; `catalog.js` binds it to an instance's persistence path during server startup. HTTP requests and extension manifests cannot change that binding.

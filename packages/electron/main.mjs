@@ -18,8 +18,9 @@ import { z } from 'zod';
 import { ElectronSshManager } from './ssh-manager.mjs';
 import { collectLocalFileDiagnostics, collectSshBufferDiagnostics } from '@openchamber/web/server/lib/diagnostics/local-files.js';
 import { mutateDesktopSettings } from './settings-writer.mjs';
-import { captureQuakeRestoreState, persistMainWindowState } from './window-state.mjs';
+import { captureQuakeRestoreState, clearQuakeState, persistMainWindowState, quakeCloseSnapshot } from './window-state.mjs';
 import { createContextWindowController } from './context-window-controller.mjs';
+import { createClientTokenSharing } from './client-token-sharing.mjs';
 import { createWindowGeometryState } from './window-geometry-state.mjs';
 import { attachWindowEvents, isNativeWindowVisible } from './window-events.mjs';
 import { createTrayController, createTrayLocaleRouter } from './tray.mjs';
@@ -36,6 +37,8 @@ import { createBackgroundServer, createServerServiceCommands } from './server-se
 import { createMacLoginAgent, reconcileMacLoginItems } from './server-service/login-agent.mjs';
 import { createNativeNotifier, createPermissionRequest, requestPermissionWhilePresent } from './server-service/notifier.mjs';
 import { createNotificationClicks, NOTIFICATION_LINK_TYPE } from './notification-clicks.mjs';
+import { createBackgroundWindowClose, FLUSH_WINDOW_STATE, isLastVisibleMacWindow, requiresDesktopTrayListener, retainWindowRuntimes, targetForWindowReopen, updateWindowRuntime } from './background-window-close.mjs';
+import { createBackgroundWindowNotifications } from './background-window-notifications.mjs';
 import { ensureToastActivatorShortcut, resolveStartMenuShortcutPath } from './windows-toast-shortcut.mjs';
 import { serverServiceLabel } from './server-service/locales.mjs';
 import { DEFAULT_DESKTOP_PORT, LOOPBACK_BIND_HOST, applyLocalServerEnv, isPortFree, lanBlockedWarning, pickUnusedPort, resolveLocalServerConfig } from './local-server-config.mjs';
@@ -96,8 +99,9 @@ import { createBrowserPanelWindowOpen } from './browser-panel-window-open.mjs';
 import { createBrowserPanelChallenges } from './browser-panel-challenges.mjs';
 import { COMMANDS_SAFE_FOR_REMOTE, isSplashColor, parseTrayLocale, redactHostsConfigForRemote } from './remote-page-policy.mjs';
 import { connectDefaultSshInstanceAtStartup, resolveDefaultSshInstanceId } from './startup-ssh.mjs';
-import { findReusableHostWindowIndex, normalizeNotificationInput, notificationOpenSessionPayload, readTrimmedString, trackerItemClickArguments, resolveHostEntryForRuntimeKey, resolveWindowHostId, runtimeKeyForDeepLinkHost, stampForwardedNotification, windowRouteEvent, withWindowRoute, deepLinkHostForRuntimeKey } from './notification-host-routing.mjs';
+import { findReusableHostWindowIndex, normalizeNotificationInput, notificationOpenSessionPayload, readDeepLinkQueryParam, readTrimmedString, sessionDeepLinkTarget, workflowRunDeepLink, workflowRunLinkTarget, trackerItemClickArguments, resolveHostEntryForRuntimeKey, resolveWindowHostId, stampForwardedNotification, windowRouteEvent, withWindowRoute, deepLinkHostForRuntimeKey } from './notification-host-routing.mjs';
 import { createTrackerItemClicks } from './notification-tracker-item.mjs';
+import { createWorkflowRunClicks } from './notification-workflow-run.mjs';
 import { isPackagedUiRuntimeRequest } from './packaged-ui-routing.mjs';
 import { openWindowProjectInSshEditor } from './ssh-editor-url.mjs';
 import { RUNTIME_CONFIG_SCRIPT, RUNTIME_CONFIG_SCRIPT_PATHNAME, createRuntimeConfigGate, injectRuntimeConfig, isRuntimeConfigFrame } from './packaged-runtime-config.mjs';
@@ -155,7 +159,7 @@ import { reconcileAppImageDesktopEntry } from './linux-desktop-entry.mjs';
 import { unsupportedAppSpecificOpenError, validateLocalPath } from './path-open-utils.mjs';
 import { keepSessionCookies } from './browser-panel-cookies.mjs';
 import {
-  applyBrowserPanelUserAgent,
+  applyBrowserPanelUserAgent, keepCameraFromAppWindows,
   browserPanelPermissionAuditDetails,
   shouldAllowBrowserPanelPermission,
 } from './browser-panel-security.mjs';
@@ -433,7 +437,7 @@ const flushRendererStorage = async () => {
   const pages = BrowserWindow.getAllWindows()
     .filter((window) => !window.isDestroyed())
     .map((window) => window.webContents
-      .executeJavaScript("window.dispatchEvent(new Event('openchamber:flush-persisted-state'))", true)
+      .executeJavaScript(FLUSH_WINDOW_STATE, true)
       .catch(() => undefined));
   const browsingSessions = BROWSING_PARTITIONS.map((partition) => session.fromPartition(partition));
   const panelCookies = browsingSessions.map((browsingSession) => keepSessionCookies(browsingSession.cookies, {
@@ -515,6 +519,7 @@ const performConfirmedQuit = async ({ relaunch = false, installOnQuit = true } =
   }
   if (state.quitInProgress) return;
   state.quitInProgress = true;
+  backgroundWindowNotifications.stop();
   log.info('[electron] quit started', { pid: process.pid, relaunch, installOnQuit });
   const installAfterQuit = !relaunch && installOnQuit && state.pendingUpdate?.downloaded === true && isDesktopAutoUpdateEnabled();
   if (installAfterQuit) state.stopServerOnQuit = true;
@@ -730,13 +735,14 @@ const writeDesktopHostsConfig = async (config) => {
       }
     }
   });
+  retainWindowRuntimes(readDesktopHostsConfig().hosts, BrowserWindow.getAllWindows(), backgroundWindowClose, backgroundWindowNotifications);
 };
 
 const writeWindowState = async (browserWindow) => {
   await persistMainWindowState({
     browserWindow,
     mainWindowId: state.mainWindow?.id,
-    quakeActive: state.quakeActive,
+    quakeActive: state.quakeActive, quakeSnapshot: quakeCloseSnapshot(browserWindow, state),
     minWidth: MIN_WINDOW_WIDTH,
     minHeight: MIN_WINDOW_HEIGHT,
     mutateSettingsRoot,
@@ -1219,14 +1225,19 @@ const maybeShowNativeNotification = (rawInput) => {
     } else if (process.platform === 'darwin') {
       app.focus({ steal: true });
     }
+    const runLink = workflowRunDeepLink(payload, DEEP_LINK_PROTOCOL, deepLinkHostForRuntimeKey(runtimeKey));
+    if (runLink) handleOpenUrl(runLink);
     const sessionTarget = notificationOpenSessionPayload(payload);
-    if (sessionTarget) emitToPrimaryWindow('openchamber:open-session', sessionTarget);
+    if (sessionTarget && isMainWindowReadyForDeepLink() && mainWindowSessionLinkGate.isListening()) emitToWindow(state.mainWindow, 'openchamber:open-session', sessionTarget);
+    else if (sessionTarget && !runLink) handleOpenUrl(notificationClicks.link(notificationId, onClick, { sessionId, hostId: deepLinkHostForRuntimeKey(runtimeKey), messageId: readTrimmedString(payload.messageId) }));
+    else if (!runLink && !state.mainWindow) void revealMainWindow();
     release();
   };
 
   if (macNotifier?.available) {
     const tag = readTrimmedString(payload.tag) || null;
-    const url = notificationClicks.link(notificationId, onClick, { sessionId: sessionId ?? '', hostId: deepLinkHostForRuntimeKey(runtimeKey), messageId: readTrimmedString(payload.messageId) });
+    const url = workflowRunDeepLink(payload, DEEP_LINK_PROTOCOL, deepLinkHostForRuntimeKey(runtimeKey))
+      ?? notificationClicks.link(notificationId, onClick, { sessionId: sessionId ?? '', hostId: deepLinkHostForRuntimeKey(runtimeKey), messageId: readTrimmedString(payload.messageId) });
     macNotifier.show({ title, body, sessionId, tag, id: notificationId, url, sound: 'Glass' });
     if (sessionId) sessionsWithHelperNotifications.add(sessionId);
     return;
@@ -1653,16 +1664,6 @@ let mainWindowTrayActionsReady = false;
 let lastJumpListKey = '';
 const PENDING_SESSION_LINK_FALLBACK_MS = 10_000;
 
-const sessionDeepLinkTarget = (link) => {
-  const target = { sessionId: link.value };
-  if (readDeepLinkQueryParam(link.raw, 'source') === 'jump-list') target.requireKnownSession = true;
-  const messageId = readDeepLinkQueryParam(link.raw, 'message');
-  if (messageId) target.messageId = messageId;
-  const runtimeKey = runtimeKeyForDeepLinkHost(readDeepLinkQueryParam(link.raw, 'host'));
-  if (runtimeKey) target.runtimeKey = runtimeKey;
-  return target;
-};
-
 const takePendingSessionDeepLinks = () => {
   const taken = [];
   for (let index = pendingDeepLinks.length - 1; index >= 0; index -= 1) {
@@ -1718,21 +1719,11 @@ const parseDeepLink = (raw) => {
   }
 };
 
-const readDeepLinkQueryParam = (raw, name) => {
-  if (typeof raw !== 'string') return null;
-  try {
-    const value = new URL(raw).searchParams.get(name);
-    return value && value.trim() ? value.trim() : null;
-  } catch {
-    return null;
-  }
-};
-
 const openNotificationLink = async ({ value: id, raw }) => {
   const sessionId = readDeepLinkQueryParam(raw, 'session');
   const mainWindowWaits = Boolean(state.mainWindow && !state.mainWindow.isDestroyed())
     && !(isMainWindowReadyForDeepLink() && mainWindowSessionLinkGate.isListening());
-  const waitForWindow = Boolean(sessionId) && (!primaryEventWindow() || mainWindowWaits);
+  const waitForWindow = Boolean(sessionId) && (!state.mainWindow || mainWindowWaits || backgroundWindowClose.isClosing(state.mainWindow));
   if (!waitForWindow && notificationClicks.click(id)) return;
   if (sessionId) {
     const sessionLink = new URL(`${DEEP_LINK_PROTOCOL}://session/${encodeURIComponent(sessionId)}`);
@@ -1867,6 +1858,10 @@ const dispatchDeepLink = (link) => {
     void openNotificationLink(link);
     return;
   }
+  if (link.type === 'workflow-run') {
+    void workflowRunClicks.open(workflowRunLinkTarget(link));
+    return;
+  }
   if (link.type === 'extensions') {
     const url = extensionInstallUrl(link);
     if (!url) {
@@ -1899,19 +1894,20 @@ const flushPendingDeepLinks = ({ includeSessions }) => {
 
 const mainWindowSessionLinkGate = createSessionLinkGate({
   fallbackMs: PENDING_SESSION_LINK_FALLBACK_MS,
-  onFallback: () => flushPendingDeepLinks({ includeSessions: true }),
+  onFallback: () => { flushPendingDeepLinks({ includeSessions: true }); flushMainWindowHandoffs(); },
 });
 
 const isMainWindowReadyForDeepLink = () =>
   Boolean(state.mainWindow)
   && !state.mainWindow.isDestroyed()
+  && !backgroundWindowClose.isClosing(state.mainWindow)
   && !state.mainWindow.webContents.isLoading();
 
 const handleDeepLinks = (urls) => {
   for (const raw of urls) {
     const parsed = parseDeepLink(raw);
     if (!parsed) continue;
-    if (parsed.type === NOTIFICATION_LINK_TYPE) {
+    if (parsed.type === NOTIFICATION_LINK_TYPE || parsed.type === 'workflow-run') {
       dispatchDeepLink(parsed);
       continue;
     }
@@ -2007,7 +2003,8 @@ const ensureMiniChatFocusStampListener = () => {
   app.on('browser-window-focus', state.miniChatFocusListener);
 };
 
-const handleMiniChatGlobalShortcut = () => {
+const handleMiniChatGlobalShortcut = async () => {
+  await Promise.all(BrowserWindow.getAllWindows().map(backgroundWindowClose.waitForClose));
   const action = selectMiniChatGlobalShortcutAction(
     BrowserWindow.getAllWindows().map((browserWindow) => ({
       id: browserWindow.id,
@@ -2146,7 +2143,14 @@ const restoreNormalWindowFromQuake = () => {
   return target;
 };
 
-const handleQuakeModeGlobalShortcut = () => {
+const backgroundWindowNotifications = createBackgroundWindowNotifications({ isLocal: isLocalRuntimeUrl, notify: maybeShowNativeNotification });
+const backgroundWindowClose = createBackgroundWindowClose({
+  flushTimeoutMs: RENDERER_STORAGE_FLUSH_TIMEOUT_MS, persistGeometry: debounceWindowStatePersist, onBackgroundClose: backgroundWindowNotifications.start,
+  shouldKeepApp: (closing) => BrowserWindow.getAllWindows().every((window) => window === closing || window.__ocIdleUpdate || window.__ocContextWindowOwnerId),
+});
+
+const handleQuakeModeGlobalShortcut = async () => {
+  await backgroundWindowClose.waitForClose(state.mainWindow);
   const { heightFraction } = readQuakeModeSettings(readSettingsRoot());
   const mainWindow = state.mainWindow && !state.mainWindow.isDestroyed() ? state.mainWindow : null;
   const action = selectQuakeToggleAction({
@@ -2275,12 +2279,13 @@ const createBrowserWindow = ({ label, restoreGeometry, url, runtimeConfig = {}, 
       requestHeaders: desktopRequestHeaders,
       bootOutcome: state.bootOutcome || null,
       relayHostId: rendererRuntimeConfig.relayHostId || '',
+      runtimeKey: runtimeConfig.runtimeKey,
       explicitRuntime: runtimeConfig.explicitRuntime === true,
       trayEnabled: isMacMenuBarEnabled(),
     }),
   }));
   browserWindow.__ocLabel = label || nextWindowLabel();
-  browserWindow.__ocRuntimeConfig = { apiBaseUrl: desktopApiBaseUrl, clientToken: desktopClientToken, requestHeaders: desktopRequestHeaders };
+  browserWindow.__ocRuntimeConfig = { ...runtimeConfig, apiBaseUrl: desktopApiBaseUrl, clientToken: desktopClientToken, requestHeaders: desktopRequestHeaders, runtimeKey: runtimeConfig.runtimeKey || (label === 'main' && !isLocalRuntimeUrl(desktopApiBaseUrl) && state.bootOutcome?.hostId ? `host:${state.bootOutcome.hostId}` : '') };
   browserWindow.__ocInitScript = buildInitScript(desktopLocalOrigin, state.bootOutcome, desktopApiBaseUrl, desktopClientToken, desktopRequestHeaders);
   browserWindow.__ocTitleBarOverlayEnabled = titleBarOverlayEnabled;
   browserWindow.on('app-command', (event, command) => {
@@ -2333,32 +2338,13 @@ const createBrowserWindow = ({ label, restoreGeometry, url, runtimeConfig = {}, 
     debounceWindowStatePersist(browserWindow, false);
   });
   browserWindow.on('close', (event) => {
-    if (!state.quitRequested && shouldHideMainWindowToTray(browserWindow)) {
-      debounceWindowStatePersist(browserWindow, true);
-      event.preventDefault();
-      hideWindow(browserWindow, process.platform, { restoreFullScreen: false });
-      return;
+    if (!state.quitRequested && (shouldHideMainWindowToTray(browserWindow) || shouldHideMainWindowToQuake(browserWindow)
+      || isLastVisibleMacWindow(process.platform, browserWindow, BrowserWindow.getAllWindows(), isBrowserPanelPopup))) {
+      return backgroundWindowClose.close(event, browserWindow, {
+        isMain: browserWindow === state.mainWindow, runtime: browserWindow.__ocEffectiveRuntime || browserWindow.__ocRuntimeConfig,
+        hideRelayWindow: () => shouldHideMainWindowToQuake(browserWindow) ? hideQuakeWindow(browserWindow, { restoreFullScreen: false }) : hideWindow(browserWindow, process.platform, { restoreFullScreen: false }),
+      });
     }
-
-    if (!state.quitRequested && shouldHideMainWindowToQuake(browserWindow)) {
-      event.preventDefault();
-      hideQuakeWindow(browserWindow, { restoreFullScreen: false });
-      return;
-    }
-
-    if (process.platform === 'darwin' && !state.quitRequested && !browserWindow.__ocContextWindowOwnerId) {
-      const remainingVisible = BrowserWindow.getAllWindows().filter(
-        (window) => !window.isDestroyed() && window.isVisible() && !window.__ocIdleUpdate && !isBrowserPanelPopup(window) && !window.__ocContextWindowOwnerId,
-      ).length;
-
-      if (remainingVisible <= 1) {
-        debounceWindowStatePersist(browserWindow, true);
-        event.preventDefault();
-        hideWindow(browserWindow, process.platform, { restoreFullScreen: false });
-        return;
-      }
-    }
-
     debounceWindowStatePersist(browserWindow, true);
   });
   browserWindow.on('closed', () => {
@@ -2368,8 +2354,9 @@ const createBrowserWindow = ({ label, restoreGeometry, url, runtimeConfig = {}, 
       mainWindowTrayActionsReady = false;
       mainWindowSessionLinkGate.documentReplaced();
       state.mainWindow = null;
+      clearQuakeState(state);
     }
-    if (BrowserWindow.getAllWindows().every((window) => window.__ocIdleUpdate)) {
+    if (!backgroundWindowClose.keepsApp() && BrowserWindow.getAllWindows().every((window) => window.__ocIdleUpdate)) {
       if (process.platform !== 'darwin') {
         if (state.updateInstallPending) {
           log.info('[electron] last window closed while an update install is pending; leaving the exit to the installer');
@@ -2502,14 +2489,15 @@ const applyMainRuntimeConfig = (url, localOrigin, bootOutcome, runtimeConfig) =>
   state.clientToken = typeof runtimeConfig.clientToken === 'string' ? runtimeConfig.clientToken : '';
   state.requestHeaders = sanitizeRuntimeRequestHeaders(runtimeConfig.requestHeaders || {});
   state.bootOutcome = bootOutcome ?? null;
-  const rendererRuntimeConfig = buildRendererRuntimeConfig(url, { apiBaseUrl: state.apiBaseUrl || '', clientToken: state.clientToken || '', requestHeaders: state.requestHeaders || {} });
+  const rendererRuntimeConfig = buildRendererRuntimeConfig(url, { ...runtimeConfig, apiBaseUrl: state.apiBaseUrl || '', clientToken: state.clientToken || '', requestHeaders: state.requestHeaders || {} });
   const { apiBaseUrl, clientToken, requestHeaders } = rendererRuntimeConfig;
   state.initScript = buildInitScript(localOrigin, state.bootOutcome, apiBaseUrl, clientToken, requestHeaders);
   void state.pushServerHostState?.();
   syncMainWindowInitScript(state.initScript);
   const mainWindow = state.mainWindow;
   if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.__ocRuntimeConfig = rendererRuntimeConfig;
+    mainWindow.__ocRuntimeConfig = { ...runtimeConfig, ...rendererRuntimeConfig, runtimeKey: runtimeConfig.runtimeKey || (!isLocalRuntimeUrl(state.apiBaseUrl) && bootOutcome?.hostId ? `host:${bootOutcome.hostId}` : '') };
+    mainWindow.__ocEffectiveRuntime = null;
     mainWindow.__ocInitScript = state.initScript;
   }
   runtimeConfigGate.release();
@@ -2541,6 +2529,7 @@ const activateMainWindow = async (url, localOrigin, bootOutcome, runtimeConfig =
     url,
     runtimeConfig,
   });
+  backgroundWindowClose.openedMainWindow();
   return state.mainWindow;
 };
 
@@ -2556,8 +2545,13 @@ const openMainWindow = async () => {
     return activateMainWindow(initialUrl, localOrigin, bootOutcome, { apiBaseUrl, clientToken, requestHeaders });
   }
 
+  const previous = backgroundWindowClose.previousMain();
+  if (previous?.url) {
+    const { url, runtime } = targetForWindowReopen(previous, hostRoutingContext());
+    return activateMainWindow(url, state.localOrigin, state.bootOutcome, runtime);
+  }
   const config = readDesktopHostsConfig();
-  const localUiUrl = shouldUsePackagedUi() ? buildPackagedUiUrl('/index.html') : (state.sidecarUrl || state.localOrigin);
+  const localUiUrl = shouldUsePackagedUi() ? buildPackagedUiUrl('/index.html') : (state.localOrigin || state.sidecarUrl);
   const host = config.defaultHostId && config.defaultHostId !== LOCAL_HOST_ID
     ? config.hosts.find((entry) => entry.id === config.defaultHostId)
     : null;
@@ -2676,17 +2670,19 @@ const openHostWindow = async (host, route = null, { reuseOpenWindow = false } = 
       requestHeaders: sanitizeRuntimeRequestHeaders(host.requestHeaders || {}),
     };
   }
-  const browserWindow = await createAdditionalWindow(withWindowRoute(windowUrl, route), { ...runtimeConfig, explicitRuntime: true });
+  const browserWindow = await createAdditionalWindow(withWindowRoute(windowUrl, route), { ...runtimeConfig, explicitRuntime: true, runtimeKey: `host:${host.id}` });
   if (browserWindow) {
     browserWindow.__ocHostWindowId = host.id;
     browserWindow.__ocHostWindowBaseUrl = windowUrl;
   }
 };
 
-const trackerItemClicks = createTrackerItemClicks({
-  app, getMainWindow: () => state.mainWindow, showWindow, emitToWindow, openMainWindow, openHostWindow, hostRoutingContext, log,
+const clickDependencies = {
+  app, getMainWindow: () => backgroundWindowClose.isClosing(state.mainWindow) ? null : state.mainWindow, showWindow, emitToWindow, openMainWindow: () => revealMainWindow(), openHostWindow, hostRoutingContext, log,
   isMainWindowReady: isMainWindowReadyForDeepLink,
-});
+};
+const trackerItemClicks = createTrackerItemClicks(clickDependencies);
+const workflowRunClicks = createWorkflowRunClicks(clickDependencies);
 
 const createAdditionalWindow = async (url, runtimeConfig = {}) => {
   if (!state.startupResolved || !url) return null;
@@ -2748,6 +2744,7 @@ const createMiniChatWindow = async ({ mode, sessionId = '', directory = '', proj
     };
   const sessionWindowKey = mode === 'session' && sessionId ? miniChatSessionWindowKey(effectiveRuntimeConfig, sessionId) : '';
   if (mode === 'session' && sessionId) {
+    await backgroundWindowClose.waitForClose(state.miniChatWindowsBySession.get(sessionWindowKey));
     const existing = state.miniChatWindowsBySession.get(sessionWindowKey);
     if (existing && !existing.isDestroyed()) {
       if (existing.isMinimized()) existing.restore();
@@ -2794,7 +2791,7 @@ const createMiniChatWindow = async ({ mode, sessionId = '', directory = '', proj
     },
   });
   browserWindow.__ocLabel = nextWindowLabel();
-  browserWindow.__ocRuntimeConfig = effectiveRuntimeConfig;
+  browserWindow.__ocRuntimeConfig = { ...effectiveRuntimeConfig, explicitRuntime: true, runtimeKey: runtimeConfig.runtimeKey || (effectiveRuntimeConfig.relayHostId ? `host:${effectiveRuntimeConfig.relayHostId}` : '') };
   browserWindow.__ocInitScript = buildInitScript(desktopLocalOrigin, state.bootOutcome, desktopApiBaseUrl, desktopClientToken, desktopRequestHeaders);
   browserWindow.__ocMiniChat = true;
   browserWindow.__ocMiniChatSessionId = sessionWindowKey;
@@ -2807,6 +2804,7 @@ const createMiniChatWindow = async ({ mode, sessionId = '', directory = '', proj
     state.miniChatWindowsBySession.set(sessionWindowKey, browserWindow);
   }
 
+  browserWindow.on('close', (event) => { if (!state.quitRequested) backgroundWindowClose.close(event, browserWindow, { keepApp: false }); });
   browserWindow.on('closed', () => {
     if (browserWindow.__ocMiniChatSessionId) {
       const existing = state.miniChatWindowsBySession.get(browserWindow.__ocMiniChatSessionId);
@@ -3533,6 +3531,7 @@ const closeAllDevTunnels = () => {
 
 const trayLocaleRouter = createTrayLocaleRouter((locale) => state.trayController?.setLocale(locale));
 
+const clientTokenSharing = createClientTokenSharing({ readLocalServer: () => ({ url: state.localOrigin || state.sidecarUrl || '', clientToken: readDesktopLocalClientToken() }), readHostsConfig: readDesktopHostsConfig, writeHostsConfig: writeDesktopHostsConfig, appWindows: () => BrowserWindow.getAllWindows().filter((window) => !window.isDestroyed() && isLocalSender(window.webContents)), emitToWindow });
 const contextWindows = createContextWindowController({ BrowserWindow, createBrowserWindow, nextWindowLabel, resolveRuntimeConfig: resolveMiniChatRuntimeConfig, mutateSettingsRoot, emitToWindow, isQuitting: () => state.quitRequested, isMainWindow: (browserWindow) => browserWindow === state.mainWindow, isBrowserPanelPopup: (browserWindow) => isBrowserPanelPopup(browserWindow), log });
 
 const handleInvoke = async (browserWindow, command, args = {}) => {
@@ -3993,12 +3992,9 @@ const handleInvoke = async (browserWindow, command, args = {}) => {
       return null;
     }
 
-    case 'desktop_set_window_runtime_key': {
-      if (browserWindow && !browserWindow.isDestroyed()) {
-        browserWindow.__ocRuntimeKey = readTrimmedString(args.runtimeKey);
-      }
+    case 'desktop_set_window_runtime_key':
+      updateWindowRuntime(browserWindow, args, hostRoutingContext, backgroundWindowNotifications);
       return null;
-    }
 
     case 'desktop_clear_session_notifications': {
       const sessionId = readTrimmedString(args?.sessionId);
@@ -4019,12 +4015,13 @@ const handleInvoke = async (browserWindow, command, args = {}) => {
     }
 
     case 'desktop_tray_actions_ready':
-      if (browserWindow !== state.mainWindow) return null;
+      if (browserWindow !== state.mainWindow || backgroundWindowClose.isClosing(browserWindow)) return null;
       mainWindowTrayActionsReady = true;
       if (pendingMarkAllRead) {
         pendingMarkAllRead = false;
-        void dispatchTrayAction({ type: 'mark-all-read' });
+        backgroundWindowClose.deferAction({ type: 'mark-all-read' });
       }
+      for (const action of backgroundWindowClose.takeActions()) void dispatchTrayAction(action);
       return null;
 
     case 'desktop_tray_update':
@@ -4276,9 +4273,7 @@ const handleInvoke = async (browserWindow, command, args = {}) => {
     }
 
     case 'desktop_hosts_set': {
-      const nextConfigInput = args.input || args.config || {};
-      await writeDesktopHostsConfig(nextConfigInput);
-      const updatedConfig = readDesktopHostsConfig();
+      const { input: nextConfigInput, config: updatedConfig } = await clientTokenSharing.writeHostsConfig(args, browserWindow);
       const envTarget = normalizeHostUrl(process.env.OPENCHAMBER_SERVER_URL || '');
       if (Object.prototype.hasOwnProperty.call(nextConfigInput, 'localClientToken') && isLocalRuntimeUrl(state.apiBaseUrl || state.sidecarUrl || state.localOrigin || '')) {
         state.clientToken = readDesktopLocalClientToken();
@@ -4516,7 +4511,7 @@ const handleInvoke = async (browserWindow, command, args = {}) => {
           && state.bootOutcome?.sshStartupFallbackHostId !== host.id) {
           targetUrl = shouldUsePackagedUi() ? buildPackagedUiUrl('/index.html') : host.url;
           runtimeConfig = {
-            apiBaseUrl: normalizeHostUrl(apiUrl),
+            apiBaseUrl: normalizeHostUrl(apiUrl), runtimeKey: `host:${host.id}`,
             clientToken: sanitizeClientTokenForStorage(host.clientToken),
             requestHeaders: sanitizeRuntimeRequestHeaders(host.requestHeaders),
           };
@@ -4546,7 +4541,7 @@ const handleInvoke = async (browserWindow, command, args = {}) => {
       const hostForUrl = config.hosts.find((host) => normalizeHostUrl(host.apiUrl || host.url) === targetUrl);
       const requestHeaders = sanitizeRuntimeRequestHeaders(args.requestHeaders || hostForUrl?.requestHeaders || {});
       let windowUrl = targetUrl;
-      const runtimeConfig = { apiBaseUrl: targetUrl, clientToken, requestHeaders };
+      const runtimeConfig = { apiBaseUrl: targetUrl, clientToken, requestHeaders, runtimeKey: hostForUrl ? `host:${hostForUrl.id}` : '' };
       if (shouldUsePackagedUi()) {
         windowUrl = buildPackagedUiUrl('/index.html');
       }
@@ -4591,6 +4586,7 @@ const handleInvoke = async (browserWindow, command, args = {}) => {
     case 'desktop_take_pending_session_links':
       if (!browserWindow || !state.mainWindow || browserWindow.id !== state.mainWindow.id) return [];
       mainWindowSessionLinkGate.documentAsked();
+      flushMainWindowHandoffs();
       return takePendingSessionDeepLinks();
 
     case 'desktop_open_host_session': {
@@ -4610,28 +4606,14 @@ const handleInvoke = async (browserWindow, command, args = {}) => {
     case 'desktop_open_host_tracker_item':
       return trackerItemClicks.openInHostWindow(args);
 
+    case 'desktop_open_host_workflow_run':
+      return workflowRunClicks.openInHostWindow(args);
+    case 'desktop_take_pending_workflow_run':
+      return workflowRunClicks.take(browserWindow);
+
     case 'desktop_focus_main_window': {
-      const sessionId = typeof args.sessionId === 'string' ? args.sessionId.trim() : '';
-      const directory = typeof args.directory === 'string' ? args.directory.trim() : '';
-      const mode = typeof args.mode === 'string' ? args.mode.trim() : '';
-      const projectId = typeof args.projectId === 'string' ? args.projectId.trim() : '';
-      const hasMainWindow = state.mainWindow && !state.mainWindow.isDestroyed();
-
-      if (!hasMainWindow) {
-        if (sessionId) pendingDeepLinks.push({ type: 'session', value: sessionId });
-        await openMainWindow();
-        return { focused: true };
-      }
-
-      if (state.mainWindow.isMinimized()) state.mainWindow.restore();
-      showWindow(state.mainWindow);
-      state.mainWindow.focus();
-      if (sessionId) {
-        emitToWindow(state.mainWindow, 'openchamber:open-session', { sessionId, directory });
-      } else if (mode === 'draft') {
-        emitToWindow(state.mainWindow, 'openchamber:open-draft-session', { directory, projectId });
-      }
-      return { focused: true };
+      const target = await focusMainWindowWithSession(readTrimmedString(args.sessionId), readTrimmedString(args.directory), readTrimmedString(args.mode), readTrimmedString(args.projectId));
+      return { focused: Boolean(target) };
     }
 
     case 'desktop_close_current_window':
@@ -4704,6 +4686,7 @@ const handleInvoke = async (browserWindow, command, args = {}) => {
 
     case 'desktop_ssh_instances_set':
       await sshManager.setInstances(args.config || {});
+      retainWindowRuntimes(readDesktopHostsConfig().hosts, BrowserWindow.getAllWindows(), backgroundWindowClose, backgroundWindowNotifications);
       return null;
 
     case 'desktop_ssh_import_hosts':
@@ -5060,7 +5043,7 @@ ipcMain.on('openchamber:read-runtime-config', (event) => {
     localOrigin: state.localOrigin || state.sidecarUrl || '', apiBaseUrl: windowConfig?.apiBaseUrl || state.apiBaseUrl || state.sidecarUrl || '',
     localServerStarted: Boolean(state.sidecarUrl),
     clientToken: windowConfig ? windowConfig.clientToken || '' : state.clientToken || '',
-    requestHeaders: sanitizeRuntimeRequestHeaders(windowConfig?.requestHeaders || {}),
+    requestHeaders: sanitizeRuntimeRequestHeaders(windowConfig?.requestHeaders || {}), runtimeKey: windowConfig?.runtimeKey || '', explicitRuntime: windowConfig?.explicitRuntime === true, relayHostId: windowConfig?.relayHostId || '',
     bootOutcome: !state.startupResolved && senderWindow === state.mainWindow ? state.bootOutcome ?? null : null,
     serverService: serverServiceEnabled(),
   } : null;
@@ -5208,6 +5191,8 @@ const setupTray = () => {
 };
 
 const revealMainWindow = async () => {
+  await backgroundWindowClose.waitForClose(state.mainWindow);
+  if (!state.startupResolved) await initialStartup.promise;
   let target = state.mainWindow;
   if (!target || target.isDestroyed()) {
     target = await openMainWindow().catch(() => null) || state.mainWindow;
@@ -5220,22 +5205,34 @@ const revealMainWindow = async () => {
   return target;
 };
 
-const focusMainWindowWithSession = async (sessionId, directory) => {
-  if (state.mainWindow && !state.mainWindow.isDestroyed()) {
-    if (state.mainWindow.isMinimized()) state.mainWindow.restore();
-    showWindow(state.mainWindow);
-    state.mainWindow.focus();
-    if (sessionId) {
-      emitToWindow(state.mainWindow, 'openchamber:open-session', { sessionId, directory: directory || '' });
-    }
-    return;
+const flushMainWindowHandoffs = () => {
+  if (!isMainWindowReadyForDeepLink()) return;
+  for (const action of backgroundWindowClose.takeActions((action) => action.type === 'main-window-handoff')) {
+    emitToWindow(state.mainWindow, action.event, action.payload);
   }
-  if (sessionId) pendingDeepLinks.push({ type: 'session', value: sessionId });
-  await openMainWindow();
+};
+
+const focusMainWindowWithSession = (sessionId, directory, mode, projectId) => {
+  const event = sessionId ? 'openchamber:open-session' : mode === 'draft' ? 'openchamber:open-draft-session' : null;
+  if (event) {
+    const payload = sessionId ? { sessionId, directory } : { directory, projectId };
+    if (mainWindowTrayActionsReady && !backgroundWindowClose.isClosing(state.mainWindow)) {
+      emitToWindow(state.mainWindow, event, payload);
+    } else {
+      backgroundWindowClose.deferAction({ type: 'main-window-handoff', event, payload });
+    }
+  }
+  return revealMainWindow();
 };
 
 const dispatchTrayAction = async (action) => {
   if (!action || typeof action !== 'object') return;
+  if (requiresDesktopTrayListener(action) && (!mainWindowTrayActionsReady || backgroundWindowClose.isClosing(state.mainWindow))) {
+    backgroundWindowClose.deferAction(action);
+    await revealMainWindow();
+    return;
+  }
+  if (action.type === 'main-window-handoff') return emitToWindow(state.mainWindow, action.event, action.payload);
 
   if (action.type === 'menu-opened') {
     const target = state.mainWindow;
@@ -5260,18 +5257,19 @@ const dispatchTrayAction = async (action) => {
     return;
   }
 
-  if (action.type === 'toggle-main-window') {
+  if (action.type === 'toggle-main-window') return backgroundWindowClose.toggleTray(async () => {
+    await backgroundWindowClose.waitForClose(state.mainWindow);
     const target = (state.mainWindow && !state.mainWindow.isDestroyed())
       ? state.mainWindow
       : null;
-    if (target && target.isVisible() && !target.isMinimized() && !isWindowHidePending(target)) {
+    if (target && target.isVisible() && !target.isMinimized() && !isWindowHidePending(target) && !backgroundWindowClose.isClosing(target)) {
       debounceWindowStatePersist(target, true);
       hideWindow(target);
       return;
     }
     await revealMainWindow();
     return;
-  }
+  });
 
   if (action.type === 'respond-permission' || action.type === 'mark-all-read') {
     const target = (state.mainWindow && !state.mainWindow.isDestroyed())
@@ -5290,7 +5288,7 @@ const dispatchTrayAction = async (action) => {
 
   if (action.type === 'focus-session') {
     const surface = resolveTraySurface();
-    if (surface && surface.__ocMiniChat === true && action.sessionId) {
+    if (surface && surface.__ocMiniChat === true && !backgroundWindowClose.isClosing(surface) && action.sessionId) {
       if (surface.isMinimized()) surface.restore();
       showWindow(surface);
       surface.focus();
@@ -5313,7 +5311,7 @@ const dispatchTrayAction = async (action) => {
 };
 
 app.on('window-all-closed', () => {
-  if (idleUpdateController.isClosingCountdown()) return;
+  if (idleUpdateController.isClosingCountdown() || (!state.quitRequested && backgroundWindowClose.keepsApp())) return;
   if (process.platform === 'darwin' && !state.quitRequested) {
     return;
   }
@@ -5365,18 +5363,14 @@ const handleSecondInstance = (argv) => {
     ? argv.filter((arg) => typeof arg === 'string' && arg.startsWith(`${DEEP_LINK_PROTOCOL}://`))
     : [];
   if (urls.length > 0) handleDeepLinks(urls);
-  if (BrowserWindow.getAllWindows().length > 0) {
+  if (state.mainWindow && !state.mainWindow.isDestroyed() && !backgroundWindowClose.isClosing(state.mainWindow)) {
     focusForegroundWindow();
-  } else {
-    void openMainWindow();
-  }
+  } else void revealMainWindow();
 };
 
 const handleOpenUrl = (url) => {
   handleDeepLinks([url]);
-  if (BrowserWindow.getAllWindows().length === 0) {
-    void openMainWindow();
-  }
+  if (!state.mainWindow || state.mainWindow.isDestroyed() || backgroundWindowClose.isClosing(state.mainWindow)) void revealMainWindow();
 };
 
 app.on('second-instance', (_event, argv) => {
@@ -5397,9 +5391,8 @@ const replayDeferredAppEvents = () => {
 
 app.on('activate', async () => {
   const windows = BrowserWindow.getAllWindows().filter((window) => !window.isDestroyed());
-  if (windows.length === 0) {
-    await openMainWindow();
-    return;
+  if (windows.length === 0 || backgroundWindowClose.keepsApp() || backgroundWindowClose.isClosing(state.mainWindow)) {
+    return revealMainWindow();
   }
 
   const remembered = resolveTraySurface();
@@ -5437,7 +5430,7 @@ app.whenReady().then(async () => {
   });
   nativeTheme.themeSource = readThemeSource();
   registerPackagedUiProtocol();
-  hardenBrowserPanelSession();
+  hardenBrowserPanelSession(); keepCameraFromAppWindows({ session: session.defaultSession, log });
   setupAutoUpdater();
 
   applyApplicationMenu();

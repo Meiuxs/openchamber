@@ -2137,7 +2137,7 @@ const queueWorktreeBootstrap = (args: ForkWorktreeBootstrapTask) => {
   trackWorktreeBootstrapTask(directory, task);
 };
 
-const startWorktreeBootstrap = async (task: WorktreeBootstrapTask) => {
+const startWorktreeBootstrap = async (task: ForkWorktreeBootstrapTask) => {
   let bootstrapStatus;
   try {
     bootstrapStatus = await setWorktreeBootstrapState(
@@ -5167,7 +5167,7 @@ const { resumeFailedChangeRequestWorktree } = createWorktreeResume({
   startWorktreeBootstrap, normalizeGitOutputPath, checkPathExists,
 });
 
-async function attachGitWorktreeToCandidateWithoutRemoteRollback(context: WorktreeProjectContext, candidate: WorktreeCandidate, input: WorktreeCreateInput = {}, serverOptions: WorktreeServerOptions = {}) {
+async function attachGitWorktreeToCandidateWithoutRemoteRollback(context: WorktreeProjectContext, candidate: WorktreeCandidate, input: WorktreeCreateInput = {}, serverOptions: WorktreeServerOptions & { reuseNodeModules?: boolean | undefined } = {}) {
   const mode = input?.mode === 'existing' ? 'existing' : 'new';
   const startRef = normalizeStartRef(input?.startRef);
   const ensureRemoteName = String(input?.ensureRemoteName || '').trim();
@@ -5376,7 +5376,7 @@ async function attachGitWorktreeToCandidateWithoutRemoteRollback(context: Worktr
     upstreamBranch,
     ensureRemoteName,
     ensureRemoteUrl,
-    startCommand: input?.startCommand,
+    startCommand: input?.startCommand, reuseNodeModules: serverOptions.reuseNodeModules,
     contributorFork,
     hydrateCheckout: serverOptions.hydrateCheckout,
     checkoutRemoteName,
@@ -5399,7 +5399,7 @@ async function attachGitWorktreeToCandidateWithoutRemoteRollback(context: Worktr
   return result;
 }
 
-async function attachGitWorktreeToCandidate(context: WorktreeProjectContext, candidate: WorktreeCandidate, input: WorktreeCreateInput = {}, serverOptions: WorktreeServerOptions = {}) {
+async function attachGitWorktreeToCandidate(context: WorktreeProjectContext, candidate: WorktreeCandidate, input: WorktreeCreateInput = {}, serverOptions: WorktreeServerOptions & { reuseNodeModules?: boolean | undefined } = {}) {
   const remoteName = String(input?.ensureRemoteName || '').trim();
   const remoteUrl = String(input?.ensureRemoteUrl || '').trim();
   if (!remoteName || !remoteUrl) {
@@ -5422,6 +5422,8 @@ async function attachGitWorktreeToCandidate(context: WorktreeProjectContext, can
   });
 }
 
+const SOURCE_BRANCH_FETCH_TIMEOUT_MS = 30_000;
+
 const fetchRemoteBranchRef = async (primaryWorktree: string, remoteName: string, branchName: string) => {
   const remote = String(remoteName || '').trim();
   const branch = String(branchName || '').trim();
@@ -5433,11 +5435,9 @@ const fetchRemoteBranchRef = async (primaryWorktree: string, remoteName: string,
   }
 
   const refspec = `+refs/heads/${branch}:refs/remotes/${remote}/${branch}`;
-  await runGitCommandOrThrow(
-    primaryWorktree,
-    ['fetch', '--', remote, refspec],
-    `Failed to fetch ${remote}/${branch}`
-  );
+  const result = await runGitCommand(primaryWorktree, ['fetch', '--', remote, refspec], { timeoutMs: SOURCE_BRANCH_FETCH_TIMEOUT_MS });
+  if (result.timedOut) throw new Error(`Fetching ${remote}/${branch} did not finish within ${SOURCE_BRANCH_FETCH_TIMEOUT_MS / 1000} seconds`);
+  if (!result.success) throw new Error(result.message || `Failed to fetch ${remote}/${branch}`);
 };
 
 const isAncestorRef = async (cwd: string, ancestor: string, descendant: string) => {
@@ -5532,7 +5532,7 @@ const prepareWorktreeCreateSource = async (context: WorktreeProjectContext, inpu
   }
 };
 
-export async function createWorktree(directory: string, input: WorktreeCreateInput = {}, serverOptions: WorktreeServerOptions = {}) {
+export async function createWorktree(directory: string, input: WorktreeCreateInput = {}, serverOptions: WorktreeServerOptions & { reuseNodeModules?: boolean | undefined } = {}) {
   const mode = input?.mode === 'existing' ? 'existing' : 'new';
   const context = await resolveWorktreeProjectContext(directory);
 

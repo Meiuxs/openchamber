@@ -82,6 +82,8 @@ import { autocompleteScopeI18n } from './autocomplete-scope.i18n';
 import { chatExchangeI18n } from './chat-exchange.i18n';
 import { integrateConflictI18n } from './integrate-conflict.i18n';
 import { workflowsI18n } from './workflows.i18n';
+import { workflowsPanelI18n } from './workflows-panel.i18n';
+import { workflowWebhooksI18n } from './workflow-webhooks.i18n';
 import { subagentsI18n } from './subagents.i18n';
 import { sessionReferencesI18n } from './session-references.i18n';
 import { guestStatusViewI18n } from './guest-status-view.i18n';
@@ -238,6 +240,8 @@ export const dict = {
   ...chatExchangeI18n['tr'],
   ...integrateConflictI18n['tr'],
   ...workflowsI18n['tr'],
+  ...workflowsPanelI18n['tr'],
+  ...workflowWebhooksI18n['tr'],
   ...subagentsI18n['tr'],
   ...sessionReferencesI18n['tr'],
   ...guestStatusViewI18n['tr'],
@@ -3931,6 +3935,7 @@ export const dict = {
   'chat.formDock.linkInfo': 'Bağlantıyı açın, sonra devam edin.',
   'chat.permissionCard.title': 'İzin gerekli',
   'chat.permissionCard.summary.externalDirectory': "Proje dışındaki dosyalara erişim",
+  'chat.permissionCard.summary.anyFolderOutsideProject': "Proje dışındaki herhangi bir klasör",
   'chat.permissionCard.summary.read': "Dosya oku",
   'chat.permissionCard.summary.edit': "Dosyaları düzenle",
   'chat.permissionCard.summary.shell': "Komut çalıştır",
@@ -3961,6 +3966,10 @@ export const dict = {
   'chat.dispatchedSession.completedUntitled': 'Oturum tamamlandı',
   'chat.dispatchedSession.failedUntitled': 'Oturum başarısız oldu',
   'chat.dispatchedSession.cancelledUntitled': 'Oturum durduruldu',
+  'chat.dispatchedSession.waiting': 'Oturum bekliyor: {title}',
+  'chat.dispatchedSession.waitingUntitled': 'Oturum bekliyor',
+  'chat.dispatchedSession.needsDecision': 'Oturum bir karar bekliyor: {title}',
+  'chat.dispatchedSession.needsDecisionUntitled': 'Oturum bir karar bekliyor',
   'chat.dispatchedSession.showAnswer': 'Yanıtı göster',
   'chat.dispatchedSession.hideAnswer': 'Yanıtı gizle',
   'chat.dispatchedSession.open': 'Oturumu aç',
@@ -4118,6 +4127,8 @@ export const dict = {
   'sessions.scheduledTasks.editor.useDefaults.hint': 'Her çalıştırma başlarken varsayılan modeli, düşünme düzeyini ve ajanı Ayarlar → Oturumlar\'dan (ya da projenin kendi varsayılanlarından) alır.',
   'sessions.scheduledTasks.editor.worktree.label': 'Her çalıştırmayı yeni bir worktree\'de çalıştır',
   'sessions.scheduledTasks.editor.worktree.hint': 'Her çalıştırma kendi worktree\'sini ve dalını alır.',
+  'sessions.scheduledTasks.editor.check.label': 'Yalnızca şu koşulda çalıştır',
+  'sessions.scheduledTasks.editor.check.hint': 'Her çalıştırmadan önce bu komutu proje klasöründe çalıştırır. Hiçbir şey yazdırmazsa veya 1 koduyla çıkarsa çalıştırma atlanır. Aksi halde çıktısı prompt\'a eklenir.',
   'sessions.scheduledTasks.editor.worktree.baseBranch.label': 'Kaynak dal',
   'sessions.scheduledTasks.editor.worktree.cleanup.label': 'Koşudan sonra worktree\'yi temizle',
   'sessions.scheduledTasks.editor.worktree.cleanup.hint': 'Worktree ve dalı, koşu bitince silinir.',

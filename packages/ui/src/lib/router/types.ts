@@ -12,6 +12,8 @@ export interface RouteState {
    */
   reference: string | null;
   trackerItem: { url: string; directory: string | null; newTab: boolean } | null;
+  workflowRunId: string | null;
+  workflowRunDirectory: string | null;
 }
 
 export type RouteTab = 'chat' | 'git' | 'diff' | 'terminal' | 'files';
@@ -30,6 +32,8 @@ export const VALID_SETTINGS_SECTIONS: readonly SidebarSection[] = [
 export const ROUTE_PARAMS = {
   SESSION: 'session',
   MESSAGE: 'message',
+  WORKFLOW_RUN: 'workflowRun',
+  WORKFLOW_DIRECTORY: 'workflowDir',
   TAB: 'tab',
   SETTINGS: 'settings',
   FILE: 'file',

@@ -2948,6 +2948,51 @@ describe('createWorktree', () => {
     });
   });
 
+  it('links the checkout dependencies instead of running the setup command when the caller shares them', async () => {
+    if (!canRunGit()) return;
+
+    const previousXdgDataHome = process.env.XDG_DATA_HOME;
+    process.env.XDG_DATA_HOME = createTempDir();
+    const repo = createTempDir();
+    let created = null;
+    try {
+      runGit(repo, ['init', '-b', 'main']);
+      runGit(repo, ['config', 'user.email', 'test@example.com']);
+      runGit(repo, ['config', 'user.name', 'Test User']);
+      fs.writeFileSync(path.join(repo, 'README.md'), '# Test\n');
+      runGit(repo, ['add', 'README.md']);
+      runGit(repo, ['commit', '-m', 'Initial commit']);
+      // A second install would write this store under the worktree's longer
+      // path; sharing the checkout's keeps it out of the worktree entirely.
+      fs.mkdirSync(path.join(repo, 'node_modules'));
+
+      created = await createWorktree(repo, {
+        mode: 'new',
+        branchName: 'feature/shared-deps',
+        worktreeName: 'shared-deps',
+        startCommand: 'echo setup > SETUP_RAN',
+      }, { reuseNodeModules: true });
+      await waitForActiveWorktreeBootstrap(created.path);
+
+      expect(fs.lstatSync(path.join(created.path, 'node_modules')).isSymbolicLink()).toBe(true);
+      expect(fs.realpathSync(path.join(created.path, 'node_modules')))
+        .toBe(fs.realpathSync(path.join(repo, 'node_modules')));
+      expect(fs.existsSync(path.join(created.path, 'SETUP_RAN'))).toBe(false);
+      await expect(getWorktreeBootstrapStatus(created.path)).resolves.toMatchObject({
+        status: 'ready',
+        phase: 'setup-ready',
+      });
+    } finally {
+      // Removal drops the link too, the guard a recursive delete depends on.
+      if (created) await removeWorktree(repo, { directory: created.path, deleteLocalBranch: true }).catch(() => undefined);
+      if (previousXdgDataHome === undefined) {
+        delete process.env.XDG_DATA_HOME;
+      } else {
+        process.env.XDG_DATA_HOME = previousXdgDataHome;
+      }
+    }
+  });
+
   it('reports directory, Git, and setup bootstrap phases while preserving legacy status', async () => {
     if (!canRunGit()) return;
 

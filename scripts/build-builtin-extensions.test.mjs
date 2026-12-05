@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from 'bun:test';
+import { spawn } from 'node:child_process';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -80,6 +81,46 @@ describe('built-in extension build', () => {
     await buildBuiltInExtensions({ sourceRoot, outDir: `${outDir}${path.sep}` });
     expect((await readBuiltInRegistry(outDir)).extensions).toEqual(result.extensions);
     expect((await fs.readdir(root)).sort()).toEqual(['bundle', 'source']);
+  });
+
+  test.skipIf(process.platform !== 'win32')('rebuilds a bundle whose directory is held open by another process', async () => {
+    const root = await temporary();
+    const sourceRoot = path.join(root, 'source');
+    const panel = path.join(sourceRoot, 'fixture/panel');
+    const outDir = path.join(root, 'bundle');
+    await fs.mkdir(panel, { recursive: true });
+    await fs.writeFile(path.join(sourceRoot, 'registry.json'), JSON.stringify({ version: 1, extensions: [{
+      id: 'openchamber-builtin-fixture', directory: 'fixture', files: ['panel/index.html'],
+      build: [{ entry: 'panel/main.ts', out: 'panel/main.js', target: 'browser' }],
+    }] }));
+    await fs.writeFile(path.join(sourceRoot, 'fixture/package.json'), JSON.stringify({
+      name: 'builtin-fixture', version: '0.0.1', openchamber: { apiVersion: 1, contributes: {
+        panel: { id: 'openchamber-builtin-fixture', name: 'Fixture', icon: 'apps', entry: 'panel/index.html' },
+        capabilities: ['sessions', 'files'],
+      } },
+    }));
+    await fs.writeFile(path.join(panel, 'main.ts'), 'import { connectHost } from "@openchamber/sdk"; connectHost().onReady(() => {});');
+    await fs.writeFile(path.join(panel, 'index.html'), '<!doctype html><main>one</main><script src="./main.js"></script>');
+    await buildBuiltInExtensions({ sourceRoot, outDir });
+
+    // A working directory inside the bundle is what a dev server or watcher
+    // holds; Windows then refuses to rename the directory.
+    const holder = spawn(process.execPath, ['-e', 'process.stdout.write("ready"); setTimeout(() => {}, 30000)'], {
+      cwd: outDir, stdio: ['ignore', 'pipe', 'ignore'],
+    });
+    try {
+      await new Promise((resolve, reject) => {
+        holder.stdout.once('data', resolve);
+        holder.once('error', reject);
+      });
+      await fs.writeFile(path.join(panel, 'index.html'), '<!doctype html><main>two</main><script src="./main.js"></script>');
+      await buildBuiltInExtensions({ sourceRoot, outDir });
+    } finally {
+      holder.kill();
+    }
+
+    expect(await fs.readFile(path.join(outDir, 'fixture/panel/index.html'), 'utf8')).toContain('two');
+    expect(await fs.readdir(root)).toEqual(['bundle', 'source']);
   });
 
   test('an empty registry removes previously shipped extension resources', async () => {
