@@ -1740,7 +1740,7 @@ export interface ClipboardAPI {
 
 export interface RuntimeAPIs {
   themeFiles?: {
-    pick(): Promise<{ status: 'unsupported' } | { status: 'picked'; file: { name: string; size: number; text: string } | null }>;
+    pick(): Promise<{ status: 'unsupported' } | { status: 'picked'; file: { name: string; size: number; text?: string; bytes?: Uint8Array } | null }>;
   };
   clipboard?: ClipboardAPI;
   runtime: RuntimeDescriptor;

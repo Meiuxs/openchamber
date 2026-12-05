@@ -5,8 +5,19 @@ import path from 'node:path';
 import { z } from 'zod';
 
 import { normalizeGateway } from './rate-gate/policy.js';
+import { PERMISSION_MODES, isPermissionMode } from './permission-auto-accept/modes.js';
+import type { PermissionMode } from './permission-auto-accept/modes.js';
 
 export type EnterprisePolicySource = 'policy-file' | 'environment';
+
+export const WORKFLOW_AUTO_APPROVE_VALUES = ['never', 'leads', 'always'] as const;
+export type WorkflowAutoApprove = (typeof WORKFLOW_AUTO_APPROVE_VALUES)[number];
+
+export interface WorkflowPolicy {
+  enabled: boolean;
+  autoApprove: WorkflowAutoApprove | null;
+  webhooksReadOnly: boolean;
+}
 
 export interface EnterprisePolicyOptions {
   platform?: NodeJS.Platform;
@@ -50,9 +61,12 @@ export interface EnterprisePolicy {
     gateways?: string[] | undefined;
   } | undefined;
   desktopBackgroundServer: boolean;
+  permissionModes: PermissionMode[] | null;
+  permissionDefaultMode: PermissionMode | null;
+  workflows: WorkflowPolicy;
 }
 
-export type PublicEnterprisePolicy = Pick<EnterprisePolicy, 'enterpriseMode' | 'source' | 'organization' | 'policyError' | 'opencodeBinary'> & { networkAccessBlocked: boolean; modelsDevUrlPinned: boolean };
+export type PublicEnterprisePolicy = Pick<EnterprisePolicy, 'enterpriseMode' | 'source' | 'organization' | 'policyError' | 'opencodeBinary' | 'permissionModes' | 'permissionDefaultMode' | 'workflows'> & { networkAccessBlocked: boolean; modelsDevUrlPinned: boolean };
 
 const hasErrorDetails = (value: unknown): value is { code?: unknown; message?: unknown } =>
   value !== null && (typeof value === 'object' || typeof value === 'function');
@@ -138,9 +152,19 @@ const policyFileSchema = z.object({
     excludedSkills: z.array(z.string().trim().min(1).max(128)).max(200).optional(),
   })).max(50).optional(),
   desktopBackgroundServer: z.boolean().optional(),
+  permissionModes: z.array(z.enum(PERMISSION_MODES)).min(1).optional(),
+  permissionDefaultMode: z.enum(PERMISSION_MODES).optional(),
+  workflows: z.object({
+    enabled: z.boolean().optional(),
+    autoApprove: z.enum(WORKFLOW_AUTO_APPROVE_VALUES).optional(),
+    webhooksReadOnly: z.boolean().optional(),
+  }).optional(),
 }).refine((policy) => !policy.jev || policy.jev.url || (!policy.jev.model && !policy.jev.apiKey), {
   message: '"jev" needs a "url"',
   path: ['jev'],
+}).refine((policy) => !policy.permissionDefaultMode || policy.permissionDefaultMode === 'ask' || !policy.permissionModes || policy.permissionModes.includes(policy.permissionDefaultMode), {
+  message: 'must be one of "permissionModes"',
+  path: ['permissionDefaultMode'],
 });
 
 const stripJsonComments = (text: string): string => {
@@ -149,6 +173,11 @@ const stripJsonComments = (text: string): string => {
   );
   return withoutComments.replace(/,(\s*[}\]])/g, '$1');
 };
+
+const withAsk = (modes: PermissionMode[]): PermissionMode[] => PERMISSION_MODES.filter((mode) => mode === 'ask' || modes.includes(mode));
+
+const NO_WORKFLOW_POLICY: WorkflowPolicy = { enabled: true, autoApprove: null, webhooksReadOnly: false };
+const CLOSED_WORKFLOW_POLICY: WorkflowPolicy = { enabled: false, autoApprove: 'never', webhooksReadOnly: true };
 
 const parsePolicyFile = (text: string) => {
   let raw: unknown;
@@ -165,7 +194,7 @@ const parsePolicyFile = (text: string) => {
     const field = issue.path.length > 0 ? `"${issue.path.join('.')}": ` : '';
     throw new Error(`${field}${issue.message}`);
   }
-  const { enterpriseMode, organization, relayUrl, ocrEndpoint, allowNetworkAccess, allowWebhooks, allowedExtensions, allowLocalExtensions, allowUnlistedExtensionSources, codegraph, jev, opencodeBinary, hideBuiltinSkillCatalogs, allowedInsecureGitOrigins, modelsDevUrl, npmRegistry, skillsCatalogSources, modelRateLimit, desktopBackgroundServer } = parsed.data;
+  const { enterpriseMode, organization, relayUrl, ocrEndpoint, allowNetworkAccess, allowWebhooks, allowedExtensions, allowLocalExtensions, allowUnlistedExtensionSources, codegraph, jev, opencodeBinary, hideBuiltinSkillCatalogs, allowedInsecureGitOrigins, modelsDevUrl, npmRegistry, skillsCatalogSources, modelRateLimit, desktopBackgroundServer, permissionModes, permissionDefaultMode, workflows } = parsed.data;
   return {
     enterpriseMode: enterpriseMode === true,
     organization: organization ?? null,
@@ -186,6 +215,13 @@ const parsePolicyFile = (text: string) => {
     skillsCatalogSources: skillsCatalogSources ?? [],
     modelRateLimit: modelRateLimit ?? undefined,
     desktopBackgroundServer,
+    permissionModes: permissionModes ? withAsk(permissionModes) : null,
+    permissionDefaultMode: permissionDefaultMode ?? null,
+    workflows: {
+      enabled: workflows?.enabled !== false,
+      autoApprove: workflows?.autoApprove ?? null,
+      webhooksReadOnly: workflows?.webhooksReadOnly === true,
+    },
   };
 };
 
@@ -276,6 +312,9 @@ export const readEnterprisePolicy = (options: EnterprisePolicyOptions = {}): Ent
       skillsCatalogSources: [],
       npmRegistry: null,
       desktopBackgroundServer: false,
+      permissionModes: ['ask'],
+      permissionDefaultMode: 'ask',
+      workflows: CLOSED_WORKFLOW_POLICY,
     };
   }
 
@@ -324,6 +363,9 @@ export const readEnterprisePolicy = (options: EnterprisePolicyOptions = {}): Ent
       ?? (fileGoverns ? null : envString(env, 'OPENCHAMBER_NPM_REGISTRY')),
     skillsCatalogSources: fromFile?.skillsCatalogSources ?? [],
     desktopBackgroundServer: fromFile?.desktopBackgroundServer !== false,
+    permissionModes: fromFile?.permissionModes ?? null,
+    permissionDefaultMode: fromFile?.permissionDefaultMode ?? null,
+    workflows: fromFile?.workflows ?? NO_WORKFLOW_POLICY,
   };
   const modelRateLimit = fromFile?.modelRateLimit;
   if (modelRateLimit) policy.modelRateLimit = modelRateLimit;
@@ -340,6 +382,30 @@ export const readPinnedModelsDevUrl = (options?: EnterprisePolicyOptions): strin
   } catch {
     return null;
   }
+};
+
+export const allowedPermissionMode = (mode: PermissionMode, allowed: readonly PermissionMode[] | null): PermissionMode => (
+  !allowed || allowed.includes(mode) ? mode : 'ask'
+);
+
+interface AgentPolicySettings {
+  permissionDefaultMode?: unknown;
+  agentWorkflowToolEnabled?: unknown;
+  agentWorkflowAutoApprove?: unknown;
+  agentWorkflowAutoApproveLeads?: unknown;
+}
+
+export const withAgentPolicy = <T extends AgentPolicySettings>(settings: T, policy: EnterprisePolicy = readEnterprisePolicy()): T => {
+  const overrides: AgentPolicySettings = {};
+  if (policy.permissionDefaultMode) overrides.permissionDefaultMode = policy.permissionDefaultMode;
+  else if (isPermissionMode(settings.permissionDefaultMode)) overrides.permissionDefaultMode = allowedPermissionMode(settings.permissionDefaultMode, policy.permissionModes);
+  if (!policy.workflows.enabled) overrides.agentWorkflowToolEnabled = false;
+  const { autoApprove } = policy.workflows;
+  if (autoApprove) {
+    overrides.agentWorkflowAutoApprove = autoApprove === 'always';
+    overrides.agentWorkflowAutoApproveLeads = autoApprove !== 'never';
+  }
+  return { ...settings, ...overrides };
 };
 
 export const isEnterpriseMode = (options?: EnterprisePolicyOptions) => readEnterprisePolicy(options).enterpriseMode;
@@ -445,7 +511,7 @@ export const NETWORK_ACCESS_BLOCKED_ERROR = 'Enterprise mode keeps OpenChamber o
   + 'An administrator can allow it with "allowNetworkAccess": true in the policy file, or OPENCHAMBER_ALLOW_NETWORK_ACCESS=1 where the environment turns enterprise mode on.';
 
 export const publicEnterprisePolicy = (options?: EnterprisePolicyOptions): PublicEnterprisePolicy => {
-  const { enterpriseMode, source, organization, policyError, allowNetworkAccess, opencodeBinary } = readEnterprisePolicy(options);
+  const { enterpriseMode, source, organization, policyError, allowNetworkAccess, opencodeBinary, permissionModes, permissionDefaultMode, workflows } = readEnterprisePolicy(options);
   return {
     enterpriseMode,
     source,
@@ -453,6 +519,9 @@ export const publicEnterprisePolicy = (options?: EnterprisePolicyOptions): Publi
     policyError,
     networkAccessBlocked: enterpriseMode && !allowNetworkAccess,
     opencodeBinary,
+    permissionModes,
+    permissionDefaultMode,
+    workflows,
     modelsDevUrlPinned: readPinnedModelsDevUrl(options) !== null,
   };
 };
