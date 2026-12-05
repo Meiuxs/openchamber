@@ -1,10 +1,9 @@
-import path from 'node:path';
-import type { RunEntry } from './ledger.js';
-import { renderRunDiff } from './record.js';
+import type { ChangeSummary, RunEntry } from './ledger.js';
+import { recordExists, recordPathFor, removeRunArtifacts, renderRunDiff } from './record.js';
 
 interface RecordWorkspace {
-  run(args: string[], options?: { cwd?: string | undefined }): Promise<{ code: number | null; stdout: string; stderr: string }>;
   diffSince(input: { cwd: string; baseRef: string }): Promise<string>;
+  describeChanges(input: { cwd: string; baseRef: string }): Promise<ChangeSummary | null>;
 }
 
 interface RecordResult {
@@ -16,8 +15,7 @@ interface RecordResult {
 
 interface WriteRecordInput {
   run: RunEntry;
-  checkoutPath: string;
-  excludePath: string | null;
+  artifactRoot: string | null;
   diff: string | null;
 }
 
@@ -33,39 +31,110 @@ export interface RecordContext {
 
 export type WriteRecordFor = (
   run: RunEntry,
-  checkoutPath: string,
   context?: RecordContext | undefined,
+  artifactRoot?: string | null | undefined,
 ) => Promise<RecordResult>;
 
-const excludePathFor = async (workspace: RecordWorkspace, checkoutPath: string): Promise<string | null> => {
-  try {
-    const result = await workspace.run(['rev-parse', '--git-path', 'info/exclude'], { cwd: checkoutPath });
-    if (result.code !== 0) return null;
-    const answer = String(result.stdout ?? '').trim();
-    if (!answer) return null;
-    return path.isAbsolute(answer) ? answer : path.join(checkoutPath, answer);
-  } catch {
-    return null;
+export const captureChangeSummary = async (
+  workspace: Pick<RecordWorkspace, 'describeChanges'>,
+  run: RunEntry,
+  context: RecordContext,
+): Promise<Partial<Pick<RunEntry, 'changeSummary'>>> => {
+  if (!run.worktreePath) return {};
+  const baseRef = `${context.primaryRemote}/${run.targetBranch ?? ''}`;
+  const summary = await workspace.describeChanges({ cwd: run.worktreePath, baseRef }).catch(() => null);
+  return summary ? { changeSummary: summary } : {};
+};
+
+export const MAX_CACHED_REVIEW_DIFFS = 64;
+
+export const pruneRunArtifacts = async (
+  resolveRoot: () => Promise<string | null>,
+  entry: RunEntry,
+): Promise<void> => {
+  const artifactRoot = await resolveRoot();
+  await removeRunArtifacts({ artifactRoot, projectPath: entry.projectPath ?? '', iid: entry.iid });
+};
+
+export interface RecordSweeperInput {
+  list: () => Promise<RunEntry[]>;
+  artifactRoot: () => Promise<string | null>;
+  select: (run: RunEntry) => boolean;
+  contextFor: (run: RunEntry) => RecordContext | undefined;
+  writeRecordFor: WriteRecordFor;
+  written: Map<string, string>;
+  stopped: () => boolean;
+  warn: <Cause>(message: string, error?: Cause) => void;
+}
+
+export const createRecordSweeper = (input: RecordSweeperInput) => async (): Promise<void> => {
+  const artifactRoot = await input.artifactRoot();
+  const seen = new Set<string>();
+  for (const run of await input.list()) {
+    if (input.stopped()) return;
+    if (!input.select(run)) continue;
+    const key = `${run.origin}|${run.projectId}|${run.iid}`;
+    seen.add(key);
+    const stamp = `${artifactRoot ?? ''}|${run.updatedAt ?? ''}`;
+    if (input.written.get(key) === stamp) {
+      const recordPath = recordPathFor({ artifactRoot, projectPath: run.projectPath ?? '', iid: run.iid });
+      if (await recordExists(recordPath).catch(() => null)) continue;
+    }
+    try {
+      await input.writeRecordFor(run, input.contextFor(run), artifactRoot);
+      input.written.set(key, stamp);
+    } catch (error) {
+      input.warn(`[gitlab-issues] delivery record write failed for #${run.iid}:`, error);
+    }
+  }
+  for (const key of input.written.keys()) {
+    if (!seen.has(key)) input.written.delete(key);
   }
 };
 
-export function createRecordWriter({ workspace, writeRecord, warn }: RecordWriterDependencies): WriteRecordFor {
-  const diffFor = async (run: RunEntry, context: RecordContext): Promise<string | null> => {
-    if (!run.worktreePath) return null;
-    const baseRef = `${context.primaryRemote}/${run.targetBranch ?? ''}`;
-    try {
-      const diff = await workspace.diffSince({ cwd: run.worktreePath, baseRef });
-      return diff.trim().length > 0 ? renderRunDiff({ iid: run.iid, baseRef, diff }) : null;
-    } catch (error) {
-      warn(`[gitlab-issues] review diff capture failed for #${run.iid}:`, error);
-      return null;
+export function createRecordWriter({
+  workspace, writeRecord, warn,
+}: RecordWriterDependencies): WriteRecordFor {
+  const diffs = new Map<string, { key: string; diff: string | null }>();
+  const keyOf = (run: RunEntry) => `${run.origin}|${run.projectId}|${run.iid}`;
+
+  const rememberDiff = (key: string, entry: { key: string; diff: string | null }): void => {
+    diffs.delete(key);
+    diffs.set(key, entry);
+    while (diffs.size > MAX_CACHED_REVIEW_DIFFS) {
+      const oldest = diffs.keys().next().value;
+      if (oldest === undefined) return;
+      diffs.delete(oldest);
     }
   };
 
-  return async (run, checkoutPath, context) => {
-    const excludePath = await excludePathFor(workspace, checkoutPath);
+  const diffFor = async (run: RunEntry, context: RecordContext): Promise<string | null> => {
+    const key = keyOf(run);
+    if (!run.worktreePath) {
+      diffs.delete(key);
+      return null;
+    }
+    const baseRef = `${context.primaryRemote}/${run.targetBranch ?? ''}`;
+    const stamp = `${run.worktreePath}|${baseRef}|${run.updatedAt ?? ''}`;
+    const cached = diffs.get(key);
+    if (cached && cached.key === stamp) {
+      rememberDiff(key, cached);
+      return cached.diff;
+    }
+    let diff: string | null = null;
+    try {
+      const current = await workspace.diffSince({ cwd: run.worktreePath, baseRef });
+      diff = current.trim().length > 0 ? renderRunDiff({ iid: run.iid, baseRef, diff: current }) : null;
+    } catch (error) {
+      warn(`[gitlab-issues] review diff capture failed for #${run.iid}:`, error);
+    }
+    rememberDiff(key, { key: stamp, diff });
+    return diff;
+  };
+
+  return async (run, context, artifactRoot) => {
     const diff = context ? await diffFor(run, context) : null;
-    const result = await writeRecord({ run, checkoutPath, excludePath, diff });
+    const result = await writeRecord({ run, artifactRoot: artifactRoot ?? null, diff });
     if (result.diffError) {
       warn(`[gitlab-issues] review diff write failed for #${run.iid}:`, result.diffError);
     }

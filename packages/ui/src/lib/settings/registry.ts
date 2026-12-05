@@ -187,7 +187,7 @@ export const SETTINGS_REGISTRY = {
   locale: field<Locale>({ scope: 'profile', parse: parseOneOf(LOCALES), ui: localeUi }),
 
   lastDirectory: field({ scope: 'instance', adopt: 'bootstrap-only', parse: parseNonEmptyString }),
-  homeDirectory: field({ scope: 'instance', parse: parseNonEmptyString }),
+  homeDirectory: field({ scope: 'instance', parse: parseNonEmptyString }), artifactsDirectory: field({ scope: 'instance', parse: parseTrimmedString }),
   opencodeBinary: field({ scope: 'instance', parse: parseTrimmedString }),
   outboundProxyUrl: field({ scope: 'instance', parse: parseTrimmedString }), outboundProxySupported: field({ scope: 'instance', computed: true, parse: parseBoolean }),
   useGlobalOpenCodeService: field({ scope: 'instance', parse: parseBoolean }),

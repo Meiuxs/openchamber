@@ -118,12 +118,16 @@
 
 每个 GitLab issue 对应一份 Markdown 交付说明，跨多次运行复用同一文件，供评审和交接使用。台账是唯一事实来源，服务端每一轮 tick 都从台账重新渲染并写回该文件，不依赖 agent 写文件，也不改动 issue 评论、MR 正文或标签。
 
-- 位置：`<checkout>/.openchamber/issue-records/<namespace>/<repo>/issue-<iid>.md`。`<checkout>` 是认领该 run 的设置项对应的项目目录，`<namespace>/<repo>` 是 run 上已存的 GitLab `projectPath`。同一 checkout 服务两个 GitLab 项目时文件不冲突；文件按 issue 号命名，标题修改不会移动文件；人工重置后的重跑复用同一文件。
-- 评审差异：同一目录下写 `issue-<iid>.diff`，由服务端在 worktree 仍存在时执行 `git diff <primaryRemote>/<目标分支>...HEAD` 生成，内容与随后推送的已提交改动一致；`.diff` 带范围头，超过 1,500,000 字符时截断并在文件内标注。它和说明一起被 `.git/info/exclude` 排除，不随提交。生成失败只记日志，不阻塞推送；worktree 清理后保留最后一份。
-- 不入库：只把 `.openchamber/issue-records/` 追加一次到 `.git/info/exclude`，该文件属于本地 clone，不会被提交。不排除整个 `.openchamber/`，因为 `project.json`、`plans/`、`notes-todos.json`、`workflows/` 等受版本控制的文件也在其中。exclude 文件不可写时，说明改写到 `<checkout>/.git/openchamber/issue-records/...`，该路径同样不出现在 `git status` 中，也不阻塞推送。说明从不 stage、commit 或 push，也不修改仓库的 `.gitignore`。
-- 内容：小节标题为中文，与自动化发的 issue 评论一致；包含交付摘要（判定、方案、证据）、变更文件、提交、验证、审核（含历次审核与复核）、反馈修复、运行时间线和未完成与阻塞，没有数据的段落省略。页头使用 `since` 和最近事件时间，不使用每轮都会变化的 `updatedAt`。issue 标题、审核发现和反馈文本按普通文本转义或放入围栏块，避免伪造标题、表格或提前关闭围栏。脚注说明该文件由自动化生成、不随提交，并指向同目录的 `.diff`。
-- 采集点：`workspace.describeChanges` 在 worktree 仍存在时执行 `git diff --numstat base...HEAD`、`git diff --name-status base...HEAD` 和 `git log base..HEAD`，采集变更文件与提交。`workspace.diffSince` 用同一条 `base...HEAD` 范围生成 `.diff`，每轮重写，内容不变时跳过。采集发生在实现或反馈会话产出证据后、阻塞清理 worktree 前，以及 `verifying` 推送前。台账新增的 `changeSummary`、`verifyResult`、`approvedBy`、`reviewHistory`、`feedbackHistory` 都是可选字段，旧记录照常读取和渲染。
-- 写入与闸门：`verifying` 在请求推送凭据前严格写入说明；写失败或取不到 checkout 路径时，run 以 `record-write-failed` 阻塞，保留 worktree，不执行推送。该阻塞原因每轮原地重试：成功则移除 `ai-blocked`、加 `ai-working` 并回到 `verifying`，失败则继续阻塞且不重复评论；人工重置路径不变。其他阶段的写入是尽力而为，失败只记 warn，不改变 run。
+- 位置：`<产物根目录>/gitlab-issues/<namespace>/<repo>/issue-<iid>.md`。产物根目录取全局设置 `artifactsDirectory`，留空时为应用数据目录下的 `artifacts/`（默认 `~/.config/openchamber/artifacts/`）；所有项目共用同一个根目录，各自落在独立子目录。`artifactsDirectory` 可以是绝对路径、`~` 开头的家目录路径，或相对路径；相对路径按应用数据目录解析，不按服务端进程的工作目录。`<namespace>/<repo>` 是 run 上已存的 GitLab `projectPath`；文件按 issue 号命名，标题修改不会移动文件；人工重置后的重跑复用同一文件。设置改动即时生效，下一次写入即使用新目录，不需要重启。
+- 只读新目录：说明和 `.diff` 只从当前产物根目录读取，找不到就在面板里显示为空；切换目录后旧目录里的文件不再被读取、迁移或展示，仍原样留在磁盘上。自动化不再向 checkout 内写任何产物，也不再维护 `.git/info/exclude`，因此任何 checkout 的 `git status` 都不会出现说明文件。
+- 评审差异：同一目录下写 `issue-<iid>.diff`，由服务端在 worktree 仍存在时执行 `git diff <primaryRemote>/<目标分支>...HEAD` 生成，内容与随后推送的已提交改动一致；`.diff` 头记录范围、采集时间和截断提示（超过 1,500,000 字符时截断）。生成失败只记日志，不阻塞推送；worktree 清理后保留最后一份。
+- 写入失败：产物根目录不可写或未配置时写入直接失败，不回退到 checkout；`verifying` 阶段的失败按写入闸门处理，其他阶段只记 warn。面板展示的路径就是实际写入路径，不会出现“以为写在自定义目录、实际散落在仓库里”的情况。
+- 保留：说明与 `.diff` 的生命周期与台账条目一致；台账清理 30 天前的 `done` 记录时，同时删除对应的 `issue-<iid>.md` 和 `issue-<iid>.diff`，避免产物无限增长。目录本身留在磁盘上。
+- 内容：小节标题为中文，与自动化发的 issue 评论一致；包含交付摘要（判定、方案、证据）、PR 变更影响分析、验证、审核（含历次审核与复核、每轮影响）、反馈修复、运行时间线和未完成与阻塞，没有数据的段落省略。PR 变更影响分析固定分三节：修改点（改动说明、变更文件表、提交）、影响范围（影响模块、兼容性、测试范围，缺审核影响时退回方案文件）、业务影响（业务影响、风险、回滚方式）；文件最多列 50 个、提交最多列 30 条，超出部分标注剩余数量。同一段分析也写入 MR 描述，供企业内 PR 评审直接引用。页头使用 `since` 和最近事件时间，不使用每轮都会变化的 `updatedAt`。issue 标题、审核发现和反馈文本按普通文本转义或放入围栏块，避免伪造标题、表格或提前关闭围栏。脚注说明该文件由自动化生成、不随提交，并指向同目录的 `.diff`。
+- 采集点：`workspace.describeChanges` 在 worktree 仍存在时执行 `git diff --numstat base...HEAD`、`git diff --name-status base...HEAD` 和 `git log base..HEAD`，采集变更文件与提交。`workspace.diffSince` 用同一条 `base...HEAD` 范围生成 `.diff`；run 的 `updatedAt`、worktree 与基线未变时复用上次结果，避免每个 tick 都跑一次 `git diff`，台账更新或进入 `verifying` 后重新采集，缓存只保留最近用到的 64 条，超出按最久未用淘汰。采集发生在实现或反馈会话产出证据后、阻塞清理 worktree 前，以及 `verifying` 推送前。台账新增的 `changeSummary`、`verifyResult`、`approvedBy`、`reviewHistory`、`feedbackHistory` 都是可选字段，旧记录照常读取和渲染；`reviewHistory` 的通过条目会带上当轮的 `impact`，交付说明的“每轮影响”据此渲染。
+- 写入节奏：每个 tick 只解析一次产物根目录；run 的 `updatedAt` 与产物根都没变、且文件仍在时，跳过该 run 的说明写入，文件被人工删除时自动补写。
+- MR 描述：创建 MR 时写入；已存在时读回 `description`，与当前渲染结果不同才更新。描述更新不再依赖反馈轮次，重跑、人工重置或描述被改过都能重新对齐，内容一致时不会产生多余写请求。
+- 写入与闸门：`verifying` 在请求推送凭据前严格写入说明；写失败时，run 以 `record-write-failed` 阻塞，保留 worktree，不执行推送。该阻塞原因每轮原地重试：成功则移除 `ai-blocked`、加 `ai-working` 并回到 `verifying`，失败则继续阻塞且不重复评论；人工重置路径不变。其他阶段的写入是尽力而为，失败只记 warn，不改变 run。
 
 ### 4.6 评论反馈修复
 

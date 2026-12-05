@@ -4,8 +4,9 @@ import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
   escapeMarkdownCell, escapeMarkdownText, fencedText,
-  recordExists, recordLocationFor, renderRunDiff, renderRunRecord, writeRunRecord,
+  recordExists, recordPathFor, removeRunArtifacts, renderRunDiff, renderRunRecord, writeRunRecord,
 } from './record.js';
+import { MAX_IMPACT_COMMITS, MAX_IMPACT_FILES } from './impact-analysis.js';
 
 const dirs = [];
 afterEach(async () => {
@@ -31,6 +32,13 @@ const run = (overrides = {}) => ({
   reviewRounds: 0,
   feedbackRounds: 0,
   reviewVerdict: null,
+  reviewImpact: {
+    modules: 'auth, session',
+    business: 'Login and logout keep working for every account',
+    compatibility: 'Existing tokens stay valid',
+    rollback: 'Revert the branch and redeploy',
+    testScope: 'Login, logout, token refresh',
+  },
   since: '2026-11-24T09:00:00.000Z',
   updatedAt: '2026-11-24T09:05:00.000Z',
   lastError: null,
@@ -52,7 +60,7 @@ const run = (overrides = {}) => ({
   verifyResult: { command: 'bun test', code: 0, outputTail: 'ok', at: '2026-11-24T09:04:30.000Z' },
   reviewHistory: [
     { seq: 1, kind: 'review', round: 1, verdict: 'request-changes', summary: 'Rename it', findings: [{ file: 'src/a.ts', line: 4, severity: 'blocker', note: 'Use the `retry` helper' }], at: '2026-11-24T09:05:00.000Z' },
-    { seq: 2, kind: 'review', round: 1, verdict: 'approve', summary: 'Now it is right', findings: [], at: '2026-11-24T09:06:00.000Z' },
+    { seq: 2, kind: 'review', round: 1, verdict: 'approve', summary: 'Now it is right', findings: [], impact: { modules: 'auth', business: 'Login keeps working', compatibility: 'Tokens valid', rollback: 'Revert', testScope: 'Login' }, at: '2026-11-24T09:06:00.000Z' },
   ],
   feedbackHistory: [{ round: 1, items: [{ author: 'rev', text: 'Please rename this' }], at: '2026-11-24T09:07:00.000Z' }],
   events: [{ at: '2026-11-24T09:00:00.000Z', kind: 'phase', from: null, to: 'claimed' }],
@@ -60,12 +68,13 @@ const run = (overrides = {}) => ({
 });
 
 describe('record helpers', () => {
-  it('builds stable primary and fallback paths without escaping the checkout', () => {
-    const location = recordLocationFor({ checkoutPath: 'D:/repo', projectPath: '../group/repo', iid: 17 });
-    expect(location.primary).toBe(path.join('D:/repo', '.openchamber', 'issue-records', '__', 'group', 'repo', 'issue-17.md'));
-    expect(location.fallback).toBe(path.join('D:/repo', '.git', 'openchamber', 'issue-records', '__', 'group', 'repo', 'issue-17.md'));
-    const other = recordLocationFor({ checkoutPath: 'D:/repo', projectPath: 'group/other', iid: 17 });
-    expect(other.primary).not.toBe(location.primary);
+  it('builds the record path under the artifacts root', () => {
+    const recordPath = recordPathFor({ artifactRoot: 'D:/artifacts', projectPath: '../group/repo', iid: 17 });
+    expect(recordPath).toBe(path.join(path.resolve('D:/artifacts'), 'gitlab-issues', '__', 'group', 'repo', 'issue-17.md'));
+    const other = recordPathFor({ artifactRoot: 'D:/artifacts', projectPath: 'group/other', iid: 17 });
+    expect(other).not.toBe(recordPath);
+    expect(recordPathFor({ artifactRoot: '  ', projectPath: 'group/repo', iid: 17 })).toBeNull();
+    expect(recordPathFor({ artifactRoot: null, projectPath: 'group/repo', iid: 17 })).toBeNull();
   });
 
   it('escapes table cells, block markers, and fences', () => {
@@ -89,12 +98,61 @@ describe('renderRunRecord', () => {
     expect(text).toContain('issue-17.diff');
   });
 
+  it('renders the per-PR change points, impact scope, and business impact', () => {
+    const text = renderRunRecord(run());
+    expect(text).toContain('## PR 变更影响分析');
+    expect(text).toContain('### 修改点');
+    expect(text).toContain('修改说明：Keep the token');
+    expect(text).toContain('| 文件 | 状态 | + | - |');
+    expect(text).toContain('| src/a.ts | 修改 | 3 | 1 |');
+    expect(text).toContain('提交：abc1234 fix: keep the token');
+    expect(text).toContain('### 影响范围');
+    expect(text).toContain('影响模块：auth, session');
+    expect(text).toContain('兼容性：Existing tokens stay valid');
+    expect(text).toContain('测试范围：Login, logout, token refresh');
+    expect(text).toContain('### 业务影响');
+    expect(text).toContain('业务影响：Login and logout keep working for every account');
+    expect(text).toContain('回滚方式：Revert the branch and redeploy');
+    expect(text).not.toContain('### 合并影响');
+    expect(text).not.toContain('## 变更文件');
+    expect(text).not.toContain('## 提交');
+  });
+
+  it('records the impact of each review round', () => {
+    const text = renderRunRecord(run());
+    expect(text).toContain('### 每轮影响');
+    expect(text).toContain('第 1 轮（review）：影响模块 auth');
+    expect(text).toContain('业务影响 Login keeps working');
+  });
+
+  it('keeps the section useful when the review recorded no impact', () => {
+    const text = renderRunRecord(run({ reviewImpact: null, reviewHistory: [] }));
+    expect(text).toContain('## PR 变更影响分析');
+    expect(text).toContain('### 修改点');
+    expect(text).toContain('### 业务影响');
+    expect(text).not.toContain('### 影响范围');
+  });
+
+  it('caps the file and commit lists and says how many are missing', () => {
+    const files = Array.from({ length: MAX_IMPACT_FILES + 5 }, (_entry, index) => ({
+      path: `src/file-${index}.ts`, status: 'modified', added: 1, removed: 0,
+    }));
+    const commits = Array.from({ length: MAX_IMPACT_COMMITS + 5 }, (_entry, index) => ({
+      sha: `sha${index}`, subject: `commit ${index}`,
+    }));
+    const text = renderRunRecord(run({
+      changeSummary: { baseRef: 'origin/main', files, commits, capturedAt: '2026-11-24T09:04:00.000Z' },
+    }));
+    expect(text).toContain('其余 5 个文件未列出');
+    expect(text).toContain('其余 5 个提交未列出');
+  });
+
   it('omits sections with no data and never throws on an old entry', () => {
     const text = renderRunRecord(run({
       triage: null, plan: null, evidence: null, changeSummary: null, verifyResult: null,
       reviewHistory: null, reviewImpact: null, feedbackHistory: null, events: null,
     }));
-    expect(text).not.toContain('## 变更文件');
+    expect(text).not.toContain('## PR 变更影响分析');
     expect(text).not.toContain('## 验证');
     expect(text).toContain('# Fix login (#17)');
   });
@@ -107,58 +165,44 @@ describe('renderRunRecord', () => {
 });
 
 describe('writeRunRecord', () => {
-  it('writes under the checkout, appends the exclude entry once, and skips identical content', async () => {
-    const checkout = await fs.mkdtemp(path.join(os.tmpdir(), 'record-checkout-'));
-    dirs.push(checkout);
-    const exclude = path.join(checkout, '.git', 'info', 'exclude');
-    await fs.mkdir(path.dirname(exclude), { recursive: true });
-    const first = await writeRunRecord({ run: run(), checkoutPath: checkout, excludePath: exclude });
+  it('writes under the artifacts root and skips identical content', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'record-artifacts-'));
+    dirs.push(root);
+    const first = await writeRunRecord({ run: run(), artifactRoot: root });
     expect(first.written).toBe(true);
-    expect(await fs.readFile(exclude, 'utf8')).toContain('.openchamber/issue-records/');
-    const second = await writeRunRecord({ run: run(), checkoutPath: checkout, excludePath: exclude });
+    expect(first.path).toBe(recordPathFor({ artifactRoot: root, projectPath: 'group/repo', iid: 17 }));
+    const second = await writeRunRecord({ run: run(), artifactRoot: root });
     expect(second.written).toBe(false);
-    expect((await fs.readFile(exclude, 'utf8')).match(/\.openchamber\/issue-records\//g)).toHaveLength(1);
     const newer = await writeRunRecord({
       run: run({ updatedAt: '2026-11-24T10:00:00.000Z' }),
-      checkoutPath: checkout,
-      excludePath: exclude,
+      artifactRoot: root,
     });
     expect(newer.written).toBe(false);
   });
 
-  it('falls back when the exclude file cannot be written', async () => {
-    const checkout = await fs.mkdtemp(path.join(os.tmpdir(), 'record-checkout-'));
-    dirs.push(checkout);
-    const exclude = path.join(checkout, '.git', 'info', 'exclude');
-    await fs.mkdir(path.dirname(exclude), { recursive: true });
-    const failingFs = {
-      ...fs,
-      readFile: async (file, encoding) => {
-        if (String(file) === exclude) throw new Error('read-only');
-        return fs.readFile(file, encoding);
-      },
-      writeFile: async (file, data, options) => {
-        if (String(file) === exclude) throw new Error('read-only');
-        return fs.writeFile(file, data, options);
-      },
-    };
-    const result = await writeRunRecord({ run: run(), checkoutPath: checkout, excludePath: exclude, fsImpl: failingFs });
-    expect(result.path).toContain(path.join('.git', 'openchamber', 'issue-records'));
+  it('throws when no artifacts root is available', async () => {
+    await expect(writeRunRecord({ run: run(), artifactRoot: null })).rejects.toThrow('Artifacts root is not configured');
   });
 
-  it('falls back inside .git when no exclude path is available', async () => {
-    const checkout = await fs.mkdtemp(path.join(os.tmpdir(), 'record-checkout-'));
-    dirs.push(checkout);
-    const result = await writeRunRecord({ run: run(), checkoutPath: checkout, excludePath: null });
-    expect(result.path).toContain(path.join('.git', 'openchamber', 'issue-records'));
-    expect(await recordExists(recordLocationFor({ checkoutPath: checkout, projectPath: 'group/repo', iid: 17 }))).toBe(result.path);
+  it('throws instead of writing into the checkout when the root cannot be written', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'record-artifacts-'));
+    dirs.push(root);
+    const failingFs = {
+      ...fs,
+      mkdir: async (target, options) => {
+        if (String(target).includes('unwritable-artifacts')) throw new Error('artifacts root is read-only');
+        return fs.mkdir(target, options);
+      },
+    };
+    const artifactRoot = path.join(root, 'unwritable-artifacts');
+    await expect(writeRunRecord({ run: run(), artifactRoot, fsImpl: failingFs }))
+      .rejects.toThrow('artifacts root is read-only');
+    await expect(fs.access(path.join(root, '.openchamber'))).rejects.toThrow();
   });
 
   it('writes the review diff beside the note and does not rewrite an identical diff', async () => {
-    const checkout = await fs.mkdtemp(path.join(os.tmpdir(), 'record-checkout-'));
-    dirs.push(checkout);
-    const exclude = path.join(checkout, '.git', 'info', 'exclude');
-    await fs.mkdir(path.dirname(exclude), { recursive: true });
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'record-artifacts-'));
+    dirs.push(root);
     const diff = renderRunDiff({ iid: 17, baseRef: 'origin/main', diff: 'diff --git a/src/a.ts b/src/a.ts\n' });
     let diffWrites = 0;
     const fsImpl = {
@@ -168,19 +212,17 @@ describe('writeRunRecord', () => {
         return fs.writeFile(file, data, options);
       },
     };
-    const first = await writeRunRecord({ run: run(), checkoutPath: checkout, excludePath: exclude, diff, fsImpl });
+    const first = await writeRunRecord({ run: run(), artifactRoot: root, diff, fsImpl });
     expect(first.diffPath).toBe(path.join(path.dirname(first.path), 'issue-17.diff'));
     expect(await fs.readFile(first.diffPath, 'utf8')).toBe(diff);
-    const second = await writeRunRecord({ run: run(), checkoutPath: checkout, excludePath: exclude, diff, fsImpl });
+    const second = await writeRunRecord({ run: run(), artifactRoot: root, diff, fsImpl });
     expect(second.written).toBe(false);
     expect(diffWrites).toBe(1);
   });
 
   it('keeps the note when the diff cannot be written', async () => {
-    const checkout = await fs.mkdtemp(path.join(os.tmpdir(), 'record-checkout-'));
-    dirs.push(checkout);
-    const exclude = path.join(checkout, '.git', 'info', 'exclude');
-    await fs.mkdir(path.dirname(exclude), { recursive: true });
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'record-artifacts-'));
+    dirs.push(root);
     const failingFs = {
       ...fs,
       writeFile: async (file, data, options) => {
@@ -189,21 +231,43 @@ describe('writeRunRecord', () => {
       },
     };
     const result = await writeRunRecord({
-      run: run(), checkoutPath: checkout, excludePath: exclude,
-      diff: 'diff --git a/src/a.ts b/src/a.ts\n', fsImpl: failingFs,
+      run: run(), artifactRoot: root, diff: 'diff --git a/src/a.ts b/src/a.ts\n', fsImpl: failingFs,
     });
     expect(result.written).toBe(true);
     expect(result.diffPath).toBeNull();
     expect(result.diffError).toContain('disk is read-only');
     expect(await fs.readFile(result.path, 'utf8')).toContain('# Fix login (#17)');
   });
+
+  it('finds the record only under the current artifacts root', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'record-artifacts-'));
+    dirs.push(root);
+    const result = await writeRunRecord({ run: run(), artifactRoot: root });
+    expect(await recordExists(recordPathFor({ artifactRoot: root, projectPath: 'group/repo', iid: 17 }))).toBe(result.path);
+    const otherRoot = await fs.mkdtemp(path.join(os.tmpdir(), 'record-artifacts-'));
+    dirs.push(otherRoot);
+    expect(await recordExists(recordPathFor({ artifactRoot: otherRoot, projectPath: 'group/repo', iid: 17 }))).toBeNull();
+    expect(await recordExists(null)).toBeNull();
+  });
+
+  it('removes the note and the diff for a pruned run', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'record-artifacts-'));
+    dirs.push(root);
+    const diff = renderRunDiff({ iid: 17, baseRef: 'origin/main', diff: 'diff --git a/src/a.ts b/src/a.ts\n' });
+    const result = await writeRunRecord({ run: run(), artifactRoot: root, diff });
+    await removeRunArtifacts({ artifactRoot: root, projectPath: 'group/repo', iid: 17 });
+    await expect(fs.access(result.path)).rejects.toThrow();
+    await expect(fs.access(result.diffPath)).rejects.toThrow();
+    await expect(removeRunArtifacts({ artifactRoot: null, projectPath: 'group/repo', iid: 17 })).resolves.toBeUndefined();
+  });
 });
 
 describe('renderRunDiff', () => {
-  it('labels the range and truncates a diff that exceeds the cap', () => {
+  it('labels the range, stamps the capture time, and truncates a diff that exceeds the cap', () => {
     const text = renderRunDiff({ iid: 17, baseRef: 'origin/main', diff: 'x'.repeat(20), maxChars: 8 });
     expect(text).toContain('# GitLab issue #17 review diff');
     expect(text).toContain('# Range: origin/main...HEAD');
+    expect(text).toContain('# Captured: ');
     expect(text).toContain('xxxxxxxx');
     expect(text).toContain('[truncated after 8 characters');
   });

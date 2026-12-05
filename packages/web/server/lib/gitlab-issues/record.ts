@@ -1,29 +1,28 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import type { RunEntry, RunEvent, ReviewHistoryEntry } from './ledger.js';
-import { isRecord, isString } from '../shared/guards.js';
+import { isString } from '../shared/guards.js';
+import { renderImpactAnalysis } from './impact-analysis.js';
+import {
+  escapeMarkdownCell, escapeMarkdownText, isFilled, multilineList,
+  normalizeNewlines, pushLabeled, tableCell,
+} from './markdown.js';
+
+export { escapeMarkdownCell, escapeMarkdownText, fencedText } from './markdown.js';
 
 type RecordFileSystem = Pick<typeof fs, 'mkdir' | 'readFile' | 'writeFile' | 'rename'>;
 type AccessFileSystem = Pick<typeof fs, 'access'>;
-
-export interface RecordLocation {
-  primary: string;
-  fallback: string;
-}
+type RemoveFileSystem = Pick<typeof fs, 'rm'>;
 
 export interface WriteRunRecordInput {
   run: RunEntry;
-  checkoutPath: string;
-  excludePath: string | null;
+  artifactRoot?: string | null | undefined;
   diff?: string | null | undefined;
   fsImpl?: RecordFileSystem | undefined;
 }
 
 export const MAX_RECORD_DIFF_CHARS = 1_500_000;
-
-const EXCLUDE_ENTRY = '.openchamber/issue-records/';
-const RECORD_DIRECTORY = path.join('.openchamber', 'issue-records');
-const FALLBACK_DIRECTORY = path.join('.git', 'openchamber', 'issue-records');
+export const ISSUE_ARTIFACTS_SUBDIRECTORY = 'gitlab-issues';
 const TIMELINE_MAX = 20;
 
 const sanitizeSegment = (segment: string): string => {
@@ -31,28 +30,39 @@ const sanitizeSegment = (segment: string): string => {
   return cleaned === '.' || cleaned === '..' ? '__' : cleaned;
 };
 
-export function recordLocationFor(input: { checkoutPath: string; projectPath: string; iid: number }): RecordLocation {
+export function recordPathFor(input: {
+  artifactRoot?: string | null | undefined;
+  projectPath: string;
+  iid: number;
+}): string | null {
+  const root = isString(input.artifactRoot) ? input.artifactRoot.trim() : '';
+  if (root.length === 0) return null;
   const segments = String(input.projectPath ?? '')
     .split(/[\\/]+/)
     .filter((segment) => segment.length > 0)
     .map(sanitizeSegment);
-  const fileName = `issue-${input.iid}.md`;
-  return {
-    primary: path.join(input.checkoutPath, RECORD_DIRECTORY, ...segments, fileName),
-    fallback: path.join(input.checkoutPath, FALLBACK_DIRECTORY, ...segments, fileName),
-  };
+  return path.join(path.resolve(root), ISSUE_ARTIFACTS_SUBDIRECTORY, ...segments, `issue-${input.iid}.md`);
 }
 
-export async function recordExists(location: RecordLocation, fsImpl: AccessFileSystem = fs): Promise<string | null> {
-  for (const candidate of [location.primary, location.fallback]) {
-    try {
-      await fsImpl.access(candidate);
-      return candidate;
-    } catch {
-      continue;
-    }
+export async function recordExists(recordPath: string | null, fsImpl: AccessFileSystem = fs): Promise<string | null> {
+  if (!recordPath) return null;
+  try {
+    await fsImpl.access(recordPath);
+    return recordPath;
+  } catch {
+    return null;
   }
-  return null;
+}
+
+export async function removeRunArtifacts(input: {
+  artifactRoot?: string | null | undefined;
+  projectPath: string;
+  iid: number;
+}, fsImpl: RemoveFileSystem = fs): Promise<void> {
+  const recordPath = recordPathFor(input);
+  if (!recordPath) return;
+  await fsImpl.rm(recordPath, { force: true });
+  await fsImpl.rm(path.join(path.dirname(recordPath), `issue-${input.iid}.diff`), { force: true });
 }
 
 export function issueUrlOf(run: Pick<RunEntry, 'origin' | 'projectPath' | 'iid'>): string | null {
@@ -65,60 +75,7 @@ export function mrUrlOf(run: Pick<RunEntry, 'origin' | 'projectPath' | 'mrIid'>)
   return `${run.origin}/${run.projectPath}/merge_requests/${run.mrIid}`;
 }
 
-const normalizeNewlines = (value: string): string => value.replace(/\r\n?/g, '\n');
-
-export function escapeMarkdownCell(text: string | null | undefined): string {
-  return normalizeNewlines(text ?? '')
-    .replace(/\\/g, '\\\\')
-    .replace(/\|/g, '\\|')
-    .replace(/\n/g, ' ');
-}
-
-const escapeInline = (line: string): string => line
-  .replace(/\\/g, '\\\\')
-  .replace(/`/g, '\\`')
-  .replace(/\*/g, '\\*')
-  .replace(/_/g, '\\_')
-  .replace(/\[/g, '\\[')
-  .replace(/\]/g, '\\]')
-  .replace(/\(/g, '\\(')
-  .replace(/\)/g, '\\)')
-  .replace(/!/g, '\\!')
-  .replace(/</g, '\\<')
-  .replace(/>/g, '\\>')
-  .replace(/\|/g, '\\|')
-  .replace(/&/g, '\\&');
-
-const escapeLeadingMarker = (line: string): string => {
-  const heading = line.replace(/^(\s*)(#{1,6})(?=\s|$)/, (_, prefix: string, hashes: string) => (
-    `${prefix}${hashes.split('').map(() => '\\#').join('')}`
-  ));
-  const bullet = heading.replace(/^(\s*)-(?=\s|$)/, '$1\\-');
-  return bullet.replace(/^(\s*)(\d+)([.)])(?=\s|$)/, (_, prefix: string, digits: string, marker: string) => (
-    `${prefix}${digits}\\${marker}`
-  ));
-};
-
-export function escapeMarkdownText(text: string | null | undefined): string {
-  return normalizeNewlines(text ?? '')
-    .split('\n')
-    .map((line) => escapeLeadingMarker(escapeInline(line)))
-    .join('  \n');
-}
-
-export function fencedText(text: string | null | undefined): string {
-  const value = normalizeNewlines(text ?? '');
-  const runs = value.match(/`+/g) ?? [];
-  const longest = runs.reduce((length, run) => Math.max(length, run.length), 0);
-  const fence = '`'.repeat(Math.max(3, longest + 1));
-  return `${fence}text\n${value}\n${fence}`;
-}
-
-const isFilled = (value: string | null | undefined): value is string => isString(value) && value.trim().length > 0;
-
 const isFiniteNumber = (value: unknown): value is number => Number.isFinite(value);
-
-const tableCell = (value: string | number | null | undefined): string => escapeMarkdownCell(value === null || value === undefined ? '' : String(value));
 
 const headerRow = (label: string, value: string | null | undefined): string | null => (
   isFilled(value) ? `| ${label} | ${tableCell(value)} |` : null
@@ -148,21 +105,6 @@ const approverText = (run: RunEntry): string => {
   if (isFiniteNumber(approvedBy.userId)) parts.push(`user ${approvedBy.userId}`);
   if (isFilled(approvedBy.accountId)) parts.push(approvedBy.accountId);
   return parts.join(' / ');
-};
-
-const pushLabeled = (lines: string[], label: string, value: string | null | undefined): void => {
-  if (!isFilled(value)) return;
-  lines.push(`- ${label}：${escapeMarkdownText(value)}`);
-};
-
-const multilineList = (lines: string[], prefix: string, value: string | null | undefined): void => {
-  const raw = normalizeNewlines(value ?? '');
-  if (!raw.includes('\n')) {
-    lines.push(`${prefix} ${escapeMarkdownText(raw)}`);
-    return;
-  }
-  lines.push(prefix);
-  for (const line of fencedText(raw).split('\n')) lines.push(`  ${line}`);
 };
 
 const renderHeader = (run: RunEntry): string | null => {
@@ -210,24 +152,6 @@ const renderSummary = (run: RunEntry): string | null => {
   return lines.length > 0 ? lines.join('\n') : null;
 };
 
-const renderChangeFiles = (run: RunEntry): string | null => {
-  const files = Array.isArray(run.changeSummary?.files) ? run.changeSummary.files : [];
-  if (files.length === 0) return null;
-  const lines = ['| 文件 | 状态 | + | - |', '| --- | --- | --- | --- |'];
-  for (const file of files) {
-    lines.push(`| ${tableCell(file.path)} | ${tableCell(file.status)} | ${file.added === null || file.added === undefined ? '-' : file.added} | ${file.removed === null || file.removed === undefined ? '-' : file.removed} |`);
-  }
-  return lines.join('\n');
-};
-
-const renderCommits = (run: RunEntry): string | null => {
-  const commits = Array.isArray(run.changeSummary?.commits) ? run.changeSummary.commits : [];
-  if (commits.length === 0) return null;
-  return commits
-    .map((commit) => `- ${escapeMarkdownText(commit.sha)} ${escapeMarkdownText(commit.subject)}`)
-    .join('\n');
-};
-
 const renderVerification = (run: RunEntry): string | null => {
   const lines: string[] = [];
   const verification = Array.isArray(run.evidence?.verification) ? run.evidence.verification : [];
@@ -254,10 +178,27 @@ const renderFindings = (history: ReviewHistoryEntry[]): string[] => {
   return lines;
 };
 
+const renderImpactHistory = (history: ReviewHistoryEntry[]): string[] => {
+  const lines: string[] = [];
+  for (const entry of history) {
+    const impact = entry.impact;
+    if (!impact) continue;
+    const parts: string[] = [];
+    if (isFilled(impact.modules)) parts.push(`影响模块 ${escapeMarkdownText(impact.modules)}`);
+    if (isFilled(impact.compatibility)) parts.push(`兼容性 ${escapeMarkdownText(impact.compatibility)}`);
+    if (isFilled(impact.testScope)) parts.push(`测试范围 ${escapeMarkdownText(impact.testScope)}`);
+    if (isFilled(impact.business)) parts.push(`业务影响 ${escapeMarkdownText(impact.business)}`);
+    if (isFilled(impact.rollback)) parts.push(`回滚方式 ${escapeMarkdownText(impact.rollback)}`);
+    if (parts.length > 0) {
+      lines.push(`- 第 ${entry.round} 轮（${escapeMarkdownText(entry.kind)}）：${parts.join('；')}`);
+    }
+  }
+  return lines;
+};
+
 const renderReview = (run: RunEntry): string | null => {
   const history = Array.isArray(run.reviewHistory) ? run.reviewHistory : [];
-  const hasImpact = run.reviewImpact !== null && run.reviewImpact !== undefined;
-  if (history.length === 0 && !isFilled(run.reviewVerdict) && !isFilled(run.recheckVerdict) && !hasImpact) return null;
+  if (history.length === 0 && !isFilled(run.reviewVerdict) && !isFilled(run.recheckVerdict)) return null;
   const lines: string[] = [];
   pushLabeled(lines, '最终结论', run.reviewVerdict);
   if (isFiniteNumber(run.reviewRounds)) lines.push(`- 审核轮数：${run.reviewRounds}`);
@@ -275,19 +216,11 @@ const renderReview = (run: RunEntry): string | null => {
       lines.push('### 发现');
       lines.push(...findings);
     }
-  }
-  if (run.reviewImpact) {
-    const impact = run.reviewImpact;
-    const impactLines: string[] = [];
-    pushLabeled(impactLines, '影响模块', impact.modules);
-    pushLabeled(impactLines, '业务影响', impact.business);
-    pushLabeled(impactLines, '兼容性', impact.compatibility);
-    pushLabeled(impactLines, '回滚方式', impact.rollback);
-    pushLabeled(impactLines, '测试范围', impact.testScope);
-    if (impactLines.length > 0) {
+    const impacts = renderImpactHistory(history);
+    if (impacts.length > 0) {
       lines.push('');
-      lines.push('### 合并影响');
-      lines.push(...impactLines);
+      lines.push('### 每轮影响');
+      lines.push(...impacts);
     }
   }
   return lines.join('\n');
@@ -344,8 +277,7 @@ export function renderRunRecord(run: RunEntry): string {
   if (header) parts.push(header);
   const sections: { heading: string; body: string | null }[] = [
     { heading: '交付摘要', body: renderSummary(run) },
-    { heading: '变更文件', body: renderChangeFiles(run) },
-    { heading: '提交', body: renderCommits(run) },
+    { heading: 'PR 变更影响分析', body: renderImpactAnalysis(run) },
     { heading: '验证', body: renderVerification(run) },
     { heading: '审核', body: renderReview(run) },
     { heading: '反馈修复', body: renderFeedback(run) },
@@ -373,6 +305,7 @@ export function renderRunDiff({ iid, baseRef, diff, maxChars = MAX_RECORD_DIFF_C
   const header = [
     `# GitLab issue #${iid} review diff`,
     `# Range: ${range}...HEAD`,
+    `# Captured: ${new Date().toISOString()}`,
     '# Generated by OpenChamber from the worktree; best-effort, not committed.',
     '',
   ].join('\n');
@@ -381,21 +314,17 @@ export function renderRunDiff({ iid, baseRef, diff, maxChars = MAX_RECORD_DIFF_C
     + `# [truncated after ${maxChars} characters; run \`git diff ${range}...HEAD\` in the worktree for the full diff]\n`;
 }
 
-const readExcludeFile = async (excludePath: string, fsImpl: RecordFileSystem): Promise<string> => {
-  try {
-    return await fsImpl.readFile(excludePath, 'utf8');
-  } catch (error) {
-    if (isRecord(error) && error.code === 'ENOENT') return '';
-    throw error;
-  }
-};
-
-const ensureExcludeEntry = async (excludePath: string, fsImpl: RecordFileSystem): Promise<void> => {
-  const existing = await readExcludeFile(excludePath, fsImpl);
-  const hasEntry = existing.split('\n').some((line) => line.trim() === EXCLUDE_ENTRY);
-  if (hasEntry) return;
-  const separator = existing.length === 0 || existing.endsWith('\n') ? '' : '\n';
-  await fsImpl.writeFile(excludePath, `${existing}${separator}${EXCLUDE_ENTRY}\n`, 'utf8');
+const writeTextIfChanged = async (
+  fsImpl: RecordFileSystem,
+  target: string,
+  content: string,
+): Promise<boolean> => {
+  const current = await fsImpl.readFile(target, 'utf8').catch(() => null);
+  if (current === content) return false;
+  const temporary = `${target}.${process.pid}.${Date.now()}.tmp`;
+  await fsImpl.writeFile(temporary, content, 'utf8');
+  await fsImpl.rename(temporary, target);
+  return true;
 };
 
 export async function writeRunRecord(input: WriteRunRecordInput): Promise<{
@@ -405,49 +334,28 @@ export async function writeRunRecord(input: WriteRunRecordInput): Promise<{
   diffError: string | null;
 }> {
   const fsImpl = input.fsImpl ?? fs;
-  const content = renderRunRecord(input.run);
-  const location = recordLocationFor({
-    checkoutPath: input.checkoutPath,
+  const recordPath = recordPathFor({
+    artifactRoot: input.artifactRoot,
     projectPath: input.run.projectPath ?? '',
     iid: input.run.iid,
   });
-  let target = location.fallback;
-  if (isString(input.excludePath) && input.excludePath.length > 0) {
-    try {
-      await ensureExcludeEntry(input.excludePath, fsImpl);
-      target = location.primary;
-    } catch {
-      target = location.fallback;
-    }
-  }
-  await fsImpl.mkdir(path.dirname(target), { recursive: true });
-  const current = await fsImpl.readFile(target, 'utf8').catch(() => null);
-  let written = false;
-  if (current !== content) {
-    const temporary = `${target}.${process.pid}.${Date.now()}.tmp`;
-    await fsImpl.writeFile(temporary, content, 'utf8');
-    await fsImpl.rename(temporary, target);
-    written = true;
-  }
-
+  if (!recordPath) throw new Error('Artifacts root is not configured; set artifactsDirectory or OPENCHAMBER_DATA_DIR');
+  const content = renderRunRecord(input.run);
   const diffContent = isString(input.diff) && input.diff.trim().length > 0
     ? normalizeNewlines(input.diff)
     : null;
+  await fsImpl.mkdir(path.dirname(recordPath), { recursive: true });
+  const written = await writeTextIfChanged(fsImpl, recordPath, content);
   let diffPath: string | null = null;
   let diffError: string | null = null;
   if (diffContent !== null) {
     try {
-      diffPath = path.join(path.dirname(target), `issue-${input.run.iid}.diff`);
-      const currentDiff = await fsImpl.readFile(diffPath, 'utf8').catch(() => null);
-      if (currentDiff !== diffContent) {
-        const temporary = `${diffPath}.${process.pid}.${Date.now()}.tmp`;
-        await fsImpl.writeFile(temporary, diffContent, 'utf8');
-        await fsImpl.rename(temporary, diffPath);
-      }
+      diffPath = path.join(path.dirname(recordPath), `issue-${input.run.iid}.diff`);
+      await writeTextIfChanged(fsImpl, diffPath, diffContent);
     } catch (error) {
       diffPath = null;
       diffError = error instanceof Error ? error.message : String(error);
     }
   }
-  return { path: target, written, diffPath, diffError };
+  return { path: recordPath, written, diffPath, diffError };
 }

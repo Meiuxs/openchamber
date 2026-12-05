@@ -396,6 +396,7 @@ export const createSettingsNormalizationRuntime = (dependencies: SettingsNormali
 
     normalizePathField('lastDirectory');
     normalizePathField('homeDirectory');
+    normalizePathField('artifactsDirectory');
     normalizePathArrayField('pinnedDirectories');
 
     if (Array.isArray(settings.projects)) {

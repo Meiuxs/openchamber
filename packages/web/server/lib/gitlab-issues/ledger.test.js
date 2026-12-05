@@ -55,6 +55,21 @@ describe('GitLab issue ledger', () => {
     expect(iids).toEqual([2, 3]);
   });
 
+  it('hands pruned entries to the artifacts cleanup hook', async () => {
+    const now = Date.parse('2026-11-12T10:00:00.000Z');
+    const filePath = await tempFile();
+    const pruned = [];
+    const ledger = createGitlabIssueLedger({
+      filePath,
+      now: () => now,
+      onPrune: (entry) => { pruned.push(entry.iid); },
+    });
+    await ledger.put(run({ iid: 1, phase: 'done', updatedAt: '2026-10-01T00:00:00.000Z' }));
+    await ledger.put(run({ iid: 2, phase: 'done', updatedAt: '2026-10-02T00:00:00.000Z' }));
+    await ledger.put(run({ iid: 3, phase: 'done', updatedAt: '2026-11-01T00:00:00.000Z' }));
+    expect(pruned.sort()).toEqual([1, 2]);
+  });
+
   it('serializes overlapping writes without losing entries', async () => {
     const filePath = await tempFile();
     const ledger = createGitlabIssueLedger({ filePath });
@@ -87,6 +102,10 @@ describe('GitLab issue ledger', () => {
       approvedBy: { login: 'mei', userId: 7, accountId: 'acc-7', at: '2026-11-24T08:00:00.000Z' },
       reviewHistory: [{
         seq: 1, kind: 'review', round: 0, verdict: 'approve', summary: 'Looks right', findings: [],
+        impact: {
+          modules: 'auth', business: 'Login keeps working', compatibility: 'Tokens stay valid',
+          rollback: 'Revert', testScope: 'Login',
+        },
         at: '2026-11-24T09:02:00.000Z',
       }],
       feedbackHistory: [{ round: 1, items: [{ author: 'rev', text: 'rename this' }], at: '2026-11-24T09:03:00.000Z' }],

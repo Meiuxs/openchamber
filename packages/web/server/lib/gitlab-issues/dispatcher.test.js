@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createGitlabIssueDispatcher } from './dispatcher.js';
 import { isBotNoteBody } from './gitlab.js';
 import { createGitlabIssueLedger, ledgerKey } from './ledger.js';
+import { buildMrDescription } from './mr-description.js';
 
 const INSTANCE = 'https://gitlab.example.com';
 const NOW = Date.parse('2026-11-12T10:00:00.000Z');
@@ -70,7 +71,7 @@ const evidence = {
 
 async function harness({
   issueOverrides = {}, accounts: accountOverrides = {}, members, primaryRemote = 'origin',
-  resolveWorktreeSetup, worktreeSetupState, projectOverrides = {}, writeRecord,
+  resolveWorktreeSetup, worktreeSetupState, projectOverrides = {}, writeRecord, artifactsDirectory,
   remoteUrl = `${INSTANCE}/team/repo.git`, bindingRemotes = [], resolveSshCommand,
 } = {}) {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'gitlab-dispatch-'));
@@ -118,7 +119,7 @@ async function harness({
     changeSummary: null,
     calls: {
       labels: [], prompts: [], interrupts: [], pushes: [], sessionCreates: 0, sessionCreate: null, createMr: null,
-      closes: 0,
+      closes: 0, mrUpdates: 0,
     },
   };
 
@@ -194,6 +195,7 @@ async function harness({
       listOpenMergeRequests: async () => state.mrs.filter((mr) => mr.state === 'opened'),
       listBranchMergeRequests: async () => state.mrs,
       updateMergeRequest: async (_projectId, iid, options) => {
+        state.calls.mrUpdates += 1;
         const mr = state.mrs.find((entry) => entry.iid === iid);
         if (mr) mr.description = options.description;
         return mr ?? {};
@@ -316,6 +318,7 @@ async function harness({
     ledger,
     ledgerPath: path.join(dir, 'runs.json'),
     writeRecord,
+    artifactsDirectory,
     logger: { info() {}, warn() {} },
     now: () => NOW,
     issueScanEveryTicks: 1,
@@ -1319,6 +1322,47 @@ describe('GitLab issue dispatcher cleanup and recovery', () => {
     expect(state.calls.pushes).toEqual(['openchamber/issue-17-fix-login']);
   });
 
+  it('refreshes a stale merge request description without waiting for a feedback round', async () => {
+    const { dispatcher, ledger, state } = await harness();
+    state.issue.labels = ['ai-ready', 'ai-working'];
+    state.mrs = [{ iid: 5, state: 'opened', web_url: `${INSTANCE}/mr/5`, description: 'stale body' }];
+    await ledger.put(runEntry({
+      phase: 'verifying', worktreePath: 'D:/wt/17', attempts: 1, evidenceNoteId: 1,
+      reviewVerdict: 'approve',
+      evidence: {
+        rootCause: 'x', changes: 'Keep the token',
+        verification: [{ command: 'bun test', result: 'pass' }], risks: 'z',
+      },
+    }));
+
+    await dispatcher.tick();
+
+    expect((await ledger.list())[0].phase).toBe('mr-open');
+    expect(state.calls.mrUpdates).toBe(1);
+    expect(state.mrs[0].description).toContain('## PR 变更影响分析');
+    expect(state.mrs[0].description).toContain('Keep the token');
+  });
+
+  it('leaves a merge request description alone when it already matches', async () => {
+    const entry = runEntry({
+      phase: 'verifying', worktreePath: 'D:/wt/17', attempts: 1, evidenceNoteId: 1,
+      reviewVerdict: 'approve',
+      evidence: {
+        rootCause: 'x', changes: 'Keep the token',
+        verification: [{ command: 'bun test', result: 'pass' }], risks: 'z',
+      },
+    });
+    const { dispatcher, ledger, state } = await harness();
+    state.issue.labels = ['ai-ready', 'ai-working'];
+    state.mrs = [{ iid: 5, state: 'opened', web_url: `${INSTANCE}/mr/5`, description: buildMrDescription(entry) }];
+    await ledger.put(entry);
+
+    await dispatcher.tick();
+
+    expect((await ledger.list())[0].phase).toBe('mr-open');
+    expect(state.calls.mrUpdates).toBe(0);
+  });
+
   it('recovers a lost session on the committed worktree without duplicating it', async () => {
     const { dispatcher, ledger, state } = await harness();
     state.issue.labels = ['ai-ready', 'ai-working'];
@@ -1925,8 +1969,8 @@ describe('GitLab issue dispatcher delivery record', () => {
   });
 
   it('returns a record-write failure to verifying when the retry succeeds', async () => {
-    const writeRecord = vi.fn(async ({ checkoutPath }) => ({
-      path: path.join(checkoutPath, '.openchamber', 'issue-records', 'team', 'repo', 'issue-17.md'),
+    const writeRecord = vi.fn(async ({ artifactRoot }) => ({
+      path: path.join(String(artifactRoot), 'gitlab-issues', 'team', 'repo', 'issue-17.md'),
       written: true,
     }));
     const { dispatcher, ledger, state } = await harness({ writeRecord });
@@ -1958,11 +2002,30 @@ describe('GitLab issue dispatcher delivery record', () => {
     await dispatcher.tick();
 
     expect(workspace.diffSince).toHaveBeenCalledWith({ cwd: 'D:/wt/17', baseRef: 'origin/main' });
-    const recordPath = path.join(dir, '.openchamber', 'issue-records', 'team', 'repo', 'issue-17.md');
+    const recordPath = path.join(dir, 'artifacts', 'gitlab-issues', 'team', 'repo', 'issue-17.md');
     const text = await fs.readFile(recordPath, 'utf8');
     expect(text).toContain('# Fix login (#17)');
-    const diffPath = path.join(dir, '.openchamber', 'issue-records', 'team', 'repo', 'issue-17.diff');
+    const diffPath = path.join(dir, 'artifacts', 'gitlab-issues', 'team', 'repo', 'issue-17.diff');
     expect(await fs.readFile(diffPath, 'utf8')).toContain('diff --git a/src/a.ts b/src/a.ts');
+  });
+
+  it('honors a configured artifacts directory for records and diffs', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'gitlab-artifacts-'));
+    dirs.push(root);
+    const { dispatcher, ledger, state } = await harness({ artifactsDirectory: async () => root });
+    state.issue.labels = ['ai-ready', 'ai-working'];
+    await ledger.put(runEntry({
+      phase: 'triaging', sessionId: 'ses_triage', worktreePath: 'D:/wt/17', attempts: 0,
+      title: 'Fix login', projectPath: 'team/repo', projectEntryId: 'proj-1',
+    }));
+
+    await dispatcher.tick();
+
+    expect(await dispatcher.artifactsDirectory()).toBe(path.resolve(root));
+    const recordPath = path.join(path.resolve(root), 'gitlab-issues', 'team', 'repo', 'issue-17.md');
+    expect(await fs.readFile(recordPath, 'utf8')).toContain('# Fix login (#17)');
+    expect(await fs.readFile(path.join(path.dirname(recordPath), 'issue-17.diff'), 'utf8'))
+      .toContain('diff --git a/src/a.ts b/src/a.ts');
   });
 
   it('stores the verify command result on success and failure', async () => {

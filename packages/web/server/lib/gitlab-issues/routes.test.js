@@ -85,6 +85,11 @@ const createHarness = (options = {}) => {
     user: { id: 7, login: 'sam' },
     role: 'actor',
   }]);
+  const dispatcher = {
+    ledger: { list: listRuns, get: getRun },
+    sessionStatus: async () => 'busy',
+  };
+  if (options.artifactsDirectory) dispatcher.artifactsDirectory = options.artifactsDirectory;
   registerGitlabIssueRoutes(registry.app, {
     readProjects: async () => options.projects ?? [{
       id: 'p1', path: '/repo', gitlabIssueBotAccountId: options.botAccountId ?? 'acc-1',
@@ -103,10 +108,7 @@ const createHarness = (options = {}) => {
         return { name: 'release/2.9' };
       }),
     }),
-    dispatcher: {
-      ledger: { list: listRuns, get: getRun },
-      sessionStatus: async () => 'busy',
-    },
+    dispatcher,
     logger: { warn },
   });
   return {
@@ -400,12 +402,12 @@ describe('GitLab run panel routes', () => {
     expect(res.body.runs[0]).toMatchObject({ triageVerdict: null, outcome: null });
   });
 
-  it('reports the record path only when the file exists', async () => {
+  it('ignores a record left in the checkout now that records live under the artifacts root', async () => {
     const checkout = await fs.mkdtemp(path.join(os.tmpdir(), 'routes-record-'));
     tempDirs.push(checkout);
-    const recordPath = path.join(checkout, '.openchamber', 'issue-records', 'group', 'repo', 'issue-17.md');
-    await fs.mkdir(path.dirname(recordPath), { recursive: true });
-    await fs.writeFile(recordPath, '# Fix login (#17)\n', 'utf8');
+    const legacyPath = path.join(checkout, '.openchamber', 'issue-records', 'group', 'repo', 'issue-17.md');
+    await fs.mkdir(path.dirname(legacyPath), { recursive: true });
+    await fs.writeFile(legacyPath, '# Fix login (#17)\n', 'utf8');
     const { runsHandler } = createHarness({
       runs: [runRecord()],
       projects: [{
@@ -417,12 +419,31 @@ describe('GitLab run panel routes', () => {
     });
     const res = createResponse();
 
-    // The global branch resolves the checkout from the run's projectEntryId.
+    await runsHandler({ query: {} }, res);
+
+    expect(res.statusCode).toBe(200);
+    expect(res.body.runs[0].recordPath).toBeNull();
+    expect(res.body.runs[0].projectDirectory).toBeNull();
+  });
+
+  it('reports the record path under the artifacts root when one is configured', async () => {
+    const checkout = await fs.mkdtemp(path.join(os.tmpdir(), 'routes-record-'));
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'routes-artifacts-'));
+    tempDirs.push(checkout, root);
+    const recordPath = path.join(root, 'gitlab-issues', 'group', 'repo', 'issue-17.md');
+    await fs.mkdir(path.dirname(recordPath), { recursive: true });
+    await fs.writeFile(recordPath, '# Fix login (#17)\n', 'utf8');
+    const { runsHandler } = createHarness({
+      runs: [runRecord()],
+      projects: [{ id: 'p1', path: checkout, gitlabIssueBotAccountId: 'acc-1', autoDispatchGitlabIssues: true }],
+      artifactsDirectory: async () => root,
+    });
+    const res = createResponse();
+
     await runsHandler({ query: {} }, res);
 
     expect(res.statusCode).toBe(200);
     expect(res.body.runs[0].recordPath).toBe(recordPath);
-    expect(res.body.runs[0].projectDirectory).toBe(checkout);
   });
 
   it('reports null for a run whose record was never written', async () => {
