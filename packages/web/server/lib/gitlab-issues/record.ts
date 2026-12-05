@@ -277,10 +277,69 @@ const renderFindings = (history: ReviewHistoryEntry[]): string[] => {
   return lines;
 };
 
+const CHANGE_STATUS_LABELS = {
+  added: '新增',
+  modified: '修改',
+  deleted: '删除',
+  renamed: '重命名',
+};
+
+const renderModificationPoints = (run: RunEntry): string[] => {
+  const lines: string[] = [];
+  pushLabeled(lines, '修改说明', run.evidence?.changes);
+  const files = Array.isArray(run.changeSummary?.files) ? run.changeSummary.files : [];
+  for (const file of files) {
+    const status = CHANGE_STATUS_LABELS[file.status];
+    const added = file.added === null || file.added === undefined ? '-' : String(file.added);
+    const removed = file.removed === null || file.removed === undefined ? '-' : String(file.removed);
+    lines.push(`- 文件 ${escapeMarkdownText(file.path)}（${escapeMarkdownText(status)}，+${added}/-${removed}）`);
+  }
+  const commits = Array.isArray(run.changeSummary?.commits) ? run.changeSummary.commits : [];
+  if (commits.length > 0) {
+    const subjects = commits
+      .map((commit) => `${escapeMarkdownText(commit.sha)} ${escapeMarkdownText(commit.subject)}`)
+      .join('；');
+    lines.push(`- 提交：${subjects}`);
+  }
+  return lines;
+};
+
+const renderImpactScope = (run: RunEntry): string[] => {
+  const lines: string[] = [];
+  pushLabeled(lines, '影响模块', run.reviewImpact?.modules);
+  pushLabeled(lines, '兼容性', run.reviewImpact?.compatibility);
+  pushLabeled(lines, '测试范围', run.reviewImpact?.testScope);
+  if (lines.length === 0) {
+    const planned = Array.isArray(run.plan?.files) ? run.plan.files.filter(isFilled) : [];
+    if (planned.length > 0) {
+      lines.push(`- 方案涉及文件：${planned.map((file) => escapeMarkdownText(file)).join('、')}`);
+    }
+  }
+  return lines;
+};
+
+const renderBusinessImpact = (run: RunEntry): string[] => {
+  const lines: string[] = [];
+  pushLabeled(lines, '业务影响', run.reviewImpact?.business);
+  pushLabeled(lines, '风险', run.evidence?.risks);
+  pushLabeled(lines, '回滚方式', run.reviewImpact?.rollback);
+  return lines;
+};
+
+export const renderImpactAnalysis = (run: RunEntry): string | null => {
+  const parts: string[] = [];
+  const changePoints = renderModificationPoints(run);
+  if (changePoints.length > 0) parts.push(['### 修改点', '', ...changePoints].join('\n'));
+  const scope = renderImpactScope(run);
+  if (scope.length > 0) parts.push(['### 影响范围', '', ...scope].join('\n'));
+  const business = renderBusinessImpact(run);
+  if (business.length > 0) parts.push(['### 业务影响', '', ...business].join('\n'));
+  return parts.length > 0 ? parts.join('\n\n') : null;
+};
+
 const renderReview = (run: RunEntry): string | null => {
   const history = Array.isArray(run.reviewHistory) ? run.reviewHistory : [];
-  const hasImpact = run.reviewImpact !== null && run.reviewImpact !== undefined;
-  if (history.length === 0 && !isFilled(run.reviewVerdict) && !isFilled(run.recheckVerdict) && !hasImpact) return null;
+  if (history.length === 0 && !isFilled(run.reviewVerdict) && !isFilled(run.recheckVerdict)) return null;
   const lines: string[] = [];
   pushLabeled(lines, '最终结论', run.reviewVerdict);
   if (isFiniteNumber(run.reviewRounds)) lines.push(`- 审核轮数：${run.reviewRounds}`);
@@ -297,20 +356,6 @@ const renderReview = (run: RunEntry): string | null => {
       lines.push('');
       lines.push('### 发现');
       lines.push(...findings);
-    }
-  }
-  if (run.reviewImpact) {
-    const impact = run.reviewImpact;
-    const impactLines: string[] = [];
-    pushLabeled(impactLines, '影响模块', impact.modules);
-    pushLabeled(impactLines, '业务影响', impact.business);
-    pushLabeled(impactLines, '兼容性', impact.compatibility);
-    pushLabeled(impactLines, '回滚方式', impact.rollback);
-    pushLabeled(impactLines, '测试范围', impact.testScope);
-    if (impactLines.length > 0) {
-      lines.push('');
-      lines.push('### 合并影响');
-      lines.push(...impactLines);
     }
   }
   return lines.join('\n');
@@ -367,6 +412,7 @@ export function renderRunRecord(run: RunEntry): string {
   if (header) parts.push(header);
   const sections: { heading: string; body: string | null }[] = [
     { heading: '交付摘要', body: renderSummary(run) },
+    { heading: 'PR 变更影响分析', body: renderImpactAnalysis(run) },
     { heading: '变更文件', body: renderChangeFiles(run) },
     { heading: '提交', body: renderCommits(run) },
     { heading: '验证', body: renderVerification(run) },

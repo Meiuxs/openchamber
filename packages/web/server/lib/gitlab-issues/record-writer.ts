@@ -66,20 +66,40 @@ const excludePathFor = async (workspace: RecordWorkspace, checkoutPath: string):
 export function createRecordWriter({
   workspace, writeRecord, warn, artifactsDirectory,
 }: RecordWriterDependencies): WriteRecordFor {
+  const excludePaths = new Map<string, string | null>();
+  const diffs = new Map<string, { key: string; diff: string | null }>();
+  const keyOf = (run: RunEntry) => `${run.origin}|${run.projectId}|${run.iid}`;
+
+  const excludePathOf = async (checkoutPath: string): Promise<string | null> => {
+    if (excludePaths.has(checkoutPath)) return excludePaths.get(checkoutPath) ?? null;
+    const resolved = await excludePathFor(workspace, checkoutPath);
+    excludePaths.set(checkoutPath, resolved);
+    return resolved;
+  };
+
   const diffFor = async (run: RunEntry, context: RecordContext): Promise<string | null> => {
-    if (!run.worktreePath) return null;
-    const baseRef = `${context.primaryRemote}/${run.targetBranch ?? ''}`;
-    try {
-      const diff = await workspace.diffSince({ cwd: run.worktreePath, baseRef });
-      return diff.trim().length > 0 ? renderRunDiff({ iid: run.iid, baseRef, diff }) : null;
-    } catch (error) {
-      warn(`[gitlab-issues] review diff capture failed for #${run.iid}:`, error);
+    const key = keyOf(run);
+    if (!run.worktreePath) {
+      diffs.delete(key);
       return null;
     }
+    const baseRef = `${context.primaryRemote}/${run.targetBranch ?? ''}`;
+    const stamp = `${run.worktreePath}|${baseRef}|${run.updatedAt ?? ''}`;
+    const cached = diffs.get(key);
+    if (cached && cached.key === stamp) return cached.diff;
+    let diff: string | null = null;
+    try {
+      const current = await workspace.diffSince({ cwd: run.worktreePath, baseRef });
+      diff = current.trim().length > 0 ? renderRunDiff({ iid: run.iid, baseRef, diff: current }) : null;
+    } catch (error) {
+      warn(`[gitlab-issues] review diff capture failed for #${run.iid}:`, error);
+    }
+    diffs.set(key, { key: stamp, diff });
+    return diff;
   };
 
   return async (run, checkoutPath, context) => {
-    const excludePath = await excludePathFor(workspace, checkoutPath);
+    const excludePath = await excludePathOf(checkoutPath);
     const diff = context ? await diffFor(run, context) : null;
     const artifactRoot = artifactsDirectory
       ? await artifactsDirectory().catch(() => null)

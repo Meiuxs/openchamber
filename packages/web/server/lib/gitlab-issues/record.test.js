@@ -31,6 +31,13 @@ const run = (overrides = {}) => ({
   reviewRounds: 0,
   feedbackRounds: 0,
   reviewVerdict: null,
+  reviewImpact: {
+    modules: 'auth, session',
+    business: 'Login and logout keep working for every account',
+    compatibility: 'Existing tokens stay valid',
+    rollback: 'Revert the branch and redeploy',
+    testScope: 'Login, logout, token refresh',
+  },
   since: '2026-11-24T09:00:00.000Z',
   updatedAt: '2026-11-24T09:05:00.000Z',
   lastError: null,
@@ -100,12 +107,38 @@ describe('renderRunRecord', () => {
     expect(text).toContain('issue-17.diff');
   });
 
+  it('renders the per-PR change points, impact scope, and business impact', () => {
+    const text = renderRunRecord(run());
+    expect(text).toContain('## PR 变更影响分析');
+    expect(text).toContain('### 修改点');
+    expect(text).toContain('修改说明：Keep the token');
+    expect(text).toContain('src/a.ts（修改，+3/-1）');
+    expect(text).toContain('abc1234 fix: keep the token');
+    expect(text).toContain('### 影响范围');
+    expect(text).toContain('影响模块：auth, session');
+    expect(text).toContain('兼容性：Existing tokens stay valid');
+    expect(text).toContain('测试范围：Login, logout, token refresh');
+    expect(text).toContain('### 业务影响');
+    expect(text).toContain('业务影响：Login and logout keep working for every account');
+    expect(text).toContain('回滚方式：Revert the branch and redeploy');
+    expect(text).not.toContain('### 合并影响');
+  });
+
+  it('keeps the section useful when the review recorded no impact', () => {
+    const text = renderRunRecord(run({ reviewImpact: null }));
+    expect(text).toContain('## PR 变更影响分析');
+    expect(text).toContain('### 修改点');
+    expect(text).toContain('### 业务影响');
+    expect(text).not.toContain('### 影响范围');
+  });
+
   it('omits sections with no data and never throws on an old entry', () => {
     const text = renderRunRecord(run({
       triage: null, plan: null, evidence: null, changeSummary: null, verifyResult: null,
       reviewHistory: null, reviewImpact: null, feedbackHistory: null, events: null,
     }));
     expect(text).not.toContain('## 变更文件');
+    expect(text).not.toContain('## PR 变更影响分析');
     expect(text).not.toContain('## 验证');
     expect(text).toContain('# Fix login (#17)');
   });
