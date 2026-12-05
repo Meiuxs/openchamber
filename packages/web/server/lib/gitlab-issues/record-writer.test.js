@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createRecordWriter } from './record-writer.js';
+import { createRecordWriter, MAX_CACHED_REVIEW_DIFFS } from './record-writer.js';
 
 const run = (overrides = {}) => ({
   origin: 'https://gitlab.example.com',
@@ -51,5 +51,26 @@ describe('createRecordWriter', () => {
 
     expect(ws.diffSince).toHaveBeenCalledTimes(2);
     expect(writeRecord.mock.calls[1][0].diff).toBeNull();
+  });
+
+  it('bounds the diff cache and recaptures an evicted run', async () => {
+    const ws = workspace();
+    const writer = createRecordWriter({
+      workspace: ws,
+      writeRecord: vi.fn(async () => ({ path: '/record/issue.md', written: true })),
+      warn: vi.fn(),
+    });
+    const context = { primaryRemote: 'origin' };
+    const first = run();
+
+    await writer(first, 'D:/checkout', context);
+    for (let offset = 0; offset < MAX_CACHED_REVIEW_DIFFS; offset += 1) {
+      const iid = 100 + offset;
+      await writer(run({ iid, worktreePath: `D:/worktrees/issue-${iid}` }), 'D:/checkout', context);
+    }
+    expect(ws.diffSince).toHaveBeenCalledTimes(MAX_CACHED_REVIEW_DIFFS + 1);
+
+    await writer(first, 'D:/checkout', context);
+    expect(ws.diffSince).toHaveBeenCalledTimes(MAX_CACHED_REVIEW_DIFFS + 2);
   });
 });

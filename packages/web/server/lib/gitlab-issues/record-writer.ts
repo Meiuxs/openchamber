@@ -63,12 +63,24 @@ const excludePathFor = async (workspace: RecordWorkspace, checkoutPath: string):
   }
 };
 
+export const MAX_CACHED_REVIEW_DIFFS = 64;
+
 export function createRecordWriter({
   workspace, writeRecord, warn, artifactsDirectory,
 }: RecordWriterDependencies): WriteRecordFor {
   const excludePaths = new Map<string, string | null>();
   const diffs = new Map<string, { key: string; diff: string | null }>();
   const keyOf = (run: RunEntry) => `${run.origin}|${run.projectId}|${run.iid}`;
+
+  const rememberDiff = (key: string, entry: { key: string; diff: string | null }): void => {
+    diffs.delete(key);
+    diffs.set(key, entry);
+    while (diffs.size > MAX_CACHED_REVIEW_DIFFS) {
+      const oldest = diffs.keys().next().value;
+      if (oldest === undefined) return;
+      diffs.delete(oldest);
+    }
+  };
 
   const excludePathOf = async (checkoutPath: string): Promise<string | null> => {
     if (excludePaths.has(checkoutPath)) return excludePaths.get(checkoutPath) ?? null;
@@ -86,7 +98,10 @@ export function createRecordWriter({
     const baseRef = `${context.primaryRemote}/${run.targetBranch ?? ''}`;
     const stamp = `${run.worktreePath}|${baseRef}|${run.updatedAt ?? ''}`;
     const cached = diffs.get(key);
-    if (cached && cached.key === stamp) return cached.diff;
+    if (cached && cached.key === stamp) {
+      rememberDiff(key, cached);
+      return cached.diff;
+    }
     let diff: string | null = null;
     try {
       const current = await workspace.diffSince({ cwd: run.worktreePath, baseRef });
@@ -94,7 +109,7 @@ export function createRecordWriter({
     } catch (error) {
       warn(`[gitlab-issues] review diff capture failed for #${run.iid}:`, error);
     }
-    diffs.set(key, { key: stamp, diff });
+    rememberDiff(key, { key: stamp, diff });
     return diff;
   };
 
