@@ -72,6 +72,7 @@ export interface ReviewHistoryEntry {
   verdict: 'approve' | 'request-changes';
   summary: string;
   findings: Finding[];
+  impact?: ReviewImpact | null | undefined;
   at: string;
 }
 
@@ -146,6 +147,7 @@ export interface GitlabIssueLedgerOptions {
   filePath?: string | undefined;
   now?: (() => number) | undefined;
   fsImpl?: LedgerFileSystem | undefined;
+  onPrune?: ((entry: RunEntry) => void | Promise<void>) | undefined;
 }
 
 export interface GitlabIssueLedger {
@@ -165,7 +167,7 @@ export const ledgerKey = (origin: string, projectId: string | number, iid: numbe
 
 const hasCode = (error: unknown): error is { code?: string | undefined } => isRecord(error) && 'code' in error;
 
-export function createGitlabIssueLedger({ filePath, now = Date.now, fsImpl = fs }: GitlabIssueLedgerOptions = {}): GitlabIssueLedger {
+export function createGitlabIssueLedger({ filePath, now = Date.now, fsImpl = fs, onPrune }: GitlabIssueLedgerOptions = {}): GitlabIssueLedger {
   if (!filePath) throw new Error('GitLab issue ledger path is required');
   let cache: LedgerState | null = null;
   let writeChain: Promise<void> = Promise.resolve();
@@ -198,8 +200,10 @@ export function createGitlabIssueLedger({ filePath, now = Date.now, fsImpl = fs 
   const persist = async () => {
     const state = await load();
     const cutoff = now() - DONE_RETENTION_MS;
+    const pruned: RunEntry[] = [];
     for (const [key, entry] of Object.entries(state.runs)) {
       if (entry?.phase === 'done' && isString(entry.updatedAt) && Number.isFinite(Date.parse(entry.updatedAt)) && Date.parse(entry.updatedAt) < cutoff) {
+        pruned.push(entry);
         delete state.runs[key];
       }
     }
@@ -210,6 +214,14 @@ export function createGitlabIssueLedger({ filePath, now = Date.now, fsImpl = fs 
       mode: 0o600,
     });
     await fsImpl.rename(tmp, filePath);
+    if (!onPrune) return;
+    for (const entry of pruned) {
+      try {
+        await onPrune(entry);
+      } catch (error) {
+        console.warn('[gitlab-issues] pruning run artifacts failed:', error);
+      }
+    }
   };
 
   const schedule = <Result>(operation: () => Promise<Result>): Promise<Result> => {

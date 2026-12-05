@@ -36,11 +36,11 @@ import {
   parseAgentOutput, sessionStageLabel,
 } from './prompts.js';
 import type { EvidenceResult, Finding, FeedbackLine } from './prompts.js';
-import { recordLocationFor, writeRunRecord } from './record.js';
+import { recordPathFor, writeRunRecord } from './record.js';
 import { resolveArtifactsRoot } from './artifacts.js';
-import { captureChangeSummary, createRecordWriter } from './record-writer.js';
+import { captureChangeSummary, createRecordSweeper, createRecordWriter, pruneRunArtifacts } from './record-writer.js';
 import { createFeedbackFlow } from './feedback-flow.js';
-import { buildMrDescription } from './mr-description.js';
+import { buildMrDescription, updateMrDescription } from './mr-description.js';
 import type { IssueCredential } from './workspace.js';
 import { claimIssue } from './claim.js';
 import {
@@ -180,7 +180,7 @@ export interface DispatcherDependencies {
   ledger?: GitlabIssueLedger | undefined;
   ledgerPath?: string | undefined;
   writeRecord?: ((input: {
-    run: RunEntry; checkoutPath: string; excludePath: string | null; artifactRoot?: string | null | undefined; diff?: string | null | undefined;
+    run: RunEntry; artifactRoot?: string | null | undefined; diff?: string | null | undefined;
   }) => Promise<{
     path: string; written: boolean; diffPath?: string | null | undefined; diffError?: string | null | undefined;
   }>) | undefined;
@@ -295,7 +295,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
     maxActiveGlobal = 3,
     leaseMs = DEFAULT_LEASE_MS,
     contextTtlMs = 60_000,
-    ledger = createGitlabIssueLedger({ filePath: dependencies.ledgerPath, now }),
+    ledger = createGitlabIssueLedger({ filePath: dependencies.ledgerPath, now, onPrune: (entry) => pruneRunArtifacts(artifactRootFor, entry) }),
     writeRecord = writeRunRecord,
     artifactsDirectory,
   } = dependencies;
@@ -310,6 +310,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
   let lastTickDurationMs: number | null = null;
   let lastTickError: string | null = null;
   const contextCache = new Map<string, { at: number; signature: string; context: DispatchContext }>();
+  const writtenRecords = new Map<string, string>();
 
   const isoNow = () => new Date(now()).toISOString();
   const keyOf = (run: RunEntry) => ledgerKey(run.origin, run.projectId, run.iid);
@@ -357,7 +358,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
 
   const ledgerDirectory = dependencies.ledgerPath ? path.dirname(dependencies.ledgerPath) : null;
   const artifactRootFor = async () => resolveArtifactsRoot({ configured: artifactsDirectory ? await artifactsDirectory().catch(() => null) : null, dataDirectory: ledgerDirectory });
-  const writeRecordFor = createRecordWriter({ workspace, writeRecord, warn, artifactsDirectory: artifactRootFor });
+  const writeRecordFor = createRecordWriter({ workspace, writeRecord, warn });
 
   const transition = async (run: RunEntry, to: string, patch: Partial<RunEntry> = {}) => {
     if (!canTransition(run.phase, to)) throw new Error(`Illegal transition ${run.phase} -> ${to}`);
@@ -1111,7 +1112,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
   const handleBlocked = async (run: RunEntry, context: DispatchContext): Promise<RunEntry | void> => {
     if (run.blockedReason === BLOCKED_REASONS.RECORD_WRITE_FAILED) {
       try {
-        await writeRecordFor(run, context.project.path, context);
+        await writeRecordFor(run, context, await artifactRootFor());
       } catch {
         return;
       }
@@ -1249,6 +1250,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
       verdict: review.verdict,
       summary: review.summary,
       findings: review.findings,
+      impact: review.impact ?? null,
       at: isoNow(),
     });
     const recheckNext = context.config.secondReview && !run.rechecked;
@@ -1516,18 +1518,21 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
     if (changePatch.changeSummary) {
       recordRun = await ledger.update(keyOf(run), changePatch);
     }
+    const artifactRoot = await artifactRootFor();
     try {
-      await writeRecordFor(recordRun, context.project.path, context);
+      await writeRecordFor(recordRun, context, artifactRoot);
+      writtenRecords.set(keyOf(recordRun), `${artifactRoot ?? ''}|${recordRun.updatedAt ?? ''}`);
     } catch (error) {
       warn(`[gitlab-issues] delivery record gate failed for #${run.iid}:`, error);
-      const location = recordLocationFor({
-        checkoutPath: context.project.path,
+      const recordPath = recordPathFor({
+        artifactRoot,
         projectPath: recordRun.projectPath ?? '',
         iid: recordRun.iid,
       });
-      await context.api.postNote(run.projectId, run.iid ?? 0, formatRecordWriteComment(location.primary))
+      const target = recordPath ?? artifactRoot ?? '产物目录未配置';
+      await context.api.postNote(run.projectId, run.iid ?? 0, formatRecordWriteComment(target))
         .catch((noteError) => warn(`[gitlab-issues] record failure note failed for #${run.iid}:`, noteError));
-      const blocked = await block(run, BLOCKED_REASONS.RECORD_WRITE_FAILED, `交付说明写入失败：${location.primary}`, changePatch);
+      const blocked = await block(run, BLOCKED_REASONS.RECORD_WRITE_FAILED, `交付说明写入失败：${target}`, changePatch);
       await context.api.addLabels(run.projectId, run.iid ?? 0, ['ai-blocked'])
         .catch((labelError) => warn(`[gitlab-issues] ai-blocked label failed for #${run.iid}:`, labelError));
       await context.api.removeLabels(run.projectId, run.iid ?? 0, ['ai-working', 'ai-plan-review', 'ai-review'])
@@ -1578,16 +1583,13 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
       mr = existing ?? {};
       if (!existing) {
         mr = await actor.api.createMergeRequest(
-          run.projectId,
-          run.branch ?? '',
-          run.targetBranch ?? '',
-          `${asText(issue.title)} (#${run.iid})`,
-          buildMrDescription(recordRun),
+          run.projectId, run.branch ?? '', run.targetBranch ?? '',
+          `${asText(issue.title)} (#${run.iid})`, buildMrDescription(recordRun),
         );
-      } else if ((run.feedbackRounds ?? 0) > 0 && isInteger(mr.iid)) {
-        await actor.api.updateMergeRequest(run.projectId, Number(mr.iid), {
-          description: buildMrDescription(recordRun),
-        }).catch((error) => warn(`[gitlab-issues] MR description update failed for #${run.iid}:`, error));
+      } else {
+        await updateMrDescription(recordRun, mr, async (iid, description) => {
+          await actor.api.updateMergeRequest(run.projectId, iid, { description });
+        }, warn);
       }
     } catch (error) {
       const status = responseStatus(error);
@@ -1857,20 +1859,17 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
 
       const checkoutPaths = new Map<string, string>();
       for (const { project } of projects) checkoutPaths.set(String(project.id), project.path);
-      const writeRecords = async () => {
-        for (const run of await ledger.list()) {
-          if (stopped) return;
-          if (run.projectEntryId === null || run.projectEntryId === undefined) continue;
-          const checkoutPath = checkoutPaths.get(String(run.projectEntryId));
-          if (!checkoutPath) continue;
-          const context = contextFor(run);
-          try {
-            await writeRecordFor(run, checkoutPath, context);
-          } catch (error) {
-            warn(`[gitlab-issues] delivery record write failed for #${run.iid}:`, error);
-          }
-        }
-      };
+      const writeRecords = createRecordSweeper({
+        list: () => ledger.list(),
+        artifactRoot: artifactRootFor,
+        select: (run) => run.projectEntryId !== null && run.projectEntryId !== undefined
+          && checkoutPaths.has(String(run.projectEntryId)),
+        contextFor,
+        writeRecordFor,
+        written: writtenRecords,
+        stopped: () => stopped,
+        warn,
+      });
 
       let runs = await ledger.list();
       if (!recovered) {

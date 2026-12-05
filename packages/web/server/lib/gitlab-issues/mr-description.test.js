@@ -31,7 +31,8 @@ describe('buildMrDescription', () => {
     const text = buildMrDescription(run());
     expect(text).toContain('## PR 变更影响分析');
     expect(text).toContain('### 修改点');
-    expect(text).toContain('src/login.js（修改，+3/-1）');
+    expect(text).toContain('| src/login.js | 修改 | 3 | 1 |');
+    expect(text).toContain('abc1234 fix: keep the token');
     expect(text).toContain('### 影响范围');
     expect(text).toContain('auth, session');
     expect(text).toContain('### 业务影响');

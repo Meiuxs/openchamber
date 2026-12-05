@@ -17,7 +17,7 @@ import {
 } from './gitlab.js';
 import type { GitlabIssueApi } from './gitlab.js';
 import type { RunEntry } from './ledger.js';
-import { issueUrlOf, mrUrlOf, recordExists, recordLocationFor } from './record.js';
+import { issueUrlOf, mrUrlOf, recordExists, recordPathFor } from './record.js';
 
 const ISSUE_KINDS = new Set(['bug', 'feature']);
 const MAX_TITLE_LENGTH = 255;
@@ -319,20 +319,18 @@ export const registerGitlabIssueRoutes = (app: Application, dependencies: Gitlab
     return resolveArtifactRoot ? resolveArtifactRoot().catch(() => null) : null;
   };
 
-  const recordPathOf = async (run: RunEntry, projectDirectory: string | null, artifactRoot: string | null) => {
-    if (!projectDirectory) return null;
-    const location = recordLocationFor({
-      checkoutPath: projectDirectory,
+  const recordPathOf = async (run: RunEntry, artifactRoot: string | null) => {
+    const recordPath = recordPathFor({
+      artifactRoot,
       projectPath: run.projectPath ?? '',
       iid: run.iid,
-      artifactRoot,
     });
-    return recordExists(location).catch(() => null);
+    return recordExists(recordPath).catch(() => null);
   };
 
   const toRunView = async (run: RunEntry, issueState: IssueState | null, projectDirectory: string | null, artifactRoot: string | null) => {
     const holdsSession = ACTIVE_PHASE_SET.has(run.phase) && isString(run.sessionId);
-    const recordPath = await recordPathOf(run, projectDirectory, artifactRoot);
+    const recordPath = await recordPathOf(run, artifactRoot);
     return {
       key: `${run.origin}|${run.projectId}|${run.iid}`,
       origin: run.origin,
