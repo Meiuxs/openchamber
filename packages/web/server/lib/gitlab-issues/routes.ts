@@ -314,10 +314,13 @@ export const registerGitlabIssueRoutes = (app: Application, dependencies: Gitlab
     return states;
   };
 
-  const recordPathOf = async (run: RunEntry, projectDirectory: string | null) => {
-    if (!projectDirectory) return null;
+  const artifactRootOf = async (): Promise<string | null> => {
     const resolveArtifactRoot = dispatcher.artifactsDirectory;
-    const artifactRoot = resolveArtifactRoot ? await resolveArtifactRoot().catch(() => null) : null;
+    return resolveArtifactRoot ? resolveArtifactRoot().catch(() => null) : null;
+  };
+
+  const recordPathOf = async (run: RunEntry, projectDirectory: string | null, artifactRoot: string | null) => {
+    if (!projectDirectory) return null;
     const location = recordLocationFor({
       checkoutPath: projectDirectory,
       projectPath: run.projectPath ?? '',
@@ -327,9 +330,9 @@ export const registerGitlabIssueRoutes = (app: Application, dependencies: Gitlab
     return recordExists(location).catch(() => null);
   };
 
-  const toRunView = async (run: RunEntry, issueState: IssueState | null, projectDirectory: string | null) => {
+  const toRunView = async (run: RunEntry, issueState: IssueState | null, projectDirectory: string | null, artifactRoot: string | null) => {
     const holdsSession = ACTIVE_PHASE_SET.has(run.phase) && isString(run.sessionId);
-    const recordPath = await recordPathOf(run, projectDirectory);
+    const recordPath = await recordPathOf(run, projectDirectory, artifactRoot);
     return {
       key: `${run.origin}|${run.projectId}|${run.iid}`,
       origin: run.origin,
@@ -401,25 +404,28 @@ export const registerGitlabIssueRoutes = (app: Application, dependencies: Gitlab
         const scoped = runs.filter((run) => run.origin === target.instance
           && (run.projectEntryId === project.id || run.projectPath === target.projectPath));
         const states = await issueStatesOf(scoped);
+        const artifactRoot = await artifactRootOf();
         return res.json({
           bot: {
             status: !config.botAccountId ? 'missing' : account ? 'valid' : 'invalid',
             accountId: config.botAccountId || null,
           },
           status: dispatcher.status?.() ?? null,
-          runs: await Promise.all(scoped.map((run) => toRunView(run, states.get(runViewKey(run)) ?? null, project.path))),
+          runs: await Promise.all(scoped.map((run) => toRunView(run, states.get(runViewKey(run)) ?? null, project.path, artifactRoot))),
         });
       }
       const enabled = (await readProjects()).filter((project) => resolveProjectConfig(project).enabled);
       const byEntryId = new Map(enabled.map((project) => [String(project.id), project]));
       const scoped = runs.filter((run) => (includeDone || run.phase !== 'done') && byEntryId.has(String(run.projectEntryId)));
       const states = await issueStatesOf(scoped);
+      const artifactRoot = await artifactRootOf();
       return res.json({
         status: dispatcher.status?.() ?? null,
         runs: await Promise.all(scoped.map((run) => toRunView(
           run,
           states.get(runViewKey(run)) ?? null,
           byEntryId.get(String(run.projectEntryId))?.path ?? null,
+          artifactRoot,
         ))),
       });
     } catch (error) {
