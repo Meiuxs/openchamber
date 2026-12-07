@@ -18,7 +18,7 @@ import { shouldSkipStaleSessionEvent } from "./session-event-freshness"
 import { acknowledgeOptimisticEcho, isPendingInboxMessage, isUnechoedOptimistic } from "./optimistic"
 import {
   insertMessageInEventOrder,
-  isSameCompletedCompaction,
+  findSettledCompactionTwin,
 } from "./message-ordering"
 import { createMessageIndexHints } from "./message-index-hints"
 import { areEquivalent, areMessagesEquivalent, arePartsEquivalent } from "./event-equivalence"
@@ -478,8 +478,7 @@ export function applyDirectoryEvent(
       if (running && running.time.created <= info.time.created) {
         info = { ...info, id: running.id, time: { ...running.time } }
       } else if (info.role === "compaction" && messageIndexHints.find(messages, info.id) < 0) {
-        const settled = info
-        const twin = messages.find((message) => isSameCompletedCompaction(message, settled))
+        const twin = findSettledCompactionTwin(info, messages)
         if (twin) info = { ...twin, ...info, id: twin.id, time: { ...twin.time } }
       }
       const messageIndex = messageIndexHints.find(messages, info.id)

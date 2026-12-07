@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { isHiddenSessionRecord } from '../opencode/hidden-sessions.js';
+import { PERMISSION_MODES, type PermissionMode } from '../permission-auto-accept/modes.js';
 import { leadMarkSchema } from '../session-lead/metadata.js';
 import { sessionParentId } from '../session-lineage.js';
 import { asNonEmptyString } from '../shared/guards.js';
@@ -19,6 +20,7 @@ export interface IndexedSession {
   inWork: boolean;
   hidden: boolean;
   leadDirectory: string | null;
+  permissionMode: PermissionMode | null;
 }
 
 export type SessionIndexState = 'empty' | 'building' | 'ready' | 'stale';
@@ -52,6 +54,7 @@ const recordSchema = z.object({
   time: z.object({ created: time, updated: time, idle: time, archived: time }).partial().nullish().catch(null),
   metadata: z.object({
     hidden: z.unknown().optional(),
+    permissions: z.object({ mode: z.enum(PERMISSION_MODES) }).nullish().catch(null),
     openchamber: z.object({
       pinned: z.object({ at: z.number() }).nullish().catch(null),
       work: z.object({ state: z.string() }).nullish().catch(null),
@@ -91,6 +94,7 @@ export const toIndexedSession = (value: JsonValue, overlay: ArchiveOverlay): Ind
     inWork: record.metadata?.openchamber?.work?.state === 'open',
     hidden,
     leadDirectory,
+    permissionMode: record.metadata?.permissions?.mode ?? null,
   };
 };
 

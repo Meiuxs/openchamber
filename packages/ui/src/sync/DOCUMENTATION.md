@@ -392,7 +392,16 @@ folds into the completed compaction that carries its exact settlement
 it settles, so an empty native summary matches and two compactions with the
 same summary do not; a page's record takes the place of an event-derived copy
 left when the started event was missed; and a running compaction that started
-after the ended event was emitted is never the one it settles. A delta replaces the session's message
+after the ended event was emitted is never the one it settles. A failed event
+converges the same way, with one more condition. A failure has no summary, and
+two attempts can fail with the same reason, error, cost and tokens, so a failed
+event or copy also has to belong to that attempt: the record started no later
+than the failure, and the transcript holds no record created between the two.
+A failure this client never saw start, after other records, keeps its own card
+until a page returns its record. An older page never folds a failed compaction
+the transcript already holds: there that compaction can be a stored record,
+whose time is the attempt's start, so nothing lies between it and an identical
+attempt that ran right before it, and folding would drop a real card. A delta replaces the session's message
 array, so it clones the `message` slice like `message.updated` does. The
 timeline notice shows the summary as it grows (open while it streams only when
 "Expand reasoning while it streams" is on) and collapses it behind a toggle
@@ -535,6 +544,15 @@ revert. `revert-outcome.ts` warns that the files stayed as they were when that
 answer lists no restored file and a reverted turn has no snapshot; a revert that
 restored files, or whose turns all have snapshots and edited nothing, stays silent
 about files.
+
+OpenCode's restore deletes a file a reverted turn created and keeps the folder it
+was in, and it never touches a folder made without files or the ignored files a
+turn wrote. After each stage, in the session and in each descendant it cascades
+to, `revert-stage.ts` sends the staged revert's `deleted` paths and each reverted
+turn's span (its prompt to its last reply, open for a turn the revert stopped) to
+`POST /api/fs/reverted-folders/remove`, which removes the folders the turns made
+(`packages/web/server/lib/fs`). A failed request is logged and
+leaves the folders; the revert stands.
 
 ### Why the reverted turns are read again from OpenCode
 
@@ -772,6 +790,23 @@ The local (VS Code) message queue is keyed by directory as well, and
 `relocateSession` moves the session's queued messages and their in-flight
 marks to the destination key (`followSessionMove`). The server-owned queue is
 rekeyed by the server and arrives as a broadcast.
+
+### Why the app's directory follows a moved session
+
+When the open session moves to an admitted folder, `setSessionDirectory`
+switches the app's directory to the destination and activates its catalog with
+the composer's model, effort and agent carried over (`keepSelection`). A
+destination not admitted yet is opened through admission instead; one that
+waits for nested-repository trust is followed only while no model list has
+loaded, as before. Leaving the app in the
+source folder whenever its model list had loaded was the earlier rule, chosen
+so the session kept its model: the app then kept reading a folder no session
+used, saved it as the directory to restore, and the next launch started
+OpenCode and its local MCP servers there (#7951). Switching the directory
+without carrying the selection was rejected: a destination last used with
+another model showed that model for the moved session. Checking the stored
+directory at launch was tried in #7958 and dropped, because the app reads from
+the stored folder before any answer arrives.
 
 ### Why admission reacts to moves and not to the session list
 
@@ -1464,6 +1499,10 @@ Stale resync and child discovery each wait 30 s after a failed attempt completes
 A child session reaches the client in its own `session.created`, with `parentID`, from the global stream, so listing children every 15 s while a parent ran read the same few records again for as long as it worked. Discovery was added when children created elsewhere did not reach this stream; the stream is now one global stream from the server's OpenCode, which announces every session it creates. What the stream cannot deliver is a child created while it was away: a reconnect resync refreshes only sessions the store already knows. So each gap (a reconnect, a transport switch, or the watchdog's stale-stream resync) owes one discovery per directory, run on the first tick that finds live parents there and dropped after 30 s without one.
 
 A resync reports failure when its active-session snapshot is null, a session record cannot be fetched, the message loader reports a tail-load error, or a form or permission read fails. Successful parts still reconcile and failed parts retain their previous data. `resyncBlockingRequestsForDirectory` returns whether both requested lists succeeded; callers that only need its best-effort updates may ignore the result. Stream-reconnect recovery bypasses the watchdog delay, so a restored stream can repair state immediately. The watchdog's own stale-stream check is different: its reconnect-and-resync attempt waits out the stale-resync delay, while transport-level reconnects and gap recovery stay ungated.
+
+### Why a permission reply wins over an in-flight recovery list
+
+A resume or reconnect can read the pending list before another client answers, then receive the older list after the live reply closed the card. Recovery observes replies in its directory store until it applies the list, even when a reply had no card to remove. It drops only the matching session and request, then forgets the observations so a later read or a new ask can bring a genuinely pending request. In VS Code this also keeps already answered entries out of the list's auto-accept pass and prevents a reply received during that pass from showing a card.
 
 Discovery keeps the session-page helper's existing 3 attempts, with waits of 500 and 1,000 ms. An exhausted page starts the outer delay, and a complete empty list clears it. This preserves brief-error recovery within one attempt while pacing repeated failures of the whole discovery. Disposal, loss of recovery candidates, and a new SDK clear both mechanisms' delays. Late discovery completions from an obsolete watchdog or directory store publish nothing.
 
