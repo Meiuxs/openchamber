@@ -172,6 +172,7 @@ export const createInitialUIState = (): Pick<UIStore,
   | 'modelRateLimitRequests'
   | 'modelRateLimitWindowMinutes'
   | 'modelRateLimitGateways'
+  | 'gitShowAllRepositories'
   | 'lastGitPanelScope'
   | 'toolJsonViewMode'
   | 'isTimelineDialogOpen'
@@ -418,6 +419,7 @@ export const createInitialUIState = (): Pick<UIStore,
   modelRateLimitRequests: 100,
   modelRateLimitWindowMinutes: 10,
   modelRateLimitGateways: '',
+  gitShowAllRepositories: true,
   lastGitPanelScope: 'working',
   toolJsonViewMode: 'summary',
   isTimelineDialogOpen: false,
