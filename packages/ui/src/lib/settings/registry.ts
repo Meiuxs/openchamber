@@ -5,6 +5,7 @@ import { sanitizeStarterRefs, type DraftStarterRef } from '@/lib/draftStarters';
 import { getFilesViewShowGitignored, setFilesViewShowGitignored } from '@/lib/filesViewShowGitignored';
 import { UI_FONT_WEIGHT_OPTIONS, isMonoFontOption, isUiFontOption, type MonoFontOption, type UiFontOption } from '@/lib/fontOptions';
 import { LOCALES, type Locale } from '@/lib/i18n/runtime';
+import { LOCAL_DEVICE_KEYS } from '@/lib/settings/localDeviceKeys';
 import { localeUi } from '@/lib/settings/localeField';
 import { isInputHistoryLimit, isInputHistoryScope, type InputHistoryScope } from '@/lib/inputHistoryScope';
 import { LIVE_BROWSER_TABS_MAX, LIVE_BROWSER_TABS_MIN } from '@/lib/browser/liveTabs';
@@ -653,49 +654,7 @@ type FieldValue<S> = S extends SettingsFieldSpec<infer T> ? T : never;
 
 export type DesktopSettings = { -readonly [K in SettingsKey]?: FieldValue<(typeof SETTINGS_REGISTRY)[K]> };
 
-export const LOCAL_DEVICE_KEYS = [
-  'theme',
-  'isSidebarOpen',
-  'sidebarFoldedForExpandedZone',
-  'sidebarWidth',
-  'contextPanelByDirectory',
-  'contextZoneSizes',
-  'contextZoneExpandedChatSizes',
-  'contextRailOrder',
-  'contextRailHiddenSurfaces',
-  'mobileWorkspaceTabOrder',
-  'mobileWorkspaceHiddenTabs',
-  'mobileWorkStatusHiddenSections',
-  'contextSurfaceZones',
-  'contextEditorTreeVisible',
-  'contextEditorVisible',
-  'contextEditorTreeWidth',
-  'gitSidebarWidth',
-  'gitShowAllRepositories',
-  'workflowsSidebarWidth',
-  'lastGitPanelScope',
-  'workStatusExpandedSections',
-  'messageQueueExpanded',
-  'workStatusScrollTop',
-  'isSessionSwitcherOpen',
-  'sidebarSection',
-  'settingsPage',
-  'settingsHasOpenedOnce',
-  'settingsProjectsSelectedId',
-  'settingsRemoteInstancesSelectedId',
-  'isSessionCreateDialogOpen',
-  'autoDeleteLastRunAt',
-  'messageLimit',
-  'walkthroughTocWidth',
-  'diffFileListMode',
-  'diffFileTreeWidth',
-  'showTerminalQuickKeysOnDesktop',
-  'dockBadgeEnabled',
-  'alwaysShowScrollbars',
-  'mobileKeepScreenAwake',
-  'questionsInChat',
-  'agentMemoryViewedAt',
-] as const;
+export { LOCAL_DEVICE_KEYS };
 
 export const DESKTOP_SHELL_KEYS = [
   'desktopSplashColors',
