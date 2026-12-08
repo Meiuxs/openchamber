@@ -23,7 +23,10 @@ interface TurnRecordsResult {
     projection: TurnProjectionResult;
     staticTurns: TurnProjectionResult['turns'];
     streamingTurn: TurnProjectionResult['turns'][number] | undefined;
+    waitingTurns: TurnProjectionResult['turns'];
 }
+
+const NO_TURNS: TurnRecord[] = [];
 
 export const useTurnRecords = (
     messages: ChatMessageEntry[],
@@ -32,6 +35,7 @@ export const useTurnRecords = (
     const previousProjectionRef = React.useRef<TurnProjectionResult | null>(null);
     const staticTurnsRef = React.useRef<TurnRecord[]>([]);
     const streamingTurnRef = React.useRef<TurnRecord | undefined>(undefined);
+    const waitingTurnsRef = React.useRef<TurnRecord[]>(NO_TURNS);
     const previousSessionKeyRef = React.useRef<string | undefined>(options.sessionKey);
     const previousShowTurnChangedFilesRef = React.useRef(options.showTurnChangedFiles);
     const [backfillVersion, bumpBackfillVersion] = React.useReducer((value: number) => value + 1, 0);
@@ -45,6 +49,7 @@ export const useTurnRecords = (
         previousProjectionRef.current = null;
         staticTurnsRef.current = [];
         streamingTurnRef.current = undefined;
+        waitingTurnsRef.current = NO_TURNS;
     }
 
     React.useEffect(() => {
@@ -55,6 +60,7 @@ export const useTurnRecords = (
         // backfill cache must go with it: stale entries would otherwise keep
         // filling counts from another session's diffs forever.
         clearTurnDiffBackfill();
+        waitingTurnsRef.current = NO_TURNS;
     }, [options.sessionKey, options.showTurnChangedFiles]);
 
     const projection = React.useMemo(() => {
@@ -119,8 +125,9 @@ export const useTurnRecords = (
     const tailIsTurn = !lastMessageId || !projection.ungroupedMessageIds.has(lastMessageId);
 
     const staticTurns = React.useMemo(() => {
-        const nextStatic = tailIsTurn
-            ? projection.turns.slice(0, -1)
+        const liveIndex = projection.turns.findIndex((turn) => turn.turnId === projection.lastTurnId);
+        const nextStatic = tailIsTurn && liveIndex >= 0
+            ? projection.turns.slice(0, liveIndex)
             : projection.turns;
         const previousStatic = staticTurnsRef.current;
 
@@ -139,22 +146,32 @@ export const useTurnRecords = (
 
         staticTurnsRef.current = nextStatic;
         return nextStatic;
-    }, [projection.turns, tailIsTurn]);
+    }, [projection.lastTurnId, projection.turns, tailIsTurn]);
 
     const streamingTurn = React.useMemo(() => {
         const nextStreamingTurn = projection.turns.length === 0 || !tailIsTurn
             ? undefined
-            : projection.turns[projection.turns.length - 1];
+            : projection.turns.find((turn) => turn.turnId === projection.lastTurnId);
         if (streamingTurnRef.current === nextStreamingTurn) {
             return streamingTurnRef.current;
         }
         streamingTurnRef.current = nextStreamingTurn;
         return nextStreamingTurn;
-    }, [projection.turns, tailIsTurn]);
+    }, [projection.lastTurnId, projection.turns, tailIsTurn]);
+
+    const waitingTurns = React.useMemo(() => {
+        const liveIndex = projection.turns.findIndex((turn) => turn.turnId === projection.lastTurnId);
+        const next = tailIsTurn && liveIndex >= 0 ? projection.turns.slice(liveIndex + 1) : NO_TURNS;
+        const previous = waitingTurnsRef.current;
+        if (previous.length === next.length && previous.every((turn, index) => turn === next[index])) return previous;
+        waitingTurnsRef.current = next;
+        return next;
+    }, [projection.lastTurnId, projection.turns, tailIsTurn]);
 
     return {
         projection,
         staticTurns,
         streamingTurn,
+        waitingTurns,
     };
 };

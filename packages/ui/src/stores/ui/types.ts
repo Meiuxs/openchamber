@@ -9,12 +9,14 @@ import type { TerminalShell } from '@/lib/api/types';
 import type { PermissionMode } from '../utils/permissionAutoAccept';
 import type { ContextPanelMode, PluginContextPanelMode } from '@/lib/surfaces/modes';
 import type { MobileWorkspaceTab } from '@/lib/mobileWorkspaceTabs';
-import type { ContextZone, ContextZonePlacement, MovedZoneViews } from '@/lib/workspace/zones';
+import type { ContextZone, ContextZonePlacement, MovedZoneViews, RailDock } from '@/lib/workspace/zones';
 import type { WorkStatusPanelSectionId } from '@/components/chat/work-status/sections';
 import type { CommentLocationRequest } from '@/lib/commentLocation';
 import type { StateCreator } from 'zustand';
 
 export type PendingDiffScope = 'working' | 'staged' | 'turn' | 'branch' | 'commit' | 'pr';
+
+export type ParallelRunPlan = { projectRef: { id: string; path: string }; planId: string };
 
 type MermaidRenderingMode = 'svg' | 'ascii';
 
@@ -129,7 +131,7 @@ export interface UIStore {
 
   theme: 'light' | 'dark' | 'system';
   runOverviewKey: string | null;
-  parallelComposerRequest: { id: number; prompt: string } | null;
+  parallelComposerRequest: { id: number; prompt: string; isolate: boolean; plan: ParallelRunPlan | null } | null;
   isSidebarOpen: boolean;
   sidebarFoldedForExpandedZone: boolean;
   sidebarWidth: number;
@@ -302,6 +304,8 @@ export interface UIStore {
   questionsInChat: boolean;
 
   notifyOnCompletion: boolean;
+  notifyOnWorkDone: boolean;
+  notifyOnWaitingOnYou: boolean;
   notifyOnPullRequests: boolean;
   notifyOnError: boolean;
   notifyOnQuestion: boolean;
@@ -311,6 +315,8 @@ export interface UIStore {
     error: { title: string; message: string };
     question: { title: string; message: string };
     subtask: { title: string; message: string };
+    workDone: { title: string; message: string };
+    waitingOnYou: { title: string; message: string };
   };
 
   summarizeLastMessage: boolean;
@@ -367,6 +373,8 @@ export interface UIStore {
   showToolFileIcons: boolean;
   showTurnChangedFiles: boolean;
   keepEarlierReplies: boolean;
+  keepStepNotes: boolean;
+  expandAllSteps: boolean;
   timeFormatPreference: TimeFormatPreference;
   weekStartPreference: WeekStartPreference;
   desktopWindowControlsPosition: DesktopWindowControlsPosition;
@@ -428,6 +436,7 @@ export interface UIStore {
   setContextZoneSize: (zone: ContextZone, size: number) => void;
   setContextZoneExpandedChatSize: (zone: ContextZone, size: number) => void;
   moveContextSurfaceToZone: (mode: ContextPanelMode, zone: ContextZone) => void;
+  setContextRailDock: (dock: RailDock) => void;
   setWorkStatusSectionExpanded: (sectionId: string, expanded: boolean) => void;
   setMessageQueueExpanded: (expanded: boolean) => void;
   setWorkStatusScrollTop: (scrollTop: number) => void;
@@ -610,6 +619,8 @@ export interface UIStore {
   setMobileKeepScreenAwake: (value: MobileKeepScreenAwake) => void;
   setQuestionsInChat: (value: boolean) => void;
   setNotifyOnCompletion: (value: boolean) => void;
+  setNotifyOnWorkDone: (value: boolean) => void;
+  setNotifyOnWaitingOnYou: (value: boolean) => void;
   setNotifyOnPullRequests: (value: boolean) => void;
   setNotifyOnError: (value: boolean) => void;
   setNotifyOnQuestion: (value: boolean) => void;
@@ -665,6 +676,8 @@ export interface UIStore {
   setShowToolFileIcons: (value: boolean) => void;
   setShowTurnChangedFiles: (value: boolean) => void;
   setKeepEarlierReplies: (value: boolean) => void;
+  setKeepStepNotes: (value: boolean) => void;
+  setExpandAllSteps: (value: boolean) => void;
   setTimeFormatPreference: (value: TimeFormatPreference) => void;
   setWeekStartPreference: (value: WeekStartPreference) => void;
   setDesktopWindowControlsPosition: (value: DesktopWindowControlsPosition) => void;
@@ -682,7 +695,7 @@ export interface UIStore {
   setViewPagerPage: (page: 'left' | 'center' | 'right') => void;
   toggleExpandedInput: () => void;
   setExpandedInput: (value: boolean) => void;
-  requestParallelComposer: (prompt?: string) => void;
+  requestParallelComposer: (prompt?: string, options?: { isolate?: boolean; plan?: ParallelRunPlan }) => void;
   consumeParallelComposerRequest: (id: number) => void;
   setReportUsage: (value: boolean) => void;
   setShortcutOverride: (actionId: string, combo: ShortcutCombo) => void;

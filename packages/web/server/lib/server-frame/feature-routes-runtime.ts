@@ -9,6 +9,7 @@ import { registerWalkthroughRoutes } from '../walkthrough/routes.js';
 import { registerSessionGoalRoutes } from '../session-goal/routes.js';
 import { registerSessionWarmingRoutes } from '../session-warming/routes.js';
 import { registerSessionTodosRoutes } from '../session-todos/routes.js';
+import { registerUsageHistoryRoutes } from '../usage-history/routes.js';
 import { setWarmingDuration, setWarmingEnabled } from '../opencode/websearch-config.js';
 import { registerSourceControlRoutes } from '../source-control/routes.js';
 import { registerLinearRoutes } from '../linear/routes.js';
@@ -184,6 +185,7 @@ type RouteDependencies =
     messageSearchRuntime: Parameters<typeof registerMessageSearchRoutes>[1]['messageSearchRuntime'];
     sessionWarmingRuntime: Parameters<typeof registerSessionWarmingRoutes>[1]['sessionWarmingRuntime'];
     sessionTodosRuntime: Parameters<typeof registerSessionTodosRoutes>[1]['sessionTodosRuntime'];
+    usageHistoryRuntime: Parameters<typeof registerUsageHistoryRoutes>[1]['usageHistoryRuntime'];
     onExtensionSessionEventsChanged?: () => void | Promise<void>;
     onExtensionWaitsChanged?: () => void | Promise<void>;
     extensionNotificationChannels?: ReturnType<typeof createExtensionNotificationChannels> | null;
@@ -328,6 +330,7 @@ export const createFeatureRoutesRuntime = (dependencies: FeatureRuntimeDependenc
       messageSearchRuntime,
       sessionWarmingRuntime,
       sessionTodosRuntime,
+      usageHistoryRuntime,
       sessionFoldersStore,
       crypto,
       fs,
@@ -681,6 +684,16 @@ export const createFeatureRoutesRuntime = (dependencies: FeatureRuntimeDependenc
         }
       },
     });
+    const broadcastToEventClients = <Payload>(payload: Payload) => {
+      const clients = getOpenChamberEventClients();
+      for (const client of clients) {
+        try {
+          writeSseEvent(client, payload);
+        } catch {
+          clients.delete(client);
+        }
+      }
+    };
     const TURN_SETTLE_MS = 3000;
     const settlingDirectories = new Map<string, ReturnType<typeof setTimeout>>();
     const announceTurnFinished = (directory: string) => {
@@ -690,14 +703,7 @@ export const createFeatureRoutesRuntime = (dependencies: FeatureRuntimeDependenc
         // The turn just touched files; drop the cached status so the
         // refresh the clients are about to request reads the new state.
         invalidateStatusCache(directory);
-        const clients = getOpenChamberEventClients();
-        for (const client of clients) {
-          try {
-            writeSseEvent(client, { type: 'openchamber:source-control.activity', properties: { directory } });
-          } catch {
-            clients.delete(client);
-          }
-        }
+        broadcastToEventClients({ type: 'openchamber:source-control.activity', properties: { directory } });
       }, TURN_SETTLE_MS));
     };
     globalEventHub?.subscribeEvent((event) => {
@@ -867,14 +873,7 @@ export const createFeatureRoutesRuntime = (dependencies: FeatureRuntimeDependenc
     });
     await registerBuiltInGuests({ persistPath: extensionsPersistPath(openchamberDataDir), root: routeDependencies.builtInExtensionsDir });
     const announceChange = (type: string, properties: SettingsFileChange | Record<string, never> = {}) => {
-      const clients = getOpenChamberEventClients();
-      for (const client of clients) {
-        try {
-          writeSseEvent(client, { type, properties });
-        } catch {
-          clients.delete(client);
-        }
-      }
+      broadcastToEventClients({ type, properties });
     };
     await folderWatches.start(routeDependencies, announceChange);
     const extensionSourceControlProviders = createExtensionProviders({
@@ -974,17 +973,7 @@ export const createFeatureRoutesRuntime = (dependencies: FeatureRuntimeDependenc
       buildOpenCodeUrl,
       getOpenCodeAuthHeaders,
       emitWorktreeChanged: ({ directories, at }) => {
-        const clients = getOpenChamberEventClients();
-        for (const client of clients) {
-          try {
-            writeSseEvent(client, {
-              type: 'openchamber:worktree-changed',
-              properties: { directories, at },
-            });
-          } catch {
-            clients.delete(client);
-          }
-        }
+        broadcastToEventClients({ type: 'openchamber:worktree-changed', properties: { directories, at } });
       },
     });
     registerTrackerRoutes(app, { registry: trackers });
@@ -1023,6 +1012,7 @@ export const createFeatureRoutesRuntime = (dependencies: FeatureRuntimeDependenc
     registerSessionKnowledgeRoutes(app, { sessionKnowledgeRuntime });
     registerMessageSearchRoutes(app, { messageSearchRuntime });
     registerSessionTodosRoutes(app, { sessionTodosRuntime });
+    registerUsageHistoryRoutes(app, { usageHistoryRuntime });
     registerSessionWarmingRoutes(app, {
       sessionWarmingRuntime,
       setGlobalWarming: setWarmingEnabled,
@@ -1035,14 +1025,7 @@ export const createFeatureRoutesRuntime = (dependencies: FeatureRuntimeDependenc
       path,
       openchamberDataDir,
       onChanged: (updatedAt) => {
-        const clients = getOpenChamberEventClients();
-        for (const client of clients) {
-          try {
-            writeSseEvent(client, { type: 'openchamber:session-drafts-changed', properties: { updatedAt } });
-          } catch {
-            clients.delete(client);
-          }
-        }
+        broadcastToEventClients({ type: 'openchamber:session-drafts-changed', properties: { updatedAt } });
       },
     });
     const { resolveRipgrepBinary } = createRipgrepResolver({ fs, path, buildSearchPath: buildAugmentedPath });

@@ -545,6 +545,12 @@
     "keepEarlierReplies": {
       "scope": "profile"
     },
+    "keepStepNotes": {
+      "scope": "profile"
+    },
+    "expandAllSteps": {
+      "scope": "profile"
+    },
     "showTurnChangedFiles": {
       "scope": "profile"
     },
@@ -959,6 +965,22 @@
     },
     "notifyOnPullRequests": {
       "scope": "profile"
+    },
+    "notifyOnWorkDone": {
+      "scope": "profile",
+      "surfaces": [
+        "web",
+        "desktop",
+        "mobile"
+      ]
+    },
+    "notifyOnWaitingOnYou": {
+      "scope": "profile",
+      "surfaces": [
+        "web",
+        "desktop",
+        "mobile"
+      ]
     },
     "notifyOnError": {
       "scope": "profile"

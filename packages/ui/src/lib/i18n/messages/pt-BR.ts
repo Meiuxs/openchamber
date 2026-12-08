@@ -67,6 +67,7 @@ import { changeReviewI18n } from './change-review.i18n';
 import { projectActionsI18n } from './project-actions.i18n';
 import { gitIdentityEditorI18n } from './git-identity-editor.i18n';
 import { environmentI18n } from './environment.i18n';
+import { projectRepositoryI18n } from './project-repository.i18n';
 import { providersI18n } from './providers.i18n';
 import { mcpGridI18n } from './mcp-grid.i18n';
 import { dbBindingsI18n } from './db-bindings.i18n';
@@ -80,6 +81,7 @@ import { gitlabRunsI18n } from './gitlab-runs.i18n';
 import { diffReviewedI18n } from './diff-reviewed.i18n';
 import { gitRepositoriesI18n } from './git-repositories.i18n';
 import { contextWindowI18n } from './context-window.i18n';
+import { usageHistoryI18n } from './usage-history.i18n';
 import { markdownOutlineI18n } from './markdown-outline.i18n';
 import { markdownGithubI18n } from './markdown-github.i18n';
 import { autocompleteScopeI18n } from './autocomplete-scope.i18n';
@@ -298,6 +300,7 @@ export const dict: Record<I18nKey, string> = {
   ...projectActionsI18n['pt-BR'],
   ...gitIdentityEditorI18n['pt-BR'],
   ...environmentI18n['pt-BR'],
+  ...projectRepositoryI18n['pt-BR'],
   ...providersI18n['pt-BR'],
   ...mcpGridI18n['pt-BR'],
   ...dbBindingsI18n.en,
@@ -312,6 +315,7 @@ export const dict: Record<I18nKey, string> = {
   ...diffReviewedI18n['pt-BR'],
   ...gitRepositoriesI18n['pt-BR'],
   ...contextWindowI18n['pt-BR'],
+  ...usageHistoryI18n['pt-BR'],
   ...markdownOutlineI18n['pt-BR'],
   ...markdownGithubI18n['pt-BR'],
   ...autocompleteScopeI18n['pt-BR'],
@@ -1967,6 +1971,7 @@ export const dict: Record<I18nKey, string> = {
   "planView.actions.implement": "Implementar",
   "planView.actions.sendToNewSession": "Enviar a nova sessão",
   "planView.actions.sendToNewWorktreeSession": "Enviar a nova sessão de worktree",
+  "planView.actions.runOnSeveralModels": "Executar em vários modelos",
   "planView.actions.copyPlanContents": "Copiar conteúdo do plano",
   "planView.state.loading": "Carregando...",
   "diffView.binary.unavailable": "O conteúdo deste arquivo não pode ser visualizado.",

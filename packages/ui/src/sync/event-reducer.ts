@@ -17,6 +17,7 @@ import { syncDebug } from "./debug"
 import { shouldSkipStaleSessionEvent } from "./session-event-freshness"
 import { acknowledgeOptimisticEcho, isPendingInboxMessage, isUnechoedOptimistic } from "./optimistic"
 import {
+  insertMessageAboveWaiting,
   insertMessageInEventOrder,
   findSettledCompactionTwin,
 } from "./message-ordering"
@@ -24,6 +25,18 @@ import { createMessageIndexHints } from "./message-index-hints"
 import { areEquivalent, areMessagesEquivalent, arePartsEquivalent } from "./event-equivalence"
 
 const messageIndexHints = createMessageIndexHints()
+
+const placeReplacedMessage = <T extends Message>(next: T[], index: number, previous: Message, message: T): void => {
+  if (previous.time.created !== message.time.created) {
+    next.splice(index, 1)
+    insertMessageInEventOrder(next, message)
+  } else if (isPendingInboxMessage(previous) && !isPendingInboxMessage(message)) {
+    next.splice(index, 1)
+    insertMessageAboveWaiting(next, message)
+  } else {
+    next[index] = message
+  }
+}
 
 type DedupeMetadata = {
   __dedupeNextDeltaFields?: string[]
@@ -492,12 +505,7 @@ export function applyDirectoryEvent(
           return sessionChanged
         }
         const next = [...messages]
-        if (existing.time.created === info.time.created) {
-          next[messageIndex] = info
-        } else {
-          next.splice(messageIndex, 1)
-          insertMessageInEventOrder(next, info)
-        }
+        placeReplacedMessage(next, messageIndex, existing, info)
         draft.message[info.sessionID] = next
       } else {
         const next = [...messages]
@@ -530,12 +538,7 @@ export function applyDirectoryEvent(
       const updated = applyMessagePatch(existing, patch)
       if (updated === existing || areMessagesEquivalent(existing, updated)) return false
       const next = [...messages]
-      if (existing.time.created === updated.time.created) {
-        next[messageIndex] = updated
-      } else {
-        next.splice(messageIndex, 1)
-        insertMessageInEventOrder(next, updated)
-      }
+      placeReplacedMessage(next, messageIndex, existing, updated)
       draft.message[sessionID] = next
       return true
     }

@@ -67,6 +67,7 @@ import { changeReviewI18n } from './change-review.i18n';
 import { projectActionsI18n } from './project-actions.i18n';
 import { gitIdentityEditorI18n } from './git-identity-editor.i18n';
 import { environmentI18n } from './environment.i18n';
+import { projectRepositoryI18n } from './project-repository.i18n';
 import { providersI18n } from './providers.i18n';
 import { mcpGridI18n } from './mcp-grid.i18n';
 import { dbBindingsI18n } from './db-bindings.i18n';
@@ -80,6 +81,7 @@ import { gitlabRunsI18n } from './gitlab-runs.i18n';
 import { diffReviewedI18n } from './diff-reviewed.i18n';
 import { gitRepositoriesI18n } from './git-repositories.i18n';
 import { contextWindowI18n } from './context-window.i18n';
+import { usageHistoryI18n } from './usage-history.i18n';
 import { markdownOutlineI18n } from './markdown-outline.i18n';
 import { markdownGithubI18n } from './markdown-github.i18n';
 import { autocompleteScopeI18n } from './autocomplete-scope.i18n';
@@ -1888,6 +1890,7 @@ export const dict: Record<I18nKey, string> = {
   'planView.actions.implement': 'تنفيذ',
   'planView.actions.sendToNewSession': 'إرسال إلى جلسة جديدة',
   'planView.actions.sendToNewWorktreeSession': 'إرسال إلى جلسة جديدة في شجرة عمل (worktree)',
+  'planView.actions.runOnSeveralModels': 'التشغيل على عدة نماذج',
   'planView.actions.copyPlanContents': 'نسخ محتويات الخطة',
   'planView.state.loading': 'جارٍ التحميل…',
   'diffView.binary.unavailable': 'لا يمكن عرض محتوى هذا الملف.',
@@ -4105,6 +4108,7 @@ export const dict: Record<I18nKey, string> = {
   ...projectActionsI18n.ar,
   ...gitIdentityEditorI18n.ar,
   ...environmentI18n.ar,
+  ...projectRepositoryI18n.ar,
   ...providersI18n.ar,
   ...mcpGridI18n.ar,
   ...dbBindingsI18n.en,
@@ -4119,6 +4123,7 @@ export const dict: Record<I18nKey, string> = {
   ...diffReviewedI18n['ar'],
   ...gitRepositoriesI18n['ar'],
   ...contextWindowI18n['ar'],
+  ...usageHistoryI18n['ar'],
   ...markdownOutlineI18n['ar'],
   ...markdownGithubI18n['ar'],
   ...autocompleteScopeI18n['ar'],
@@ -4155,6 +4160,9 @@ export const dict: Record<I18nKey, string> = {
   'settings.openchamber.visual.field.fileTreeSide': 'جانب شجرة الملفات',
   'settings.openchamber.visual.option.fileTreeSide.left': 'اليمين',
   'settings.openchamber.visual.option.fileTreeSide.right': 'اليسار',
+  'settings.openchamber.visual.field.panelRailPosition': 'موضع شريط اللوحات',
+  'settings.openchamber.visual.option.panelRailPosition.right': 'اليسار',
+  'settings.openchamber.visual.option.panelRailPosition.bottom': 'الأسفل',
   'gitView.publish.pushTo': 'دفع إلى…',
   'spaces.create.access.login': 'استخدام تسجيل دخولي إلى {name}',
   'spaces.create.access.loginNoEnd': 'لا تنتهي صلاحية تسجيل الدخول هذا. احذف المساحة لاستعادته.',

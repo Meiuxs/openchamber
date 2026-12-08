@@ -67,6 +67,7 @@ import { changeReviewI18n } from './change-review.i18n';
 import { projectActionsI18n } from './project-actions.i18n';
 import { gitIdentityEditorI18n } from './git-identity-editor.i18n';
 import { environmentI18n } from './environment.i18n';
+import { projectRepositoryI18n } from './project-repository.i18n';
 import { providersI18n } from './providers.i18n';
 import { mcpGridI18n } from './mcp-grid.i18n';
 import { dbBindingsI18n } from './db-bindings.i18n';
@@ -80,6 +81,7 @@ import { gitlabRunsI18n } from './gitlab-runs.i18n';
 import { diffReviewedI18n } from './diff-reviewed.i18n';
 import { gitRepositoriesI18n } from './git-repositories.i18n';
 import { contextWindowI18n } from './context-window.i18n';
+import { usageHistoryI18n } from './usage-history.i18n';
 import { markdownOutlineI18n } from './markdown-outline.i18n';
 import { markdownGithubI18n } from './markdown-github.i18n';
 import { autocompleteScopeI18n } from './autocomplete-scope.i18n';
@@ -288,6 +290,7 @@ export const dict: Record<I18nKey, string> = {
   ...projectActionsI18n['zh-TW'],
   ...gitIdentityEditorI18n['zh-TW'],
   ...environmentI18n['zh-TW'],
+  ...projectRepositoryI18n['zh-TW'],
   ...providersI18n['zh-TW'],
   ...mcpGridI18n['zh-TW'],
   ...dbBindingsI18n.en,
@@ -302,6 +305,7 @@ export const dict: Record<I18nKey, string> = {
   ...diffReviewedI18n['zh-TW'],
   ...gitRepositoriesI18n['zh-TW'],
   ...contextWindowI18n['zh-TW'],
+  ...usageHistoryI18n['zh-TW'],
   ...markdownOutlineI18n['zh-TW'],
   ...markdownGithubI18n['zh-TW'],
   ...autocompleteScopeI18n['zh-TW'],
@@ -1994,6 +1998,7 @@ export const dict: Record<I18nKey, string> = {
   'planView.actions.implement': '執行',
   'planView.actions.sendToNewSession': '傳送到新會話',
   'planView.actions.sendToNewWorktreeSession': '傳送到新 worktree 會話',
+  'planView.actions.runOnSeveralModels': '在多個模型上執行',
   'planView.actions.copyPlanContents': '複製計畫內容',
   'planView.state.loading': '載入中...',
   'diffView.binary.unavailable': '該檔案內容無法查看。',

@@ -67,6 +67,7 @@ import { changeReviewI18n } from './change-review.i18n';
 import { projectActionsI18n } from './project-actions.i18n';
 import { gitIdentityEditorI18n } from './git-identity-editor.i18n';
 import { environmentI18n } from './environment.i18n';
+import { projectRepositoryI18n } from './project-repository.i18n';
 import { providersI18n } from './providers.i18n';
 import { mcpGridI18n } from './mcp-grid.i18n';
 import { dbBindingsI18n } from './db-bindings.i18n';
@@ -80,6 +81,7 @@ import { gitlabRunsI18n } from './gitlab-runs.i18n';
 import { diffReviewedI18n } from './diff-reviewed.i18n';
 import { gitRepositoriesI18n } from './git-repositories.i18n';
 import { contextWindowI18n } from './context-window.i18n';
+import { usageHistoryI18n } from './usage-history.i18n';
 import { markdownOutlineI18n } from './markdown-outline.i18n';
 import { markdownGithubI18n } from './markdown-github.i18n';
 import { autocompleteScopeI18n } from './autocomplete-scope.i18n';
@@ -288,6 +290,7 @@ export const dict: Record<I18nKey, string> = {
   ...projectActionsI18n.ja,
   ...gitIdentityEditorI18n.ja,
   ...environmentI18n.ja,
+  ...projectRepositoryI18n.ja,
   ...providersI18n.ja,
   ...mcpGridI18n.ja,
   ...dbBindingsI18n.en,
@@ -302,6 +305,7 @@ export const dict: Record<I18nKey, string> = {
   ...diffReviewedI18n['ja'],
   ...gitRepositoriesI18n['ja'],
   ...contextWindowI18n['ja'],
+  ...usageHistoryI18n['ja'],
   ...markdownOutlineI18n['ja'],
   ...markdownGithubI18n['ja'],
   ...autocompleteScopeI18n['ja'],
@@ -2007,6 +2011,7 @@ export const dict: Record<I18nKey, string> = {
   'planView.actions.implement': '実装',
   'planView.actions.sendToNewSession': '新しいセッションに送信',
   'planView.actions.sendToNewWorktreeSession': '新しいワークツリーセッションに送信',
+  'planView.actions.runOnSeveralModels': '複数のモデルで実行',
   'planView.actions.copyPlanContents': '計画内容をコピー',
   'planView.state.loading': '読み込み中...',
   'diffView.binary.unavailable': 'このファイルの内容は表示できません。',
