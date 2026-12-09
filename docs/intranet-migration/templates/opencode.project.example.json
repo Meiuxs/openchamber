@@ -1,0 +1,26 @@
+{
+  "$schema": "https://opencode.ai/config.json",
+  "mcp": {
+    "servers": {
+      "corp": {
+        "type": "remote",
+        "url": "https://mcp.corp.internal/mcp",
+        "headers": {
+          "Authorization": "Bearer {env:CORP_MCP_TOKEN}"
+        },
+        "timeout": {
+          "startup": 10000,
+          "catalog": 3000,
+          "execution": 60000
+        }
+      }
+    }
+  },
+  "permissions": [
+    { "action": "shell", "resource": "*", "effect": "ask" },
+    { "action": "shell", "resource": "corpctl *", "effect": "allow" },
+    { "action": "shell", "resource": "corpctl * --confirm*", "effect": "ask" },
+    { "action": "webfetch", "resource": "*", "effect": "deny" },
+    { "action": "webfetch", "resource": "https://*.corp.internal/*", "effect": "allow" }
+  ]
+}

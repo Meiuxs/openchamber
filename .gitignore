@@ -105,3 +105,4 @@ packages/ui/.tsbuild/
 
 # Intranet migration deliverable zips (built locally, not part of the tree)
 /openchamber-intranet-*.zip
+tools/corpctl/*.tgz

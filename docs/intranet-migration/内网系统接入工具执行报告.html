@@ -1,0 +1,284 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>内网接入工具执行报告</title>
+<style>
+  :root {
+    --bg: #f6f7f9;
+    --surface: #ffffff;
+    --fg: #1b1f26;
+    --muted: #5b6472;
+    --line: #e1e4ea;
+    --accent: #27567f;
+    --accent-soft: #e7eef6;
+    --ok: #1d6b52;
+    --ok-soft: #e6f2ec;
+    --warn: #8a5a00;
+    --warn-soft: #fbf2df;
+    --shadow: 0 1px 2px rgba(18, 24, 33, .05), 0 8px 24px rgba(18, 24, 33, .05);
+    --mono: ui-monospace, SFMono-Regular, "Cascadia Mono", Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #13161a;
+      --surface: #1a1e24;
+      --fg: #e7eaef;
+      --muted: #98a2b1;
+      --line: #2a3038;
+      --accent: #79aede;
+      --accent-soft: #172536;
+      --ok: #63c3a0;
+      --ok-soft: #16302a;
+      --warn: #dfaa52;
+      --warn-soft: #2c2515;
+      --shadow: 0 1px 2px rgba(0,0,0,.4), 0 8px 24px rgba(0,0,0,.25);
+    }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--fg);
+    font: 16px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+    -webkit-font-smoothing: antialiased; }
+  .page { max-width: 1060px; margin: 0 auto; padding: 48px 24px 96px; }
+  header.hero { padding-bottom: 26px; border-bottom: 1px solid var(--line); margin-bottom: 34px; }
+  .eyebrow { font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin: 0 0 12px; }
+  h1 { font-size: clamp(28px, 4.2vw, 38px); line-height: 1.2; margin: 0 0 14px; letter-spacing: -.01em; }
+  .lede { color: var(--muted); max-width: 64ch; margin: 0 0 20px; }
+  .meta { display: flex; flex-wrap: wrap; gap: 10px 20px; font-size: 13px; color: var(--muted); }
+  .pill { display: inline-flex; align-items: center; gap: 7px; background: var(--ok-soft); color: var(--ok);
+    border-radius: 999px; padding: 5px 13px; font-weight: 600; font-size: 13px; }
+  h2 { font-size: 22px; margin: 44px 0 8px; letter-spacing: -.01em; }
+  h2 .num { color: var(--muted); font-weight: 500; font-size: 14px; margin-right: 10px; font-variant-numeric: tabular-nums; }
+  h3 { font-size: 16px; margin: 22px 0 8px; }
+  p { margin: 8px 0; }
+  .sub { color: var(--muted); font-size: 14px; margin: 0 0 16px; }
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 14px; margin: 20px 0 6px; }
+  .stat { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 16px 18px; box-shadow: var(--shadow); }
+  .stat .k { font-size: 26px; font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .stat .l { font-size: 13px; color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; margin: 14px 0 20px; font-size: 14.5px; }
+  .scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); }
+  th, td { text-align: left; padding: 11px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; background: color-mix(in srgb, var(--surface) 85%, var(--bg)); }
+  tr:last-child td { border-bottom: none; }
+  code { font-family: var(--mono); font-size: 13px; background: color-mix(in srgb, var(--fg) 7%, transparent); padding: 1px 5px; border-radius: 5px; }
+  .mono { font-family: var(--mono); font-size: 13px; }
+  .tag { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+  .tag.ok { background: var(--ok-soft); color: var(--ok); }
+  .tag.warn { background: var(--warn-soft); color: var(--warn); }
+  .tag.acc { background: var(--accent-soft); color: var(--accent); }
+  ul, ol { padding-left: 20px; margin: 8px 0 16px; }
+  li { margin: 6px 0; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; align-items: start; }
+  @media (max-width: 760px) { .grid2 { grid-template-columns: 1fr; } }
+  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; box-shadow: var(--shadow); }
+  .panel h3 { margin-top: 0; }
+  .log { font-family: var(--mono); font-size: 12.5px; background: color-mix(in srgb, var(--fg) 4%, var(--surface)); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; overflow-x: auto; line-height: 1.75; }
+  .log .p { color: var(--ok); font-weight: 600; }
+  .log .c { color: var(--muted); }
+  figure { margin: 18px 0 6px; }
+  figcaption { font-size: 13px; color: var(--muted); margin-top: 8px; }
+  svg { max-width: 100%; height: auto; display: block; }
+  .note { border-left: 3px solid var(--accent); background: var(--accent-soft); border-radius: 0 10px 10px 0; padding: 14px 16px; margin: 12px 0; }
+  .note strong { color: var(--accent); }
+  .risk { border-left: 3px solid var(--warn); background: var(--warn-soft); border-radius: 0 10px 10px 0; padding: 14px 16px; margin: 12px 0; }
+  .risk strong { color: var(--warn); }
+  footer { margin-top: 54px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+</style>
+</head>
+<body>
+<div class="page">
+
+<header class="hero">
+  <p class="eyebrow">OpenChamber · 内网系统接入</p>
+  <h1>内网接入工具执行报告</h1>
+  <p class="lede">记录从计划审查、并行实现、两轮独立代码审查到测试与报告产出的完整执行过程，包括并行分工、每轮发现与处置，以及未能验证的受限项。</p>
+  <div class="meta">
+    <span class="pill">执行完成 · 可交付</span>
+    <span>执行日期 2026-12-09</span>
+    <span>Windows 11 · Node 24.19.0</span>
+    <span>未使用 git 写操作</span>
+  </div>
+</header>
+
+<h2><span class="num">01</span>执行摘要</h2>
+<p>按“计划 → 计划审查 → 并行实现 → 两轮独立审查 → 修复 → 测试 → 报告”的顺序推进。实现阶段拆成 2 个波次共 9 个并行代理；两轮审查共发现 9 个 P1 与约 27 个 P2（合并去重后），P1 全部关闭。随后按追加需求完成 Cookie 认证与 SSO 登录扩展（<code>login</code> 命令与内置 OIDC 设备流），并追加一轮专项审查，修复 2 个 P1 与 12 个 P2。</p>
+<div class="stats">
+  <div class="stat"><div class="k">11</div><div class="l">实施任务（Task 1–11）</div></div>
+  <div class="stat"><div class="k">9 + 1</div><div class="l">并行实现子代理 / SSO 专项审查</div></div>
+  <div class="stat"><div class="k">3+5</div><div class="l">审查员 / 修复代理</div></div>
+  <div class="stat"><div class="k">186</div><div class="l">通过测试（175 + 11）</div></div>
+</div>
+
+<h2><span class="num">02</span>时间线</h2>
+<figure>
+  <svg viewBox="0 0 900 210" role="img" aria-label="执行时间线：计划与审查、Task 1 基座、Wave A 并行、Wave B 串行、第一轮审查与修复、第二轮审查与修复、测试与报告">
+    <g fill="currentColor" font-family="-apple-system, Segoe UI, Microsoft YaHei, sans-serif" font-size="12">
+      <line x1="20" y1="78" x2="880" y2="78" stroke="currentColor" stroke-opacity=".25" stroke-width="2"/>
+      <g>
+        <circle cx="70" cy="78" r="7" fill="currentColor"/>
+        <text x="70" y="52" text-anchor="middle" font-weight="600">计划</text>
+        <text x="70" y="104" text-anchor="middle" opacity=".65">11 任务</text>
+        <text x="70" y="122" text-anchor="middle" opacity=".65">4 个 P0 修正</text>
+      </g>
+      <g>
+        <circle cx="205" cy="78" r="7" fill="currentColor"/>
+        <text x="205" y="52" text-anchor="middle" font-weight="600">Task 1</text>
+        <text x="205" y="104" text-anchor="middle" opacity=".65">包骨架 / 信封</text>
+        <text x="205" y="122" text-anchor="middle" opacity=".65">26 项测试</text>
+      </g>
+      <g>
+        <circle cx="345" cy="78" r="7" fill="currentColor"/>
+        <text x="345" y="52" text-anchor="middle" font-weight="600">Wave A</text>
+        <text x="345" y="104" text-anchor="middle" opacity=".65">5 个并行：注册表</text>
+        <text x="345" y="122" text-anchor="middle" opacity=".65">凭据 / HTTP / 审计 / Skill</text>
+      </g>
+      <g>
+        <circle cx="485" cy="78" r="7" fill="currentColor"/>
+        <text x="485" y="52" text-anchor="middle" font-weight="600">Wave B</text>
+        <text x="485" y="104" text-anchor="middle" opacity=".65">写路径 / CLI / 离线</text>
+        <text x="485" y="122" text-anchor="middle" opacity=".65">83 项全绿</text>
+      </g>
+      <g>
+        <circle cx="625" cy="78" r="7" fill="currentColor"/>
+        <text x="625" y="52" text-anchor="middle" font-weight="600">审查一</text>
+        <text x="625" y="104" text-anchor="middle" opacity=".65">2 位审查员</text>
+        <text x="625" y="122" text-anchor="middle" opacity=".65">8 P1 / 5 组修复</text>
+      </g>
+      <g>
+        <circle cx="765" cy="78" r="7" fill="currentColor"/>
+        <text x="765" y="52" text-anchor="middle" font-weight="600">审查二</text>
+        <text x="765" y="104" text-anchor="middle" opacity=".65">回归与交付</text>
+        <text x="765" y="122" text-anchor="middle" opacity=".65">1 P1 / 3 组修复</text>
+      </g>
+      <g>
+        <circle cx="860" cy="78" r="7" fill="currentColor"/>
+        <text x="860" y="52" text-anchor="middle" font-weight="600">扩展与收尾</text>
+        <text x="860" y="104" text-anchor="middle" opacity=".65">Cookie / SSO / 专项审查</text>
+        <text x="860" y="122" text-anchor="middle" opacity=".65">186 测试 · 两份报告</text>
+      </g>
+      <text x="20" y="165" opacity=".55" font-size="11">每个阶段结束都以一次完整测试回归作为门禁；修复代理只改自己文件组，避免并行冲突。</text>
+    </g>
+  </svg>
+  <figcaption>从计划到报告的七个阶段，以及每阶段的测试门禁。</figcaption>
+</figure>
+
+<h2><span class="num">03</span>并行分工</h2>
+<div class="grid2">
+  <div class="panel">
+    <h3>实现阶段</h3>
+    <table>
+      <thead><tr><th>波次</th><th>任务</th><th>产出</th></tr></thead>
+      <tbody>
+        <tr><td>基座</td><td>Task 1</td><td>包骨架、错误模型、信封、参数解析、共享脱敏</td></tr>
+        <tr><td>Wave A</td><td>Task 2 / 3 / 4 / 6 / 8</td><td>注册表、OS 凭据库、HTTP 读、审计、两个 Skill</td></tr>
+        <tr><td>Wave A+</td><td>Task 9</td><td>离线打包、安装、校验（与 Wave A 并行）</td></tr>
+        <tr><td>Wave B</td><td>Task 5 → Task 7</td><td>写路径，再串行做 CLI 编排与端到端测试</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="panel">
+    <h3>为什么写路径要串行</h3>
+    <p class="sub">Task 5 在 Task 4 的同一文件上补写路径，两个代理同时写会产生覆盖；CLI 又依赖写路径的实际行为做集成断言。因此先并行铺开互不依赖的模块，再用“同一文件单一所有者”的规则收口。</p>
+    <p class="sub">修复阶段同样按文件分组：适配器、注册表/脱敏、凭据、CLI、离线脚本各由一位代理负责，互不越界。</p>
+  </div>
+</div>
+
+<h2><span class="num">04</span>审查发现与处置</h2>
+<div class="scroll">
+<table>
+  <thead><tr><th>轮次</th><th>范围</th><th>P0</th><th>P1</th><th>P2</th><th>结论与处置</th></tr></thead>
+  <tbody>
+    <tr><td>计划审查</td><td>实施计划 11 个任务</td><td>4</td><td>—</td><td>多项</td><td>修改后执行；P0 在开工前全部修正</td></tr>
+    <tr><td>第一轮</td><td>安全与契约 / 正确性与交付</td><td>0</td><td>8</td><td>17（合并）</td><td>5 组并行修复；15 项 P2 修复，2 项登记</td></tr>
+    <tr><td>第二轮</td><td>回归与交付一致性</td><td>0</td><td>1</td><td>9</td><td>3 组并行修复；全部关闭</td></tr>
+    <tr><td>SSO 专项</td><td>Cookie / 登录命令 / OIDC 设备流</td><td>0</td><td>2</td><td>12</td><td>端点 URL 策略、禁止重定向、401 与续期语义、凭据类型标记等全部修复</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h3>关键 P1 与修复结果</h3>
+<div class="scroll">
+<table>
+  <thead><tr><th>问题</th><th>影响</th><th>修复</th><th>状态</th></tr></thead>
+  <tbody>
+    <tr><td>dry-run URL 回显 <code>access_token</code></td><td>凭据进入终端与日志</td><td>预览 URL 敏感查询键掩码</td><td><span class="tag ok">已修复</span></td></tr>
+    <tr><td>路径参数 <code>..</code> 上跳</td><td>delete 可打到同源根路径</td><td>拒绝点段 + pathname 前缀校验</td><td><span class="tag ok">已修复</span></td></tr>
+    <tr><td>幂等键不含目标、对键序敏感</td><td>删错/漏删、重复写入</td><td>稳定序列化 + 纳入 method/target</td><td><span class="tag ok">已修复</span></td></tr>
+    <tr><td><code>auth.header</code> 被忽略</td><td>按文档接入必 401</td><td>支持 <code>scheme ?? header</code></td><td><span class="tag ok">已修复</span></td></tr>
+    <tr><td>分页参数从不发送</td><td>只能看第一页</td><td>默认 <code>limit</code>/<code>cursor</code>，可关闭</td><td><span class="tag ok">已修复</span></td></tr>
+    <tr><td>Link 游标回填整条 URL</td><td>翻页损坏</td><td>按 <code>cursorParam</code> 提取，补 <code>X-Next-Page</code></td><td><span class="tag ok">已修复</span></td></tr>
+    <tr><td>macOS token 进入 argv</td><td>共享主机可见</td><td>默认 stdin，失败 fail-closed，opt-in 才用 argv</td><td><span class="tag ok">已修复</span></td></tr>
+    <tr><td>注册表无法关闭分页参数（二轮）</td><td>严格上游 400 无法规避</td><td>允许 <code>null</code>/<code>false</code></td><td><span class="tag ok">已修复</span></td></tr>
+    <tr><td>OIDC 端点未套用 URL 策略（SSO）</td><td><code>http://</code> 或回环 IdP 绕过 <code>allowInsecure</code>/<code>allowLoopback</code></td><td>抽出共享 <code>url-policy.mjs</code>，配置端点与发现结果统一校验</td><td><span class="tag ok">已修复</span></td></tr>
+    <tr><td>OIDC 跟随重定向（SSO）</td><td>307/308 可把 device code / refresh token 转发到其它主机</td><td>所有 OIDC 请求 <code>redirect:&nbsp;manual</code>，3xx 视为上游错误</td><td><span class="tag ok">已修复</span></td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2><span class="num">05</span>改动清单</h2>
+<div class="grid2">
+  <div class="panel">
+    <h3>新增</h3>
+    <ul>
+      <li class="mono">tools/corpctl/**（28 个文件，含 auth-providers.mjs / url-policy.mjs）</li>
+      <li class="mono">.agents/skills/intranet-system-access/**</li>
+      <li class="mono">.agents/skills/corp-index/SKILL.md</li>
+      <li class="mono">scripts/lib/offline-delivery.mjs</li>
+      <li class="mono">scripts/delivery/verify-package.mjs</li>
+      <li class="mono">scripts/offline-delivery.test.mjs</li>
+      <li class="mono">docs/…/内网系统接入工具审查记录.md</li>
+      <li class="mono">docs/…/内网系统接入工具验收报告.html</li>
+      <li class="mono">docs/…/内网系统接入-Cookie认证接入说明.md</li>
+      <li class="mono">docs/…/内网系统接入-SSO认证扩展说明.md</li>
+    </ul>
+  </div>
+  <div class="panel">
+    <h3>修改</h3>
+    <ul>
+      <li class="mono">scripts/offline-package.mjs</li>
+      <li class="mono">scripts/delivery/install.ps1</li>
+      <li class="mono">scripts/delivery/install.sh</li>
+      <li class="mono">scripts/delivery/INSTALL.txt</li>
+      <li class="mono">scripts/bump-version.mjs</li>
+      <li class="mono">package.json（test 链、test:corpctl）</li>
+      <li class="mono">.gitignore（corpctl tarball）</li>
+      <li class="mono">docs/…/corpctl.registry.example.json</li>
+    </ul>
+  </div>
+</div>
+<div class="note"><strong>约束遵守：</strong>未新增第三方依赖；未修改 <code>../opencode</code>；未执行 git 提交或推送；测试数据只用假 token；所有新增代码与注释为英文，报告与审查记录为中文。</div>
+
+<h2><span class="num">06</span>测试记录</h2>
+<div class="log">
+<span class="c"># 单元 + 集成</span><br>
+$ node --test "tools/corpctl/test/*.test.mjs"<br>
+tests 175 · <span class="p">pass 175</span> · fail 0 · duration 14.1s<br><br>
+<span class="c"># 离线交付</span><br>
+$ node --test scripts/offline-delivery.test.mjs<br>
+tests 11 · <span class="p">pass 11</span> · fail 0 · duration 0.1s<br><br>
+<span class="c"># 语法与脚本</span><br>
+$ node --check tools/corpctl/src/cli.mjs          <span class="p">ok</span><br>
+$ bash -n scripts/delivery/install.sh             <span class="p">ok</span><br>
+$ pwsh … install.ps1 (parse)                      <span class="p">ok</span><br><br>
+<span class="c"># 打包与校验</span><br>
+$ npm pack --dry-run                              <span class="p">15 files / 24.1 kB</span><br>
+$ node scripts/delivery/verify-package.mjs …      <span class="p">verified</span>
+</div>
+<p class="sub">测试覆盖：参数解析、信封、注册表隔离与校验（含 OIDC 端点 URL 策略）、四类凭据后端、Cookie 认证、登录命令、OIDC 设备流与自动续期、HTTP 读/写、分页与游标、脱敏、审计、CLI 退出码 0–6、dry-run、幂等、401 重试边界、离线 staging 校验与安装脚本语法。</p>
+
+<h2><span class="num">07</span>受限项与后续动作</h2>
+<div class="risk"><strong>未在真机验证：</strong>macOS Keychain、Linux Secret Service、macOS/Linux 安装脚本仅通过桩测试与语法检查。</div>
+<div class="risk"><strong>未执行完整打包：</strong>工作区缺少 <code>node_modules</code> 与 sdk/web 构建产物；校验器已用真实 <code>npm pack</code> 产物 + 合成 staging 验证。</div>
+<div class="risk"><strong>未交付范围：</strong>中心审计、签名/SBOM、policy 自检与漂移、集中管控视图、每系统 golden task；已在验收报告与技术方案中登记。</div>
+<div class="risk"><strong>SSO 限制：</strong>OIDC 仅对 mock IdP 做端到端验证；并发续期使用“重读凭据库后重试一次”，不是文件锁，极端并发下仍可能需要重新登录。</div>
+<p>后续动作：真机凭据冒烟 → 完整离线打包 → 两个真实系统读写冒烟 → 试运行一周后扩大写权限。</p>
+
+<footer>
+  执行报告与验收报告配套使用；所有数字来自 2026-12-09 的实际运行输出。
+</footer>
+
+</div>
+</body>
+</html>

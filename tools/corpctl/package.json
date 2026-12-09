@@ -1,0 +1,34 @@
+{
+  "name": "@openchamber/corpctl",
+  "version": "2.11.0",
+  "description": "User-mode CLI for safely accessing intranet systems through a declarative registry.",
+  "private": false,
+  "type": "module",
+  "license": "MIT",
+  "bin": {
+    "corpctl": "./bin/corpctl.mjs"
+  },
+  "exports": {
+    ".": "./src/cli.mjs"
+  },
+  "engines": {
+    "node": ">=24.14.0"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\"",
+    "type-check": "node --check bin/corpctl.mjs && node --check src/cli.mjs"
+  },
+  "files": [
+    "bin",
+    "src",
+    "templates",
+    "README.md",
+    "DOCUMENTATION.md"
+  ],
+  "keywords": [
+    "cli",
+    "intranet",
+    "corpctl",
+    "openchamber"
+  ]
+}

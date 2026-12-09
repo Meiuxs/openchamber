@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>内网接入工具验收报告</title>
+<style>
+  :root {
+    --bg: #f7f7f5;
+    --surface: #ffffff;
+    --fg: #1c1f23;
+    --muted: #5d6470;
+    --line: #e2e3df;
+    --accent: #1d6b52;
+    --accent-soft: #e6f2ec;
+    --warn: #9a5b00;
+    --warn-soft: #fdf3e2;
+    --danger: #a3341f;
+    --danger-soft: #fbeae6;
+    --ok: #1d6b52;
+    --shadow: 0 1px 2px rgba(20, 24, 28, .05), 0 8px 24px rgba(20, 24, 28, .05);
+    --mono: ui-monospace, SFMono-Regular, "Cascadia Mono", Consolas, monospace;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #14171a;
+      --surface: #1b1f23;
+      --fg: #e8eae7;
+      --muted: #9aa3ad;
+      --line: #2c3237;
+      --accent: #5fbf9b;
+      --accent-soft: #173229;
+      --warn: #e0a54a;
+      --warn-soft: #2e2413;
+      --danger: #e2836d;
+      --danger-soft: #331b15;
+      --shadow: 0 1px 2px rgba(0, 0, 0, .4), 0 8px 24px rgba(0, 0, 0, .25);
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font: 16px/1.65 -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .page { max-width: 1080px; margin: 0 auto; padding: 48px 24px 96px; }
+  header.hero { padding-bottom: 28px; border-bottom: 1px solid var(--line); margin-bottom: 36px; }
+  .eyebrow { font-size: 12px; letter-spacing: .12em; text-transform: uppercase; color: var(--muted); margin: 0 0 12px; }
+  h1 { font-size: clamp(28px, 4.2vw, 40px); line-height: 1.2; margin: 0 0 14px; letter-spacing: -.01em; }
+  .lede { color: var(--muted); max-width: 62ch; margin: 0 0 22px; }
+  .meta { display: flex; flex-wrap: wrap; gap: 10px 20px; font-size: 13px; color: var(--muted); }
+  .verdict {
+    display: inline-flex; align-items: center; gap: 8px;
+    background: var(--accent-soft); color: var(--accent);
+    border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+    border-radius: 999px; padding: 6px 14px; font-weight: 600; font-size: 14px;
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+  h2 { font-size: 22px; margin: 44px 0 8px; letter-spacing: -.01em; }
+  h2 .num { color: var(--muted); font-weight: 500; font-size: 14px; margin-right: 10px; font-variant-numeric: tabular-nums; }
+  h3 { font-size: 16px; margin: 24px 0 8px; }
+  p { margin: 8px 0; }
+  .sub { color: var(--muted); font-size: 14px; margin: 0 0 16px; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 14px; margin: 22px 0 8px; }
+  .card { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px 18px 16px; box-shadow: var(--shadow); }
+  .card .k { font-size: 30px; font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .card .l { font-size: 13px; color: var(--muted); margin-top: 2px; }
+  .card .h { font-size: 12px; color: var(--accent); margin-top: 8px; }
+  table { width: 100%; border-collapse: collapse; margin: 14px 0 20px; font-size: 14.5px; }
+  .scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); }
+  th, td { text-align: left; padding: 11px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12px; letter-spacing: .06em; text-transform: uppercase; color: var(--muted); font-weight: 600; background: color-mix(in srgb, var(--surface) 85%, var(--bg)); }
+  tr:last-child td { border-bottom: none; }
+  code, .mono { font-family: var(--mono); font-size: 13px; }
+  code { background: color-mix(in srgb, var(--fg) 7%, transparent); padding: 1px 5px; border-radius: 5px; }
+  .tag { display: inline-block; font-size: 12px; font-weight: 600; padding: 2px 8px; border-radius: 999px; white-space: nowrap; }
+  .tag.ok { background: var(--accent-soft); color: var(--accent); }
+  .tag.part { background: var(--warn-soft); color: var(--warn); }
+  .tag.no { background: var(--danger-soft); color: var(--danger); }
+  ul { padding-left: 20px; margin: 8px 0 16px; }
+  li { margin: 6px 0; }
+  .split { display: grid; grid-template-columns: 1.15fr .85fr; gap: 26px; align-items: start; }
+  @media (max-width: 780px) { .split { grid-template-columns: 1fr; } }
+  .panel { background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 18px 20px; box-shadow: var(--shadow); }
+  .panel h3 { margin-top: 0; }
+  .evidence { font-family: var(--mono); font-size: 12.5px; background: color-mix(in srgb, var(--fg) 4%, var(--surface)); border: 1px solid var(--line); border-radius: 10px; padding: 14px 16px; overflow-x: auto; line-height: 1.7; }
+  .evidence .pass { color: var(--accent); font-weight: 600; }
+  .evidence .cmd { color: var(--muted); }
+  .risk { border-left: 3px solid var(--warn); background: var(--warn-soft); border-radius: 0 10px 10px 0; padding: 14px 16px; margin: 12px 0; }
+  .risk strong { color: var(--warn); }
+  figure { margin: 18px 0 8px; }
+  figcaption { font-size: 13px; color: var(--muted); margin-top: 8px; }
+  svg { max-width: 100%; height: auto; display: block; }
+  footer { margin-top: 56px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 13px; }
+  .toc { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+  .toc a { font-size: 13px; color: var(--muted); text-decoration: none; border: 1px solid var(--line); border-radius: 999px; padding: 4px 12px; background: var(--surface); }
+  .toc a:hover { color: var(--accent); border-color: var(--accent); }
+</style>
+</head>
+<body>
+<div class="page">
+
+<header class="hero">
+  <p class="eyebrow">OpenChamber · 内网系统接入</p>
+  <h1>内网接入工具验收报告</h1>
+  <p class="lede">对 <code>corpctl</code> 参考实现、内网接入 Skill 与离线交付改造的验收结论：三轮独立审查（含 Cookie 认证与 SSO 登录扩展专项）的 P0/P1 全部关闭，175 项单元与集成测试、11 项离线交付测试全部通过。</p>
+  <div class="meta">
+    <span class="verdict"><span class="dot"></span>验收结论：可以交付（附上线前冒烟项）</span>
+    <span>报告日期 2026-12-09</span>
+    <span>版本 2.11.0</span>
+    <span>环境 Windows 11 · Node 24.19.0</span>
+  </div>
+  <nav class="toc">
+    <a href="#kpi">关键指标</a>
+    <a href="#deliver">交付物</a>
+    <a href="#fr">需求对照</a>
+    <a href="#test">测试证据</a>
+    <a href="#sec">安全验收</a>
+    <a href="#gap">未交付与风险</a>
+    <a href="#go">上线建议</a>
+  </nav>
+</header>
+
+<h2 id="kpi"><span class="num">01</span>关键指标</h2>
+<div class="cards">
+  <div class="card"><div class="k">175</div><div class="l">corpctl 单元 + 集成测试</div><div class="h">0 失败</div></div>
+  <div class="card"><div class="k">11</div><div class="l">离线交付与安装校验测试</div><div class="h">0 失败</div></div>
+  <div class="card"><div class="k">11</div><div class="l">三轮审查 P1 问题（8 + 1 + 2）</div><div class="h">全部修复</div></div>
+  <div class="card"><div class="k">0</div><div class="l">未关闭的 P0</div><div class="h">可交付</div></div>
+</div>
+
+<h2 id="deliver"><span class="num">02</span>交付物</h2>
+<p class="sub">全部为新增或局部修改，未改动 <code>../opencode</code>，未引入任何第三方依赖。</p>
+<div class="scroll">
+<table>
+  <thead><tr><th>交付物</th><th>路径</th><th>说明</th><th>状态</th></tr></thead>
+  <tbody>
+    <tr><td>CLI 参考实现</td><td class="mono">tools/corpctl</td><td>12 个源码模块 + 测试，零依赖 ESM，支持静态凭据、Cookie 会话、登录命令与 OIDC 设备流</td><td><span class="tag ok">已交付</span></td></tr>
+    <tr><td>注册表模板</td><td class="mono">tools/corpctl/templates/registry.example.json</td><td>随包分发，<code>corpctl init</code> 写入用户目录；与 docs 模板逐字节一致</td><td><span class="tag ok">已交付</span></td></tr>
+    <tr><td>接入 Skill</td><td class="mono">.agents/skills/intranet-system-access</td><td>命令契约、注册表字段、CLI vs MCP、退出码、安全约束</td><td><span class="tag ok">已交付</span></td></tr>
+    <tr><td>索引技能</td><td class="mono">.agents/skills/corp-index</td><td>“系统 → Skill”路由，避免逐个系统堆叠上下文</td><td><span class="tag ok">已交付</span></td></tr>
+    <tr><td>离线打包</td><td class="mono">scripts/offline-package.mjs</td><td>新增 corpctl tarball、注册表模板、三个 Skill，压缩前强制校验</td><td><span class="tag ok">已交付</span></td></tr>
+    <tr><td>安装与校验</td><td class="mono">scripts/delivery/*</td><td>用户态安装、绝对路径执行 <code>corpctl --version</code>、旧包兼容、<code>verify-package.mjs</code></td><td><span class="tag ok">已交付</span></td></tr>
+    <tr><td>审查记录</td><td class="mono">docs/intranet-migration/内网系统接入工具审查记录.md</td><td>三轮发现、处置与最终证据</td><td><span class="tag ok">已交付</span></td></tr>
+    <tr><td>Cookie 接入说明</td><td class="mono">docs/…/内网系统接入-Cookie认证接入说明.md</td><td><code>scheme: "Cookie"</code> 的配置、获取、轮换与排障</td><td><span class="tag ok">已交付</span></td></tr>
+    <tr><td>SSO 认证扩展说明</td><td class="mono">docs/…/内网系统接入-SSO认证扩展说明.md</td><td><code>auth.type: login</code> 与 <code>oidc</code> 的接入方式、401 语义、续期与安全边界</td><td><span class="tag ok">已交付</span></td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2 id="fr"><span class="num">03</span>需求对照</h2>
+<p class="sub">只列本期实际覆盖的需求；未覆盖项在下一节明确登记，不计入验收。</p>
+<div class="scroll">
+<table>
+  <thead><tr><th>需求</th><th>要求</th><th>实现与证据</th><th>状态</th></tr></thead>
+  <tbody>
+    <tr><td>FR-040</td><td>默认只读，写操作需确认</td><td><code>--confirm</code> 缺失退出 6 且上游零请求；<code>readOnly</code> 资源拒绝写</td><td><span class="tag ok">通过</span></td></tr>
+    <tr><td>FR-041</td><td>按 scope 授权</td><td>资源 <code>scope</code> 不在 <code>scopes</code> 内退出 3；缺失 scope 拒绝写</td><td><span class="tag ok">通过</span></td></tr>
+    <tr><td>FR-042</td><td>凭据不进日志/输出</td><td>stdout、stderr、审计、dry-run、URL query、<code>--fields</code> 均掩码，测试断言 token 不出现</td><td><span class="tag ok">通过</span></td></tr>
+    <tr><td>FR-046</td><td>写操作审计</td><td>20 字段 JSONL；写前检查可写性；写后审计失败退 1 并带 <code>meta.auditError</code></td><td><span class="tag part">部分</span></td></tr>
+    <tr><td>FR-052</td><td>健康检查与超时</td><td><code>corpctl health</code>（离线）与 <code>&lt;system&gt; health</code>（上游）；<code>--timeout</code> 映射为 5</td><td><span class="tag ok">通过</span></td></tr>
+    <tr><td>FR-053</td><td>幂等写入</td><td>确定性 <code>Idempotency-Key</code>：body 键序无关、不同目标不同键</td><td><span class="tag ok">通过</span></td></tr>
+    <tr><td>FR-070/071</td><td>用户态安装</td><td>用户级 npm 前缀、只改用户 PATH、绝对路径校验、旧包警告</td><td><span class="tag ok">通过</span></td></tr>
+    <tr><td>FR-072</td><td>OS 凭据库</td><td>Windows DPAPI（stdin，净化 <code>PSModulePath</code>）、macOS Keychain（默认 stdin）、Linux Secret Service；方案支持 Bearer/Basic/PRIVATE-TOKEN/Cookie</td><td><span class="tag part">部分</span></td></tr>
+    <tr><td>追加需求</td><td>Cookie 认证与 SSO 登录可扩展</td><td>新增 <code>scheme: "Cookie"</code>；<code>auth.type: "login"</code> 包装任意登录命令；<code>auth.type: "oidc"</code> 内置 RFC 8628 设备流、自动续期与一次性 401 重试</td><td><span class="tag ok">通过</span></td></tr>
+  </tbody>
+</table>
+</div>
+<div class="risk"><strong>FR-046 说明：</strong>审计事件的 <code>principal</code> 字段恒为 <code>null</code>（未接入身份源），本期按“未交付”处理；中心审计 sink、加密缓冲与补送同属未交付范围。</div>
+<div class="risk"><strong>FR-072 说明：</strong>macOS 的 <code>security</code> CLI 只能以参数接收口令的历史实现已被移除，默认改走 stdin 并 fail-closed；该路径未在真实 macOS 上实测。</div>
+
+<h2 id="test"><span class="num">04</span>测试证据</h2>
+<div class="split">
+  <div>
+    <figure>
+      <svg viewBox="0 0 520 190" role="img" aria-label="测试构成：corpctl 175 项、离线交付 11 项，全部通过">
+        <g font-family="ui-monospace, Consolas, monospace" font-size="12" fill="currentColor">
+          <text x="0" y="18" opacity=".65">corpctl（单元 + 集成）</text>
+          <rect x="0" y="26" width="470" height="22" rx="6" fill="currentColor" opacity=".10"/>
+          <rect x="0" y="26" width="470" height="22" rx="6" fill="currentColor" opacity=".85"/>
+          <text x="482" y="42">175</text>
+          <text x="0" y="76" opacity=".65">离线交付与安装校验</text>
+          <rect x="0" y="84" width="470" height="22" rx="6" fill="currentColor" opacity=".10"/>
+          <rect x="0" y="84" width="30" height="22" rx="6" fill="currentColor" opacity=".55"/>
+          <text x="482" y="100">11</text>
+          <text x="0" y="140" opacity=".65">失败用例</text>
+          <rect x="0" y="148" width="470" height="22" rx="6" fill="currentColor" opacity=".10"/>
+          <text x="482" y="164">0</text>
+        </g>
+      </svg>
+      <figcaption>全部 186 项自动化测试通过；条形按同一比例绘制。</figcaption>
+    </figure>
+  </div>
+  <div class="panel">
+    <h3>实际命令与输出</h3>
+    <div class="evidence">
+<span class="cmd">$</span> node --test "tools/corpctl/test/*.test.mjs"<br>
+tests 175 · <span class="pass">pass 175</span> · fail 0<br><br>
+<span class="cmd">$</span> node --test scripts/offline-delivery.test.mjs<br>
+tests 11 · <span class="pass">pass 11</span> · fail 0<br><br>
+<span class="cmd">$</span> npm pack --dry-run <span style="opacity:.6">(tools/corpctl)</span><br>
+openchamber-corpctl-2.11.0.tgz · 15 files · 24.1 kB<br><br>
+<span class="cmd">$</span> node scripts/delivery/verify-package.mjs &lt;staging&gt; 2.11.0<br>
+<span class="pass">Offline package verified</span> (2.11.0)
+    </div>
+  </div>
+</div>
+
+<h3>端到端实测（真实 HTTP + mock 上游）</h3>
+<div class="scroll">
+<table>
+  <thead><tr><th>场景</th><th>观察结果</th></tr></thead>
+  <tbody>
+    <tr><td><code>list --limit 3</code></td><td>返回 3 条 + <code>truncated:true</code>；<code>Link: rel=next</code> 解析为 <code>nextCursor:"2"</code></td></tr>
+    <tr><td>写操作缺 <code>--confirm</code></td><td>退出码 6，上游未收到任何写请求</td></tr>
+    <tr><td><code>--dry-run</code>（无凭据）</td><td>成功预览；<code>Authorization:***</code>、<code>?access_token=***</code>；不发请求</td></tr>
+    <tr><td>幂等键</td><td><code>delete a-1</code> 与 <code>a-2</code> 分别得到 <code>2998951362a85383</code> / <code>28e3d5b3870435aa</code></td></tr>
+    <tr><td><code>auth set/status/delete</code></td><td>在 PowerShell 7 污染的 <code>PSModulePath</code> 下全部退出 0；<code>status</code> 报告 <code>source:"env"</code></td></tr>
+    <tr><td>SSO 登录（mock IdP）</td><td><code>auth login</code> 输出设备码后轮询成功；后续请求带 <code>Bearer</code>；helper 的 stderr 被捕获，token 不出现在 stdout/stderr/审计</td></tr>
+    <tr><td>OIDC 续期与 401</td><td>过期前自动 refresh 并保存新 token；读请求 401 刷新后重试一次；<code>create</code> 401 不重试；续期 5xx 退出 5</td></tr>
+    <tr><td>审计</td><td>JSONL 含 <code>actor/authMode/result/idempotencyKey/dryRun</code>，无 token</td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2 id="sec"><span class="num">05</span>安全验收</h2>
+<div class="scroll">
+<table>
+  <thead><tr><th>安全不变量</th><th>验证方式</th><th>结果</th></tr></thead>
+  <tbody>
+    <tr><td>凭据不进入输出、审计、URL、argv</td><td>多组测试断言 token 不出现在 stdout/stderr/审计/dry-run；macOS 默认 stdin</td><td><span class="tag ok">通过</span></td></tr>
+    <tr><td>未确认不写入</td><td>缺 <code>--confirm</code> 退出 6，服务端请求计数为 0</td><td><span class="tag ok">通过</span></td></tr>
+    <tr><td>路径不可穿越</td><td>占位符 <code>..</code>/<code>.</code> 拒绝；构造后 pathname 前缀校验；字面 <code>%</code> 在加载期拒绝</td><td><span class="tag ok">通过</span></td></tr>
+    <tr><td>只连可信地址</td><td>非 HTTPS 需 <code>allowInsecure</code>；loopback/链路本地/IPv4-mapped/末尾点号需 <code>allowLoopback</code>；跨源重定向拒绝</td><td><span class="tag ok">通过</span></td></tr>
+    <tr><td>OIDC 端点同样受限</td><td><code>issuer</code>/两个端点与发现结果共用同一 URL 策略；发现文档 issuer 必须一致；所有 OIDC 请求 <code>redirect:&nbsp;manual</code></td><td><span class="tag ok">通过</span></td></tr>
+    <tr><td>登录凭据不外泄</td><td>login helper 的 stderr 被捕获丢弃；仅输出设备码与验证地址；续期失败按 <code>invalid_grant</code> 与上游错误区分退出码</td><td><span class="tag ok">通过</span></td></tr>
+    <tr><td>输出不失控</td><td><code>limit</code> 1..200、超量截断、10 MB 响应上限、非 JSON 截断</td><td><span class="tag ok">通过</span></td></tr>
+    <tr><td>凭据失败不静默降级</td><td>显式类型取不到即 <code>AUTH_MISSING</code>；损坏 DPAPI 与 Keychain 锁定为 <code>AUTH_FAILED</code></td><td><span class="tag ok">通过</span></td></tr>
+    <tr><td>离线包缺件即失败</td><td>三个 tarball 用 <code>tar -tzf</code> 校验成员与版本；缺 Skill/命令/模板压缩前失败</td><td><span class="tag ok">通过</span></td></tr>
+  </tbody>
+</table>
+</div>
+
+<h2 id="gap"><span class="num">06</span>未交付范围与剩余风险</h2>
+<p class="sub">以下内容本期未实现，验收报告不声称覆盖；已同步写入技术方案与审查记录。</p>
+<ul>
+  <li><strong>中心审计</strong>：中心 sink、加密缓冲、补送与去重；审计事件 <code>principal</code> 暂为 <code>null</code>。</li>
+  <li><strong>签名与清单</strong>：安装包/二进制代码签名、SHA-256 清单、SBOM。</li>
+  <li><strong>策略自检</strong>：本地 policy 读取、<code>source</code> 自检、漂移告警。</li>
+  <li><strong>集中管控</strong>：≥500 台终端的版本/策略/健康视图。</li>
+  <li><strong>Golden task</strong>：每个系统 8 读 2 写的真机用例；本期以 mock 上游做契约与集成测试。</li>
+</ul>
+<div class="risk"><strong>剩余风险 1：</strong>macOS/Linux 的凭据库与安装流程未在对应系统实测，仅有桩测试与语法检查；失败时 fail-closed，不会静默泄漏。</div>
+<div class="risk"><strong>剩余风险 2：</strong>完整离线打包未在本工作区执行（无 <code>node_modules</code> 与 sdk/web 构建产物）；已用真实 <code>npm pack</code> 产物 + 合成 staging 验证校验器。</div>
+<div class="risk"><strong>剩余风险 3：</strong>写成功但审计落盘失败时退出码为 1、响应仍为 <code>ok:true</code>，调用方必须读取 <code>meta.auditError</code> 且<strong>不要重试</strong>；该语义已写入 README、DOCUMENTATION 与 Skill。</div>
+<div class="risk"><strong>剩余风险 4：</strong>OIDC 仅在 mock IdP 上完成端到端验证，未对接真实企业 IdP；并发续期采用“重读凭据库后重试一次”，不是文件锁，极端并发下仍可能需要重新登录。</div>
+
+<h2 id="go"><span class="num">07</span>上线建议</h2>
+<ol>
+  <li>在真实 macOS 与 Linux 各执行一次 <code>corpctl auth set</code> / <code>auth status</code> / <code>auth delete</code>，确认 Keychain 与 Secret Service 路径可用。</li>
+  <li>准备 sdk/web 构建产物后执行一次完整 <code>node scripts/offline-package.mjs</code>，确认 <code>verifyStaging</code> 与 zip 组装通过。</li>
+  <li>选 2 个真实内网系统（一个读为主、一个含写）做冒烟：<code>health → list → get → dry-run → confirm</code>，核对审计与网关日志。</li>
+  <li>选 1 个支持设备授权的真实 IdP 执行一次 <code>corpctl auth login</code>，再验证一次过期后的自动续期与 401 重试。</li>
+  <li>试运行期把 <code>readOnlyByDefault</code> 保持为 true，写操作按需放开 scope，观察一周后再扩大。</li>
+</ol>
+
+<footer>
+  本报告数字取自 2026-12-09 的实际执行结果；详细发现与处置见 <span class="mono">docs/intranet-migration/内网系统接入工具审查记录.md</span>。
+</footer>
+
+</div>
+</body>
+</html>

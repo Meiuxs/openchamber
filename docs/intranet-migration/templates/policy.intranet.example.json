@@ -1,0 +1,23 @@
+{
+  "enterpriseMode": true,
+  "organization": "内网平台部",
+  "allowNetworkAccess": true,
+  "opencodeBinary": "C:/Users/<user>/AppData/Local/Programs/OpenChamber/runtime/opencode/opencode.exe",
+  "allowedInsecureGitOrigins": [
+    "http://gitlab.corp.internal:8080"
+  ],
+  "allowedExtensions": [
+    "https://gitlab.corp.internal/platform/"
+  ],
+  "modelsDevUrl": "https://static.corp.internal/models.json",
+  "skillsCatalogSources": [
+    {
+      "id": "corp",
+      "label": "内网技能库",
+      "description": "内网系统接入技能",
+      "source": "https://gitlab.corp.internal/platform/skills.git",
+      "defaultSubpath": "skills"
+    }
+  ],
+  "npmRegistry": "https://npm.corp.internal/"
+}

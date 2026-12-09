@@ -1,0 +1,64 @@
+{
+  "version": 1,
+  "systems": [
+    {
+      "id": "cmdb",
+      "name": "CMDB",
+      "mode": "http",
+      "baseUrl": "https://cmdb.corp.internal/api",
+      "auth": { "type": "auto" },
+      "owner": "Operations",
+      "skill": "cmdb",
+      "status": "pilot",
+      "risk": "low",
+      "readOnlyByDefault": true,
+      "allowInsecure": false,
+      "allowLoopback": false,
+      "healthPath": "/health",
+      "scopes": ["read:asset"],
+      "resources": {
+        "asset": {
+          "path": "/assets",
+          "itemPath": "/assets/{id}",
+          "searchPath": "/assets/search",
+          "itemsField": "items",
+          "idField": "id",
+          "limitParam": "limit",
+          "cursorParam": "cursor",
+          "scope": "read:asset",
+          "readOnly": true
+        }
+      }
+    },
+    {
+      "id": "gitlab",
+      "name": "GitLab",
+      "mode": "http",
+      "baseUrl": "https://gitlab.corp.internal/api/v4",
+      "auth": { "type": "auto" },
+      "owner": "Platform",
+      "skill": "gitlab",
+      "status": "live",
+      "risk": "medium",
+      "readOnlyByDefault": true,
+      "allowInsecure": false,
+      "allowLoopback": false,
+      "healthPath": "/health",
+      "scopes": ["read:repo", "write:mr"],
+      "resources": {
+        "mr": {
+          "path": "/projects/{project}/merge_requests",
+          "itemPath": "/projects/{project}/merge_requests/{iid}",
+          "searchPath": "/projects/{project}/merge_requests",
+          "itemsField": "items",
+          "idField": "iid",
+          "limitParam": "per_page",
+          "cursorParam": "page",
+          "updateMethod": "PUT",
+          "scope": "write:mr",
+          "readOnly": false
+        }
+      }
+    }
+  ]
+}

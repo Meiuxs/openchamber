@@ -14,22 +14,36 @@
 // gitignore）。zip 内容:
 //   openchamber-sdk-<version>.tgz   @openchamber/sdk，web 的精确依赖
 //   openchamber-web-<version>.tgz   @openchamber/web，服务端 + CLI（内含打包好的 SDK）
+//   openchamber-corpctl-<version>.tgz  @openchamber/corpctl，内网系统接入 CLI
+//   registry.example.json           corpctl 注册表模板（安装时复制到用户配置目录）
 //   install.ps1 / install.sh        各平台安装脚本（scripts/delivery）
 //   INSTALL.txt                     手工安装、配置与启动说明
 //   skills/<name>/                  随包安装到 ~/.agents/skills 的 agent skills
+//   docs/intranet-migration/        内网接入方案、接入指南、审查与验收报告、注册表/Skill 模板
 import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import {
+  DELIVERED_DOCS,
+  DELIVERED_SKILLS,
+  deliveryTarballs,
+  verifyStaging,
+} from './lib/offline-delivery.mjs';
+
 const repoRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const deliveryDir = path.join(repoRoot, 'scripts', 'delivery');
+const corpctlDir = path.join(repoRoot, 'tools', 'corpctl');
 // Agent skills that ship with the offline package. The install scripts copy
 // each of these into the user's ~/.agents/skills, where OpenChamber and
 // OpenCode discover user-level skills.
-const deliveredSkills = ['gitlab-issue-create'];
+const deliveredSkills = DELIVERED_SKILLS;
 const skillsRoot = path.join(repoRoot, '.agents', 'skills');
+// Integration documentation shipped for offline reading (方案、接入指南、审查/验收报告、
+// 注册表与 Skill 模板)。没有网络的目标机器只能靠这份副本。
+const docsRoot = path.join(repoRoot, 'docs', 'intranet-migration');
 // OpenCode commands shipped with the package, copied into the user-level
 // command directory so they are reachable as /<name> in any project.
 const deliveredCommands = ['gitlab-issue-auto.md'];
@@ -66,8 +80,11 @@ const run = (command, { cwd = repoRoot, env = process.env } = {}) => {
 };
 
 const version = JSON.parse(fs.readFileSync(path.join(repoRoot, 'packages/web/package.json'), 'utf8')).version;
-const sdkTgz = path.join(repoRoot, 'packages', 'sdk', `openchamber-sdk-${version}.tgz`);
-const webTgz = path.join(repoRoot, 'packages', 'web', `openchamber-web-${version}.tgz`);
+const [sdkTarballName, webTarballName, corpctlTarballName] = deliveryTarballs(version);
+const sdkTgz = path.join(repoRoot, 'packages', 'sdk', sdkTarballName);
+const webTgz = path.join(repoRoot, 'packages', 'web', webTarballName);
+const corpctlTgz = path.join(corpctlDir, corpctlTarballName);
+const corpctlRegistryTemplate = path.join(corpctlDir, 'templates', 'registry.example.json');
 console.log(`OpenChamber ${version} 离线交付包`);
 
 if (!skipBuild) {
@@ -93,7 +110,11 @@ if (fs.existsSync(bundledServerDir)) {
 
 // 清掉旧版本的 tarball：tgz 与 zip 同放一个目录，安装脚本靠通配符读版本号，
 // 留下上一版本的包会让它取到旧版本并报“缺少安装包”。
-const keep = new Map([[sdkTgz, 'openchamber-sdk-'], [webTgz, 'openchamber-web-']]);
+const keep = new Map([
+  [sdkTgz, 'openchamber-sdk-'],
+  [webTgz, 'openchamber-web-'],
+  [corpctlTgz, 'openchamber-corpctl-'],
+]);
 for (const [target, prefix] of keep) {
   const dir = path.dirname(target);
   for (const name of fs.readdirSync(dir)) {
@@ -142,10 +163,17 @@ if (!bundled.includes('@openchamber/sdk')) {
 }
 run('bun pm pack --ignore-scripts --cwd packages/sdk');
 run('bun pm pack --ignore-scripts --cwd packages/web');
+// corpctl is an independent workspace package with no workspace:* dependency,
+// so plain npm pack is enough; --ignore-scripts keeps its lifecycle scripts
+// from running during packaging.
+run('npm pack --ignore-scripts', { cwd: corpctlDir });
 process.removeListener('exit', restoreManifests);
 restoreManifests();
-for (const file of [sdkTgz, webTgz]) {
+for (const file of [sdkTgz, webTgz, corpctlTgz]) {
   if (!fs.existsSync(file)) fail(`缺少 tarball：${file}`);
+}
+if (!fs.existsSync(corpctlRegistryTemplate)) {
+  fail(`缺少 corpctl 注册表模板：${corpctlRegistryTemplate}`);
 }
 // 安装脚本和 INSTALL.txt 都按“web 包自带 SDK”来写，这里验一下，免得产物退回
 // 依赖 registry 解析 SDK 的状态却没人发现。
@@ -194,6 +222,11 @@ for (const name of deliveredCommands) {
     fail(`缺少随包 command：.opencode/commands/${name}`);
   }
 }
+for (const name of DELIVERED_DOCS) {
+  if (!fs.existsSync(path.join(docsRoot, name))) {
+    fail(`缺少随包文档：docs/intranet-migration/${name}`);
+  }
+}
 // 组装目录：zip 要同时收文件和 skills 目录，flat 的 -j / 逐个 Path 列不够用。
 const stagingDir = path.join(repoRoot, `openchamber-intranet-${version}-staging`);
 fs.rmSync(stagingDir, { recursive: true, force: true });
@@ -203,14 +236,20 @@ const deliveryFiles = ['install.ps1', 'install.sh', 'INSTALL.txt', 'RELEASE-NOTE
 for (const name of deliveryFiles) {
   fs.copyFileSync(path.join(deliveryDir, name), path.join(stagingDir, name));
 }
-for (const tgz of [sdkTgz, webTgz]) {
+for (const tgz of [sdkTgz, webTgz, corpctlTgz]) {
   fs.copyFileSync(tgz, path.join(stagingDir, path.basename(tgz)));
 }
+fs.copyFileSync(corpctlRegistryTemplate, path.join(stagingDir, 'registry.example.json'));
 for (const name of deliveredSkills) {
   fs.cpSync(path.join(skillsRoot, name), path.join(stagingDir, 'skills', name), { recursive: true });
 }
 for (const name of deliveredCommands) {
   fs.copyFileSync(path.join(commandsRoot, name), path.join(stagingDir, 'commands', name));
+}
+for (const name of DELIVERED_DOCS) {
+  const target = path.join(stagingDir, 'docs', 'intranet-migration', name);
+  fs.mkdirSync(path.dirname(target), { recursive: true });
+  fs.copyFileSync(path.join(docsRoot, name), target);
 }
 // 安装脚本只按这份清单装 skill；仓库 .agents/skills 下的其它开发技能不会进包，
 // 也不会因为将来有人往 skills/ 里多放目录而被顺手装到用户机器上。
@@ -222,6 +261,14 @@ fs.writeFileSync(
   path.join(stagingDir, 'commands', 'manifest.json'),
   `${JSON.stringify({ commands: deliveredCommands }, null, 2)}\n`,
 );
+// Refuse to compress a package that would fail on the target machine. Missing
+// corpctl tarballs, a bad manifest version, or incomplete skill/command sets
+// must surface here rather than as a broken install later.
+const verification = verifyStaging(stagingDir, version);
+if (!verification.ok) {
+  fs.rmSync(stagingDir, { recursive: true, force: true });
+  fail(['离线包校验失败：', ...verification.errors.map((error) => `  - ${error}`)].join('\n'));
+}
 try {
   if (process.platform === 'win32') {
     run(`powershell -NoProfile -Command "Compress-Archive -Path '${path.join(stagingDir, '*')}' -DestinationPath '${tmpZipPath}' -Force"`);

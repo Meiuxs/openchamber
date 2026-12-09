@@ -1,0 +1,54 @@
+{
+  "version": 1,
+  "systems": [
+    {
+      "id": "gitlab",
+      "name": "内网 GitLab",
+      "mode": "cli",
+      "decision": "已有稳定 REST API 与 CI 流水线，包一层 CLI 成本最低，读写都可审计",
+      "cli": "corpctl gitlab",
+      "skill": "gitlab",
+      "scopes": ["read:repo", "write:mr"],
+      "risk": "medium",
+      "owner": "平台部",
+      "status": "live",
+      "readOnlyByDefault": true
+    },
+    {
+      "id": "jira",
+      "name": "内网 Jira",
+      "mode": "cli",
+      "cli": "corpctl jira",
+      "skill": "jira",
+      "scopes": ["read:issue", "write:issue"],
+      "risk": "medium",
+      "owner": "研发管理部",
+      "status": "pilot",
+      "readOnlyByDefault": true
+    },
+    {
+      "id": "cmdb",
+      "name": "CMDB",
+      "mode": "http",
+      "baseUrl": "https://cmdb.corp.internal/api",
+      "skill": "cmdb",
+      "scopes": ["read:asset"],
+      "risk": "low",
+      "owner": "运维部",
+      "status": "pilot",
+      "readOnlyByDefault": true
+    },
+    {
+      "id": "confluence",
+      "name": "内网知识库",
+      "mode": "mcp",
+      "mcp": "corp.confluence",
+      "skill": "confluence",
+      "scopes": ["read:page"],
+      "risk": "medium",
+      "owner": "知识管理部",
+      "status": "pilot",
+      "readOnlyByDefault": true
+    }
+  ]
+}

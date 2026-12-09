@@ -16,6 +16,7 @@ export const RELEASE_PACKAGE_FILES = [
   'packages/sdk/package.json',
   'packages/electron/package.json',
   'packages/vscode/package.json',
+  'tools/corpctl/package.json',
 ];
 
 const isDirectRun = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);

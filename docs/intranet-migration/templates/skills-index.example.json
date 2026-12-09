@@ -1,0 +1,29 @@
+{
+  "skills": [
+    {
+      "name": "corp-index",
+      "version": "1",
+      "files": ["SKILL.md"]
+    },
+    {
+      "name": "gitlab",
+      "version": "3",
+      "files": ["SKILL.md"]
+    },
+    {
+      "name": "jira",
+      "version": "1",
+      "files": ["SKILL.md"]
+    },
+    {
+      "name": "cmdb",
+      "version": "1",
+      "files": ["SKILL.md"]
+    },
+    {
+      "name": "confluence",
+      "version": "1",
+      "files": ["SKILL.md"]
+    }
+  ]
+}
