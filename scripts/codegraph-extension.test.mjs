@@ -81,8 +81,19 @@ describe('installRoots', () => {
   });
 
   test('covers the system-wide locations on POSIX hosts', () => {
-    expect(installRoots('linux', {}, '/home/u')).toEqual([path.join('/home/u', '.codegraph'), path.join('/home/u', '.local', 'share'), '/usr/local/lib', '/opt']);
-    expect(installRoots('linux', {}, '')).toEqual(['/usr/local/lib', '/opt']);
+    expect(installRoots('linux', {}, '/home/u')).toEqual([
+      path.join('/home/u', '.codegraph'),
+      path.join('/home/u', '.local', 'share'),
+      path.join('/home/u', '.local', 'lib'),
+      path.join('/home/u', '.npm-global', 'lib'),
+      '/usr/local/lib',
+      '/usr/lib',
+      '/opt',
+      path.join('/home/u', '.bun', 'install', 'global', 'node_modules'),
+      path.join('/home/u', '.local', 'share', 'pnpm', 'global'),
+      path.join('/home/u', '.volta', 'tools', 'image', 'packages', '@colbymchenry', 'codegraph', 'lib', 'node_modules'),
+    ]);
+    expect(installRoots('linux', {}, '')).toEqual(['/usr/local/lib', '/usr/lib', '/opt']);
     expect(installRoots('linux', { CODEGRAPH_INSTALL_DIR: '/srv/cg' }, '/home/u')[0]).toBe('/srv/cg');
     expect(installRoots('win32', { CODEGRAPH_INSTALL_DIR: 'C:\\cg', LOCALAPPDATA: 'C:\\Local' }, '')[0]).toBe('C:\\cg');
   });
@@ -113,6 +124,33 @@ describe('locateCodeGraph', () => {
     expect(locateCodeGraph('linux', { OPENCHAMBER_NODE_BINARY: '/opt/node22/bin/node', OPENCHAMBER_CODEGRAPH_CLI: '/c.js' }, '', (candidate) => candidate === '/c.js'))
       .toEqual({ nodeBinary: '/opt/node22/bin/node', cliPath: '/c.js' });
     expect(locateCodeGraph('linux', {}, '/home/u', () => false)).toBeNull();
+  });
+
+  test('finds a distro npm prefix without PATH (UOS/Kylin apt npm installs under /usr)', () => {
+    const npm = path.join('/usr/lib', 'node_modules', '@colbymchenry', 'codegraph', 'dist', 'bin', 'codegraph.js');
+    expect(locateCodeGraph('linux', {}, '/home/u', (candidate) => candidate === npm)).toEqual({ nodeBinary: 'node', cliPath: npm });
+  });
+
+  test('finds a user npm prefix created without sudo', () => {
+    const npmGlobal = path.join('/home/u', '.npm-global', 'lib', 'node_modules', '@colbymchenry', 'codegraph', 'dist', 'bin', 'codegraph.js');
+    expect(locateCodeGraph('linux', {}, '/home/u', (candidate) => candidate === npmGlobal)).toEqual({ nodeBinary: 'node', cliPath: npmGlobal });
+    const localPrefix = path.join('/home/u', '.local', 'lib', 'node_modules', '@colbymchenry', 'codegraph', 'dist', 'bin', 'codegraph.js');
+    expect(locateCodeGraph('linux', {}, '/home/u', (candidate) => candidate === localPrefix)).toEqual({ nodeBinary: 'node', cliPath: localPrefix });
+  });
+
+  test('derives the npm prefix from a codegraph shim on PATH', () => {
+    const shim = path.join('/usr/bin', 'codegraph');
+    const npm = path.join('/usr/lib', 'node_modules', '@colbymchenry', 'codegraph', 'dist', 'bin', 'codegraph.js');
+    expect(locateCodeGraph(
+      'linux',
+      { PATH: ['/usr/local/bin', '/usr/bin', '/bin'].join(path.delimiter) },
+      '/home/u',
+      (candidate) => candidate === npm,
+      (candidate) => {
+        if (candidate === shim) return npm;
+        throw new Error('missing');
+      },
+    )).toEqual({ nodeBinary: 'node', cliPath: npm });
   });
 });
 

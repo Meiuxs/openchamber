@@ -23,7 +23,10 @@ and the desktop build for no gain, so the CLI is located at runtime, in order:
    macOS — plus the older `~/.local/share/codegraph`, ProgramData and Program
    Files variants
 5. an npm/bun/pnpm/Volta/Homebrew global install, including a path derived from
-   a `codegraph` shim on `PATH`
+   a `codegraph` shim on `PATH`. On Linux this also covers the distro npm prefix
+   (`/usr/lib` on UOS/Kylin) and no-sudo user prefixes (`~/.local/lib`,
+   `~/.npm-global/lib`), so an install made in a shell is still found when the
+   desktop launch inherited a shorter `PATH`.
 
 When none exists, `codeGraphMcpServers` returns `{}` so OpenCode never sees a
 server that cannot start; the settings row offers the install instead.

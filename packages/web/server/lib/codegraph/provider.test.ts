@@ -154,6 +154,27 @@ describe('resolveCodeGraphRuntime', () => {
     }))).toMatchObject({ cliPath: npmPrefix, source: 'global' });
   });
 
+  it('finds a distro npm prefix used by UOS/Kylin hosts', () => {
+    const npmPrefix = path.join('/usr/lib', CODEGRAPH_CLI_RELATIVE);
+    expect(resolveCodeGraphRuntime(runtimeLookup({
+      platform: 'linux',
+      exists: (candidate) => candidate === npmPrefix,
+    }))).toMatchObject({ cliPath: npmPrefix, source: 'global' });
+  });
+
+  it('finds a user npm prefix created without sudo', () => {
+    const npmGlobal = path.join('/home/user', '.npm-global', 'lib', CODEGRAPH_CLI_RELATIVE);
+    expect(resolveCodeGraphRuntime(runtimeLookup({
+      platform: 'linux',
+      exists: (candidate) => candidate === npmGlobal,
+    }))).toMatchObject({ cliPath: npmGlobal, source: 'global' });
+    const localPrefix = path.join('/home/user', '.local', 'lib', CODEGRAPH_CLI_RELATIVE);
+    expect(resolveCodeGraphRuntime(runtimeLookup({
+      platform: 'linux',
+      exists: (candidate) => candidate === localPrefix,
+    }))).toMatchObject({ cliPath: localPrefix, source: 'global' });
+  });
+
   it('derives a CLI from PATH entries that resolve into the package', () => {
     const cli = path.join('/custom/lib', 'node_modules', '@colbymchenry', 'codegraph', 'dist', 'bin', 'codegraph.js');
     expect(resolveCodeGraphRuntime(runtimeLookup({
@@ -211,7 +232,10 @@ describe('globalInstallRoots', () => {
     expect(globalInstallRoots({ platform: 'darwin', env: {}, homedir: () => '/home/user' })).toEqual([
       path.join('/home/user', '.codegraph'),
       path.join('/home/user', '.local', 'share'),
+      path.join('/home/user', '.local', 'lib'),
+      path.join('/home/user', '.npm-global', 'lib'),
       '/usr/local/lib',
+      '/usr/lib',
       '/opt',
       path.join('/home/user', '.bun', 'install', 'global', 'node_modules'),
       path.join('/home/user', '.local', 'share', 'pnpm', 'global'),
