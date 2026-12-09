@@ -1,6 +1,6 @@
 {
   "name": "@openchamber/corpctl",
-  "version": "2.11.0",
+  "version": "2.12.0",
   "description": "User-mode CLI for safely accessing intranet systems through a declarative registry.",
   "private": false,
   "type": "module",
