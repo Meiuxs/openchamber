@@ -225,7 +225,7 @@ describe('globalInstallRoots', () => {
 
   it('drops roots whose environment value is missing or blank', () => {
     expect(globalInstallRoots({ platform: 'win32', env: { ProgramData: '   ' }, homedir: () => '' })).toEqual([]);
-    expect(globalInstallRoots({ platform: 'linux', env: {}, homedir: () => '' })).toEqual(['/usr/local/lib', '/opt']);
+    expect(globalInstallRoots({ platform: 'linux', env: {}, homedir: () => '' })).toEqual(['/usr/local/lib', '/usr/lib', '/opt']);
   });
 
   it('adds the bun, pnpm, Volta and Homebrew roots on POSIX hosts', () => {
