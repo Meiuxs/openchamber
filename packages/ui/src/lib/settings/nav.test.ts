@@ -17,6 +17,7 @@ const runtimeCtx: SettingsRuntimeContext = {
   routingAvailable: false,
   enterpriseMode: false,
   jevBlockedByEnterprise: false,
+  accountsAvailable: false,
 };
 
 const metaOf = (slug: string): SettingsPageMeta[] => {

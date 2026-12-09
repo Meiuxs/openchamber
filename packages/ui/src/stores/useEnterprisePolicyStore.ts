@@ -20,6 +20,8 @@ const enterprisePolicySchema = z.object({
   organization: z.string().min(1).nullable(),
   policyError: z.string().min(1).nullable(),
   networkAccessBlocked: z.boolean().default(false),
+  remoteMachines: z.boolean().default(false),
+  remoteMachineFiles: z.boolean().default(false),
   opencodeBinary: z.string().min(1).nullable().default(null),
   // Whether the model catalog address is pinned, as a boolean; the address itself stays on
   // the server. Servers from before the pin report nothing.
@@ -38,6 +40,8 @@ const NO_POLICY: EnterprisePolicy = {
   organization: null,
   policyError: null,
   networkAccessBlocked: false,
+  remoteMachines: false,
+  remoteMachineFiles: false,
   opencodeBinary: null,
   modelsDevUrlPinned: false,
   doNotTrack: false,
@@ -79,6 +83,22 @@ export const useEnterprisePolicyStore = create<EnterprisePolicyStoreState>()((se
     set(NO_POLICY);
   },
 }));
+
+export const readEnterpriseModeNow = async (): Promise<boolean | null> => {
+  try {
+    return (await fetchEnterprisePolicy())?.enterpriseMode ?? false;
+  } catch {
+    return null;
+  }
+};
+
+export const readConfirmedEnterpriseMode = async (): Promise<boolean | null> => {
+  try {
+    return (await fetchEnterprisePolicy())?.enterpriseMode ?? null;
+  } catch {
+    return null;
+  }
+};
 
 export const useJevBlockedByEnterprise = (): boolean => {
   const enterpriseMode = useEnterpriseMode();

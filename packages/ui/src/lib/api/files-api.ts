@@ -16,6 +16,8 @@ export type FileTextEncoding = 'utf-8' | 'windows-1252' | 'unknown';
 
 export type TextFileReadResult = { content: string; path: string; encoding?: FileTextEncoding };
 
+export type FileManager = 'finder' | 'explorer' | 'other';
+
 export const FILE_TEXT_ENCODING_LABELS = {
   'utf-8': 'UTF-8',
   'windows-1252': 'Windows-1252',
@@ -41,5 +43,6 @@ export interface FilesAPI {
   rename?(oldPath: string, newPath: string): Promise<{ success: boolean; path: string }>;
   revealPath?(path: string): Promise<{ success: boolean }>;
   openPath?(path: string, app?: string): Promise<{ success: boolean }>;
+  getFileManager?(signal: AbortSignal): Promise<FileManager | null>;
   downloadFile?(path: string, options?: FileReadOptions): Promise<void>;
 }

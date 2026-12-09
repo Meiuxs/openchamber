@@ -5,7 +5,9 @@ import { isSourceControlObject as isPlainObject, isSourceControlString as isStri
 import { withSourceControlFileLock } from './file-lock.js';
 import { normalizeOriginInstance } from './origin-instance.js';
 import { isExtensionProviderId, isProviderId } from './provider-id.js';
+import { listExtensionTokenEntries, listOAuthAccountEntries } from './extension-token-queries.js';
 import { normalizeSshUrl } from './ssh-url.js';
+import { publishFileChange } from '../shared/file-publication.js';
 
 export type AuthJson = null | boolean | number | string | AuthJson[] | { [key: string]: AuthJson };
 export type AuthUser = {
@@ -20,6 +22,7 @@ export type AuthUserInput = Omit<AuthUser, 'avatarUrl' | 'name' | 'email'> & {
   name?: string | null | undefined;
   email?: string | null | undefined;
 };
+export type ExtensionToken = { origin: string; token: string; user: AuthUser; scope: string };
 export type AuthCredentialFields = {
   credentialId: string;
   revision: number;
@@ -73,7 +76,7 @@ export interface PublicAuthInstance<Credential = AuthCredential> {
   cliLogin?: string;
 }
 type RawAuthSection = { raw: { [key: string]: AuthJson }; instances?: never };
-interface AuthState {
+export interface AuthState {
   version: number;
   providers: { [provider: string]: AuthSection | RawAuthSection; gitlab: AuthSection; github: AuthSection<GitHubStoredAccount> };
 }
@@ -246,7 +249,7 @@ function parseProviderInstances<Credential extends AuthCredential>(rawInstances:
 const originInstanceParser = (provider: string) => ({
   parseInstanceKey: (raw: string) => {
     let origin;
-    try { origin = normalizeOriginInstance(raw, { label: provider }); }
+    try { origin = normalizeOriginInstance(raw, { label: provider, privateHttp: true }); }
     catch (error) { throw invalidState(error); }
     return origin;
   },
@@ -388,7 +391,7 @@ const RENEW_LOCK_WAIT_MS = 15_000;
 
 export function createSourceControlAuthStore({ filePath, fsImpl = fs, lockWaitMs = 2_000, refreshOAuthToken, now = Date.now }: AuthStoreOptions) {
   let transactions = Promise.resolve();
-  const writeState = async (state: AuthState) => {
+  const writeState = async (state: AuthState, user = false) => {
     await fsImpl.mkdir(path.dirname(filePath), { recursive: true });
     const temporary = `${filePath}.${randomUUID()}.tmp`;
     try {
@@ -399,6 +402,7 @@ export function createSourceControlAuthStore({ filePath, fsImpl = fs, lockWaitMs
       await fsImpl.rm(temporary, { force: true }).catch(() => {});
       throw error;
     }
+    publishFileChange(filePath, user);
   };
   const readState = async (): Promise<AuthState> => {
     let encoded;
@@ -421,10 +425,10 @@ export function createSourceControlAuthStore({ filePath, fsImpl = fs, lockWaitMs
     return next;
   };
   const read = <Result>(operation: (state: AuthState) => Result) => transaction(async () => operation(await readState()));
-  const mutate = <Result>(operation: (state: AuthState) => { changed: boolean; value: Result }) => transaction(async () => {
+  const mutate = <Result>(operation: (state: AuthState) => { changed: boolean; value: Result }, user = false) => transaction(async () => {
     const state = await readState();
     const result = operation(state);
-    if (result.changed) await writeState(state);
+    if (result.changed) await writeState(state, user);
     return result.value;
   });
   const findInInstance = <Credential extends AuthCredential>(instance: AuthInstance<Credential>, credentialId: string | undefined, revision?: number) => {
@@ -449,7 +453,7 @@ export function createSourceControlAuthStore({ filePath, fsImpl = fs, lockWaitMs
     && Boolean(credential.refreshToken) && credential.expiresAt !== undefined
     && credential.expiresAt - now() < REFRESH_MARGIN_MS;
   const renewals = new Map<string, Promise<boolean>>();
-  const sectionInstances = (state: AuthState, provider: string) => {
+  const sectionInstances = (state: AuthState, provider: string): AuthSection['instances'] => {
     if (!Object.hasOwn(state.providers, provider)) return {};
     const section = state.providers[provider];
     if (!section) throw invalidState();
@@ -568,7 +572,7 @@ export function createSourceControlAuthStore({ filePath, fsImpl = fs, lockWaitMs
       instance.cliActive = false;
       instances[origin] = instance;
       return { changed: true, value: credential };
-    }),
+    }, true),
     activate: (origin: string, credentialId: string) => mutate((state) => {
       const instance = sectionInstances(state, provider)[origin];
       if (!instance?.credentials.some((credential) => credential.credentialId === credentialId && credential.status === 'valid')) {
@@ -588,7 +592,7 @@ export function createSourceControlAuthStore({ filePath, fsImpl = fs, lockWaitMs
       chooseActive(instance);
       retainInstance<AuthCredential>(instances, origin, instance);
       return { changed: true, value: true };
-    }),
+    }, true),
     markAccountInvalid: (origin: string, credentialId: string, reason = 'unauthorized') => mutate((state) => {
       const instance = sectionInstances(state, provider)[origin];
       const credential = instance?.credentials.find((candidate) => candidate.credentialId === credentialId);
@@ -650,7 +654,43 @@ export function createSourceControlAuthStore({ filePath, fsImpl = fs, lockWaitMs
     });
   };
 
+  const listExtensionTokens = () => read((state) => listExtensionTokenEntries(state, sectionInstances));
+  const importExtensionToken = <Result>(provider: string, id: string, change: (current: ExtensionToken | null) => {
+    result: Result; next?: ExtensionToken | null;
+  }) => mutate((state) => {
+    if (!isExtensionProviderId(provider) || !validText(id)) throw invalidState();
+    const instances = writableInstances(state, provider);
+    const previousOrigin = Object.keys(instances).find((origin) => instances[origin]?.credentials.some((entry) => entry.credentialId === id));
+    const previousInstance = previousOrigin ? instances[previousOrigin] : undefined;
+    const previous = previousInstance?.credentials.find((entry) => entry.credentialId === id);
+    if (previous && previous.source !== 'pat') throw invalidState();
+    const { result, next } = change(previous?.token && previousOrigin ? {
+      origin: previousOrigin, token: previous.token, user: previous.user, scope: previous.scope,
+    } : null);
+    if (next === undefined) return { value: result, changed: false };
+    const wasActive = previousInstance?.activeCredentialId === id;
+    if (previousInstance && previousOrigin) {
+      previousInstance.credentials = previousInstance.credentials.filter((entry) => entry.credentialId !== id);
+      chooseActive(previousInstance);
+      retainInstance<AuthCredential>(instances, previousOrigin, previousInstance);
+    }
+    if (next) {
+      const { origin, token, user, scope } = next;
+      if (normalizeOriginInstance(origin, { label: 'Extension' }) !== origin || !validText(token)) throw invalidState();
+      const parsedUser = parseUser(user, provider);
+      const instance = instances[origin] ?? emptyInstance();
+      instance.credentials.push(runtimeCredential({
+        credentialId: id, revision: (previous?.revision ?? 0) + 1, providerUserId: providerUserId(origin, parsedUser.id),
+        token, user: parsedUser, scope, source: 'pat', status: 'valid',
+      }));
+      if (!instance.activeCredentialId || (wasActive && previousOrigin === origin)) instance.activeCredentialId = id;
+      instances[origin] = instance;
+    }
+    return { value: result, changed: true };
+  });
+  const listOAuthAccounts = () => read((state) => listOAuthAccountEntries(state, sectionInstances));
   return Object.freeze({
+    listExtensionTokens, importExtensionToken, listOAuthAccounts,
     ...section('gitlab'),
     section,
     dropSection,
@@ -690,7 +730,7 @@ export function createSourceControlAuthStore({ filePath, fsImpl = fs, lockWaitMs
         instance.cliLogin = null;
         instances[host] = instance;
         return { changed: true, value: credential };
-      }),
+      }, true),
       activate: (host: string, credentialId: string) => mutate((state) => {
         const instance = state.providers.github.instances[host];
         if (!instance?.credentials.some((credential) => credential.credentialId === credentialId && credential.status === 'valid')) {
@@ -725,7 +765,7 @@ export function createSourceControlAuthStore({ filePath, fsImpl = fs, lockWaitMs
         chooseActive(instance);
         retainInstance(instances, host, instance);
         return { changed: true, value: wasValid };
-      }),
+      }, true),
       setCliDisabled: (host: string, disabled: boolean) => mutate((state) => {
         const instances = state.providers.github.instances;
         const instance = instances[host] ?? emptyInstance();

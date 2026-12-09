@@ -67,7 +67,7 @@ describe('tracker registry', () => {
       authMethods: [],
       capabilities: {
         multipleAccounts: false, stateUpdate: false, children: false, labels: false, priority: false, feature: false, blockers: false, assignee: false, fields: false,
-        filters: { people: false, priority: false }, projectMapping: false, sessionComments: false, hostAccess: false,
+        filters: { people: false, priority: false, saved: false }, projectMapping: false, sessionComments: false, comments: false, hostAccess: false,
         externalUrl: false,
         translatedStates: false,
         containersAreProjects: false,
@@ -263,7 +263,7 @@ describe('tracker descriptor list', () => {
     expect(parsed?.authMethods).toEqual(['oauth']);
     expect(parsed?.capabilities.stateUpdate).toBe(true);
     expect(parsed?.capabilities.children).toBe(false);
-    expect(parsed?.capabilities.filters).toEqual({ people: false, priority: false });
+    expect(parsed?.capabilities.filters).toEqual({ people: false, priority: false, saved: false });
     // A server that does not say its links are pages reads as "not navigable":
     // an in-app link beats a browser address nobody serves.
     expect(parsed?.capabilities.externalUrl).toBe(false);

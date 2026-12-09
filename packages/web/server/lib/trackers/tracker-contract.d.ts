@@ -46,6 +46,8 @@ export type TrackerLiveSummaryWire = TrackerLiveSummary & { state: TrackerLiveSu
 
 export type TrackerWorkflowState = { id: string; name: string; category: TrackerStateCategory | null; position: number };
 
+export type TrackerSavedFilter = { id: string; name: string };
+
 export type TrackerPeopleFilter = 'any' | 'me' | 'created';
 export type TrackerPriorityFilter = 'all' | TrackerPriority;
 
@@ -69,17 +71,23 @@ export type TrackerListOptions = {
   /** One grouping slug's items (Local: `feature`); every item's when absent. */
   feature?: string;
   containerId?: string | null;
+  savedFilter?: string | null;
+  account?: string | null;
 };
+
+export type TrackerAccountHealth = { state: 'needs-attention'; reason: string; checkedAt: number };
 
 export type TrackerAccount = {
   id: string;
+  login?: string | null;
   name: string | null;
   user?: TrackerPerson | null;
   current: boolean;
   authorizedAt?: number | null;
   status?: 'valid' | 'invalid';
   invalidReason?: string;
-  method?: 'oauth' | 'token';
+  health?: TrackerAccountHealth;
+  method?: 'oauth' | 'token' | 'service';
 };
 
 export type TrackerConnectInfo = {
@@ -118,9 +126,10 @@ export type TrackerDescriptor = {
      */
     assignee: boolean;
     fields: boolean;
-    filters: { people: boolean; priority: boolean };
+    filters: { people: boolean; priority: boolean; saved: boolean };
     projectMapping: boolean;
     sessionComments: boolean;
+    comments: boolean;
     hostAccess: boolean;
     /**
      * The item's `url` is a page outside the app (Linear). False when it only
@@ -217,7 +226,7 @@ export type TrackerCommentInput = { id: string; body: string; containerId?: stri
 /** The public view of an extension tracker's accounts (`extension-accounts.js`). */
 export type TrackerAccountsView = {
   instance: string | null;
-  accounts: Array<{ id: string; login: string | null; name?: string; avatarUrl?: string; connectedAt: number; status: 'valid' | 'invalid'; invalidReason?: string; method: 'oauth' | 'token' }>;
+  accounts: Array<{ id: string; login: string | null; name?: string; avatarUrl?: string; connectedAt: number; status: 'valid' | 'invalid'; invalidReason?: string; health?: TrackerAccountHealth; method: 'oauth' | 'token' }>;
   activeAccountId: string | null;
   hasClient: boolean;
 };
@@ -225,16 +234,18 @@ export type TrackerAccountsView = {
 export interface TrackerImplementation {
   auth: {
     status(input?: { origin?: string | null }): Promise<TrackerAuthStatus>;
-    start(input?: { origin?: 'desktop' | 'web'; callbackOrigin?: string | null; instance?: string | undefined }): Promise<{ authorizationUrl: string; expiresIn: number }>;
+    start(input?: { origin?: 'desktop' | 'web'; callbackOrigin?: string | null; instance?: string | undefined; accountId?: string | undefined }): Promise<{ authorizationUrl: string; expiresIn: number; attempt?: string }>;
+    cancel?(input: { attempt: string }): { cancelled: boolean };
     disconnect(): Promise<{ removed: boolean }>;
     activate(accountId: string): Promise<TrackerAuthStatus | null>;
-    connectToken?(input: { instance?: string | undefined; token: unknown; username?: string | undefined }): Promise<TrackerAccountsView>;
+    connectToken?(input: { instance?: string | undefined; token: unknown; username?: string | undefined; accountId?: string | undefined }): Promise<TrackerAccountsView>;
     setOAuthClient?(input: { instance?: string | undefined; clientId: unknown; clientSecret?: unknown }): Promise<TrackerAccountsView>;
     completeAuthorization?(input: { code: string; state: string; error: string; errorDescription: string }): Promise<TrackerAccountsView>;
   };
   list(options: TrackerListOptions): Promise<Connected<{ items: TrackerItemSummary[]; cursor: string | null; hasMore: boolean; facets?: TrackerListFacets }>>;
   get(id: string): Promise<Connected<{ item: TrackerItem | null }>>;
   states(containerId: string): Promise<Connected<{ states: TrackerWorkflowState[] }>>;
+  filters?(input?: { account?: string | null }): Promise<Connected<{ filters: TrackerSavedFilter[] }>>;
   updateState(input: { id: string; stateId: string }): Promise<Connected<{ item: TrackerItem | null }>>;
   create(input: TrackerCreateItemInput): Promise<Connected<{ item: TrackerItem | null }>>;
   edit(input: TrackerEditItemInput): Promise<Connected<{ item: TrackerItem | null }>>;
@@ -250,6 +261,9 @@ export interface TrackerImplementation {
    * is false, so the route answers UNSUPPORTED before reaching here.
    */
   comment?(input: TrackerCommentInput): Promise<Connected<{ item: TrackerItem | null }>>;
+  comments?: {
+    create(input: { identifier: string; body: string; account?: string | null }): Promise<Connected<{ comment: { id: string } | null }>>;
+  };
   liveSummaries(identifiers: string[]): Promise<Connected<{ items: TrackerLiveSummaryWire[] }>>;
   matchUrl(url: string): string | null;
   mapping?: {

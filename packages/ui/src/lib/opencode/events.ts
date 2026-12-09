@@ -638,10 +638,9 @@ export function translateWireEvent(event: OpenCodeEvent): SyncEvent[] {
     case "websearch.updated":
       return [{ type: "catalog.updated", properties: { kind: "websearch" } }]
 
-
-    // external: https://github.com/anomalyco/opencode/tree/v2.3.0/packages/core/src Integration changes also publish provider.updated and model.updated; handling both doubles catalog reads.
     case "integration.updated":
-      return []
+      // external: https://github.com/anomalyco/opencode/tree/v2.4.3/packages/core/src A status-only connection change publishes integration.updated alone.
+      return [{ type: "catalog.updated", properties: { kind: "integration" } }]
     case "session.inbox.delivery.changed":
       return []
     case "installation.updated":

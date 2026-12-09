@@ -27,7 +27,6 @@ import {
   desktopSwitchToLocal,
   getDesktopHostApiUrl,
   normalizeHostUrl,
-  probeRelayDesktopHost,
   redactSensitiveUrl,
   resolveDesktopHostUrl,
   type DesktopHost,
@@ -49,12 +48,14 @@ import {
   subscribeDesktopHostStatuses,
   type DesktopHostStatus,
 } from '@/lib/desktopHostStatus';
+import { wakeAndProbeRelayDesktopHost } from '@/lib/desktopHostWake';
 import { scheduleDesktopHostCandidateRefresh } from '@/lib/desktopRelayRestore';
 import { adoptRelayTunnel } from '@/lib/relay/runtime-tunnel';
 import { createRelayTunnelClient } from '@/lib/relay/tunnel-client';
 import { subscribeRuntimeEndpointChanged, switchRuntimeEndpoint } from '@/lib/runtime-switch';
 import { ScrollableOverlay } from '@/components/ui/ScrollableOverlay';
 import { useHostSwitcherRechecks } from '@/hooks/useHostSwitcherRechecks';
+import { MachineUpdateAction } from '@/components/sections/machines/MachineUpdateAction';
 import {
   desktopSshConnect,
   desktopSshDisconnect,
@@ -68,6 +69,8 @@ import {
   SSH_CONNECT_TIMEOUT_MS,
   waitForSshReady,
 } from './desktopSshConnection';
+import { sshPhaseLabelKey, sshPhaseToHostStatus } from './desktopSshPhase';
+import { useHostMachines } from './useHostMachines';
 import { finishSshWindowConnect, finishWindowOpen, hasPendingSshWindowConnect, isWindowOpenPending, startWindowOpen, usePendingWindowOpens } from './desktopWindowOpens';
 
 type HostStatus = DesktopHostStatus;
@@ -142,59 +145,6 @@ const statusLabelKey = (status: HostDisplayStatus):
   if (status === 'unreachable') return 'desktopHostSwitcher.status.unreachable';
   if (status === 'relay-limit') return 'desktopHostSwitcher.status.relayLimit';
   return 'desktopHostSwitcher.status.unknown';
-};
-
-const sshPhaseLabelKey = (phase: DesktopSshInstanceStatus['phase'] | undefined):
-  | 'desktopHostSwitcher.sshPhase.ready'
-  | 'desktopHostSwitcher.sshPhase.error'
-  | 'desktopHostSwitcher.sshPhase.reconnecting'
-  | 'desktopHostSwitcher.sshPhase.resolvingConfig'
-  | 'desktopHostSwitcher.sshPhase.checkingAuth'
-  | 'desktopHostSwitcher.sshPhase.connectingSsh'
-  | 'desktopHostSwitcher.sshPhase.probingRemote'
-  | 'desktopHostSwitcher.sshPhase.installing'
-  | 'desktopHostSwitcher.sshPhase.updating'
-  | 'desktopHostSwitcher.sshPhase.detectingServer'
-  | 'desktopHostSwitcher.sshPhase.startingServer'
-  | 'desktopHostSwitcher.sshPhase.forwardingPorts'
-  | 'desktopHostSwitcher.sshPhase.idle' => {
-  switch (phase) {
-    case 'ready':
-      return 'desktopHostSwitcher.sshPhase.ready';
-    case 'error':
-      return 'desktopHostSwitcher.sshPhase.error';
-    case 'degraded':
-      return 'desktopHostSwitcher.sshPhase.reconnecting';
-    case 'config_resolved':
-      return 'desktopHostSwitcher.sshPhase.resolvingConfig';
-    case 'auth_check':
-      return 'desktopHostSwitcher.sshPhase.checkingAuth';
-    case 'master_connecting':
-      return 'desktopHostSwitcher.sshPhase.connectingSsh';
-    case 'remote_probe':
-      return 'desktopHostSwitcher.sshPhase.probingRemote';
-    case 'installing':
-      return 'desktopHostSwitcher.sshPhase.installing';
-    case 'updating':
-      return 'desktopHostSwitcher.sshPhase.updating';
-    case 'server_detecting':
-      return 'desktopHostSwitcher.sshPhase.detectingServer';
-    case 'server_starting':
-      return 'desktopHostSwitcher.sshPhase.startingServer';
-    case 'forwarding':
-      return 'desktopHostSwitcher.sshPhase.forwardingPorts';
-    default:
-      return 'desktopHostSwitcher.sshPhase.idle';
-  }
-};
-
-const sshPhaseToHostStatus = (
-  phase: DesktopSshInstanceStatus['phase'] | undefined,
-): HostProbeResult['status'] | null => {
-  if (!phase || phase === 'idle') return null;
-  if (phase === 'ready') return 'ok';
-  if (phase === 'error') return 'unreachable';
-  return 'auth';
 };
 
 const getSshStatusById = async (): Promise<Record<string, DesktopSshInstanceStatus>> => {
@@ -364,6 +314,7 @@ export function DesktopHostSwitcherDialog({
   }, [open, allHosts, probeAll]);
 
   const plainHosts = React.useMemo(() => allHosts.filter((host) => !sshHostIds[host.id] && !host.relay), [allHosts, sshHostIds]);
+  const machineOfHost = useHostMachines(open && isDesktopShell());
   const pollSshStatuses = React.useCallback(async () => setSshStatusesById(await getSshStatusById()), []);
   const rechecking = open && isDesktopShell();
   useHostSwitcherRechecks(rechecking ? plainHosts : null, rechecking ? pollSshStatuses : null);
@@ -476,7 +427,7 @@ export function DesktopHostSwitcherDialog({
       let relayProbeTunnel: ReturnType<typeof createRelayTunnelClient> | undefined;
       if (!transport && host.relay) {
         if (switchToken !== switchTokenRef.current) return;
-        const probe = await probeRelayDesktopHost(host.relay, { keepTunnel: true, clientToken: clientToken || null, requestHeaders: host.requestHeaders || null })
+        const probe = await wakeAndProbeRelayDesktopHost(host.relay, host.instanceId, { keepTunnel: true, clientToken: clientToken || null, requestHeaders: host.requestHeaders || null })
           .catch((): HostProbeResult => ({ status: 'unreachable', latencyMs: 0 }));
         if (probe.status === 'ok') {
           finalStatus = { status: probe.status, latencyMs: probe.latencyMs, via: 'relay' };
@@ -885,6 +836,7 @@ export function DesktopHostSwitcherDialog({
                   ? t('desktopHostSwitcher.instance.local')
                   : redactSensitiveUrl(host.label);
                 const displayUrl = host.relay && !host.apiUrl ? t('mobile.connect.relay.badge') : redactSensitiveUrl(effectiveUrl);
+                const hostMachine = isLocal ? null : machineOfHost(host);
 
                 return (
                   <div
@@ -938,6 +890,7 @@ export function DesktopHostSwitcherDialog({
                     </button>
 
                     <div className="flex items-center gap-2 flex-shrink-0">
+                      {!isLocal && hostMachine && <MachineUpdateAction machine={hostMachine} variant="icon" />}
                       {isSsh && !isLocal && (
                         (sshStatus?.phase === 'idle' || sshStatus?.phase === 'error' || !sshStatus?.phase) ? (
                           <Button
@@ -1058,7 +1011,7 @@ export function DesktopHostSwitcherDialog({
             onClick={openRemoteInstancesSettings}
           >
             <Icon name="add" className="h-4 w-4" />
-            <span className="typography-ui-label">{t('desktopHostSwitcher.actions.addInstance')}</span>
+            <span className="typography-ui-label">{t('settings.machines.add.title')}</span>
           </button>
         </div>
 

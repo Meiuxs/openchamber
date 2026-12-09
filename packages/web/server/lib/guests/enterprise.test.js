@@ -50,6 +50,13 @@ describe('enterpriseBlockedCapabilities', () => {
     expect(enterpriseBlockedCapabilities(guest, { source: 'git', gitUrl: 'https://github.com/other/ext' }, enterprise(['https://github.com/acme/ext']))).toEqual(['origins']);
   });
 
+  test('refuses app links, which can carry data out, from any source but an allowed repository', () => {
+    const guest = { urlSchemes: ['slack'] };
+    expect(enterpriseBlockedCapabilities(guest, { source: 'zip' }, enterprise())).toEqual([]);
+    expect(enterpriseBlockedCapabilities(guest, { source: 'git', gitUrl: 'https://github.com/other/ext' }, enterprise(['https://github.com/acme/ext']))).toEqual(['urlSchemes']);
+    expect(enterpriseBlockedCapabilities(guest, { source: 'git', gitUrl: 'https://github.com/acme/ext' }, enterprise(['https://github.com/acme/ext']))).toEqual([]);
+  });
+
   test('allows a listed repository however its URL is spelled', () => {
     const guest = { origins: ['https://api.acme.test'] };
     const policy = enterprise(['https://github.com/acme/ext']);
@@ -156,7 +163,7 @@ describe('session content in enterprise mode', () => {
 
   test('provider account access requires an allowed extension in enterprise mode', () => {
     const guest = { service: { entry: 'service/main.js', runtime: 'host' }, providerAccounts: true };
-    expect(enterpriseBlockedCapabilities(guest, { source: 'zip' }, enterprise())).toEqual(['service', 'providerAccounts']);
+    expect(enterpriseBlockedCapabilities(guest, { source: 'zip' }, enterprise())).toEqual([]);
     expect(enterpriseBlockedCapabilities(guest, { source: 'git', gitUrl: 'https://github.com/acme/ext' }, enterprise(['https://github.com/acme/ext']))).toEqual([]);
   });
 

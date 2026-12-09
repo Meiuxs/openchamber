@@ -17,6 +17,7 @@ import type {
 } from "./model"
 import type { RunningShell, ShellEnd } from "./background-shell"
 import type { ImageJobUpdate } from "./background-image"
+import type { CatalogKind } from "./catalog-kind"
 
 export type SessionPatch = {
   title?: string
@@ -52,17 +53,7 @@ export type ToolTransition =
   | { kind: "success"; output: string; attachments?: FilePart[]; metadata?: Metadata; executed: boolean; end: number }
   | { kind: "failed"; error: string; errorType?: string; output?: string; metadata?: Metadata; executed: boolean; end: number }
 
-export type CatalogKind =
-  | "config"
-  | "agent"
-  | "command"
-  | "skill"
-  | "plugin"
-  | "provider"
-  | "model"
-  | "credential"
-  | "project"
-  | "websearch"
+export type { CatalogKind } from "./catalog-kind"
 
 export type SessionTurnStart = { at: number; source: "host" | "live" }
 

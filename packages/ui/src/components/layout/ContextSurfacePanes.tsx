@@ -5,14 +5,16 @@ import { TerminalView } from '@/components/views/TerminalView';
 import { lazyWithChunkRecovery } from '@/lib/chunkLoadRecovery';
 import { BrowserPane } from '@/components/browser/BrowserPane';
 import { ChatView } from '@/components/views/ChatView';
+import { SideChatSessionLine } from './SideChatSessionLine';
 import { Icon } from '@/components/icon/Icon';
 import { useEffectiveDirectory } from '@/hooks/useEffectiveDirectory';
 import { useGuestTabsInScope } from '@/hooks/useGuestSurfaces';
-import { useDraftSpaceTarget } from '@/lib/spaces/useDraftSpaceTarget';
+import { isSameUpstream } from '@/lib/locations/location';
+import { useDraftRemoteTarget } from '@/lib/locations/useDraftRemoteTarget';
 import { panelContentDirectory } from '@/lib/spaces/space-creation-requests';
-import { spaceIdOfDirectory } from '@/lib/spaces/space-route';
 import { SpacePreparing } from '@/components/session/spaces/SpacePreparing';
 import { resolvePlanRequestOwner, useProjectContextOwner } from '@/hooks/useProjectContextOwner';
+import { useViewedNodePlan } from '@/lib/viewedNodePlan';
 import { browserPanelKey, useFieldDictationStore, useFieldPanelOpen } from '@/lib/dictation/fieldDictation';
 import { knowledgePanelKey } from '@/hooks/useKnowledgeDraft';
 import { useSessionUIStore } from '@/sync/session-ui-store';
@@ -77,7 +79,7 @@ export const ContextSurfacePanes: React.FC = () => {
     [effectiveDirectory],
   );
   const panelState = useGuestTabsInScope(useUIStore((state) => (directoryKey ? state.contextPanelByDirectory[directoryKey] : undefined)));
-  const draftSpace = useDraftSpaceTarget();
+  const draftSpace = useDraftRemoteTarget();
   const spacePreparing = draftSpace?.kind === 'preparing';
   const draftSpaceDirectory = draftSpace?.kind === 'ready' ? draftSpace.directory : null;
   const contentDirectory = panelContentDirectory(draftSpace, effectiveDirectory) ?? '';
@@ -175,6 +177,11 @@ export const ContextSurfacePanes: React.FC = () => {
   }), [effectiveDirectory, openContextFile]);
   React.useEffect(() => subscribeOpenchamberEvents((event) => {
     if (event.type !== 'plan-open-request') return;
+    if (event.nodePlan && event.sessionId && event.directory) {
+      useViewedNodePlan.setState({ plan: { ...event.nodePlan, directory: event.directory, sessionId: event.sessionId, title: event.title } });
+      useUIStore.getState().openContextPanelTab(event.directory, { mode: 'notes' });
+      return;
+    }
     const directory = event.directory ?? effectiveDirectory;
     const projectRef = resolvePlanRequestOwner(directory, event.projectId);
     if (!directory || !projectRef) return;
@@ -192,8 +199,8 @@ export const ContextSurfacePanes: React.FC = () => {
     if (!contentDirectory || fileActiveTab?.mode !== 'file' || !fileActiveTab.targetPath) {
       return;
     }
-    const sameSide = spaceIdOfDirectory(fileActiveTab.targetPath) === spaceIdOfDirectory(contentDirectory);
-    setSelectedFilePath(normalizeContextPanelDirectoryKey(contentDirectory), fileActiveTab.targetPath, { allowOutsideRoot: !draftSpace && sameSide });
+    const sameUpstream = isSameUpstream(fileActiveTab.targetPath, contentDirectory);
+    setSelectedFilePath(normalizeContextPanelDirectoryKey(contentDirectory), fileActiveTab.targetPath, { allowOutsideRoot: !draftSpace && sameUpstream });
   }, [contentDirectory, draftSpace, fileActiveTab, setSelectedFilePath]);
 
   const hasOpenEditorFile = React.useMemo(
@@ -430,12 +437,15 @@ export const ContextSurfacePanes: React.FC = () => {
         <ZonePane key={chatActiveTab.id} zone={chatZone.zone} interactive={interactive[chatZone.zone]} isOpen={chatZone.isOpen} hidden={contentHidden(chatZone.zone)} className="absolute inset-0 bg-background">
           <section
             aria-label={t('contextPanel.iframe.sessionChatTitle', { sessionID: activeChatSessionID })}
-            className="h-full"
+            className="flex h-full flex-col"
           >
-            <ChatView
-              pinnedSession={activeChatPinnedSession}
-              readOnly={chatActiveTab.readOnly}
-            />
+            <SideChatSessionLine sessionId={activeChatSessionID} directory={activeChatDirectory} />
+            <div className="min-h-0 flex-1">
+              <ChatView
+                pinnedSession={activeChatPinnedSession}
+                readOnly={chatActiveTab.readOnly}
+              />
+            </div>
           </section>
         </ZonePane>
       ) : null}

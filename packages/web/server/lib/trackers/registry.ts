@@ -11,6 +11,7 @@ export type RegisteredTrackerImplementation = TrackerImplementation | (ReturnTyp
 export type ExtensionTrackerEntry = {
   descriptor: TrackerEntry['descriptor'];
   load(): Promise<RegisteredTrackerImplementation>;
+  uncached?: boolean;
 };
 
 export const BUILT_IN_TRACKERS = Object.freeze([linearTracker, localTracker]);
@@ -31,12 +32,14 @@ type TrackerSlot = {
   descriptor: TrackerEntry['descriptor'];
   load: ExtensionTrackerEntry['load'];
   loading: Promise<RegisteredTrackerImplementation> | null;
+  uncached: boolean;
 };
 
 const slotOf = (entry: ExtensionTrackerEntry): TrackerSlot => ({
   descriptor: deepFreeze(structuredClone(entry.descriptor)),
   load: entry.load,
   loading: null,
+  uncached: entry.uncached === true,
 });
 
 export function createTrackerRegistry(
@@ -63,6 +66,7 @@ export function createTrackerRegistry(
     descriptor: (id: string) => slot(id)?.descriptor ?? null,
     descriptors: () => Object.freeze(slots().map((entry) => entry.descriptor)),
     list: () => Object.freeze(slots().map((entry) => entry.descriptor.id)),
+    uncached: (id: string) => slot(id)?.uncached === true,
     implementation: async (id: string) => {
       const current = slot(id);
       if (!current) return null;

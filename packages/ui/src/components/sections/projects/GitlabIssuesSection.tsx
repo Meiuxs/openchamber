@@ -11,7 +11,7 @@ import {
   SettingsControlGroup,
   SettingsFieldRow,
   SettingsSection,
-  SETTINGS_CUSTOM_TRIGGER_CLASS,
+  SETTINGS_SELECT_TRIGGER_CLASS,
   SETTINGS_HELPER_CLASS,
   SETTINGS_NUMBER_INPUT_CLASS,
   SETTINGS_SELECT_ROW_TRIGGER_CLASS,
@@ -40,7 +40,7 @@ const NO_VARIANT_VALUE = '__default__';
 const GITLAB_CONTROL_COLUMN_CLASS = 'w-full flex-col items-stretch gap-1.5 @xl:w-[20rem] @xl:flex-none';
 const GITLAB_TEXT_INPUT_CLASS = 'h-8 w-full rounded-md px-3 font-mono text-xs';
 const GITLAB_SELECT_TRIGGER_CLASS = cn(SETTINGS_SELECT_ROW_TRIGGER_CLASS, 'w-full max-w-none');
-const GITLAB_MODEL_TRIGGER_CLASS = cn(SETTINGS_CUSTOM_TRIGGER_CLASS, 'w-full max-w-none');
+const GITLAB_MODEL_TRIGGER_CLASS = cn(SETTINGS_SELECT_TRIGGER_CLASS, 'w-full max-w-none');
 
 const NO_TEMPLATE_KIND_VALUE = '__none__';
 

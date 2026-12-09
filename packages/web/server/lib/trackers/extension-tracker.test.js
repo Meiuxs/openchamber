@@ -6,13 +6,13 @@ import express from 'express';
 import request from 'supertest';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { TRACKER_PROVIDER_LIST_MAX, TRACKER_PROVIDER_RESPONSE_MAX, trackerProviderTimeoutMs } from '@openchamber/sdk';
+import { GUEST_TRACKER_TIMEOUT_MS, TRACKER_PROVIDER_LIST_MAX, TRACKER_PROVIDER_RESPONSE_MAX, trackerProviderTimeoutMs } from '@openchamber/sdk';
 
 import { createOutboundHandles } from '../source-control/outbound-handles.js';
 import { createTrackerAccounts, trackerAccountsPersistPath } from './extension-accounts.js';
 import { buildExtensionTrackerDescriptor } from './extension-descriptor.js';
 import { createTrackerOAuth } from './extension-oauth.js';
-import { createExtensionTracker, isTrackerGuest, normalizeTrackerInstance } from './extension-tracker.js';
+import { TRACKER_READ_BACKSTOP_MS, createExtensionTracker, isTrackerGuest, normalizeTrackerInstance } from './extension-tracker.js';
 import { createTrackerRegistry } from './registry.js';
 import { registerTrackerRoutes } from './routes.js';
 
@@ -52,7 +52,7 @@ afterEach(async () => {
 });
 
 /** An adapter over a real account store and real handles, with a scripted service and a scripted server behind the handles. */
-const harness = async ({ guest = trackerGuest(), server = async () => new Response('{}', { status: 200 }), instance = null, wrapAccounts = (value) => value } = {}) => {
+const harness = async ({ guest = trackerGuest(), server = async () => new Response('{}', { status: 200 }), instance = null, wrapAccounts = (value) => value, healthChanged } = {}) => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'oc-ext-tracker-'));
   dirs.push(dir);
   let clock = Date.now();
@@ -71,6 +71,7 @@ const harness = async ({ guest = trackerGuest(), server = async () => new Respon
     'items.liveSummaries': (request) => ({ ok: true, data: { items: request.input.identifiers.map((identifier) => ({ identifier, title: `Item ${identifier}`, state: { name: 'Open', category: 'todo' } })) } }),
     'states.list': () => ({ ok: true, data: { states: [{ id: 's-1', name: 'Open', category: 'todo', position: 0 }] } }),
     'containers.list': () => ({ ok: true, data: { containers: [{ id: 'p-1', key: 'PROJ', name: 'Project' }, { id: 'p-2', key: 'OPS', name: 'Ops' }] } }),
+    'filters.list': () => ({ ok: true, data: { filters: [{ id: 'f-1', name: 'My queue' }, { id: 'f-2', name: 'Reported by me' }] } }),
     'comments.create': () => ({ ok: true, data: { comment: { id: 'c-1' } } }),
   };
   let proxyFailure = null;
@@ -89,18 +90,22 @@ const harness = async ({ guest = trackerGuest(), server = async () => new Respon
   };
   const reconcile = vi.fn(async () => {});
   const descriptor = buildExtensionTrackerDescriptor({ guestId: guest.id, contribution: guest.tracker, instance });
-  const tracker = createExtensionTracker({
+  const createId = (() => { let n = 0; return () => `req-${n += 1}`; })();
+  /** An adapter over the shared store and OAuth state, as extension-trackers.js builds again when the extension updates. */
+  const build = () => createExtensionTracker({
     descriptor, guest, contribution: guest.tracker,
     currentGuest: async () => catalog,
     reconcile, accounts: wrapAccounts(accounts), handles, oauth,
     persistPath: '/data/extensions.json',
     proxy,
+    healthChanged,
     now: () => clock,
-    createId: (() => { let n = 0; return () => `req-${n += 1}`; })(),
+    createId,
     warn: (...args) => warnings.push(args.join(' ')),
   });
+  const tracker = build();
   return {
-    tracker, accounts, handles, oauth, calls, warnings, answers, reconcile, descriptor,
+    tracker, build, accounts, handles, oauth, calls, warnings, answers, reconcile, descriptor,
     setCatalog: (next) => { catalog = next; },
     failProxyWith: (error) => { proxyFailure = error; },
     tick: (ms) => { clock += ms; },
@@ -280,25 +285,45 @@ describe('reading and writing through an extension tracker', () => {
     expect(await h.tracker.liveSummaries(['PROJ-1'])).toEqual({ connected: false });
     expect(await h.tracker.mapping.get()).toEqual({ connected: false });
     expect(await h.tracker.mapping.set({ defaultProjectPath: '/repo', containerProjectPaths: {} })).toEqual({ connected: false });
+    expect(await h.tracker.filters()).toEqual({ connected: false });
     expect(h.calls).toHaveLength(0);
   });
 
   it('forwards reads as the current account and sets the provider on every item, parent and child', async () => {
     const h = await harness();
     await connect(h);
-    const list = await h.tracker.list({ query: 'login', state: 'todo', people: 'me', priority: 'all', containerId: null });
+    const list = await h.tracker.list({ query: 'login', state: 'todo', people: 'me', priority: 'all', containerId: null, savedFilter: 'f-1' });
     expect(list).toMatchObject({ connected: true, hasMore: false, cursor: null, items: [{ provider: 'ext-youtrack', identifier: 'PROJ-1', fields: [{ id: 'f-1', label: 'Story points', value: '5' }] }] });
     const listCall = h.calls.at(-1).request;
-    expect(listCall).toMatchObject({ method: 'items.list', session: { instance: INSTANCE, account: { id: 'u-1', login: 'mona' } }, input: { query: 'login', state: 'todo', people: 'me', priority: 'all', containerId: null } });
+    expect(listCall).toMatchObject({ method: 'items.list', session: { instance: INSTANCE, account: { id: 'u-1', login: 'mona' } }, input: { query: 'login', state: 'todo', people: 'me', priority: 'all', containerId: null, savedFilter: 'f-1' } });
     expect(h.calls.at(-1).params.granted).toEqual(['service']);
     const got = await h.tracker.get('id-PROJ-1');
     expect(got.item).toMatchObject({ provider: 'ext-youtrack', parent: { provider: 'ext-youtrack', identifier: 'PROJ-0' }, children: [{ provider: 'ext-youtrack', identifier: 'PROJ-2' }] });
     expect(await h.tracker.states('p-1')).toEqual({ connected: true, states: [{ id: 's-1', name: 'Open', category: 'todo', position: 0 }] });
     const updated = await h.tracker.updateState({ id: 'id-PROJ-1', stateId: 's-9' });
     expect(updated.item).toMatchObject({ provider: 'ext-youtrack', state: { id: 's-9', category: 'done' } });
-    // Defaults the shell leaves out are filled in before the service sees them.
+    // Defaults the shell leaves out are filled in before the service sees them, and an unscoped
+    // list keeps the payload every provider knew before saved filters existed.
     await h.tracker.list();
     expect(h.calls.at(-1).request.input).toEqual({ state: 'open', people: 'any', priority: 'all', containerId: null });
+    // The id is opaque: surrounding whitespace is part of it.
+    await h.tracker.list({ savedFilter: '  f-1  ' });
+    expect(h.calls.at(-1).request.input).toMatchObject({ savedFilter: '  f-1  ' });
+    expect(await h.tracker.filters()).toEqual({ connected: true, filters: [{ id: 'f-1', name: 'My queue' }, { id: 'f-2', name: 'Reported by me' }] });
+    expect(h.calls.at(-1).request).toMatchObject({ method: 'filters.list', input: {}, session: { instance: INSTANCE, account: { id: 'u-1', login: 'mona' } } });
+  });
+
+  it('refuses a read bound to an account that is no longer current', async () => {
+    const h = await harness();
+    await connect(h);
+    h.answers['auth.verify'] = () => ({ ok: true, data: { account: { id: 'u-2', login: 'bob' } } });
+    await connect(h, { token: 'secret-2' });
+    const sent = h.calls.length;
+    await expect(h.tracker.filters({ account: 'u-1' })).rejects.toMatchObject({ status: 409, code: 'ACCOUNT_MISMATCH' });
+    await expect(h.tracker.list({ savedFilter: 'f-1', account: 'u-1' })).rejects.toMatchObject({ status: 409, code: 'ACCOUNT_MISMATCH' });
+    expect(h.calls).toHaveLength(sent);
+    await h.tracker.filters({ account: 'u-2' });
+    expect(h.calls.at(-1).request).toMatchObject({ method: 'filters.list', session: { account: { id: 'u-2', login: 'bob' } } });
   });
 
   it('a provider with long fields pages under the response limit, and the list route returns both pages with their fields', async () => {
@@ -489,6 +514,44 @@ describe('reading and writing through an extension tracker', () => {
   });
 });
 
+describe('item comments on an extension tracker', () => {
+  const withComments = () => trackerGuest({ tracker: { ...contribution, capabilities: { ...contribution.capabilities, comments: true } } });
+  const create = (h, input) => h.tracker.comments.create(input);
+
+  it('forwards a comment through comments.create as the current account, upper-casing the identifier and keeping the body', async () => {
+    const h = await harness({ guest: withComments() });
+    expect(await create(h, { identifier: 'PROJ-1', body: 'Looks fixed' })).toEqual({ connected: false });
+    await connect(h);
+    expect(await create(h, { identifier: 'proj-1', body: ' Looks fixed ' })).toEqual({ connected: true, comment: { id: 'c-1' } });
+    expect(h.calls.at(-1).request).toMatchObject({ method: 'comments.create', input: { identifier: 'PROJ-1', body: ' Looks fixed ' } });
+    expect(h.calls.at(-1).params.granted).toEqual(['service']);
+    h.answers['comments.create'] = () => ({ ok: true, data: { comment: null } });
+    expect(await create(h, { identifier: 'PROJ-404', body: 'Hi' })).toEqual({ connected: true, comment: null });
+  });
+
+  it('refuses an empty body and an identifier of another shape', async () => {
+    const h = await harness({ guest: withComments() });
+    await connect(h);
+    await expect(create(h, { identifier: 'PROJ-1', body: '   ' })).rejects.toMatchObject({ code: 'INVALID', userError: true });
+    await expect(create(h, { identifier: 'not an id', body: 'Hi' })).rejects.toMatchObject({ code: 'INVALID', userError: true });
+    expect(h.calls.filter((call) => call.request.method === 'comments.create')).toHaveLength(0);
+  });
+
+  it('never posts an account\'s draft as another after a server-side switch', async () => {
+    const h = await harness({ guest: withComments() });
+    await connect(h);
+    h.answers['auth.verify'] = () => ({ ok: true, data: { account: { id: 'u-2', login: 'bob' } } });
+    await connect(h, { token: 'secret-2' });
+    expect((await h.tracker.auth.status()).account.id).toBe('u-2');
+    const sent = h.calls.length;
+    await expect(create(h, { identifier: 'PROJ-1', body: 'For A', account: 'u-1' })).rejects.toMatchObject({ status: 409, code: 'ACCOUNT_MISMATCH' });
+    expect(h.calls).toHaveLength(sent);
+    await h.tracker.auth.activate('u-1');
+    expect(await create(h, { identifier: 'PROJ-1', body: 'For A', account: 'u-1' })).toEqual({ connected: true, comment: { id: 'c-1' } });
+    expect(h.calls.at(-1).request).toMatchObject({ method: 'comments.create', session: { account: { id: 'u-1' } }, input: { identifier: 'PROJ-1', body: 'For A' } });
+  });
+});
+
 describe('session comments on an extension tracker', () => {
   const post = (h, input) => h.tracker.sessionStatus.post({ sessionOrigin: 'https://app.example.com', ...input });
 
@@ -552,6 +615,183 @@ describe('session comments on an extension tracker', () => {
     };
     expect(await post(h, { kind: 'completed', sessionId: 'ses_2' })).toEqual({ connected: true, posted: true, commentId: 'c-late' });
     expect(await h.accounts.read('ext-youtrack')).toBeNull();
+  });
+});
+
+describe('a service-owned sign-in', () => {
+  const login = { kind: 'service', hint: 'Connect your account in the YouTrack panel' };
+  const signedIn = (server = { instance: INSTANCE }) => () => ({ ok: true, data: { account: { id: 'u-9', login: 'mona', name: 'Mona' }, ...server } });
+  const serviceHarness = async (auth = { login }, instances = contribution.instances) => {
+    const h = await harness({ guest: trackerGuest({ tracker: { ...contribution, instances, auth } }) });
+    h.answers['auth.status'] = signedIn();
+    return h;
+  };
+
+  it('a user tracker learns its server from the service, keeps it, and reads through a handle that reaches nothing', async () => {
+    const h = await serviceHarness();
+    const status = await h.tracker.auth.status();
+    expect(status).toMatchObject({ connected: true, account: { id: 'u-9', name: 'Mona', current: true, method: 'service' }, connect: { instance: INSTANCE } });
+    expect(h.calls[0].request).toMatchObject({ method: 'auth.status', session: { instance: null, account: null }, input: {} });
+    expect((await h.accounts.read('ext-youtrack')).instance).toBe(INSTANCE);
+    expect(h.reconcile).toHaveBeenCalled();
+
+    let refused;
+    h.answers['items.list'] = async (request) => {
+      refused = await h.outbound(request, { method: 'GET', path: '/api/issues' });
+      return { ok: true, data: { items: [summary()], cursor: null, hasMore: false } };
+    };
+    expect(await h.tracker.list({})).toMatchObject({ connected: true, items: [{ identifier: 'PROJ-1' }] });
+    expect(h.calls.at(-1).request.session).toMatchObject({ instance: INSTANCE, account: { id: 'u-9', login: 'mona' } });
+    expect(refused).toMatchObject({ status: 403, body: { error: { code: 'METHOD_NOT_ALLOWED' } } });
+  });
+
+  it('a null status hides the account but keeps the server, the mapping and the session comment switch', async () => {
+    const h = await serviceHarness();
+    await h.tracker.mapping.set({ defaultProjectPath: '/repo', containerProjectPaths: { 'p-2': '/ops' } });
+    await h.tracker.preferences.set({ sessionComments: true });
+    h.answers['auth.status'] = () => ({ ok: true, data: { account: null } });
+    // The kept server is not offered to the card's own sign-in: a typed address may still go elsewhere.
+    expect(await h.tracker.auth.status()).toMatchObject({ connected: false, connect: { instance: null } });
+    expect((await h.accounts.read('ext-youtrack')).instance).toBe(INSTANCE);
+    expect(await h.tracker.list({})).toEqual({ connected: false });
+    h.answers['auth.status'] = signedIn();
+    expect(await h.tracker.mapping.get()).toMatchObject({ connected: true, defaultProjectPath: '/repo', containers: [{ id: 'p-1', projectPath: null }, { id: 'p-2', projectPath: '/ops' }] });
+    expect(await h.tracker.preferences.get()).toEqual({ sessionComments: true });
+    // Another server's containers are not these: moving there forgets the mapping.
+    h.answers['auth.status'] = signedIn({ instance: 'https://other.example.com' });
+    expect(await h.tracker.auth.status()).toMatchObject({ connected: true, connect: { instance: 'https://other.example.com' } });
+    expect(await h.accounts.mapping('ext-youtrack')).toEqual({ defaultProjectPath: null, containerProjectPaths: {} });
+  });
+
+  it('a session that ends asks the service nothing while comments are off or the session never started on an item', async () => {
+    const h = await serviceHarness();
+    await h.tracker.auth.status();
+    const statusCalls = () => h.calls.filter((call) => call.request.method === 'auth.status').length - 1;
+    expect(await h.tracker.sessionStatus.post({ kind: 'completed', sessionId: 'ses_9', sessionOrigin: 'https://app.example.com' })).toMatchObject({ skipped: 'disabled' });
+    await h.tracker.preferences.set({ sessionComments: true });
+    expect(await h.tracker.sessionStatus.post({ kind: 'completed', sessionId: 'ses_9', sessionOrigin: 'https://app.example.com' })).toMatchObject({ skipped: 'not-started' });
+    expect(statusCalls()).toBe(0);
+    h.answers['comments.create'] = () => ({ ok: true, data: { comment: { id: 'c-1' } } });
+    expect(await h.tracker.sessionStatus.post({ kind: 'started', sessionId: 'ses_9', identifier: 'PROJ-1', sessionOrigin: 'https://app.example.com' })).toMatchObject({ posted: true });
+    expect(statusCalls()).toBe(1);
+    h.answers['auth.status'] = () => ({ ok: true, data: { account: null } });
+    expect(await h.tracker.sessionStatus.post({ kind: 'completed', sessionId: 'ses_9', sessionOrigin: 'https://app.example.com' })).toEqual({ connected: false });
+  });
+
+  it('an unanswered status is an error, never a signed-out tracker, and a 401 from the service writes nothing off', async () => {
+    const h = await serviceHarness();
+    h.failProxyWith(Object.assign(new Error('down'), { code: 'SERVICE_FAILED' }));
+    await expect(h.tracker.auth.status()).rejects.toMatchObject({ status: 503 });
+    h.failProxyWith(null);
+    h.answers['items.list'] = () => ({ ok: false, error: { message: 'The API token expired', status: 401 } });
+    await expect(h.tracker.list({})).rejects.toMatchObject({ status: 401, message: 'The API token expired' });
+    h.answers['items.get'] = () => ({ ok: false, error: { message: 'Signed in as someone else', status: 409, code: 'ACCOUNT_CHANGED' } });
+    await expect(h.tracker.get('PROJ-1')).rejects.toMatchObject({ status: 409, code: 'ACCOUNT_CHANGED' });
+    expect(await h.tracker.auth.status()).toMatchObject({ connected: true, account: { method: 'service' } });
+  });
+
+  it('an error status the service reports reaches the client through the route with its message, and stored accounts stay as they were', async () => {
+    const h = await serviceHarness({ token: contribution.auth.token, login });
+    await h.tracker.auth.status();
+    const registry = createTrackerRegistry([], { foreignIds: [] });
+    registry.attachExtension({ descriptor: h.descriptor, load: async () => h.tracker });
+    const app = express();
+    registerTrackerRoutes(app, { registry });
+    const before = await h.accounts.read('ext-youtrack');
+
+    h.answers['items.list'] = () => ({ ok: false, error: { message: 'The API token expired', status: 401 } });
+    const expired = await request(app).get('/api/tracker/ext-youtrack/items/list').expect(401);
+    expect(expired.body).toMatchObject({ error: 'The API token expired' });
+    h.answers['items.get'] = () => ({ ok: false, error: { message: 'Signed in as someone else', status: 409, code: 'ACCOUNT_CHANGED' } });
+    const changed = await request(app).get('/api/tracker/ext-youtrack/items/get').query({ id: 'PROJ-1' }).expect(409);
+    expect(changed.body).toEqual({ error: 'Signed in as someone else', code: 'ACCOUNT_CHANGED' });
+
+    expect(await h.accounts.read('ext-youtrack')).toEqual(before);
+    expect((await request(app).get('/api/tracker/ext-youtrack/auth/status').expect(200)).body).toMatchObject({ connected: true, account: { method: 'service' } });
+  });
+
+  it('a session comment record stays on the server it started on: signed out, then on another server, then back', async () => {
+    const OTHER = 'https://other.example.com';
+    const h = await serviceHarness();
+    await h.tracker.auth.status();
+    await h.tracker.preferences.set({ sessionComments: true });
+    const posts = () => h.calls.filter((call) => call.request.method === 'comments.create').map((call) => call.request.session.instance);
+    const end = { kind: 'completed', sessionId: 'ses_1', sessionOrigin: 'https://app.example.com' };
+    expect(await h.tracker.sessionStatus.post({ kind: 'started', sessionId: 'ses_1', identifier: 'PROJ-1', sessionOrigin: 'https://app.example.com' })).toMatchObject({ posted: true });
+
+    h.answers['auth.status'] = () => ({ ok: true, data: { account: null } });
+    expect(await h.tracker.sessionStatus.post(end)).toEqual({ connected: false });
+    // PROJ-1 on the other server is another item: the session's end is not posted there, and its record is not touched.
+    h.answers['auth.status'] = signedIn({ instance: OTHER });
+    expect(await h.tracker.sessionStatus.post(end)).toEqual({ connected: true, posted: false, skipped: 'other-server' });
+    expect(await h.tracker.sessionStatus.post({ ...end, kind: 'failure' })).toEqual({ connected: true, posted: false, skipped: 'other-server' });
+    expect(posts()).toEqual([INSTANCE]);
+    expect(await h.accounts.sessionRecord('ext-youtrack', 'ses_1')).toMatchObject({ instance: INSTANCE, started: true, completed: false, failure: false });
+    // A session started there posts there.
+    expect(await h.tracker.sessionStatus.post({ kind: 'started', sessionId: 'ses_2', identifier: 'PROJ-1', sessionOrigin: 'https://app.example.com' })).toMatchObject({ posted: true });
+    expect(posts()).toEqual([INSTANCE, OTHER]);
+
+    h.answers['auth.status'] = signedIn();
+    expect(await h.tracker.sessionStatus.post(end)).toMatchObject({ posted: true });
+    expect(posts()).toEqual([INSTANCE, OTHER, INSTANCE]);
+    expect(await h.accounts.sessionRecord('ext-youtrack', 'ses_1')).toMatchObject({ instance: INSTANCE, completed: true });
+    expect(await h.tracker.sessionStatus.post({ ...end, sessionId: 'ses_2' })).toEqual({ connected: true, posted: false, skipped: 'other-server' });
+  });
+
+  it('a server switch that lands while a session comment is being posted keeps each server\'s record to itself', async () => {
+    const OTHER = 'https://other.example.com';
+    const h = await serviceHarness();
+    await h.tracker.auth.status();
+    await h.tracker.preferences.set({ sessionComments: true });
+    // The started comment goes out on the first server; before it is recorded, the session's record lands for the other one.
+    h.answers['comments.create'] = async () => {
+      await h.accounts.writeSessionRecord('ext-youtrack', 'ses_1', { instance: OTHER, identifier: 'OPS-9', sessionOrigin: 'https://app.example.com', started: true, completed: false, failure: false });
+      return { ok: true, data: { comment: { id: 'c-1' } } };
+    };
+    await h.tracker.sessionStatus.post({ kind: 'started', sessionId: 'ses_1', identifier: 'PROJ-1', sessionOrigin: 'https://app.example.com' });
+    expect(await h.accounts.sessionRecord('ext-youtrack', 'ses_1')).toEqual({ instance: OTHER, identifier: 'OPS-9', sessionOrigin: 'https://app.example.com', started: true, completed: false, failure: false });
+    // The completion resolves the server it sends to before it reads the record's item, so OPS-9 never goes to the first server.
+    h.answers['comments.create'] = () => ({ ok: true, data: { comment: { id: 'c-2' } } });
+    expect(await h.tracker.sessionStatus.post({ kind: 'completed', sessionId: 'ses_1', sessionOrigin: 'https://app.example.com' })).toEqual({ connected: true, posted: false, skipped: 'other-server' });
+    expect(h.calls.filter((call) => call.request.method === 'comments.create')).toHaveLength(1);
+  });
+
+  it('a pasted link to the server the descriptor names finds nothing once the service has moved to another one', async () => {
+    const h = await harness({ guest: trackerGuest({ tracker: { ...contribution, auth: { login } } }), instance: INSTANCE });
+    h.answers['auth.status'] = signedIn();
+    await h.tracker.auth.status();
+    expect(await h.tracker.list({ query: `${INSTANCE}/issue/PROJ-1` })).toMatchObject({ items: [{ identifier: 'PROJ-1' }] });
+    // The descriptor still matches the first server's links; the service now answers for another.
+    h.answers['auth.status'] = signedIn({ instance: 'https://other.example.com' });
+    const before = h.calls.length;
+    expect(await h.tracker.list({ query: `${INSTANCE}/issue/PROJ-1` })).toEqual({ connected: true, items: [], cursor: null, hasMore: false });
+    expect(h.calls.slice(before).map((call) => call.request.method)).toEqual(['auth.status']);
+  });
+
+  it('the server the service names follows the rules of a typed one, and a fixed tracker keeps its own', async () => {
+    const h = await serviceHarness();
+    for (const server of [{ instance: 'http://yt.example.com' }, { instance: 'https://yt.example.com/issues' }, {}]) {
+      h.answers['auth.status'] = signedIn(server);
+      await expect(h.tracker.auth.status()).rejects.toMatchObject({ status: 502, code: 'MALFORMED_PROVIDER_RESPONSE' });
+    }
+    const fixed = await serviceHarness({ login }, { kind: 'fixed', origin: INSTANCE });
+    fixed.answers['auth.status'] = signedIn({});
+    expect(await fixed.tracker.auth.status()).toMatchObject({ connected: true, connect: { instance: INSTANCE } });
+    expect(fixed.calls[0].request.session.instance).toBe(INSTANCE);
+    fixed.answers['auth.status'] = signedIn({ instance: 'https://other.example.com' });
+    await expect(fixed.tracker.auth.status()).rejects.toMatchObject({ status: 502 });
+  });
+
+  it('a token account connected on the card is used first, and the service login takes over once it is disconnected', async () => {
+    const h = await serviceHarness({ token: contribution.auth.token, login });
+    await connect(h);
+    const before = h.calls.length;
+    expect(await h.tracker.auth.status()).toMatchObject({ connected: true, account: { id: 'u-1', method: 'token' } });
+    expect(h.calls.slice(before).map((call) => call.request.method)).not.toContain('auth.status');
+    await h.tracker.mapping.set({ defaultProjectPath: '/repo', containerProjectPaths: {} });
+    expect(await h.tracker.auth.disconnect()).toEqual({ removed: true });
+    expect(await h.tracker.auth.status()).toMatchObject({ connected: true, account: { id: 'u-9', method: 'service' }, connect: { instance: INSTANCE } });
+    expect(await h.accounts.mapping('ext-youtrack')).toMatchObject({ defaultProjectPath: '/repo' });
   });
 });
 
@@ -677,6 +917,43 @@ describe('the browser sign-in of an extension tracker', () => {
     expect(h.warnings.join('\n')).toContain('could not be renewed');
   });
 
+  it('a renewal, a failed lookup and the fallback list that pass forty-five seconds still answer', async () => {
+    expect(GUEST_TRACKER_TIMEOUT_MS).toBeGreaterThan(TRACKER_READ_BACKSTOP_MS);
+    expect(TRACKER_READ_BACKSTOP_MS).toBeGreaterThan(45_000);
+    const target = { authorizeUrl: `${INSTANCE}/hub/api/rest/oauth2/auth`, tokenUrl: `${INSTANCE}/hub/api/rest/oauth2/token` };
+    const stored = {
+      instance: INSTANCE,
+      activeAccountId: 'u-1',
+      accounts: [{
+        id: 'u-1', login: 'mona', status: 'valid', connectedAt: 1, revision: 1,
+        credential: { kind: 'oauth', accessToken: 'at-1', refreshToken: 'rt-1', expiresAt: 0, target },
+      }],
+    };
+    const h = await harness({
+      wrapAccounts: (accounts) => ({
+        ...accounts,
+        read: async () => stored,
+        readClient: async () => ({ id: 'client-1', secret: 's3' }),
+        updateCredential: async () => 2,
+      }),
+    });
+    const afterFakeTimer = (ms, value) => new Promise((resolve) => {
+      // oxlint-disable-next-line openchamber/no-real-waits-in-tests -- the test advances the fake clock itself
+      setTimeout(() => resolve(value), ms);
+    });
+    vi.useFakeTimers();
+    try {
+      vi.stubGlobal('fetch', vi.fn(() => afterFakeTimer(20_000, new Response(JSON.stringify({ access_token: 'at-2', refresh_token: 'rt-2', token_type: 'bearer', expires_in: 3600 }), { status: 200, headers: { 'content-type': 'application/json' } }))));
+      h.answers['items.get'] = () => afterFakeTimer(20_000, { ok: true, data: { item: null } });
+      h.answers['items.list'] = () => afterFakeTimer(6_000, { ok: true, data: { items: [summary()], cursor: null, hasMore: false } });
+      const listing = h.tracker.list({ query: 'PROJ-1' });
+      for (let step = 0; step < 8; step += 1) await vi.advanceTimersByTimeAsync(10_000);
+      await expect(listing).resolves.toMatchObject({ connected: true, items: [{ identifier: 'PROJ-1' }] });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('a renewal that lands after the account was replaced writes nothing: the newer credential stands', async () => {
     const h = await harness();
     await h.tracker.auth.setOAuthClient({ instance: INSTANCE, clientId: 'client-1', clientSecret: 's3' });
@@ -725,5 +1002,230 @@ describe('a detached extension tracker', () => {
     removal = async () => { removal = null; h.tracker.dispose(); await h.accounts.remove('ext-youtrack'); };
     await expect(h.tracker.auth.setOAuthClient({ instance: INSTANCE, clientId: 'client-1', clientSecret: 's3' })).rejects.toMatchObject({ code: 'UNKNOWN_TRACKER' });
     expect(await h.accounts.read('ext-youtrack')).toBeNull();
+  });
+});
+
+describe('what an answer says about the account', () => {
+  const listed = (health) => ({ ok: true, data: { items: [summary()], cursor: null, hasMore: false }, ...(health ? { health } : {}) });
+
+  it('records the report on the account, keeps it through answers that say nothing, and clears it on ok', async () => {
+    const h = await harness();
+    await connect(h);
+    h.answers['items.list'] = () => listed({ state: 'needs-attention', reason: 'The token was revoked' });
+    await h.tracker.list();
+    expect((await h.tracker.auth.status()).account).toMatchObject({ status: 'valid', health: { state: 'needs-attention', reason: 'The token was revoked' } });
+
+    h.answers['items.list'] = () => listed();
+    await h.tracker.list();
+    expect((await h.tracker.auth.status()).account.health).toMatchObject({ reason: 'The token was revoked' });
+
+    h.answers['items.list'] = () => listed({ state: 'ok' });
+    await h.tracker.list();
+    expect((await h.tracker.auth.status()).account.health).toBeUndefined();
+  });
+
+  it('records a report that rides an item read', async () => {
+    const h = await harness();
+    await connect(h);
+    h.answers['items.get'] = () => ({ ok: true, data: { item: summary() }, health: { state: 'needs-attention', reason: 'The site now needs an SSO sign-in' } });
+    await h.tracker.get('id-PROJ-1');
+    expect((await h.tracker.auth.status()).account.health).toMatchObject({ reason: 'The site now needs an SSO sign-in' });
+  });
+
+  it('refuses a report OpenChamber cannot use without passing the answer on', async () => {
+    const h = await harness();
+    await connect(h);
+    h.answers['items.list'] = () => listed({ state: 'needs-attention', reason: 'x'.repeat(257) });
+    await expect(h.tracker.list()).rejects.toMatchObject({ status: 502, code: 'MALFORMED_PROVIDER_RESPONSE' });
+    expect((await h.tracker.auth.status()).account.health).toBeUndefined();
+  });
+
+  it('announces a committed report and its clear, but not an identical repeat', async () => {
+    const changes = vi.fn();
+    const h = await harness({ healthChanged: changes });
+    await connect(h);
+    changes.mockClear();
+    h.answers['items.list'] = () => listed({ state: 'needs-attention', reason: 'The token was revoked' });
+    await h.tracker.list();
+    expect(changes).toHaveBeenCalledTimes(1);
+
+    await h.tracker.list();
+    expect(changes).toHaveBeenCalledTimes(1);
+
+    h.answers['items.list'] = () => listed({ state: 'ok' });
+    await h.tracker.list();
+    expect(changes).toHaveBeenCalledTimes(2);
+  });
+
+  it('ignores a report from a probe or a verify that has no stored account yet', async () => {
+    const changes = vi.fn();
+    const h = await harness({ healthChanged: changes });
+    h.answers['auth.probe'] = () => ({ ok: true, data: { supported: true }, health: { state: 'needs-attention', reason: 'probe' } });
+    h.answers['auth.verify'] = () => ({ ok: true, data: { account: { id: 'u-1', login: 'mona', name: 'Mona' } }, health: { state: 'needs-attention', reason: 'verify' } });
+    await connect(h);
+    expect(changes).not.toHaveBeenCalled();
+    expect((await h.tracker.auth.status()).account.health).toBeUndefined();
+  });
+});
+
+describe('reconnecting a stored account', () => {
+  const minted = { access_token: 'at-1', refresh_token: 'rt-1', token_type: 'bearer', expires_in: 3600 };
+  const tokenServer = () => vi.stubGlobal('fetch', vi.fn(async () => new Response(JSON.stringify(minted), { status: 200, headers: { 'content-type': 'application/json' } })));
+  const verifiesAs = (h, id) => { h.answers['auth.verify'] = () => ({ ok: true, data: { account: { id, login: id === 'u-1' ? 'mona' : 'bob' } } }); };
+  const stateOf = (started) => new URL(started.authorizationUrl).searchParams.get('state');
+
+  /** Two stored accounts, u-2 active, both with a warning. */
+  const twoWarned = async (options) => {
+    const h = await harness(options);
+    await connect(h, { token: 'secret-1' });
+    verifiesAs(h, 'u-2');
+    await connect(h, { token: 'secret-2' });
+    await h.accounts.setHealth('ext-youtrack', 'u-1', { state: 'needs-attention', reason: 'u-1 was revoked' });
+    await h.accounts.setHealth('ext-youtrack', 'u-2', { state: 'needs-attention', reason: 'u-2 was revoked' });
+    return h;
+  };
+  const stored = async (h) => {
+    const tracker = await h.accounts.read('ext-youtrack');
+    const byId = Object.fromEntries(tracker.accounts.map((account) => [account.id, account]));
+    return { active: tracker.activeAccountId, byId };
+  };
+
+  it('a token that signs in someone else is refused and changes no account; the right one replaces only its account', async () => {
+    const h = await twoWarned();
+    verifiesAs(h, 'u-2');
+    await expect(connect(h, { token: 'wrong', accountId: 'u-1' })).rejects.toMatchObject({ status: 409, code: 'ACCOUNT_MISMATCH' });
+    let after = await stored(h);
+    expect(after.active).toBe('u-2');
+    expect(after.byId['u-1'].credential.token).toBe('secret-1');
+    expect(after.byId['u-2'].credential.token).toBe('secret-2');
+    expect(after.byId['u-1'].health).toMatchObject({ reason: 'u-1 was revoked' });
+    expect(after.byId['u-2'].health).toMatchObject({ reason: 'u-2 was revoked' });
+
+    verifiesAs(h, 'u-1');
+    await connect(h, { token: 'fresh-1', accountId: 'u-1' });
+    after = await stored(h);
+    expect(after.active).toBe('u-2');
+    expect(after.byId['u-1'].credential.token).toBe('fresh-1');
+    expect(after.byId['u-1'].health).toBeUndefined();
+    expect(after.byId['u-2'].credential.token).toBe('secret-2');
+    expect(after.byId['u-2'].health).toMatchObject({ reason: 'u-2 was revoked' });
+  });
+
+  it('a browser sign-in as someone else is refused at the callback and changes no account', async () => {
+    const h = await twoWarned();
+    await h.tracker.auth.setOAuthClient({ instance: INSTANCE, clientId: 'client-1', clientSecret: 's3' });
+    const started = await h.tracker.auth.start({ origin: 'web', callbackOrigin: 'https://app.example.com', accountId: 'u-1' });
+    tokenServer();
+    verifiesAs(h, 'u-2');
+    await expect(h.tracker.auth.completeAuthorization({ code: 'c', state: stateOf(started), error: '', errorDescription: '' })).rejects.toMatchObject({ status: 409, code: 'ACCOUNT_MISMATCH' });
+    let after = await stored(h);
+    expect(after.active).toBe('u-2');
+    expect(after.byId['u-2'].credential).toMatchObject({ kind: 'token', token: 'secret-2' });
+    expect(after.byId['u-1'].health).toMatchObject({ reason: 'u-1 was revoked' });
+    expect(after.byId['u-2'].health).toMatchObject({ reason: 'u-2 was revoked' });
+
+    const again = await h.tracker.auth.start({ origin: 'web', callbackOrigin: 'https://app.example.com', accountId: 'u-1' });
+    verifiesAs(h, 'u-1');
+    await h.tracker.auth.completeAuthorization({ code: 'c', state: stateOf(again), error: '', errorDescription: '' });
+    after = await stored(h);
+    expect(after.active).toBe('u-2');
+    expect(after.byId['u-1'].credential).toMatchObject({ kind: 'oauth', accessToken: 'at-1' });
+    expect(after.byId['u-1'].health).toBeUndefined();
+    expect(after.byId['u-2'].health).toMatchObject({ reason: 'u-2 was revoked' });
+  });
+
+  it('Cancel withdraws the browser sign-in: a callback after it and an exchange still in flight both change nothing', async () => {
+    const h = await twoWarned();
+    await h.tracker.auth.setOAuthClient({ instance: INSTANCE, clientId: 'client-1', clientSecret: 's3' });
+    verifiesAs(h, 'u-1');
+    tokenServer();
+
+    // A callback that arrives after Cancel.
+    const first = await h.tracker.auth.start({ origin: 'web', callbackOrigin: 'https://app.example.com', accountId: 'u-1' });
+    expect(h.tracker.auth.cancel({ attempt: 'someone-else' })).toEqual({ cancelled: false });
+    expect(h.tracker.auth.cancel({ attempt: first.attempt })).toEqual({ cancelled: true });
+    await expect(h.tracker.auth.completeAuthorization({ code: 'c', state: stateOf(first), error: '', errorDescription: '' })).rejects.toMatchObject({ code: 'STATE_MISMATCH' });
+
+    // An exchange already at the token endpoint when Cancel lands.
+    const second = await h.tracker.auth.start({ origin: 'web', callbackOrigin: 'https://app.example.com', accountId: 'u-1' });
+    let releaseExchange;
+    vi.stubGlobal('fetch', vi.fn(() => new Promise((resolve) => {
+      releaseExchange = () => resolve(new Response(JSON.stringify(minted), { status: 200, headers: { 'content-type': 'application/json' } }));
+    })));
+    const completing = h.tracker.auth.completeAuthorization({ code: 'c', state: stateOf(second), error: '', errorDescription: '' });
+    await vi.waitFor(() => expect(releaseExchange).toBeDefined());
+    expect(h.tracker.auth.cancel({ attempt: second.attempt })).toEqual({ cancelled: true });
+    releaseExchange();
+    await expect(completing).rejects.toMatchObject({ status: 409, code: 'CONNECT_SUPERSEDED' });
+
+    const after = await stored(h);
+    expect(after.active).toBe('u-2');
+    expect(after.byId['u-1'].credential).toMatchObject({ kind: 'token', token: 'secret-1' });
+    expect(after.byId['u-1'].health).toMatchObject({ reason: 'u-1 was revoked' });
+    expect(after.byId['u-2'].health).toMatchObject({ reason: 'u-2 was revoked' });
+  });
+
+  it('Cancel reaches a sign-in an earlier adapter started, and an old Cancel never withdraws a newer sign-in', async () => {
+    const h = await twoWarned();
+    await h.tracker.auth.setOAuthClient({ instance: INSTANCE, clientId: 'client-1', clientSecret: 's3' });
+    verifiesAs(h, 'u-1');
+    tokenServer();
+
+    // The extension updates while the browser sign-in is pending; Cancel lands on the new adapter.
+    const started = await h.tracker.auth.start({ origin: 'web', callbackOrigin: 'https://app.example.com', accountId: 'u-1' });
+    const replacement = h.build();
+    expect(replacement.auth.cancel({ attempt: started.attempt })).toEqual({ cancelled: true });
+    await expect(replacement.auth.completeAuthorization({ code: 'c', state: stateOf(started), error: '', errorDescription: '' })).rejects.toMatchObject({ code: 'STATE_MISMATCH' });
+    expect((await stored(h)).byId['u-1'].credential).toMatchObject({ kind: 'token', token: 'secret-1' });
+
+    const older = await replacement.auth.start({ origin: 'web', callbackOrigin: 'https://app.example.com', accountId: 'u-1' });
+    const newer = await replacement.auth.start({ origin: 'web', callbackOrigin: 'https://app.example.com', accountId: 'u-1' });
+    expect(h.tracker.auth.cancel({ attempt: older.attempt })).toEqual({ cancelled: false });
+    await replacement.auth.completeAuthorization({ code: 'c', state: stateOf(newer), error: '', errorDescription: '' });
+    expect((await stored(h)).byId['u-1'].credential).toMatchObject({ kind: 'oauth', accessToken: 'at-1' });
+  });
+
+  it('a reconnect and an activation that clear a warning tell open cards to reread', async () => {
+    const changes = vi.fn();
+    const h = await twoWarned({ healthChanged: changes });
+    changes.mockClear();
+    verifiesAs(h, 'u-1');
+    await connect(h, { token: 'fresh-1', accountId: 'u-1' });
+    expect(changes).toHaveBeenCalledTimes(1);
+    await h.tracker.auth.activate('u-2');
+    expect(changes).toHaveBeenCalledTimes(2);
+    expect((await stored(h)).byId['u-2'].health).toBeUndefined();
+    // Nothing left to clear, nothing announced.
+    await h.tracker.auth.activate('u-1');
+    expect(changes).toHaveBeenCalledTimes(2);
+  });
+
+  it('a full tracker still reconnects a stored account by token or browser, and refuses a new one or an unknown one', async () => {
+    const h = await harness();
+    for (let index = 1; index <= 32; index += 1) {
+      h.answers['auth.verify'] = () => ({ ok: true, data: { account: { id: `u-${index}`, login: `user${index}` } } });
+      await connect(h, { token: `secret-${index}` });
+    }
+    h.answers['auth.verify'] = () => ({ ok: true, data: { account: { id: 'u-5', login: 'user5' } } });
+    await connect(h, { token: 'fresh-5', accountId: 'u-5' });
+    expect((await stored(h)).byId['u-5'].credential.token).toBe('fresh-5');
+
+    await h.tracker.auth.setOAuthClient({ instance: INSTANCE, clientId: 'client-1', clientSecret: 's3' });
+    await expect(h.tracker.auth.start({ origin: 'web', callbackOrigin: 'https://app.example.com' })).rejects.toMatchObject({ code: 'ACCOUNTS_FULL' });
+    await expect(h.tracker.auth.start({ origin: 'web', callbackOrigin: 'https://app.example.com', accountId: 'u-99' })).rejects.toMatchObject({ status: 404, code: 'ACCOUNT_NOT_FOUND' });
+    const started = await h.tracker.auth.start({ origin: 'web', callbackOrigin: 'https://app.example.com', accountId: 'u-5' });
+    tokenServer();
+    await h.tracker.auth.completeAuthorization({ code: 'c', state: stateOf(started), error: '', errorDescription: '' });
+    expect((await stored(h)).byId['u-5'].credential).toMatchObject({ kind: 'oauth', accessToken: 'at-1' });
+    expect((await h.tracker.auth.status()).accounts).toHaveLength(32);
+  });
+
+  it('the account view carries the stored login, so a basic-auth reconnect can fill in the username', async () => {
+    const basic = { ...contribution, auth: { token: { header: 'authorization', scheme: 'basic', username: true } } };
+    const h = await harness({ guest: trackerGuest({ tracker: basic }) });
+    await connect(h, { username: 'mona@corp' });
+    const status = await h.tracker.auth.status();
+    expect(status.account.login).toBe('mona@corp');
+    expect(status.accounts[0].login).toBe('mona@corp');
   });
 });

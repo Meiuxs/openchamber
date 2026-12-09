@@ -1,6 +1,7 @@
 import { toast } from '@/components/ui';
 import { type ToolbarGroup } from '@/components/ui/action-toolbar';
 import { getRevealLabelKey } from '@/lib/utils';
+import { isDesktopLocalOriginActive } from '@/lib/desktop';
 import { type useFileKinds } from './useFileKinds';
 import { type useFileAssets } from './useFileAssets';
 import { useFileClipboard } from './useFileClipboard';
@@ -38,7 +39,7 @@ export function buildFileActions({ clipboard, fileAssets, fileKinds, tabs, copyP
     };
 
     const fileActions: ToolbarGroup = [
-      canOpenWith && Boolean(selectedFile?.path) && {
+      canOpenWith && isDesktopLocalOriginActive() && openInAppMenuItems !== null && Boolean(selectedFile?.path) && {
         id: 'open-in-app',
         label: t('filesView.menu.openWith'),
         icon: 'external-link',

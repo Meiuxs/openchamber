@@ -38,9 +38,10 @@ const descriptorSchema = z.object({
     blockers: flag,
     assignee: flag,
     fields: flag,
-    filters: z.object({ people: flag, priority: flag }).catch({ people: false, priority: false }),
+    filters: z.object({ people: flag, priority: flag, saved: flag }).catch({ people: false, priority: false, saved: false }),
     projectMapping: flag,
     sessionComments: flag,
+    comments: flag,
     hostAccess: flag,
     // Older servers did not say, and a link to a page nobody serves is worse
     // than an in-app one: a silent server reads as "not navigable".
@@ -97,9 +98,10 @@ export const unknownTrackerDescriptor = (id: string): TrackerDescriptor => {
       blockers: false,
       assignee: false,
       fields: false,
-      filters: { people: false, priority: false },
+      filters: { people: false, priority: false, saved: false },
       projectMapping: false,
       sessionComments: false,
+      comments: false,
       hostAccess: false,
       externalUrl: false,
       translatedStates: false,

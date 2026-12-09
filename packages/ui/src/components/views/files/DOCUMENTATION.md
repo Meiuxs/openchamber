@@ -55,7 +55,14 @@ as a preview, a double-click as a pinned tab (`openContextFileAtLine` with
 `preview`), and a card drags into the chat like a name result. The hook
 (`useFileContentSearch`) sends the debounced query with the tree's hidden and
 gitignored settings, aborts the request a new query replaces so the server ends
-its ripgrep process, and never lets a late answer land. "Showing the first N
+its ripgrep process, and never lets a late answer land. An answer belongs to
+the directory it was asked in: the render that changes the directory already
+returns no hits from the old one. The standalone
+find-in-files palette (`FileContentSearchPalette`, `mod+k f`) uses the same
+hook with its own scope toggles. It starts with `.gitignore` respected and hidden
+entries skipped, and the user can include either per search, so a search from
+the main window never scans build output or dependency trees by default.
+"Showing the first N
 matches" follows the list when the server's limit was hit, and the row says so
 when the server stopped at its deadline, when the regular expression is invalid
 (with ripgrep's reason), when the server has no ripgrep, or when the search
@@ -559,7 +566,7 @@ An empty last column takes what is left of a wide pane. Without it the browser
 stretches every column past its width, and a drag starts from a width the column
 does not hold, so its edge jumps away from the pointer.
 
-A CSV edit replaces one field in the text (`setDelimitedField`, with the same
+A CSV edit replaces its fields in the text (`setDelimitedFields`, with the same
 separator `resolveDelimiter` gave the table) and goes through
 the editor's draft, so it saves and guards like typing. CSV undo and redo
 (`tableHistory.ts`) take back only the user's own edits, and these must stay
@@ -578,8 +585,15 @@ true:
   index, which adds data and never overwrites it. A step with nothing left to
   undo is dropped and the next one runs.
 - Many cells of one edit are one step, written in one pass over the text
-  (`setDelimitedFields`), so undoing a large paste after a change on disk costs
-  about what the paste did.
+  (`setDelimitedFields`), so a large paste or clear, and its undo after a change
+  on disk, costs about one read of the file. When the new rows come after the
+  file's own rows and in row order, and the file does not end inside an open
+  quote, the text comes out as if the cells were written one at a time: a field
+  past a row's end gets the separators before it, a row skipped past the file's
+  end is a line of one separator, and an empty first field of a new row is a
+  blank line, which is no record. The cells of a row come in column order. Rows
+  past the end are written in row order, because an undo after a change on disk
+  can list them in the order of a sorted view.
 
 A workbook edit goes
 through `workbook/WorkbookSession`, and these must stay true:

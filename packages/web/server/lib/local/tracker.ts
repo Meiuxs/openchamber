@@ -78,7 +78,7 @@ export const LOCAL_TRACKER_DESCRIPTOR: TrackerDescriptor = Object.freeze({
     blockers: true,
     assignee: true,
     fields: false,
-    filters: Object.freeze({ people: false, priority: true }),
+    filters: Object.freeze({ people: false, priority: true, saved: false }),
     projectMapping: false,
     sessionComments: true,
     hostAccess: false,
@@ -89,6 +89,7 @@ export const LOCAL_TRACKER_DESCRIPTOR: TrackerDescriptor = Object.freeze({
     edit: true,
     delete: true,
     itemComments: true,
+    comments: false,
   }),
   stateFilters: Object.freeze(['open', 'all', 'triage', 'backlog', 'todo', 'in-progress', 'done', 'canceled']),
   urlPatterns: Object.freeze([

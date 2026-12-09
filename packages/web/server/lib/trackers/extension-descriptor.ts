@@ -70,7 +70,7 @@ export function buildExtensionTrackerDescriptor({ guestId, contribution, instanc
   if (contribution?.wire !== 1) fail('unsupported wire version');
   const { label, capabilities, stateFilters, identifier, urls, auth } = contribution;
   if (!IDENTIFIER_GROUPS[identifier]) fail(`unknown identifier shape: ${String(identifier)}`);
-  if (!auth?.token && !auth?.oauth) fail('the tracker declares no way to sign in');
+  if (!auth?.token && !auth?.oauth && !auth?.login) fail('the tracker declares no way to sign in');
   const templates = urls?.item;
   if (!Array.isArray(templates) || templates.length === 0 || templates.length > TEMPLATES_MAX) fail('link templates are invalid');
 
@@ -97,9 +97,10 @@ export function buildExtensionTrackerDescriptor({ guestId, contribution, instanc
       blockers: false,
       assignee: false,
       fields: capabilities.fields === true,
-      filters: Object.freeze({ people: capabilities.filters?.people === true, priority: capabilities.filters?.priority === true }),
+      filters: Object.freeze({ people: capabilities.filters?.people === true, priority: capabilities.filters?.priority === true, saved: capabilities.filters?.saved === true }),
       projectMapping: capabilities.projectMapping === true,
       sessionComments: capabilities.sessionComments === true,
+      comments: capabilities.comments === true,
       hostAccess: false,
       externalUrl: true,
       translatedStates: false,

@@ -28,11 +28,15 @@ const fakeTracker = () => ({
   list: vi.fn(async () => ({ connected: true, items: [item], cursor: null, hasMore: false })),
   get: vi.fn(async () => ({ connected: true, item })),
   states: vi.fn(async () => ({ connected: true, states: [] })),
+  filters: vi.fn(async () => ({ connected: true, filters: [{ id: 'f-1', name: 'My queue' }] })),
   updateState: vi.fn(async () => ({ connected: true, item })),
   create: vi.fn(async () => ({ connected: true, item })),
   edit: vi.fn(async () => ({ connected: true, item })),
   remove: vi.fn(async () => ({ connected: true, removed: true })),
   comment: vi.fn(async () => ({ connected: true, item })),
+  comments: {
+    create: vi.fn(async () => ({ connected: true, comment: { id: 'c-1' } })),
+  },
   liveSummaries: vi.fn(),
   matchUrl: () => null,
   mapping: {
@@ -63,7 +67,7 @@ describe('tracker routes', () => {
 
   beforeEach(() => {
     tracker = fakeTracker();
-    app = createApp([{ descriptor: descriptorFor('fake'), load: async () => tracker }]);
+    app = createApp([{ descriptor: descriptorFor('fake', { filters: { people: true, priority: true, saved: true } }), load: async () => tracker }]);
   });
 
   afterEach(() => {
@@ -99,7 +103,7 @@ describe('tracker routes', () => {
 
   it('lists provider descriptors as plain JSON', async () => {
     const response = await request(app).get('/api/tracker/providers').expect(200);
-    expect(response.body).toEqual({ providers: [descriptorFor('fake')] });
+    expect(response.body).toEqual({ providers: [descriptorFor('fake', { filters: { people: true, priority: true, saved: true } })] });
   });
 
   it('answers 404 UNKNOWN_TRACKER for an unknown provider on every route', async () => {
@@ -116,11 +120,13 @@ describe('tracker routes', () => {
       request(app).delete('/api/tracker/nope/items?id=ENG-12'),
       request(app).post('/api/tracker/nope/items/comment').send({ id: 'ENG-12', body: 'x' }),
       request(app).get('/api/tracker/nope/states?containerId=t'),
+      request(app).get('/api/tracker/nope/filters'),
       request(app).get('/api/tracker/nope/mapping'),
       request(app).put('/api/tracker/nope/mapping').send({}),
       request(app).get('/api/tracker/nope/preferences'),
       request(app).put('/api/tracker/nope/preferences').send({ sessionComments: true }),
       request(app).post('/api/tracker/nope/session-status').send({ kind: 'started', sessionId: 's' }),
+      request(app).post('/api/tracker/nope/comments').send({ identifier: 'ENG-12', body: 'Fixed' }),
     ];
     for (const response of await Promise.all(calls)) {
       expect(response.status).toBe(404);
@@ -164,16 +170,20 @@ describe('tracker routes', () => {
   it('lists items with defaults and checks filters against the descriptor', async () => {
     await request(app).get('/api/tracker/fake/items/list').expect(200);
     expect(tracker.list).toHaveBeenLastCalledWith({
-      query: undefined, cursor: undefined, state: 'open', people: 'any', priority: 'all', containerId: null,
+      query: undefined, cursor: undefined, state: 'open', people: 'any', priority: 'all', containerId: null, savedFilter: null, account: null,
     });
 
     await request(app)
       .get('/api/tracker/fake/items/list')
-      .query({ query: 'login', cursor: 'c1', state: 'inReview', people: 'me', priority: 'high', containerId: 'team-1' })
+      .query({ query: 'login', cursor: 'c1', state: 'inReview', people: 'me', priority: 'high', containerId: 'team-1', savedFilter: 'f-1' })
       .expect(200);
     expect(tracker.list).toHaveBeenLastCalledWith({
-      query: 'login', cursor: 'c1', state: 'inReview', people: 'me', priority: 'high', containerId: 'team-1',
+      query: 'login', cursor: 'c1', state: 'inReview', people: 'me', priority: 'high', containerId: 'team-1', savedFilter: 'f-1', account: null,
     });
+
+    // The provider's saved-filter id is opaque: the route keeps its surrounding whitespace.
+    await request(app).get('/api/tracker/fake/items/list?savedFilter=%20f-1%20').expect(200);
+    expect(tracker.list).toHaveBeenLastCalledWith(expect.objectContaining({ savedFilter: ' f-1 ' }));
 
     for (const query of [{ state: 'started' }, { people: 'someone' }, { priority: 'p1' }]) {
       const response = await request(app).get('/api/tracker/fake/items/list').query(query).expect(400);
@@ -183,18 +193,37 @@ describe('tracker routes', () => {
 
   it('refuses filters the tracker does not have', async () => {
     const plain = createApp([{
-      descriptor: descriptorFor('plain', { filters: { people: false, priority: false } }),
+      descriptor: descriptorFor('plain', { filters: { people: false, priority: false, saved: false } }),
       load: async () => tracker,
     }]);
     await request(plain).get('/api/tracker/plain/items/list').expect(200);
     await request(plain).get('/api/tracker/plain/items/list?people=me').expect(400);
     await request(plain).get('/api/tracker/plain/items/list?priority=high').expect(400);
+    await request(plain).get('/api/tracker/plain/items/list?savedFilter=f-1').expect(400);
+    expect((await request(plain).get('/api/tracker/plain/filters').expect(404)).body.code).toBe('UNSUPPORTED');
+  });
+
+  it('reads the saved filters the tracker declares, and refuses the route when it declares none', async () => {
+    expect((await request(app).get('/api/tracker/fake/filters').expect(200)).body).toEqual({ connected: true, filters: [{ id: 'f-1', name: 'My queue' }] });
+    expect(tracker.filters).toHaveBeenCalledTimes(1);
+    tracker.filters.mockResolvedValueOnce({ connected: false });
+    expect((await request(app).get('/api/tracker/fake/filters').expect(200)).body).toEqual({ connected: false });
+  });
+
+  it('carries the expected account to saved filters and scoped lists, and bounds it', async () => {
+    await request(app).get('/api/tracker/fake/filters?account=u-1').expect(200);
+    expect(tracker.filters).toHaveBeenLastCalledWith({ account: 'u-1' });
+    await request(app).get('/api/tracker/fake/items/list?savedFilter=f-1&account=u-1').expect(200);
+    expect(tracker.list).toHaveBeenLastCalledWith(expect.objectContaining({ savedFilter: 'f-1', account: 'u-1' }));
+    await request(app).get(`/api/tracker/fake/filters?account=${'a'.repeat(1_025)}`).expect(400);
+    await request(app).get(`/api/tracker/fake/items/list?savedFilter=f-1&account=${'a'.repeat(1_025)}`).expect(400);
   });
 
   it('answers 200 { connected: false } when disconnected', async () => {
     tracker.list.mockResolvedValueOnce({ connected: false });
     tracker.get.mockResolvedValueOnce({ connected: false });
     tracker.states.mockResolvedValueOnce({ connected: false });
+    tracker.filters.mockResolvedValueOnce({ connected: false });
     tracker.updateState.mockResolvedValueOnce({ connected: false });
     tracker.mapping.get.mockResolvedValueOnce({ connected: false });
     tracker.mapping.set.mockResolvedValueOnce({ connected: false });
@@ -205,6 +234,7 @@ describe('tracker routes', () => {
       request(app).get('/api/tracker/fake/items/list'),
       request(app).get('/api/tracker/fake/items/get?id=ENG-12'),
       request(app).get('/api/tracker/fake/states?containerId=team-1'),
+      request(app).get('/api/tracker/fake/filters'),
       request(app).post('/api/tracker/fake/items/update').send({ id: 'ENG-12', stateId: 's-1' }),
       request(app).get('/api/tracker/fake/mapping'),
       request(app).put('/api/tracker/fake/mapping').send({ defaultProjectPath: '/p' }),
@@ -230,6 +260,28 @@ describe('tracker routes', () => {
     const updated = await request(app).post('/api/tracker/fake/items/update').send({ id: 'ENG-12', stateId: 's-1' }).expect(200);
     expect(updated.body).toEqual({ connected: true, item });
     expect(tracker.updateState).toHaveBeenCalledWith({ id: 'ENG-12', stateId: 's-1' });
+  });
+
+  it('posts an item comment through the tracker that declares the capability', async () => {
+    const commented = createApp([{ descriptor: descriptorFor('commented', { comments: true }), load: async () => tracker }]);
+    const posted = await request(commented).post('/api/tracker/commented/comments').send({ identifier: ' ENG-12 ', body: ' Fixed ' }).expect(200);
+    expect(posted.body).toEqual({ connected: true, comment: { id: 'c-1' } });
+    expect(tracker.comments.create).toHaveBeenCalledWith({ identifier: 'ENG-12', body: ' Fixed ', account: null });
+    const indented = 'Open the block:\n\n    const answer = 42;\n';
+    await request(commented).post('/api/tracker/commented/comments').send({ identifier: 'ENG-12', body: indented }).expect(200);
+    expect(tracker.comments.create).toHaveBeenLastCalledWith({ identifier: 'ENG-12', body: indented, account: null });
+    await request(commented).post('/api/tracker/commented/comments').send({ body: 'Fixed' }).expect(400);
+    await request(commented).post('/api/tracker/commented/comments').send({ identifier: 'ENG-12', body: '   ' }).expect(400);
+    await request(commented).post('/api/tracker/commented/comments').send({ identifier: 'x'.repeat(129), body: 'Fixed' }).expect(400);
+    expect(tracker.comments.create).toHaveBeenCalledTimes(2);
+  });
+
+  it('carries the writing account to the tracker and bounds it', async () => {
+    const commented = createApp([{ descriptor: descriptorFor('commented', { comments: true }), load: async () => tracker }]);
+    await request(commented).post('/api/tracker/commented/comments').send({ identifier: 'ENG-12', body: 'Fixed', account: ' u-1 ' }).expect(200);
+    expect(tracker.comments.create).toHaveBeenCalledWith({ identifier: 'ENG-12', body: 'Fixed', account: ' u-1 ' });
+    await request(commented).post('/api/tracker/commented/comments').send({ identifier: 'ENG-12', body: 'Fixed', account: 'x'.repeat(1_025) }).expect(400);
+    expect(tracker.comments.create).toHaveBeenCalledTimes(1);
   });
 
   it('reads and writes mapping, preferences and session status', async () => {
@@ -298,6 +350,8 @@ describe('tracker routes', () => {
       preferences: undefined,
       sessionStatus: undefined,
       comment: undefined,
+      comments: undefined,
+      filters: undefined,
     };
     const limited = createApp([
       {
@@ -305,7 +359,8 @@ describe('tracker routes', () => {
         load: async () => tracker,
       },
       // Capabilities claim more than the implementation carries.
-      { descriptor: descriptorFor('bare'), load: async () => bare },
+      { descriptor: descriptorFor('bare', { comments: true }), load: async () => bare },
+      { descriptor: descriptorFor('bare-saved', { filters: { people: false, priority: false, saved: true } }), load: async () => bare },
     ]);
     const calls = [
       request(limited).post('/api/tracker/limited/auth/activate').send({ accountId: 'known' }),
@@ -319,14 +374,18 @@ describe('tracker routes', () => {
       // The capability says yes, the implementation carries no `comment`.
       request(limited).post('/api/tracker/bare/items/comment').send({ id: 'ENG-12', body: 'x' }),
       request(limited).get('/api/tracker/limited/states?containerId=t'),
+      request(limited).get('/api/tracker/limited/filters'),
       request(limited).get('/api/tracker/limited/mapping'),
       request(limited).put('/api/tracker/limited/mapping').send({}),
       request(limited).get('/api/tracker/limited/preferences'),
       request(limited).put('/api/tracker/limited/preferences').send({ sessionComments: true }),
       request(limited).post('/api/tracker/limited/session-status').send({ kind: 'started', sessionId: 's' }),
+      request(limited).post('/api/tracker/limited/comments').send({ identifier: 'ENG-12', body: 'Fixed' }),
       request(limited).get('/api/tracker/bare/mapping'),
       request(limited).get('/api/tracker/bare/preferences'),
+      request(limited).get('/api/tracker/bare-saved/filters'),
       request(limited).post('/api/tracker/bare/session-status').send({ kind: 'started', sessionId: 's' }),
+      request(limited).post('/api/tracker/bare/comments').send({ identifier: 'ENG-12', body: 'Fixed' }),
     ];
     for (const response of await Promise.all(calls)) {
       expect(response.status).toBe(404);
@@ -467,6 +526,7 @@ describe('tracker routes over an extension tracker', () => {
       connectToken: vi.fn(async () => view),
       setOAuthClient: vi.fn(async () => ({ ...view, hasClient: true })),
       completeAuthorization: vi.fn(async () => view),
+      cancel: vi.fn(() => ({ cancelled: true })),
     },
   });
   /** An extension tracker attaches to a running registry; it is never a built-in entry. */
@@ -493,6 +553,16 @@ describe('tracker routes over an extension tracker', () => {
     expect(tracker.auth.start).toHaveBeenCalledWith({ origin: 'desktop', callbackOrigin: 'http://app.example.com', instance: 'https://yt.example.com' });
   });
 
+  it('a reconnect names its account on start and token, and Cancel withdraws the named sign-in', async () => {
+    await request(app).post('/api/tracker/ext-yt/auth/start').set('Host', 'app.example.com').send({ origin: 'web', accountId: ' u-1 ' }).expect(200);
+    expect(tracker.auth.start).toHaveBeenCalledWith({ origin: 'web', callbackOrigin: 'http://app.example.com', instance: undefined, accountId: 'u-1' });
+    await request(app).post('/api/tracker/ext-yt/auth/token').send({ token: 'secret', accountId: 'u-1' }).expect(200);
+    expect(tracker.auth.connectToken).toHaveBeenCalledWith({ instance: undefined, token: 'secret', username: undefined, accountId: 'u-1' });
+    expect((await request(app).post('/api/tracker/ext-yt/auth/cancel').send({ attempt: 'a-1' }).expect(200)).body).toEqual({ cancelled: true });
+    expect(tracker.auth.cancel).toHaveBeenCalledWith({ attempt: 'a-1' });
+    expect((await request(app).post('/api/tracker/ext-yt/auth/cancel').send({}).expect(400)).body.code).toBe('INVALID');
+  });
+
   it('connects a token and saves the OAuth client through the implementation, and answers its own status and code on failure', async () => {
     const connected = await request(app).post('/api/tracker/ext-yt/auth/token').send({ token: 'secret', instance: ' https://yt.example.com ', username: '' }).expect(200);
     expect(connected.body).toEqual(view);
@@ -513,6 +583,8 @@ describe('tracker routes over an extension tracker', () => {
       ['post', '/api/tracker/ext-yt/auth/token', { token: 't', username: long(257) }, 'username'],
       ['post', '/api/tracker/ext-yt/auth/token', { token: 't', instance: `https://${long(2_048)}.example.com` }, 'instance'],
       ['post', '/api/tracker/ext-yt/auth/start', { instance: `https://${long(2_048)}.example.com` }, 'instance'],
+      ['post', '/api/tracker/ext-yt/auth/start', { accountId: long(257) }, 'accountId'],
+      ['post', '/api/tracker/ext-yt/auth/token', { token: 't', accountId: long(257) }, 'accountId'],
       ['put', '/api/tracker/ext-yt/auth/oauth-client', { clientId: long(513) }, 'clientId'],
       ['put', '/api/tracker/ext-yt/auth/oauth-client', { clientId: 'c', clientSecret: long(4_097) }, 'clientSecret'],
       ['put', '/api/tracker/ext-yt/mapping', { defaultProjectPath: `/${long(4_096)}` }, 'defaultProjectPath'],

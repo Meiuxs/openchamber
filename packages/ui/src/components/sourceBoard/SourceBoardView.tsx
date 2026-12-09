@@ -42,7 +42,7 @@ import {
 } from '@/components/references/referencePickerItems';
 import { itemDirectory } from '@/components/references/acrossRepositories';
 import { usePreviewReturnScroll } from '@/components/references/usePreviewReturnScroll';
-import { forgetRepositoryPullStatus, forgetRepositoryPullStatuses, useRepositoryAcrossReferenceList, useTrackerItemDetail, useRepositoryHostProvider, useRepositoryReadContext, useRepositoryReferenceList } from '@/components/references/referenceSources';
+import { forgetRepositoryPullStatus, forgetRepositoryPullStatuses, refreshTrackerBoard, useRepositoryAcrossReferenceList, useTrackerItemDetail, useRepositoryHostProvider, useRepositoryReadContext, useRepositoryReferenceList } from '@/components/references/referenceSources';
 import { openExternalUrl } from '@/lib/url';
 import { useEffectiveDirectory } from '@/hooks/useEffectiveDirectory';
 import { useRuntimeAPIs } from '@/hooks/useRuntimeAPIs';
@@ -75,7 +75,7 @@ import { useSessionUIStore } from '@/sync/session-ui-store';
 
 import { SourceBoardActions, SourceBoardPullLinks, SourceBoardReviewDraft, SourceBoardStateMenuItems, type SourceBoardProject } from './SourceBoardActions';
 import { SourceBoardTrackerStatus } from './SourceBoardTrackerStatus';
-import { SourceBoardReply } from './SourceBoardReply';
+import { SourceBoardReply, SourceBoardTrackerReply } from './SourceBoardReply';
 import { SourceBoardAcrossNote } from './SourceBoardAcrossNote';
 import { SourceBoardChecksDialog } from './SourceBoardChecksDialog';
 import { SourceBoardGitlabRun } from './SourceBoardGitlabRun';
@@ -760,7 +760,7 @@ const SourceBoardBody: React.FC<{
         setListRefreshing(true);
         try {
             if (tracker) {
-                await trackers?.refreshListReads(tracker).catch(() => undefined);
+                await refreshTrackerBoard(trackers, tracker);
             } else {
                 if (listContext) await sourceControl.refreshProviderReads(listContext, { lists: true }).catch(() => undefined);
                 forgetRepositoryPullStatuses();
@@ -954,7 +954,7 @@ const SourceBoardBody: React.FC<{
             ) : undefined}
             // Keyed by the item: a draft never carries over to another one.
             // A locked discussion takes no comment from someone who may not update it.
-            reply={previewItem?.source === 'repository' && context && previewDiscussion?.canComment !== false ? (
+            reply={previewItem?.source === 'tracker' ? <SourceBoardTrackerReply key={referencePickerItemKey(previewItem)} item={browser.shownTrackerItem ?? previewItem.item} descriptor={browser.trackerDescriptor} onRefresh={browser.refreshTrackerDetail} /> : previewItem?.source === 'repository' && context && previewDiscussion?.canComment !== false ? (
                 <SourceBoardReply
                     key={referencePickerItemKey(previewItem)}
                     reference={previewItem.reference}

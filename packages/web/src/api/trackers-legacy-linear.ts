@@ -38,9 +38,11 @@ export const BUILT_IN_LINEAR_TRACKER: TrackerDescriptor = {
     // Linear already reports and never writes one.
     assignee: false,
     fields: false,
-    filters: { people: true, priority: true },
+    filters: { people: true, priority: true, saved: false },
     projectMapping: true,
     sessionComments: true,
+    comments: false,
+    itemComments: false,
     hostAccess: true,
     externalUrl: true,
     translatedStates: false,
@@ -228,6 +230,7 @@ export const createLegacyLinearTrackerAPI = (fetch: TrackerFetch): Omit<TrackerA
     ),
 
 
+    authCancel: async () => undefined,
     authConnectToken: async () => ({ ok: false, code: 'UNSUPPORTED', message: null }),
     authSaveOAuthClient: async () => ({ ok: false, code: 'UNSUPPORTED', message: null }),
 
@@ -264,7 +267,13 @@ export const createLegacyLinearTrackerAPI = (fetch: TrackerFetch): Omit<TrackerA
         .transform(({ id, name, type, position }) => ({ id, name, category: linearStateCategory(type), position }))),
     })), 'Failed to load Linear workflow states'),
 
+    savedFilters: async () => ({ connected: true, filters: [] }),
+
     updateState: (provider, input) => call(provider, '/issues/update', { method: 'POST', body: JSON.stringify({ id: input.id, stateId: input.stateId }) }, itemResult(provider), 'Failed to update Linear issue'),
+
+    commentCreate: async () => {
+      throw new Error('Commenting on tracker items is not available on this server');
+    },
 
     mappingGet: (provider) => call(provider, '/mapping', GET, mappingResult, 'Failed to load Linear mapping'),
 

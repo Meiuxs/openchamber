@@ -97,6 +97,7 @@ An untargeted Chat draft reads the Chats root while Settings can show a project.
 A global config event also refreshes the provider catalog of the open
 Providers page. Its config policy and provider cards then reflect the same
 edit even when Settings and the composer show different projects.
+The same reader notification also fires for integration status changes.
 
 Models.dev metadata enriches every catalog independently of agent/config
 contents. Catalog events and explicit config reloads retain it. A runtime
@@ -160,6 +161,42 @@ showed no provider quota. Readout-owned demand removes those idle provider and
 OpenCode requests while retaining refresh for a Work status quota that stays on
 screen. Settings and first-load readiness share the same store loader so opening
 multiple readouts coalesces provider requests.
+
+#### Usage per machine
+
+Usage is read from one machine at a time: this computer (`null`) or a paired
+machine by id, through the `/nodes/<id>@settings` route directory. Everything a
+read produces (results, extension providers, loading, errors, the in-flight
+requests, the provider-list request, runtime loads and the freshness window)
+lives in that machine's scope, `scopes[quotaScopeKey(machine)]`, keyed by runtime
+and machine. One machine's numbers, account labels or failures therefore never
+show for another, and the same provider on two machines is two requests. The
+display settings (mode, shown providers, selected models) stay global: they are
+how this window shows usage, not a fact of a machine.
+
+Readouts name their machine: Work status and the phone's session metadata use
+the machine of the session they show (`nodeIdOfLocation` of its directory),
+Settings → Usage its own picker (`useUsageMachine`), the desktop tray and the
+Android widget this computer. `useQuotaAutoRefresh(visible, allProviders,
+machine)` registers demand per machine; each visible machine refreshes on the
+shared interval with its own freshness window.
+
+A machine that answers the provider list with `needs_update`, a refusal or an
+unreachable machine sets its scope's `unavailable` (`outdated`, `forbidden`,
+`offline`) and keeps its last figures; the next successful read clears it.
+Readouts show those figures as last known, and Settings → Usage shows the
+machine-unavailable state instead, never this computer's figures in their place.
+Credential events and the Claude home change come from this computer's own event
+stream, so `reconcileClaudeSelection` touches only this computer's scope; a
+credential change clears every scope's samples because the provider pages can
+edit a machine's accounts.
+
+##### Why keyed scopes and not a second store per machine
+
+A store instance per machine would need its own lifecycle (creation, eviction,
+runtime reset) and every readout would pick an instance before reading. One store
+with keyed scopes keeps one runtime reset, one generation check against stale
+answers, and lets a readout switch machines by changing a selector argument.
 
 #### Usage model selection
 
@@ -1104,7 +1141,7 @@ Important properties:
 - `startWatching()` / `stopWatching()` are for true live PR consumers only. Nothing polls a watched entry: `noteBranchActivity(directory)` (an agent turn finished there) and `noteWindowReturned()` (answers older than `60s`) refresh it, both wired by `lib/trackedItems/interest.ts`
 - `refreshTargets()` supports one-shot multi-target bootstrap without turning on live watching
 - an entry's open pull or merge request is a tracked item carrying its provider id and instance, read with the bound account (`getBranchTrackedPull`, `useBranchTrackedPulls`); the server pushes its live state and `applyTrackedPulls` lays it on every entry of that request, skipping entries whose full refresh is newer and leaving semantically unchanged entries untouched.
-- PRs, merge requests, issues and discussions linked to sessions (any source-control provider) and tracker work items (Linear issues) are not in this store. A tracked thread is `{ provider, instance, kind, owner, repo, number, accountId? }` (`kind` `pull`, `issue` or `discussion`; a discussion's live state is `{ title, state: open | resolved | outdated | duplicate, answered }`) with an open provider id (`sourceControlProviderIdSchema`, so `linear` never reads as a thread) and a required instance. A tracked work item is `{ provider, kind: 'work-item', identifier }` keyed `${provider}|${IDENTIFIER}`; a Linear record stored before work items had a `kind` reads as one, under the same key, and its live state is `{ identifier, title, state: { name, category } }` (a record in the older `state.type` shape is dropped: it is a cache, and the server answers again). A GitHub thread without `instance` (the only shape that ever left it out, on the wire and in stored records) reads as github.com, so `trackedItemKey` produces the same strings and stored records stay valid. The server follows them (`packages/web/server/lib/tracked-items/`) and pushes changes over the OpenChamber event stream; `useTrackedItemsStore` holds what it sent, persisted for 12 h (at most 300 records, re-parsed on hydration, an older answer never replaces a newer one), keyed by runtime and item key. Surfaces declare what they show with `useTrackedItems` (`lib/trackedItems/interest.ts`), which sends the union only when it changes and again after a reconnect, and reads with `useTrackedPullVisualSummaries` / `useTrackedIssueStates` / `useTrackedWorkItemStates`; `useTrackedIssueStates` reads a discussion as an issue's badge does (resolved is completed, outdated and duplicate not planned), so every issue badge shows one unchanged. Pull and merge request badges go through `getLinkedChangeRequestVisualSummary`, the same colour rule as a branch's PR.
+- PRs, merge requests, issues and discussions linked to sessions (any source-control provider) and tracker work items (Linear issues) are not in this store. A tracked thread is `{ provider, instance, kind, owner, repo, number, accountId? }` (`kind` `pull`, `issue` or `discussion`; a discussion's live state is `{ title, state: open | resolved | outdated | duplicate, answered }`) with an open provider id (`sourceControlProviderIdSchema`, so `linear` never reads as a thread) and a required instance. A tracked work item is `{ provider, kind: 'work-item', identifier }` keyed `${provider}|${IDENTIFIER}`; a Linear record stored before work items had a `kind` reads as one, under the same key, and its live state is `{ identifier, title, state: { name, category } }` (a record in the older `state.type` shape is dropped: it is a cache, and the server answers again). A GitHub thread without `instance` (the only shape that ever left it out, on the wire and in stored records) reads as github.com, so `trackedItemKey` produces the same strings and stored records stay valid. The server follows them (`packages/web/server/lib/tracked-items/`) and pushes changes over the OpenChamber event stream; `useTrackedItemsStore` holds what it sent, persisted for 12 h (at most 300 records, re-parsed on hydration, an older answer never replaces a newer one, and one that only advances `fetchedAt` keeps the held state object), keyed by runtime and item key. Surfaces declare what they show with `useTrackedItems` (`lib/trackedItems/interest.ts`), which sends the union only when it changes and again after a reconnect, and reads with `useTrackedPullVisualSummaries` / `useTrackedIssueStates` / `useTrackedWorkItemStates`; `useTrackedIssueStates` reads a discussion as an issue's badge does (resolved is completed, outdated is not planned, duplicate is duplicate), so every issue badge shows one unchanged. Pull and merge request badges go through `getLinkedChangeRequestVisualSummary`, the same colour rule as a branch's PR.
 - runtime reset disposes timers, watchers, API references, and request ownership while inert namespaced snapshots remain isolated
 - auth and context requests are deduplicated per provider instance and reject completions from an older runtime generation
 - context failures preserve the last complete cached result instead of becoming authoritative empty data
@@ -1119,6 +1156,10 @@ Important properties:
 - a successful refresh that returns `pr: null` replaces any previously cached PR authoritatively; a failed refresh keeps the previous one
 
 `useWalkthroughStore.ts` keys entries, model and language choices, active requests, and progress pollers by runtime plus the full walkthrough target. Working-tree and branch targets need only their Git source. A pull-request target also carries the immutable `SourceControlReadContext` that discovered it, so equal PR numbers under different accounts, repositories, bindings, or provider instances cannot share client state. The client sends that context on every PR walkthrough operation and rejects successful read or generation responses unless they echo the exact authority tuple. Runtime reset aborts active requests, stops pollers, and clears pending entry-point targets before the new endpoint can reuse them.
+
+#### Why linked pull request summaries are held per live state and not in the shared summary cache
+
+`getLinkedChangeRequestVisualSummary` in `linkedChangeRequestSummary.ts` keeps its summaries in a `WeakMap` keyed by the tracked record's live state, one per summary signature, so a summary lives as long as the state it was derived from. `useTrackedItemsStore` keeps that state object until an answer with different content arrives; an answer that only advances `fetchedAt` updates the record around the same state. The shared summary cache behind branch and entry summaries holds 300 keys and drops the oldest when it is full, and nothing limits how many linked pull requests a window reads. Past the cap it evicts summaries that mounted rows still read, every read builds a new object, and the subscribed sidebar rows re-render until React throws #185.
 
 ## Ownership Rules
 
@@ -1296,6 +1337,8 @@ active-project mirror; asynchronous completions check the active directory at
 commit time. Failed loads leave the current cache untouched. Discovery passes
 its directory directly to the SDK wrapper without changing the client's shared
 directory context.
+
+Agent loads use the same baseline: a response is compared only with the requested directory's cached list, and the first successful response always stores one, also when it matches the active-project mirror. The mirror can still hold the project the user just left, and Settings reads only the directory's own list. A load writes the mirror only when its directory is the active one as it finishes.
 
 Settings resolves its directory through `useSettingsDirectory`, backed by
 `useUIStore.settingsProjectPath`. That selection is Settings-local and not
@@ -1523,6 +1566,7 @@ After meaningful Git/PR store changes, verify manually:
 - Forgetting stopped MCP status retires pending reads too. Otherwise a late response makes the shutdown announcement refresh that directory and start it again. Runtime switches retire status reads because identical paths can name different hosts.
 - Config-read failure prevents guessing whether an MCP server has a file to keep it off. Switching off also disconnects a server started manually against disabled config. Connection tests restore off only when the user had turned the server off; disconnecting a previously failed, unauthorized, pending or unread server would disable the server the test just started.
 - Plugin runtime-read failure means unknown status for every plugin. A successful update check supersedes older inventory reads; a failed check preserves them and the inventory already shown. An update row stays running through its post-update read so a stale update flag cannot offer another run.
+- A local path plugin's registry result is keyed by its config-resolved path, not its spec, so two declarations of one relative spec keep separate results.
 
 ### Session authority and unsent content
 
@@ -1552,12 +1596,12 @@ After meaningful Git/PR store changes, verify manually:
 - PR status concurrency preserves sockets for interactive requests and participates in the aggregate network budget. Separate caps can otherwise occupy every socket. Failed live-summary attempts still advance cadence so outages do not cause a tight retry loop.
 - Passive PR readers use the freshest entry across remote keys for the same binding; newly selected remote keys seed from known status to avoid a checking flash. Registered contexts, including an empty registration, decide authority. Without registration only one unambiguous repository binding is trusted because freshness cannot distinguish bindings.
 - Older server PR snapshots cannot regress fresher local status, and live updates keep both change-request and CI aliases consistent. Bootstrap retries apply only before any PR is known; a cached historical or open PR uses normal discovery signals.
-- Canonical linked-PR URLs use the instance's origin and a case-folded path through the request number, dropping query, fragment and trailing view routes. Equivalent links must produce stable selector objects; alternating spellings in a shared cache can loop React subscriptions.
+- Canonical linked-PR URLs use the instance's origin and a case-folded path through the request number, dropping query, fragment and trailing view routes. Equivalent links must produce stable selector objects, however many linked pull requests are on screen; a new object on every read loops React subscriptions.
 - Git System identity remains selectable without a configured author because it means no override and cloning still works. Source-control credential metadata supports account management; connected-account checks require credentials the descriptor can actually use for transport. Refresh includes instances referenced only by identities so removal of an instance's last account cannot leave a false connected state.
 - Forced auth refresh follows a credential mutation and cannot join an ordinary older read. Forced readers share a replacement; older completions cannot overwrite newer writes, and unchanged identity lists retain their reference. In-flight ownership is registered before notifications so reentrant readers join it.
 - An unsupported nested-discovery answer replaces only unknown or failed state, preserving successful discovery. A first commit invalidates repository-resolution assumptions even if ordinary status fields stay equal. A newer local branch read still incorporates never-fetched remote branches obtained by an explicit remote read.
 - Diff bytes are measured once at insertion so eviction cannot repeatedly encode the cache. Prefetch skips large files and runtimes without per-file reads, and isolates individual failures. Optimistic whole-file stage/unstage moves known line stats with the row until authoritative reconciliation.
-- Disabled Git selectors hold their last result and stop following updates so surfaces retain branch lines during exit animations without rerendering after closure. Discussion-to-issue projections retain object identity per held state because fresh objects on every selector read loop subscriptions.
+- Disabled Git selectors hold their last result and stop following updates so surfaces retain branch lines during exit animations without rerendering after closure. Discussion-to-issue projections and linked pull request summaries retain object identity per held state because fresh objects on every selector read loop subscriptions.
 
 ### Device state, panels and storage
 

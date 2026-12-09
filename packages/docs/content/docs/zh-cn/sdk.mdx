@@ -349,6 +349,8 @@ host.onResolve(async ({ command, args }) => {
 
 只给工具定制样式的扩展根本不需要页面：不写 `panel.entry`，它就没有侧栏图标，只在 设置 → 扩展 里有一张卡片。没有页面时，它只能声明 `tools` 和 `providerLogos`，别的什么都不写。另一个例外是带自己 `entry` 的 Work Status 分区、文件编辑器或全屏页面，见上文。
 
+要将 `script` 输入显示为带语法高亮的 JavaScript，请在工具规则中添加 `"inputCode": { "field": "script", "language": "javascript" }`。请使用顶层输入字段的确切名称。字段缺失、值为空白或不是字符串时，不会显示代码块。添加 `"hideInputPreview": true` 可隐藏默认输入预览，即使没有可显示的代码。工具和模型收到的数据保持不变。
+
 ### 单个条目的卡片
 
 当工具返回单个对象（比如一个 issue）时，`output: "card"` 会把它绘制成卡片，而不是原始 JSON。`card` 指定输出的哪一部分放在哪里：
@@ -371,7 +373,8 @@ host.onResolve(async ({ command, args }) => {
         { "label": "Assignee", "value": "{output.fields.assignee.displayName}" },
         { "label": "Priority", "value": "{output.fields.priority.name}" }
       ],
-      "link": { "label": "Open in Jira", "url": "{output.url}" }
+      "link": { "label": "Open in Jira", "url": "{output.url}" },
+      "open": { "label": "Open in panel", "item": "{output.key}" }
     }
   }
 ]
@@ -385,7 +388,9 @@ host.onResolve(async ({ command, args }) => {
 
 链接只打开 `https` 地址。`"{output.url}"` 原样取用输出中的地址。你也可以自己写地址，把值嵌在其中，例如 `"https://tracker.example.com/browse/{output.key}"`。这时每个值都会经过百分号编码，因此无法改变你写的主机或路径。带有集成 `settings` 的扩展（见上文"账户与网络"）还可以读取非机密的设置项：`"https://{settings.site}/browse/{output.key}"`，其中用户把 `acme.atlassian.net` 这样的主机名保存为 `site`。如果设置项里是完整地址、端口或路径，就不会生成链接；值缺失时也一样。
 
-`card` 需要比 2.7.0 更新的 OpenChamber 版本。更旧的版本会把扩展当作无效而拒绝，`engines.openchamber` 也改变不了这一点。
+`open` 会添加一个按钮，用卡片显示的项目打开你的扩展，并把 `ready.item`（或 `onItem`）设为 `{ kind: "tool", tool, value }`：当 `attach` 为 `"dialog"` 时在你的对话框中打开，否则在侧栏面板中打开。`tool` 是与你的 `match` 比对的名称：直接调用时是 OpenCode 报告的名称；只调用了一次的 Code Mode 脚本，则是把那次调用中的点换成下划线后的名称（`tasks.get` 变为 `tasks_get`），因此两者得到相同的 `tool`。`value` 是 `item` 模板解析出的值。请用同一版本的 SDK 构建面板：它会向 OpenChamber 确认收到该项目，否则 OpenChamber 会提示项目未能打开。用 `isGuestToolItem` 收窄类型。它需要 `panel.entry`。列表中的每一行都有自己的按钮，打开该行的项目。按钮只在你的面板能打开的地方显示，所以在手机上只有声明了 `panel.mobile` 时才会出现。
+
+`card` 需要比 2.7.0 更新的 OpenChamber 版本。更旧的版本会把扩展当作无效而拒绝，`engines.openchamber` 也改变不了这一点。 `card.open` 需要比 2.9.1 更新的版本，更旧的版本会以同样的方式拒绝它。
 
 ## 你的提供商的徽标
 

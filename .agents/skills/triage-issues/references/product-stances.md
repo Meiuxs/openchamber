@@ -12,6 +12,7 @@ Sections: Runtimes and backends, Platform scope, Localization, Composer, Session
 - A feature idea is taken on its merits even where OpenCode owns the area. OpenCode is building blocks OpenChamber can rework or route around.
 - The supported remote setup runs OpenChamber and OpenCode on the same server. A local OpenChamber working on a remote OpenCode's filesystem is unsupported (#3113); small real bugs found in such reports still get fixed.
 - Git is the only version control system. No jj, Lore or other backend (#5605).
+- Sending a project to another machine is git-only: the machine clones the project's remote and takes the ignored files the person ticks. A folder that is not a git repository is not copied; Send explains that a project needs a git remote (decided in session).
 - No live sync with other agent apps.
 - External tools act on OpenChamber through files it watches, such as `settings.json`.
 - The desktop window on its own local server never asks for the UI password: the password guards the server against browsers and other devices on the network, and the main process that starts the server already holds it. Remote hosts, the web and mobile keep the password and wait for it before showing cached data.
@@ -53,6 +54,7 @@ Sections: Runtimes and backends, Platform scope, Localization, Composer, Session
 - A send leaves the prompt above the composer with the previous answer in view, and the follow stops only where a reply taller than the screen starts. Placing the sent prompt at the top of the viewport with nothing following the reply shipped once and users read it as a bug; it and a setting to turn the follow off are declined, since scrolling up already releases it (`lib/scroll/DOCUMENTATION.md`).
 - No cross-session message bus (#3757). Agents already send to and read other sessions through the `openchamber` tool.
 - Chats are isolated sessions.
+- Moving a session to another machine changes where the same work continues. The initiating window follows it, the source session is removed after confirmation, and old links point to the new place.
 - Chats have their own defaults (Settings → Sessions → Chats: model, thinking level, agent) for every new chat, including chats an agent tool starts and chats from a scheduled task set to use session defaults. An empty field uses New sessions. VS Code reads the shared Chats values and has no Chats section of its own yet (a separate todo, #7226).
 - No built-in Recent section. Users build their own sidebar sections, a Recent one included.
 - In work rows show the project as an icon; the header and Work Status name it. Users give projects distinct icons.
@@ -102,6 +104,7 @@ Sections: Runtimes and backends, Platform scope, Localization, Composer, Session
 - A host capability over providers covers all of them; the extension filters to the ones it wants. No per-provider lists in the manifest for reading or switching accounts ([#7303](https://github.com/openchamber/openchamber/issues/7303)).
 - Extensions do not write the user's model preferences, such as the order of favorites ([#6745](https://github.com/openchamber/openchamber/issues/6745)).
 - `contributes.links.urls.origin` takes a subdomain wildcard (`https://*.example.com`) that matches subdomains at any depth but not the apex, with no public-suffix check; an exact origin wins over a wildcard. One extension can then serve a service whose tenants each get their own subdomain ([#7621](https://github.com/openchamber/openchamber/pull/7621)).
+- A control that opens an extension's panel, such as a tool card's `card.open` button, shows only where that panel can open. On the phone it requires `panel.mobile`. For a rail panel it is hidden in Mini Chat, outside the extension's folders, without a chat or project in view, or when the card's session folder differs from the view. Dialog controls do not inherit those rail-only restrictions. A button that only explains why nothing opens is noise on every card ([#7994](https://github.com/openchamber/openchamber/pull/7994)).
 
 ## Providers and quotas
 

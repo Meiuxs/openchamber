@@ -1,13 +1,18 @@
 import { allowedInsecureGitOrigins } from '../enterprise-mode.js';
 import { isString } from '../shared/guards.js';
+import { isLoopbackOriginHost, isPrivateNetworkHost } from './private-network-host.js';
 
-const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '[::1]', '::1']);
+export { isLoopbackOriginHost, isPrivateNetworkHost } from './private-network-host.js';
 
-const isLoopbackHost = (hostname: string) => LOOPBACK_HOSTS.has(String(hostname).toLowerCase());
+export const isInsecureHttpOrigin = (origin: string) => {
+  let url;
+  try { url = new URL(origin); } catch { return false; }
+  return url.protocol === 'http:' && !isLoopbackOriginHost(url.hostname);
+};
 
 export function normalizeOriginInstance(
   value: string | undefined,
-  { label, insecureOrigins = null, allowPath = false }: { label: string; insecureOrigins?: Set<string> | null; allowPath?: boolean },
+  { label, insecureOrigins = null, allowPath = false, privateHttp = false }: { label: string; insecureOrigins?: Set<string> | null; allowPath?: boolean; privateHttp?: boolean },
 ) {
   const raw = isString(value) ? value.trim() : '';
   if (!raw) throw new Error(`${label} instance is required`);
@@ -26,9 +31,10 @@ export function normalizeOriginInstance(
   if (url.username || url.password || url.search || url.hash || !pathValid) {
     throw new Error(allowPath ? `${label} instance must be an origin or a plain path` : `${label} instance must be an origin`);
   }
-  if (url.protocol !== 'https:'
-    && !(url.protocol === 'http:' && (isLoopbackHost(url.hostname)
-      || (insecureOrigins ?? allowedInsecureGitOrigins()).has(url.origin)))) {
+  const httpAllowed = isLoopbackOriginHost(url.hostname)
+    || (insecureOrigins ?? allowedInsecureGitOrigins()).has(url.origin)
+    || (privateHttp && isPrivateNetworkHost(url.hostname));
+  if (url.protocol !== 'https:' && !(url.protocol === 'http:' && httpAllowed)) {
     throw new Error(`${label} instances must use HTTPS`);
   }
   return `${url.origin}${pathname}`;

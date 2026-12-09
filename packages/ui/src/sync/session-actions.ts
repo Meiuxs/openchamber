@@ -6,9 +6,10 @@ import { attachmentBasename, withMissingCitations } from "@/lib/attachmentIdenti
 import { isAutoModel } from "@/lib/routing/autoModel"
 import { Binary } from "./binary"
 import { dropSessionCaches } from "./session-cache"
-import { buildMetadataMergePatch, readForkMessages } from "./session-metadata-helpers"
+import { readForkMessages, updateSessionMetadataFromCurrent } from "./session-metadata-helpers"
 import { findLastCompletedTurnMessageId, forkAtTranscriptCut, readLastCompletedTurnCut, transcriptCutAfterMessage, transcriptCutForMessage } from "./transcript-cut"
 import { useSessionUIStore, type SentMessage } from "./session-ui-store"
+import { sessionReadDirectory } from "./session-read-directory"
 import { useSelectionStore } from "./selection-store"
 import {
   DEFERRED_ANSWER_LEAD_IN,
@@ -31,7 +32,6 @@ import type { ChildStoreManager } from "./child-store"
 import { computeSubtreeIds } from "./scoped-blocking-requests"
 import { withUserWorkTitle } from "@/lib/sessionWorkTitle"
 import { opencodeClient, type SyntheticContextInput } from "@/lib/opencode/client"
-import { withSessionMetadata } from "@/lib/opencode/projection"
 import { findMessagePageItem } from "@/lib/opencode/messagePaging"
 import { toJsonRecord } from "@/lib/opencode/json"
 import { ascendingId } from "@/lib/opencode/ids"
@@ -56,7 +56,6 @@ import { sessionEvents } from "@/lib/sessionEvents"
 import { fileTreeChanges } from "@/lib/fileTreeChanges"
 import {
   getOriginalSessionID,
-  getSessionMetadata,
   isReviewSession,
   withoutReviewSessionLink,
   type SessionMetadataRecord,
@@ -192,11 +191,8 @@ function dirStoreForDirectory(directory: string) {
 }
 
 export function dirStoreForSession(sessionId: string): { store: DirectoryStoreApi; directory?: string } {
-  const directory = getSessionDirectory(sessionId)
-  if (directory) {
-    return { store: dirStoreForDirectory(directory), directory }
-  }
-  return { store: dirStore(), directory: dir() }
+  const directory = sessionReadDirectory(sessionId, getSessionDirectory(sessionId) ?? null)
+  return directory ? { store: dirStoreForDirectory(directory), directory } : { store: dirStore(), directory: dir() }
 }
 
 export function getSessionLastAssistantModel(sessionId: string): { providerID: string; modelID: string } | null {
@@ -343,7 +339,7 @@ export async function moveSessionToDirectory(
   destinationDirectory: string,
   isCurrent?: () => boolean,
 ): Promise<string> {
-  const confirmed = await requestSessionMove(session.id, () => opencodeClient.moveSession(session.id, destinationDirectory))
+  const confirmed = await requestSessionMove(session.id, () => opencodeClient.moveSession(session.id, destinationDirectory, { fromDirectory: sourceDirectory }))
 
   if ((isCurrent && !isCurrent()) || confirmed) return confirmed ?? destinationDirectory
 
@@ -1088,22 +1084,7 @@ async function writeSessionMetadata(
   if (isStaleRuntime(expectedRuntimeKey)) throw new Error("runtime changed")
   const targetDirectory = directory ?? getSessionDirectory(sessionId)
   const current = await opencodeClient.getSession(sessionId, targetDirectory)
-  if (isStaleRuntime(expectedRuntimeKey)) throw new Error("runtime changed")
-  let currentMetadata = getSessionMetadata(current)
-  let result: Awaited<ReturnType<typeof requestSessionMetadataUpdate>>
-  for (let attempt = 1; ; attempt += 1) {
-    const patch = buildMetadataMergePatch(currentMetadata, updater(currentMetadata))
-    result = await requestSessionMetadataUpdate(sessionId, patch, targetDirectory, condition ? currentMetadata : undefined)
-    if (isStaleRuntime(expectedRuntimeKey)) throw new Error("runtime changed")
-    if (result.outcome === "unavailable" && result.status === 404 && condition === "preferred") {
-      result = await requestSessionMetadataUpdate(sessionId, patch, targetDirectory)
-    }
-    if (result.outcome !== "conflict") break
-    if (attempt >= 5) throw new Error("session metadata changed repeatedly")
-    currentMetadata = result.metadata
-  }
-  if (result.outcome !== "updated") throw new Error(`session metadata update failed: ${result.reason}`)
-  const updated = withSessionMetadata(current, result.metadata)
+  const updated = await updateSessionMetadataFromCurrent(current, targetDirectory, updater, () => isStaleRuntime(expectedRuntimeKey), condition)
   if (isStaleRuntime(expectedRuntimeKey)) throw new Error("runtime changed")
   // A listed session belongs in the global listing; an unlisted one (a hidden
   // automation session) must not be admitted to it, or the sidebar would start

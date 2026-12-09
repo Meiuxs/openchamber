@@ -173,6 +173,7 @@ export interface UIStore {
   pendingFileFocusPath: string | null;
   isMobile: boolean;
   isCommandPaletteOpen: boolean;
+  isFileContentSearchOpen: boolean;
   isHelpDialogOpen: boolean;
   isProjectActionsDialogOpen: boolean;
   isAboutDialogOpen: boolean;
@@ -351,6 +352,7 @@ export interface UIStore {
   agentWorkflowToolEnabled: boolean;
   agentWorkflowAutoApprove: boolean;
   agentWorkflowAutoApproveLeads: boolean;
+  leadsAutoCompact: boolean;
   isolatedSpacesEnabled: boolean;
   permissionDefaultMode: PermissionMode;
   agentMemoryFeatureAvailable: boolean;
@@ -466,6 +468,7 @@ export interface UIStore {
   setIsMobile: (isMobile: boolean) => void;
   toggleCommandPalette: () => void;
   setCommandPaletteOpen: (open: boolean) => void;
+  setFileContentSearchOpen: (open: boolean) => void;
   toggleHelpDialog: () => void;
   setHelpDialogOpen: (open: boolean) => void;
   setProjectActionsDialogOpen: (open: boolean) => void;
@@ -662,7 +665,7 @@ export interface UIStore {
   setOverviewFeatureAvailable: (value: boolean) => void;
   markAgentMemoryViewed: (key: string, viewedAt: number) => void;
   setProjectContextTab: (value: string) => void;
-  openProjectKnowledgePlan: (directory: string, projectContextId: string, planId: string) => void;
+  openProjectKnowledgePlan: (directory: string, projectContextId: string, planId: string) => void | 'forwarded';
   clearProjectKnowledgePlanRequest: () => void;
   setInputSpellcheckEnabled: (value: boolean) => void;
   setLargeTextPasteBehavior: (value: LargeTextPasteBehavior) => void;

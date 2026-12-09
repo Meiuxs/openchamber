@@ -11,10 +11,12 @@ import type {
     RepositoryReferencePeople,
     RepositoryReferenceState,
     RepositoryReferenceKind,
+    TrackerDescriptor,
     TrackerItemSummary,
     TrackerPeopleFilter,
     TrackerPriority,
     TrackerPriorityFilter,
+    TrackerSavedFilter,
 } from '@/lib/api/types';
 import type { I18nKey } from '@/lib/i18n';
 import { TRACKER_STATE_LABEL_KEYS } from '@/lib/trackers/stateLook';
@@ -69,9 +71,35 @@ export type TrackerReferenceFilter = {
     priority: TrackerPriorityFilter;
     /** A feature slug the list narrows to; null shows every one. */
     feature: string | null;
+    saved: string;
 };
 
-export const DEFAULT_TRACKER_FILTER: TrackerReferenceFilter = { state: 'open', people: 'any', priority: 'all', feature: null };
+export const DEFAULT_TRACKER_FILTER: TrackerReferenceFilter = { state: 'open', people: 'any', priority: 'all', feature: null, saved: '' };
+
+export const normalizedTrackerFilter = (
+    filter: TrackerReferenceFilter,
+    descriptor: TrackerDescriptor,
+    savedFilters: readonly TrackerSavedFilter[],
+    savedFiltersSettled = true,
+    savedFiltersConnected = true,
+): TrackerReferenceFilter => ({
+    state: descriptor.stateFilters.includes(filter.state) ? filter.state : DEFAULT_TRACKER_FILTER.state,
+    people: descriptor.capabilities.filters.people ? filter.people : DEFAULT_TRACKER_FILTER.people,
+    priority: descriptor.capabilities.filters.priority ? filter.priority : DEFAULT_TRACKER_FILTER.priority,
+    feature: filter.feature,
+    saved: descriptor.capabilities.filters.saved
+        && (!savedFiltersSettled || !savedFiltersConnected || savedFilters.some((entry) => entry.id === filter.saved))
+        ? filter.saved
+        : DEFAULT_TRACKER_FILTER.saved,
+});
+
+export const trackerSavedFilterOptions = (
+    filters: readonly TrackerSavedFilter[],
+    allLabel: string,
+): { value: string; label: string }[] => [
+    { value: '', label: allLabel },
+    ...filters.map((filter) => ({ value: filter.id, label: filter.name })),
+];
 
 export const referenceNumberLabel = (reference: RepositoryReference, descriptor: SourceControlProviderDescriptor): string => (
     reference.kind === 'pull'
@@ -193,6 +221,8 @@ export const repositoryStateLook = (reference: RepositoryStateOf, status: Pick<C
                 return { icon: 'checkbox-circle', color: 'var(--pr-merged)', labelKey: 'references.picker.state.completed' };
             case 'not_planned':
                 return { icon: 'close-circle', color: 'var(--pr-closed)', labelKey: 'references.picker.state.notPlanned' };
+            case 'duplicate':
+                return { icon: 'file-copy', color: 'var(--pr-closed)', labelKey: 'references.picker.state.duplicate' };
         }
     }
     if (reference.state === 'merged') return { icon: 'git-merge', color: 'var(--pr-merged)', labelKey: 'references.picker.state.merged' };

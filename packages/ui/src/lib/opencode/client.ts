@@ -1,3 +1,4 @@
+import { directoryHeaders, toOpenCodeDirectory } from "./directory-headers"
 
 import { AgentUnavailableError } from "./agent-unavailable-error"
 import { isWindowedChildSession } from "@/lib/windowedChildSession"
@@ -25,8 +26,10 @@ import { runtimeFetch } from "@/lib/runtime-fetch"
 import { captureRuntimeCleanup } from "@/lib/runtime-cleanup"
 import { clearOpenCodeTrustPause, forgetOpenCodeTrustDeclines, isDeliberateOpenCodeRequest, openCodeTrustRefusalDirectory, requestOpenCodeTrust } from "@/lib/opencodeTrust"
 import { isRelayModeActive } from "@/lib/relay/runtime-tunnel"
-import { isSpaceDirectory } from "@/lib/spaces/space-route"
-import { isSpaceDirectoryStopped, spaceMarkSchema, spaceProjectDirectoryOf, type SpaceMark } from "@/lib/spaces/spaces-store"
+import { traitsOf } from "@/lib/locations/traits"
+import { isSpaceDirectoryStopped, spaceProjectDirectoryOf } from "@/lib/spaces/spaces-store"
+import { sessionPageHiddenCountSchema, sessionPageMarksSchema, type SessionListOptions, type SessionPage } from "./session-page"
+export type { SessionListOptions, SessionPage } from "./session-page"
 import { captureRuntimeInstance, getRuntimeKey } from "@/lib/runtime-switch"
 import { getRegisteredRuntimeAPIs } from "@/contexts/runtimeAPIRegistry"
 import { markStartupTrace } from "@/lib/startupTrace"
@@ -43,14 +46,11 @@ import {
   type McpServerStatus,
   type Message,
   type Metadata,
-  type Model,
-  type ModelRef,
   type ModelSelection,
   type Part,
   type PermissionReply,
   type PermissionRequest,
   type Project,
-  type Provider,
   type Session,
   type SessionStatus,
   type Skill,
@@ -66,10 +66,10 @@ import { runningImageJobFromWire, type RunningImageJob } from "./background-imag
 import { writeTempFiles, type TempFileResult, type TempFileSource } from "./temp-files"
 import { subagentCancellationNote } from "./subagent-run"
 import { toJsonRecord } from "./json"
-import { withZenName } from "./providerDisplayName"
+import { projectProviderCatalog, type ProviderCatalog } from "./provider-catalog"
 import { readMessageThroughAncestors } from "./message-ownership"
 import { isEphemeralGenerationSession } from "@/lib/sessionEphemeralMetadata"
-import { isEventStreamUrl, isUsageStatsUrl, requestMethodOf, requestUrlOf, toOpenCodeDirectory, toOpencodeClientRoot } from "./requestHelpers"
+import { isEventStreamUrl, isUsageStatsUrl, requestMethodOf, requestUrlOf, toOpencodeClientRoot } from "./requestHelpers"
 import { resendWhileUndelivered, stopPendingResends } from "./prompt-resend"
 import {
   mergeConfigDocuments,
@@ -285,11 +285,10 @@ const OPENCODE_REQUEST_TIMEOUT_MS = 30_000
 // external: #6366 Usage aggregation can take minutes on large histories and uses the proxy deadline.
 const OPENCODE_STATS_REQUEST_TIMEOUT_MS = 4 * 60_000
 
-const OPENCODE_DIRECTORY_HEADER = "x-opencode-directory"
 
 type RuntimeOpencodeClientConfig = {
   baseUrl: string
-  directory?: string
+  directory?: string | null
   requestTimeoutMs?: number
 }
 
@@ -357,7 +356,7 @@ export const createRuntimeOpencodeClient = (config: RuntimeOpencodeClientConfig)
   }
   return OpenCode.make({
     baseUrl: toOpencodeClientRoot(config.baseUrl),
-    headers: config.directory ? { [OPENCODE_DIRECTORY_HEADER]: encodeURIComponent(toOpenCodeDirectory(config.directory)) } : undefined,
+    headers: directoryHeaders(config.directory),
     fetch: async (input: string | URL | Request, init?: RequestInit) => {
       const retryInput = input instanceof Request ? input.clone() : input
       const response = await send(input, init)
@@ -367,7 +366,7 @@ export const createRuntimeOpencodeClient = (config: RuntimeOpencodeClientConfig)
       const directory = await openCodeTrustRefusalDirectory(response)
       if (!directory) return response
       const deliberate = isDeliberateOpenCodeRequest(requestMethodOf(input, init), requestUrlOf(input).pathname)
-      const trusted = await requestOpenCodeTrust(directory, { deliberate, alias: config.directory })
+      const trusted = await requestOpenCodeTrust(directory, { deliberate, alias: config.directory ?? undefined })
       if (!trusted) return response
       void response.body?.cancel().catch(() => undefined)
       return send(retryInput, init)
@@ -415,32 +414,7 @@ export type PendingInboxMessage = {
   parts: Part[] | null
 }
 
-export type SessionPage = {
-  sessions: Session[]
-  cursor: { previous?: string; next?: string }
-  spaces?: SpaceMark[]
-  hiddenCount?: number
-}
-
-const sessionPageSpacesSchema = z.object({ spaces: z.array(spaceMarkSchema).optional() })
-const sessionPageHiddenCountSchema = z.object({ hiddenCount: z.number().finite().optional().catch(undefined) })
-
-export type SessionListOptions = {
-  directory?: string | null
-  global?: boolean
-  limit?: number
-  order?: "asc" | "desc"
-  search?: string
-  cursor?: string
-  parentID?: string | null
-  rootsOnly?: boolean
-}
-
-export type ProviderCatalog = {
-  providers: Provider[]
-  models: Model[]
-  default?: ModelRef
-}
+export type { ProviderCatalog }
 
 type FetchPermissionResult =
   | { state: "ok"; permission: PermissionRequest }
@@ -648,7 +622,7 @@ class OpencodeService {
     return (sessionID) => cleanup(async ({ fetch, baseUrl }) => {
       const client = OpenCode.make({
         baseUrl: ensureAbsoluteBaseUrl(baseUrl || "/"),
-        headers: directory ? { [OPENCODE_DIRECTORY_HEADER]: encodeURIComponent(toOpenCodeDirectory(directory)) } : undefined,
+        headers: directoryHeaders(directory || undefined),
         fetch,
       })
       try {
@@ -659,7 +633,7 @@ class OpencodeService {
     })
   }
 
-  getScopedSdkClient(directory: string): OpenCodeClient {
+  getScopedSdkClient(directory: string | null): OpenCodeClient {
     const normalized = this.normalizeCandidatePath(directory) ?? directory
     const key = normalized || ""
     const existing = this.scopedClients.get(key)
@@ -677,6 +651,7 @@ class OpencodeService {
   }
 
   private clientFor(directory?: string | null): OpenCodeClient {
+    if (directory === null) return this.getScopedSdkClient(null)
     const resolved = this.resolveDirectory(directory)
     return resolved ? this.getScopedSdkClient(resolved) : this.client
   }
@@ -920,7 +895,7 @@ class OpencodeService {
   async listSessionsPage(options: SessionListOptions = {}): Promise<SessionPage> {
     const directory = options.global ? undefined : this.resolveDirectory(options.directory)
     const client = directory ? this.getScopedSdkClient(directory) : this.client
-    const rootsOnly = options.rootsOnly === true && !isSpaceDirectory(directory)
+    const rootsOnly = options.rootsOnly === true && traitsOf(directory).windowedChildren
     const list = (headers?: Record<string, string>) => call("session.list", () =>
       client.session.list({
         directory: directory ? toOpenCodeDirectory(directory) : undefined,
@@ -929,7 +904,7 @@ class OpencodeService {
         search: options.search,
         cursor: options.cursor,
         parentID: rootsOnly ? null : options.parentID,
-      }, headers ? { headers } : undefined),
+      }, options.machineId ? { headers: { ...headers, "x-openchamber-machine-head": options.machineId } } : headers ? { headers } : undefined),
     )
     let response: Awaited<ReturnType<typeof list>>
     if (rootsOnly && this.capabilities.has(ROOTS_ONLY_CAPABILITY)) {
@@ -942,7 +917,7 @@ class OpencodeService {
     } else {
       response = await list()
     }
-    const spaces = options.global ? sessionPageSpacesSchema.safeParse(response).data?.spaces : undefined
+    const marks = options.global ? sessionPageMarksSchema.safeParse(response).data : undefined
     const projected = response.data.map(projectSession)
     const visible = rootsOnly ? projected.filter((session) => !isWindowedChildSession(session)) : projected
     const sessions = visible.filter((session) => !isEphemeralGenerationSession(session))
@@ -952,8 +927,8 @@ class OpencodeService {
     const page: SessionPage = {
       sessions,
       cursor: pageCursor(response.cursor),
+      ...marks,
     }
-    if (spaces) page.spaces = spaces
     if (hiddenCount > 0) page.hiddenCount = hiddenCount
     return page
   }
@@ -1009,10 +984,10 @@ class OpencodeService {
     await call("session.view", () => this.clientFor(directory).session.view({ sessionID: id, idle }))
   }
 
-  async moveSession(id: string, toDirectory: string, options?: { delivery?: SessionInboxDelivery }): Promise<void> {
+  async moveSession(id: string, toDirectory: string, options?: { delivery?: SessionInboxDelivery; fromDirectory?: string | null }): Promise<void> {
     const directory = this.normalizeCandidatePath(toDirectory) ?? toDirectory
     await call("session.move", () =>
-      this.client.session.move({ sessionID: id, directory: toOpenCodeDirectory(directory), delivery: options?.delivery }),
+      (options?.fromDirectory && traitsOf(options.fromDirectory).ownServer ? this.getScopedSdkClient(options.fromDirectory) : this.client).session.move({ sessionID: id, directory: toOpenCodeDirectory(directory), delivery: options?.delivery }),
     )
   }
 
@@ -1030,8 +1005,11 @@ class OpencodeService {
     options?: { limit?: number; cursor?: string; order?: "asc" | "desc"; partShells?: boolean; coldWindow?: boolean },
     directory?: string | null,
   ): Promise<MessagePage> {
+    const location = this.resolveDirectory(directory)
+    const client = this.clientFor(location)
+    const isCurrent = captureRuntimeInstance()
     const list = (headers?: Record<string, string>) => call("message.list", () =>
-      this.clientFor(directory).message.list(
+      client.message.list(
         {
           sessionID: id,
           limit: options?.limit,
@@ -1043,8 +1021,7 @@ class OpencodeService {
     )
     let shells: string | undefined
     if (options?.partShells) {
-      const isCurrent = captureRuntimeInstance()
-      shells = await this.capabilities.messageShellsVersion(PART_SHELLS_VERSION, options.coldWindow)
+      shells = await this.capabilities.messageShellsVersion(PART_SHELLS_VERSION, options.coldWindow, location)
       if (!isCurrent()) throw new Error("Runtime instance changed")
     }
     let response: Awaited<ReturnType<typeof list>>
@@ -1052,9 +1029,9 @@ class OpencodeService {
       try {
         response = await list({ [PART_SHELLS_HEADER]: shells })
       } catch (error) {
-        if (isRelayModeActive()) throw error
+        if (isRelayModeActive() || !isCurrent()) throw error
         response = await list().catch(() => { throw error })
-        shells = this.capabilities.rejectMessageShells()
+        if (isCurrent()) this.capabilities.rejectMessageShells(location)
       }
     } else {
       response = await list()
@@ -1494,7 +1471,7 @@ class OpencodeService {
 
   async getActiveSessionStatuses(directory?: string | null): Promise<Record<string, SessionStatus> | null> {
     try {
-      const client = isSpaceDirectory(directory) && directory ? this.getScopedSdkClient(directory) : this.client
+      const client = traitsOf(directory).ownServer && directory ? this.getScopedSdkClient(directory) : this.client
       const active = activeSessionSnapshotSchema.parse(await call("session.active", () => client.session.active()))
       const statuses: Record<string, SessionStatus> = {}
       for (const sessionID of Object.keys(active)) statuses[sessionID] = { type: "busy" }
@@ -1504,9 +1481,10 @@ class OpencodeService {
     }
   }
 
-  async getHostSessionStatusSnapshot(): Promise<HostSessionStatusSnapshot | null> {
+  async getHostSessionStatusSnapshot(machines?: ReadonlySet<string>): Promise<HostSessionStatusSnapshot | null> {
     try {
       const response = await runtimeFetch('/api/sessions/status', {
+        ...(machines ? { query: { machines: [...machines].join(',') } } : {}),
         method: 'GET',
         headers: { Accept: 'application/json' },
       });
@@ -1733,11 +1711,12 @@ class OpencodeService {
   }
 
   async getProviderPolicyConfig(directory: string | null) {
-    return readProviderPolicyConfig(await call("config.get", () => this.clientFor(this.resolveDirectory(directory)).config.get()))
+    const entries = await call("config.get", () => this.clientFor(directory).config.get())
+    return readProviderPolicyConfig(entries)
   }
 
   async getIntegrationPolicies(directory?: string | null): Promise<IntegrationPolicy[]> {
-    const entries = await call("config.get", () => this.clientFor(this.resolveDirectory(directory)).config.get())
+    const entries = await call("config.get", () => this.clientFor(directory).config.get())
     return readIntegrationPolicies(entries)
   }
 
@@ -1789,7 +1768,7 @@ class OpencodeService {
 
   async getProvidersForConfig(directory?: string | null, options?: { fresh?: boolean }): Promise<ProviderCatalog> {
     const isCurrent = captureRuntimeInstance()
-    const effectiveDirectory = this.resolveDirectory(directory)
+    const effectiveDirectory = directory === null ? null : this.resolveDirectory(directory)
     const key = effectiveDirectory ?? ""
 
     let existing = this.providerCatalogInFlight.get(key)
@@ -1803,7 +1782,7 @@ class OpencodeService {
     }
 
     const request = (async () => {
-      const providerClient = isSpaceDirectory(effectiveDirectory) ? this.hostClientOfSpace(effectiveDirectory) : this.clientFor(effectiveDirectory)
+      const providerClient = traitsOf(effectiveDirectory).catalog === "host-project" ? this.hostClientOfSpace(effectiveDirectory ?? undefined) : this.clientFor(effectiveDirectory)
       const client = isSpaceDirectoryStopped(effectiveDirectory) ? providerClient : this.clientFor(effectiveDirectory)
       await requireModelCatalogLocations([client, providerClient], isCurrent)
       const [models, fallback, providers] = await Promise.all([
@@ -1811,13 +1790,7 @@ class OpencodeService {
         call("model.default", () => client.model.default().then((r) => r.data)).catch(() => undefined),
         call("provider.list", () => providerClient.provider.list().then((r) => r.data)),
       ])
-      return compact({
-        providers: providers.map(withZenName),
-        models: models.map((model) => (
-          Array.isArray(model.variants) ? model : { ...model, variants: [] }
-        )),
-        default: fallback ? { id: fallback.modelID, providerID: fallback.providerID } : undefined,
-      })
+      return projectProviderCatalog(models, fallback, providers)
     })()
 
     this.providerCatalogInFlight.set(key, request)
@@ -1829,7 +1802,7 @@ class OpencodeService {
   }
 
   async listAgents(directory?: string | null): Promise<Agent[]> {
-    const effectiveDirectory = this.resolveDirectory(directory)
+    const effectiveDirectory = directory === null ? null : this.resolveDirectory(directory)
     const key = effectiveDirectory ?? ""
 
     const existing = this.listAgentsInFlight.get(key)

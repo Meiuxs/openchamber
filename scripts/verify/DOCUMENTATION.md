@@ -155,6 +155,7 @@ Every step waits up to 20 s (`"timeout"` in seconds changes it) and fails with w
 | `field` `on`, `equals` or `contains` | Waits for an input or textarea's current value, such as a commit message retained after a failed save |
 | `url` `contains` | Waits for the address; `{var}` placeholders allowed |
 | `remember` `on`, `attr`, `as` | Stores an attribute of the element in a variable |
+| `remember` `on`, `property`, `as` | Stores an element's computed CSS property, such as `height`, in a variable |
 | `clipboard` `equals`, `contains`, or `set` | Waits for the clipboard text, `{var}` placeholders allowed; `set` writes a marker first, so a copy that does nothing cannot pass on old content |
 | `clipboard.permission` `state` | Sets this browser context's clipboard-read permission to `granted`, `denied` or `prompt`, as a browser permission choice; the next scenario starts with fresh permissions |
 | `settings` `values` or `expect` | `values` saves profile settings before `open`, such as `{"showTurnChangedFiles": true}`; `expect` only reads settings and waits for the named saved values, including global switches changed through the UI |
@@ -162,7 +163,7 @@ Every step waits up to 20 s (`"timeout"` in seconds changes it) and fails with w
 | `network.block` `urls`; `network.allow` | Refuses matching browser requests using Chrome's URL patterns, then clears the block. Variable placeholders such as `{s}` resolve to scenario variables. A fresh browser context clears the block between scenarios. |
 | `screenshot` `name` | Saves a screenshot next to the result |
 | `inspect` `selector`, `props`, `full` | Writes the matching elements' attributes, text and properties to a JSON file; for writing scenarios, not for keeping |
-| `style` `on`, `property`, `equals` | Waits for a visible element's computed CSS property to equal the given string, such as `background-color` and `rgb(21, 23, 32)` |
+| `style` `on`, `property`, `equals` | Waits for a visible element's computed CSS property to equal the given string, such as `background-color` and `rgb(21, 23, 32)`. `equals` can use `{var}` placeholders to compare against a remembered value. |
 | `pause` `ms` | Waits; only where the time itself is the behavior (a debounced save, a cache window) |
 
 "Shows" means rendered, not `display: none` or `visibility: hidden`, with opacity above zero, searched through open shadow roots (the diff viewer renders its lines in one).
@@ -261,7 +262,7 @@ Old runs without a registry are recognized only through `stand.json` in this che
 
 ### Why stands queue per machine and not per session
 
-A stand with its browser is the heaviest thing a session starts, and several sessions work on one machine. Two stands run side by side; a third pushed the machine into swap and made every run slower and flakier. So a run takes one of the machine's slots before it starts its stand (`slots.mjs`, slot files in the system temp folder holding the owner's process id) and waits when none is free; a slot whose owner is gone is taken over. Slots are read and changed by one process at a time, behind a guard folder, and a run gives back only a slot that still carries its own process id. A run frees its slot when it exits even if stopping its stand failed: a slot held by nobody would stop every later run, which is worse than one stand too many. `OPENCHAMBER_VERIFY_SLOTS` changes the limit for a bigger machine. `--attach` takes no slot, since its stand is already running; a stand kept with `--keep` holds its slot until it stops. Leaving the limit to each session's judgement was the alternative, and sessions cannot see each other.
+A stand and its browser share the machine's heavy-run queue with builds and suites. `openchamber-heavy limit N` sets the limit across callers, replacing the per-command `OPENCHAMBER_VERIFY_SLOTS` override. The runner reuses a slot it inherits from the wrapper. `--attach` takes no slot because its stand is already running; a stand kept with `--keep` holds its slot until it stops.
 
 ### Why a dev instance and not the production build
 

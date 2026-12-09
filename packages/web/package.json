@@ -6,7 +6,8 @@
   "main": "./build/server/index.js",
   "types": "./build/server/index.d.ts",
   "bin": {
-    "openchamber": "./build/bin/cli.js"
+    "openchamber": "./build/bin/cli.js",
+    "openchamber-heavy": "./build/bin/heavy.cjs"
   },
   "exports": {
     ".": {
@@ -89,6 +90,7 @@
     "@openchamber/sdk"
   ],
   "devDependencies": {
+    "@openchamber/account-core": "workspace:*",
     "@base-ui/react": "^1.9.0",
     "@codemirror/lang-cpp": "^6.0.3",
     "@codemirror/lang-go": "^6.0.1",

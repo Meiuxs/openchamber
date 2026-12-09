@@ -1,4 +1,5 @@
 import React from 'react';
+import { isChatActionUnavailable } from '@/components/connection/connectionRecovery';
 import type { useI18n } from '@/lib/i18n';
 import type { useComposerSessionScope } from './useComposerSessionScope';
 import type { useComposerSessionLifecycle } from './useComposerSessionLifecycle';
@@ -21,9 +22,11 @@ import type { useComposerDraftHistory } from './useComposerDraftHistory';
 import type { useComposerColumn } from './useComposerColumn';
 import type { useComposerAttachmentWork } from './useComposerAttachmentWork';
 import type { useComposerLargePasteState } from './useComposerLargePasteState';
+import type { useComposerQueueActions } from './useComposerQueueActions';
 import type { ComposerSendHandlers } from './composerSendHandlers';
 import { notifyOcrOutcome } from './ocrOutcomeToast';
 import { isServerOwnedMessageQueue, type QueuedMessage } from '@/stores/messageQueueStore';
+import { restoreTakenQueuedMessages } from './restoreTakenQueuedMessages';
 import { readEffortRevision } from '@/lib/modelEfforts';
 import { useSessionUIStore, type SendMessageOptions, type SentMessage } from '@/sync/session-ui-store';
 import { useSelectionStore } from '@/sync/selection-store';
@@ -60,6 +63,8 @@ import { buildOutgoingMessage, expandCommentSnippets } from '../../composer/subm
 import { buildCommandVariables, canRunCommand, findMagicPromptCommand, planLocalSlashCommand } from '../../composer/submit/slashCommands';
 import { refuseSpaceModel, stoppedSpaceText } from './refuseSpaceModel';
 import { stoppedSpaceOfTarget } from '@/lib/spaces/space-model-access';
+import { useNodesStore } from '@/lib/locations/nodes-store';
+import { unavailableMachineOf } from '../state/machineTargetOptions';
 import { runSpaceAction } from '@/lib/spaces/space-repair';
 import { settleShownSpaceModel, toSendModel, type PendingSpaceSend } from '@/lib/spaces/space-send';
 import { useSendWhenSpaceReady } from '@/hooks/useSendWhenSpaceReady';
@@ -99,13 +104,14 @@ type Dependencies = {
     props: Pick<ChatInputProps, 'scrollToBottom'>;
     mentionAttachments: Pick<ReturnType<typeof useComposerMentionAttachments>, 'prepareReadOnSendMentions' | 'mentionableAgents' | 'extractInlineFileMentions' | 'sanitizeAttachmentsForSend'>;
     referenceDrafts: Pick<ReturnType<typeof useComposerReferenceDrafts>, 'updateLinkedReferencesFor'>;
+    queueActions: Pick<ReturnType<typeof useComposerQueueActions>, 'restoreQueuedContext'>;
 };
 
 export function useComposerSubmission({
     i18n, attachmentWork, largePasteState, draftText, historySearchState, editorState, column, sending, inlineContext,
     sendHandlers, sendAvailability, sessionScope, parallelRun, sessionLifecycle, queueState, selection,
     language, preferences, expansion, permissionSettings, runtime, draftHistory, props,
-    mentionAttachments, referenceDrafts,
+    mentionAttachments, referenceDrafts, queueActions,
 }: Dependencies) {
     const { t } = i18n;
     const { waitForPendingAttachments } = attachmentWork;
@@ -154,6 +160,7 @@ export function useComposerSubmission({
         sanitizeAttachmentsForSend,
     } = mentionAttachments;
     const { updateLinkedReferencesFor } = referenceDrafts;
+    const { restoreQueuedContext } = queueActions;
 
     const [pendingSpaceSend, setPendingSpaceSend] = React.useState<(PendingSpaceSend & { options?: SubmitOptions }) | null>(null);
     const settlePendingSpaceSend = React.useCallback((pending: PendingSpaceSend & { options?: SubmitOptions }, send: boolean) => {
@@ -171,20 +178,24 @@ export function useComposerSubmission({
 
     const getSubmitErrorMessage = createComposerSubmitErrorMessage(t);
     const handleSubmit = async (options?: SubmitOptions) => {
-        if (isMobileCommentOpen()) return;
+        if (isChatActionUnavailable() || isMobileCommentOpen()) return;
+        if (newSessionDraftOpen && newSessionDraft.target !== 'chat' && unavailableMachineOf(useNodesStore.getState().nodes, useNodesStore.getState().loaded, newSessionDraft.directoryOverride, '') !== null) return;
         if (options?.startedInDraft !== undefined && options.startedInDraft !== draftKey) return;
         if (largeTextPasteOffer && !options?.queuedOnly && !options?.keepComposerDraft) return;
         const pendingQueueItem = options?.pendingQueueItem;
         const resumed = { ...options, startedInDraft: draftKey };
         const attachmentsWerePending = await waitForPendingAttachments();
-        if (pendingQueueItem && !pendingQueueItem.isCurrent()) return;
+        if (isChatActionUnavailable() || (pendingQueueItem && !pendingQueueItem.isCurrent())) return;
         if (attachmentsWerePending) {
             void handleSubmitRef.current(resumed);
             return;
         }
         if (!options?.queuedOnly && !options?.keepComposerDraft) {
             const sent = attachmentsToSend(options?.presetText ?? getCurrentInputSnapshot().message);
-            const held = await saveAttachmentsHeldForSend(chatDraftIdentity, currentDirectory ?? undefined, sent, t);
+            const draftDirectory = newSessionDraft.target === 'chat' ? null : newSessionDraft.bootstrapPendingDirectory ?? newSessionDraft.directoryOverride;
+            const sessionDirectory = isBtwActive ? btwDirectory ?? currentSessionDirectoryForSync : messageQueueTarget?.directory ?? currentSessionDirectoryForSync;
+            const fileDirectory = (newSessionDraftOpen ? draftDirectory : sessionDirectory) ?? currentDirectory;
+            const held = await saveAttachmentsHeldForSend(chatDraftIdentity, fileDirectory ?? undefined, sent, t);
             if (held === 'stopped') return;
             if (held === 'saved') {
                 void handleSubmitRef.current(resumed);
@@ -360,6 +371,7 @@ export function useComposerSubmission({
         }
 
         let deferredQuestions: readonly FormRequest[] = [];
+        if (isChatActionUnavailable()) return;
         if (currentSessionId && !queuedOnly && !isBtwActive && !commandPlan) {
             const [deniedPermissions, forms] = await Promise.all([
                 sessionActions.dismissOpenPermissionsForSession(currentSessionId),
@@ -420,7 +432,7 @@ export function useComposerSubmission({
             submitRuntimeKey,
             attachedFiles,
         );
-        if (readOnSendMentions.status === 'runtime-changed') return;
+        if (isChatActionUnavailable() || readOnSendMentions.status === 'runtime-changed') return;
         if (readOnSendMentions.status === 'failed') {
             toast.error(t('chat.chatInput.toast.attachNamedFailed', { name: readOnSendMentions.filename }));
             return;
@@ -461,12 +473,13 @@ export function useComposerSubmission({
             ? useInputStore.getState().consumeSessionSyntheticParts(sessionContextTarget) ?? []
             : [];
         const consumedDraftTarget = options?.keepComposerDraft ? null : inlineDraftTarget;
+        const consumedDraftRuntimeKey = getRuntimeKey();
         const drafts: InlineCommentDraft[] = consumedDraftTarget
             ? consumeDrafts(consumedDraftTarget)
             : [];
         const restoreConsumedDrafts = () => {
             if (consumedDraftTarget && drafts.length > 0) {
-                useInlineCommentDraftStore.getState().restoreDrafts(consumedDraftTarget, drafts);
+                useInlineCommentDraftStore.getState().restoreDrafts({ ...consumedDraftTarget, runtimeKey: consumedDraftRuntimeKey }, drafts);
             }
         };
         const restoreSessionParts = () => {
@@ -717,6 +730,11 @@ export function useComposerSubmission({
             return;
         }
 
+        const restoreTakenMessages = () => restoreTakenQueuedMessages({
+            queuedMessagesToSend, draftKey, submitRuntimeKey, chatDraftIdentity, restoreDraft, restoreQueuedContext,
+            mailboxTarget, inlineDraftTarget: consumedDraftTarget, currentDraft: currentChatDraftIdentityRef.current,
+            updateReferences: updateLinkedReferencesFor, isSubmitRuntime,
+        });
         const sendPromise = sendMessage(
             primaryText,
             providerIdToSend,
@@ -729,6 +747,7 @@ export function useComposerSubmission({
             inputMode,
             sendMessageOptions,
         );
+        void sendPromise.catch(restoreTakenMessages);
         void sendPromise.then(() => {
             if (deferredQuestions.length > 0 && getRuntimeKey() === submitRuntimeKey) {
                 void sessionActions.deferQuestionsAfterSend(deferredQuestions, sent);

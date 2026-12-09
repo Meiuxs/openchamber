@@ -8,6 +8,7 @@ import { constants as fsConstants } from 'node:fs';
 import { withSourceControlFileLock } from '../source-control/file-lock.js';
 import { allowedInsecureGitOrigins } from '../enterprise-mode.js';
 import { isLoopbackHost } from './loopback-http.js';
+import { isPrivateNetworkHost } from '../source-control/private-network-host.js';
 import type { JsonObject, JsonValue } from '../shared/json-values.js';
 import type {
   BuildNetworkRecordInput, NetworkOperationOwner, NetworkOperationState, NetworkOperationStoreOptions,
@@ -168,7 +169,7 @@ const isSafeDisplayEndpoint = (value: unknown): value is string => {
     const endpoint = new URL(value);
     const pathname = decodeURIComponent(endpoint.pathname);
     return (['https:', 'ssh:'].includes(endpoint.protocol)
-      || (endpoint.protocol === 'http:' && (isLoopbackHost(endpoint.hostname) || allowedInsecureGitOrigins().has(endpoint.origin))))
+      || (endpoint.protocol === 'http:' && (isLoopbackHost(endpoint.hostname) || isPrivateNetworkHost(endpoint.hostname) || allowedInsecureGitOrigins().has(endpoint.origin))))
       && !endpoint.username && !endpoint.password && !endpoint.search && !endpoint.hash
       && Boolean(endpoint.hostname && endpoint.pathname && endpoint.pathname !== '/')
       && /^[\x20-\x5b\x5d-\x7e\u0080-\uffff]*$/.test(pathname)

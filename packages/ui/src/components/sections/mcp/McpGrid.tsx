@@ -1,4 +1,5 @@
 import React from 'react';
+import { SettingsProjectSelector } from '@/components/sections/shared/SettingsProjectSelector';
 import { useShallow } from 'zustand/react/shallow';
 import { Button } from '@/components/ui/button';
 import {
@@ -12,7 +13,6 @@ import {
 import { toast } from '@/components/ui';
 import { Icon } from '@/components/icon/Icon';
 import { SettingsPageLayout } from '@/components/sections/shared/SettingsPageLayout';
-import { SettingsProjectSelector } from '@/components/sections/shared/SettingsProjectSelector';
 import {
   SETTINGS_CARD_GRID_CLASS,
   SettingsAddCard,
@@ -83,10 +83,13 @@ export const McpGrid: React.FC = () => {
   const refreshStatus = useMcpStore((state) => state.refresh);
   const getErrorForDirectory = useMcpStore((state) => state.getErrorForDirectory);
   const [isRefreshing, setIsRefreshing] = React.useState(false);
+  const [configFailed, setConfigFailed] = React.useState(false);
   const [query, setQuery] = React.useState('');
 
   React.useEffect(() => {
-    void loadMcpConfigs({ directory: settingsDirectory });
+    let current = true;
+    void loadMcpConfigs({ directory: settingsDirectory }).then((ok) => { if (current) setConfigFailed(!ok); });
+    return () => { current = false; };
   }, [loadMcpConfigs, settingsDirectory]);
 
   const handleRefresh = () => {
@@ -146,7 +149,7 @@ export const McpGrid: React.FC = () => {
 
   // external: #5935 OpenCode reports Console MCP servers with no editable config entry.
   const configNames = new Set(servers.map((server) => server.name));
-  const runtimeServers = configsLoaded
+  const runtimeServers = configsLoaded || configFailed
     ? Object.values(mcpStatus).filter((server) => !configNames.has(server.name))
     : [];
   const rows = [
@@ -186,14 +189,14 @@ export const McpGrid: React.FC = () => {
         )}
       />
 
-      {rows.length === 0 ? (
+      {configFailed ? <p role="status">{t('common.unavailable')}</p> : rows.length === 0 ? (
         <p className="py-6 typography-meta text-muted-foreground">{t('settings.mcp.grid.empty')}</p>
       ) : filtered.length === 0 ? (
         <p className="py-6 typography-meta text-muted-foreground">{t('settings.mcp.grid.noMatches', { query: query.trim() })}</p>
       ) : null}
 
       <div className={SETTINGS_CARD_GRID_CLASS}>
-        {hasQuery ? null : (
+        {hasQuery || configFailed ? null : (
           <SettingsAddCard
             label={t('settings.mcp.sidebar.actions.addServerTitle')}
             hint={t('settings.mcp.grid.addHint')}

@@ -844,6 +844,7 @@ const TrackerPreview: React.FC<{
     now: number;
     footer?: React.ReactNode;
     stateControl?: React.ReactNode;
+    reply?: React.ReactNode;
     /** Replaces the blocker identifiers with ones that change them. */
     blockersControl?: React.ReactNode;
     /** Replaces the assignee with one that changes it; without it the name is text. */
@@ -854,7 +855,7 @@ const TrackerPreview: React.FC<{
     /** Posts the typed text as a viewer comment; true when the tracker has it. */
     onComment?: (body: string) => Promise<boolean>;
     onRefresh?: () => Promise<void>;
-}> = ({ issue: listed, detail, purpose, pinned, now, footer: footerOverride, stateControl, blockersControl, assigneeControl, onOpenIssue, onOpenIdentifier, onComment, onRefresh }) => {
+}> = ({ issue: listed, detail, purpose, pinned, now, footer: footerOverride, stateControl, reply, blockersControl, assigneeControl, onOpenIssue, onOpenIdentifier, onComment, onRefresh }) => {
     const { t } = useI18n();
     const newestFirst = useReferencePreviewDisplayStore((state) => selectReferencePreviewDisplay(state).referencePreviewNewestFirst);
     const collapseDescription = useReferencePreviewDisplayStore((state) => selectReferencePreviewDisplay(state).referencePreviewCollapseDescription);
@@ -1037,7 +1038,7 @@ const TrackerPreview: React.FC<{
                         </Button>
                     </div>
                 </div>
-            ) : null}
+            ) : null}{capabilities.comments ? reply : null}
         </PreviewFrame>
     );
 };
@@ -1105,16 +1106,12 @@ export const ReferencePreview: React.FC<{
         // again, and a caller without a read has nothing to show it with.
         const onComment = onRefresh
             ? async (body: string) => {
-                await commentTrackerItem(item.item.provider, {
-                    id: item.item.id,
-                    body,
-                    containerId: item.item.container?.id ?? undefined,
-                });
+                await commentTrackerItem(item.item.provider, { id: item.item.id, body, containerId: item.item.container?.id ?? undefined });
                 await onRefresh();
                 return true;
             }
             : undefined;
-        return <TrackerPreview issue={item.item} detail={trackerDetail} purpose={purpose} pinned={pinned} now={now} footer={footer} stateControl={trackerStateControl} blockersControl={blockersControl} assigneeControl={assigneeControl} onOpenIssue={onOpenTrackerItem} onOpenIdentifier={onOpenTrackerIdentifier} onComment={onComment} onRefresh={onRefresh} />;
+        return <TrackerPreview issue={item.item} detail={trackerDetail} purpose={purpose} pinned={pinned} now={now} footer={footer} stateControl={trackerStateControl} reply={reply} blockersControl={blockersControl} assigneeControl={assigneeControl} onOpenIssue={onOpenTrackerItem} onOpenIdentifier={onOpenTrackerIdentifier} onComment={onComment} onRefresh={onRefresh} />;
     }
     return (
         <ReferenceMarkdownRewriteContext.Provider value={rewriteMarkdown}>

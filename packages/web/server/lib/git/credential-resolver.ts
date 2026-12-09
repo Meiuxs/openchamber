@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import { isExtensionProviderId, isProviderId, isProviderUserId } from '../source-control/provider-id.js';
 import { allowedInsecureGitOrigins } from '../enterprise-mode.js';
 import { descriptorAllowsLoopbackHttp, isLoopbackHost } from './loopback-http.js';
+import { isPrivateNetworkHost } from '../source-control/private-network-host.js';
 import type { BigIntStats, Stats } from 'node:fs';
 import type { ProviderDescriptor } from '../source-control/provider-contract.js';
 import type { ManagedSshCredentialRecord } from './ssh-credential-storage.js';
@@ -453,10 +454,16 @@ export async function inspectManagedSshCredential(record: ManagedSshCredentialRe
   return { status: 'ready' };
 }
 
+const takesPrivateHttp = (descriptor: ProviderDescriptor | null | undefined, origin: URL) => {
+  if (!descriptor || !isPrivateNetworkHost(origin.hostname)) return false;
+  try { return descriptor.instance.normalize(origin.origin) === origin.origin; } catch { return false; }
+};
+
 export const endpointIsInstanceOrigin = (descriptor: ProviderDescriptor | null | undefined, origin: URL, endpoint: ReturnType<typeof normalizeGitCredentialEndpoint>, insecureOrigins: Set<string> | null = null) => {
   const https = origin.protocol === 'https:' && endpoint.protocol === 'https';
   const plainHttp = origin.protocol === 'http:' && endpoint.protocol === 'http'
     && ((isLoopbackHost(origin.hostname) && descriptorAllowsLoopbackHttp(descriptor))
+      || takesPrivateHttp(descriptor, origin)
       || (insecureOrigins ?? allowedInsecureGitOrigins()).has(origin.origin));
   return (https || plainHttp) && origin.hostname.toLowerCase() === endpoint.host
     && Number(origin.port || (origin.protocol === 'https:' ? 443 : 80)) === endpoint.port;

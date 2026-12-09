@@ -108,7 +108,8 @@ on the source-control side (`lib/source-control/`).
   it, the second sends `DELETE items` with the item's container, since a number
   repeats per project; a failure stays in the dialog and re-arms),
   `children` parent and children, `labels`, `priority`, `fields` the provider's
-  own label/value rows on the item, `filters` the list filters,
+  own label/value rows on the item, `filters` the list filters (`filters.saved`
+  also the saved-filter group),
   `feature` the grouping field in the issue form
   (`SourceBoardTextChoiceField`: the slugs already in use, plus a new one when
   the typed word is not one of them) and the grouping filter, `blockers` the
@@ -120,7 +121,9 @@ on the source-control side (`lib/source-control/`).
   needs its own member list; `projectMapping` the container picker and start-in
   project,
   `multipleAccounts` the account switch, `sessionComments` the session status
-  post, `translatedStates` whether a state's name is a slug this UI translates
+  post, `comments` the reply box on an item (`commentCreate` posts it, then
+  the owner re-reads the item), `translatedStates` whether a state's name is a
+  slug this UI translates
   (the status pill, the status menu and every row label go through
   `trackerStateLabel` in `stateLook.ts`) or words someone wrote in the tracker
   and shown as is, `containersAreProjects` whether a container *is* an

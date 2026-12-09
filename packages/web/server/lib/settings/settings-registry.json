@@ -230,6 +230,9 @@
     "agentWorkflowAutoApproveLeads": {
       "scope": "instance"
     },
+    "leadsAutoCompact": {
+      "scope": "instance"
+    },
     "isolatedSpacesEnabled": {
       "scope": "instance"
     },
@@ -262,6 +265,18 @@
       "scope": "instance"
     },
     "autoDeleteAfterDays": {
+      "scope": "instance"
+    },
+    "nodeAgentSlots": {
+      "scope": "instance"
+    },
+    "autoIncludesLocal": {
+      "scope": "instance"
+    },
+    "nodeProjectsRoot": {
+      "scope": "instance"
+    },
+    "machinePreviewDomain": {
       "scope": "instance"
     },
     "sessionRetentionOnlyArchived": {

@@ -64,6 +64,7 @@ export const createInitialUIState = (): Pick<UIStore,
   | 'pendingFileFocusPath'
   | 'isMobile'
   | 'isCommandPaletteOpen'
+  | 'isFileContentSearchOpen'
   | 'isHelpDialogOpen'
   | 'isProjectActionsDialogOpen'
   | 'isAboutDialogOpen'
@@ -222,6 +223,7 @@ export const createInitialUIState = (): Pick<UIStore,
   | 'agentWorkflowToolEnabled'
   | 'agentWorkflowAutoApprove'
   | 'agentWorkflowAutoApproveLeads'
+  | 'leadsAutoCompact'
   | 'isolatedSpacesEnabled'
   | 'permissionDefaultMode'
   | 'agentMemoryFeatureAvailable'
@@ -311,6 +313,7 @@ export const createInitialUIState = (): Pick<UIStore,
   pendingFileFocusPath: null,
   isMobile: false,
   isCommandPaletteOpen: false,
+  isFileContentSearchOpen: false,
   isHelpDialogOpen: false,
   isProjectActionsDialogOpen: false,
   isAboutDialogOpen: false,
@@ -476,6 +479,7 @@ export const createInitialUIState = (): Pick<UIStore,
   agentWorkflowToolEnabled: false,
   agentWorkflowAutoApprove: false,
   agentWorkflowAutoApproveLeads: false,
+  leadsAutoCompact: true,
   isolatedSpacesEnabled: false,
   permissionDefaultMode: 'ask',
   agentMemoryFeatureAvailable: false,

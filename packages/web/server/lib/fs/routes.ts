@@ -9,7 +9,7 @@ import { registerTextFileRoutes } from './text-file-routes.js';
 import { registerRemovalRoutes } from './removal-routes.js';
 import { readTextFile } from './text-read.js';
 import { injectPreviewBridge } from './preview-bridge.js';
-import { openWindowsFolder, selectInWindowsExplorer } from './windows-shell-open.js';
+import { registerRevealRoutes } from './reveal-routes.js';
 import { createWorkspaceFileNameIndex } from './workspace-file-names.js';
 import { runCommandInDirectory, type CapturedCommandResult, type CommandOptions } from './exec-command.js';
 import { createFsSearchRuntime, createGitCheckIgnoreTimeoutMs, listGitIgnoredNames, listUntrackedFolders, readIgnoredFoldersWithin } from './search.js';
@@ -565,7 +565,7 @@ export const registerFsRoutes = (app: Application, dependencies: FsRouteDependen
     child.once('error', (error: Error) => {
       reject(new Error('Failed to launch file browser', { cause: error }));
     });
-    child.once('exit', (code) => {
+    child.once('exit', (code: number | null) => {
       if (code === 0) {
         resolve();
         return;
@@ -1519,49 +1519,7 @@ export const registerFsRoutes = (app: Application, dependencies: FsRouteDependen
     }
   });
 
-  app.post('/api/fs/reveal', async (req, res) => {
-    const { path: targetPath } = hasBodyFields(req.body) ? req.body : {};
-    if (!targetPath || !isStringInput(targetPath)) {
-      return res.status(400).json({ error: 'Path is required' });
-    }
-
-    try {
-      const resolved = path.resolve(targetPath.trim());
-      await fsPromises.access(resolved);
-
-      if (platform === 'darwin') {
-        const stat = await fsPromises.stat(resolved);
-        if (stat.isDirectory()) {
-          await spawnDetached('open', [resolved]);
-        } else {
-          await spawnDetached('open', ['-R', resolved]);
-        }
-      } else if (platform === 'win32') {
-        const stat = await fsPromises.stat(resolved);
-        if (stat.isDirectory()) {
-          await openWindowsFolder(spawn, resolved);
-        } else {
-          await selectInWindowsExplorer(spawn, resolved);
-        }
-      } else {
-        const stat = await fsPromises.stat(resolved);
-        const dir = stat.isDirectory() ? resolved : path.dirname(resolved);
-        await spawnDetached('xdg-open', [dir]);
-      }
-
-      return res.json({ success: true, path: resolved });
-    } catch (error) {
-      const err = error;
-      if (isErrorObject(err) && err.code === 'ENOENT') {
-        return res.status(404).json({ error: 'Path not found' });
-      }
-      if (isOsPermissionError(err)) {
-        return sendOsPermissionDenied(res, 'Access to path denied');
-      }
-      console.error('Failed to reveal path:', error);
-      return res.status(500).json({ error: (error && errorFields(error)?.message) || 'Failed to reveal path' });
-    }
-  });
+  registerRevealRoutes(app, { fsPromises, path, platform, spawn, sendOsPermissionDenied });
 
   app.post('/api/fs/open', async (req, res) => {
     const { path: targetPath, app: appName } = hasBodyFields(req.body) ? req.body : {};
