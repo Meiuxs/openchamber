@@ -8,6 +8,8 @@ import { z } from 'zod';
 const CLI_LAUNCHER = path.join('codegraph', 'current', 'lib', 'dist', 'bin', 'codegraph.js');
 const CLI_BUNDLE = path.join('current', 'lib', 'dist', 'bin', 'codegraph.js');
 const CLI_NPM = path.join('node_modules', '@colbymchenry', 'codegraph', 'dist', 'bin', 'codegraph.js');
+const CLI_CANDIDATES = [CLI_LAUNCHER, CLI_BUNDLE, CLI_NPM];
+const CLI_BIN_NAMES = ['codegraph', 'codegraph.cmd', 'codegraph.exe'];
 const LIMIT_DEFAULT = 12;
 const LIMIT_MAX = 40;
 const GRAPH_LIMIT = 20;
@@ -45,9 +47,60 @@ export const installRoots = (platform: NodeJS.Platform, env: NodeJS.ProcessEnv, 
     custom,
     home ? path.join(home, '.codegraph') : '',
     home ? path.join(home, '.local', 'share') : '',
+    home ? path.join(home, '.local', 'lib') : '',
+    home ? path.join(home, '.npm-global', 'lib') : '',
     '/usr/local/lib',
+    '/usr/lib',
     '/opt',
+    home ? path.join(home, '.bun', 'install', 'global', 'node_modules') : '',
+    home ? path.join(home, '.local', 'share', 'pnpm', 'global') : '',
+    home ? path.join(home, '.volta', 'tools', 'image', 'packages', '@colbymchenry', 'codegraph', 'lib', 'node_modules') : '',
+    platform === 'darwin' ? '/opt/homebrew/lib' : '',
   ].filter(Boolean);
+};
+
+const expandPnpmRoots = (roots: string[]): string[] => roots.flatMap((root) => {
+  if (path.basename(root) !== 'global' || path.basename(path.dirname(root)) !== 'pnpm') return [];
+  try {
+    return fs.readdirSync(root).map((entry) => path.join(root, entry, 'node_modules'));
+  } catch {
+    return [];
+  }
+});
+
+const defaultRealpath = (candidate: string) => fs.realpathSync.native(candidate);
+
+/** Install prefixes a `codegraph` shim on PATH points into, without executing the shim. */
+export const pathDerivedRoots = (
+  pathEntries: string[],
+  realpath: (candidate: string) => string,
+): string[] => {
+  const roots: string[] = [];
+  const add = (candidate: string) => {
+    if (candidate && !roots.includes(candidate)) roots.push(candidate);
+  };
+
+  for (const entry of pathEntries) {
+    for (const name of CLI_BIN_NAMES) {
+      let resolved: string;
+      try {
+        resolved = realpath(path.join(entry, name));
+      } catch {
+        continue;
+      }
+      const marker = `${path.sep}@colbymchenry${path.sep}codegraph${path.sep}`;
+      const index = resolved.indexOf(marker);
+      if (index > 0) {
+        const prefix = resolved.slice(0, index);
+        add(path.basename(prefix) === 'node_modules' ? path.dirname(prefix) : prefix);
+        continue;
+      }
+      if (path.basename(entry) === 'bin') add(path.dirname(entry));
+      add(entry);
+    }
+  }
+
+  return roots;
 };
 
 export const locateCodeGraph = (
@@ -55,12 +108,20 @@ export const locateCodeGraph = (
   env: NodeJS.ProcessEnv,
   homedir: string,
   exists: (candidate: string) => boolean,
+  realpath: (candidate: string) => string = defaultRealpath,
 ): CliCommand | null => {
   const nodeBinary = trimmed(env.OPENCHAMBER_NODE_BINARY) || 'node';
   const override = trimmed(env.OPENCHAMBER_CODEGRAPH_CLI);
   if (override && exists(override)) return { nodeBinary, cliPath: override };
-  for (const root of installRoots(platform, env, homedir)) {
-    for (const candidate of [path.join(root, CLI_LAUNCHER), path.join(root, CLI_BUNDLE), path.join(root, CLI_NPM)]) {
+  const roots = installRoots(platform, env, homedir);
+  for (const root of [...roots, ...expandPnpmRoots(roots)]) {
+    for (const candidate of CLI_CANDIDATES.map((relative) => path.join(root, relative))) {
+      if (exists(candidate)) return { nodeBinary, cliPath: candidate };
+    }
+  }
+  const entries = (env.PATH ?? '').split(path.delimiter).filter(Boolean);
+  for (const root of pathDerivedRoots(entries, realpath)) {
+    for (const candidate of CLI_CANDIDATES.map((relative) => path.join(root, relative))) {
       if (exists(candidate)) return { nodeBinary, cliPath: candidate };
     }
   }
