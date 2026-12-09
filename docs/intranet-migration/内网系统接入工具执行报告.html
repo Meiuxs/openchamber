@@ -108,7 +108,7 @@
   <div class="stat"><div class="k">11</div><div class="l">实施任务（Task 1–11）</div></div>
   <div class="stat"><div class="k">9 + 1</div><div class="l">并行实现子代理 / SSO 专项审查</div></div>
   <div class="stat"><div class="k">3+5</div><div class="l">审查员 / 修复代理</div></div>
-  <div class="stat"><div class="k">186</div><div class="l">通过测试（175 + 11）</div></div>
+  <div class="stat"><div class="k">187</div><div class="l">通过测试（175 + 12）</div></div>
 </div>
 
 <h2><span class="num">02</span>时间线</h2>
@@ -156,7 +156,7 @@
         <circle cx="860" cy="78" r="7" fill="currentColor"/>
         <text x="860" y="52" text-anchor="middle" font-weight="600">扩展与收尾</text>
         <text x="860" y="104" text-anchor="middle" opacity=".65">Cookie / SSO / 专项审查</text>
-        <text x="860" y="122" text-anchor="middle" opacity=".65">186 测试 · 两份报告</text>
+        <text x="860" y="122" text-anchor="middle" opacity=".65">187 测试 · 两份报告</text>
       </g>
       <text x="20" y="165" opacity=".55" font-size="11">每个阶段结束都以一次完整测试回归作为门禁；修复代理只改自己文件组，避免并行冲突。</text>
     </g>
@@ -257,7 +257,7 @@ $ node --test "tools/corpctl/test/*.test.mjs"<br>
 tests 175 · <span class="p">pass 175</span> · fail 0 · duration 14.1s<br><br>
 <span class="c"># 离线交付</span><br>
 $ node --test scripts/offline-delivery.test.mjs<br>
-tests 11 · <span class="p">pass 11</span> · fail 0 · duration 0.1s<br><br>
+tests 12 · <span class="p">pass 12</span> · fail 0 · duration 0.2s<br><br>
 <span class="c"># 语法与脚本</span><br>
 $ node --check tools/corpctl/src/cli.mjs          <span class="p">ok</span><br>
 $ bash -n scripts/delivery/install.sh             <span class="p">ok</span><br>
