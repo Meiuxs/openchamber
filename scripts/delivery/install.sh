@@ -24,9 +24,40 @@ if (( ${#sdk_candidates[@]} == 0 )); then
   exit 1
 fi
 # 取版本号最大的一个：目录里同时留着上个版本的包时，不能拿错。
-VERSION="$(printf '%s\n' "${sdk_candidates[@]}" | sed 's|.*/openchamber-sdk-||; s|\.tgz$||' | sort -V | tail -n 1)"
+# 不用 sort -V：macOS 自带的 BSD sort 没有该选项。核心版本按数字段比较，
+# 核心版本相同时显式优先非预发布版（2.7.0 优先于 2.7.0-canary.1）。
+VERSION="$(printf '%s\n' "${sdk_candidates[@]}" | sed 's|.*/openchamber-sdk-||; s|\.tgz$||' | awk '
+  function compare_core(a, b,   x, y, n, i, av, bv) {
+    split(a, x, "."); split(b, y, ".")
+    n = (length(x) > length(y)) ? length(x) : length(y)
+    for (i = 1; i <= n; i += 1) {
+      av = (i in x) ? x[i] + 0 : 0
+      bv = (i in y) ? y[i] + 0 : 0
+      if (av != bv) return (av > bv) ? 1 : -1
+    }
+    return 0
+  }
+  {
+    core = $0
+    sub(/-.*/, "", core)
+    prerelease = ($0 ~ /-/) ? 1 : 0
+    if (NR == 1) {
+      best = $0; best_core = core; best_prerelease = prerelease
+      next
+    }
+    order = compare_core(core, best_core)
+    if (order > 0 || (order == 0 && best_prerelease == 1 && prerelease == 0)) {
+      best = $0; best_core = core; best_prerelease = prerelease
+    }
+  }
+  END { if (best != "") print best }
+')"
 SDK_TGZ="$SCRIPT_DIR/openchamber-sdk-$VERSION.tgz"
 WEB_TGZ="$SCRIPT_DIR/openchamber-web-$VERSION.tgz"
+# Older delivery packages predate corpctl; install continues with a warning
+# instead of treating the missing tarball as a fatal error.
+CORPCTL_TGZ="$SCRIPT_DIR/openchamber-corpctl-$VERSION.tgz"
+CORPCTL_TGZ_NAME="openchamber-corpctl-$VERSION.tgz"
 
 REGISTRY="" POLICY_FILE="" ORGANIZATION="" NPM_REGISTRY=""
 PORT="" UI_PASSWORD="" OPENCODE_HOST="" OPENCODE_PORT=""
@@ -105,6 +136,16 @@ dir_writable() { # 目录可写；尚不存在时看最近的已存在祖先能�
   [[ -w "$p" ]]
 }
 
+persist_path() { # 目录不在 PATH 时加入本次会话，并标记写入用户级 shell 配置
+  local dir="$1"
+  case ":$PATH:" in
+    *":$dir:"*) return 0 ;;
+  esac
+  export PATH="$dir:$PATH"
+  NEED_PATH_PERSIST=1
+  PATH_PERSIST_DIR="$dir"
+}
+
 title "OpenChamber $VERSION 内网安装/更新"
 
 # --- 前置检查 --------------------------------------------------------------
@@ -132,6 +173,7 @@ fi
 # 不需要 sudo；后续安装与 SDK 校验都落在用户目录。
 USER_PREFIX=""
 NEED_PATH_PERSIST=0
+PATH_PERSIST_DIR=""
 if [[ $DRY_RUN -eq 0 ]]; then
   GLOBAL_ROOT="$(npm root -g)"
   if ! dir_writable "$GLOBAL_ROOT"; then
@@ -148,14 +190,18 @@ if [[ $DRY_RUN -eq 0 ]]; then
         echo "  $USER_PREFIX/bin 已在 PATH，未改动任何配置文件。"
         ;;
       *)
-        export PATH="$USER_PREFIX/bin:$PATH"
-        NEED_PATH_PERSIST=1
+        persist_path "$USER_PREFIX/bin"
         echo "  $USER_PREFIX/bin 不在 PATH，已加入本次会话并写入 ~/.bashrc。"
         ;;
     esac
   fi
 else
   GLOBAL_ROOT='<npm-global-root>'
+fi
+# Unix 的全局命令在 npm prefix/bin；npm root -g 是 prefix/lib/node_modules。
+GLOBAL_BIN=""
+if [[ $DRY_RUN -eq 0 ]]; then
+  GLOBAL_BIN="$(dirname "$(dirname "$GLOBAL_ROOT")")/bin"
 fi
 
 # --- 安装 / 更新 ----------------------------------------------------------
@@ -171,6 +217,68 @@ else
   if ! run_npm "安装 OpenChamber（缓存优先）" install -g --prefer-offline "$WEB_TGZ"; then
     echo "缓存优先安装失败，改用常规 npm 安装（需要可用的 registry）..." >&2
     run_npm "常规安装 OpenChamber" install -g "$WEB_TGZ"
+  fi
+fi
+
+# --- corpctl CLI -------------------------------------------------------------
+title "corpctl CLI"
+if [[ ! -f "$CORPCTL_TGZ" ]]; then
+  echo "警告: 交付包未包含 openchamber-corpctl-$VERSION.tgz（旧交付包），跳过 corpctl 安装。" >&2
+elif [[ $DRY_RUN -eq 1 ]]; then
+  if [[ -n "$REGISTRY" ]]; then
+    echo "  [dry-run] npm install -g --registry $REGISTRY @openchamber/corpctl@$VERSION"
+  else
+    echo "  [dry-run] npm install -g $CORPCTL_TGZ_NAME"
+  fi
+elif [[ -n "$REGISTRY" ]]; then
+  # 内部 registry 有收录时优先按包名安装；失败再回退随包 tarball，保证离线可用。
+  if ! run_npm "从内部 registry 安装 corpctl" install -g --registry "$REGISTRY" "@openchamber/corpctl@$VERSION"; then
+    echo "警告: 从内部 registry 安装 corpctl 失败，改用随包 tarball..." >&2
+    (cd "$SCRIPT_DIR" && run_npm "安装 corpctl" install -g "$CORPCTL_TGZ_NAME")
+  fi
+else
+  # 用文件名交给 npm，避免 Windows 盘符路径进入参数解析；在脚本目录执行。
+  (cd "$SCRIPT_DIR" && run_npm "安装 corpctl" install -g "$CORPCTL_TGZ_NAME")
+fi
+
+# --- corpctl 注册表样例 -------------------------------------------------------
+# corpctl 的配置落在当前用户目录（与 corpctl defaultRegistryPath 一致）。
+# 只在首次安装复制样例；已有文件不覆盖，用户修改过的注册表不会被更新冲掉。
+title "corpctl 注册表样例"
+REGISTRY_EXAMPLE_SOURCE="$SCRIPT_DIR/registry.example.json"
+case "$(uname -s)" in
+  Darwin) CORPCTL_CONFIG_DIR="$HOME/Library/Application Support/CorpCtl" ;;
+  *) CORPCTL_CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/corpctl" ;;
+esac
+REGISTRY_EXAMPLE_DEST="$CORPCTL_CONFIG_DIR/registry.example.json"
+if [[ ! -f "$REGISTRY_EXAMPLE_SOURCE" ]]; then
+  echo "  随包未包含 registry.example.json（旧交付包），跳过。"
+elif [[ -f "$REGISTRY_EXAMPLE_DEST" ]]; then
+  echo "  已存在，保持不覆盖：$REGISTRY_EXAMPLE_DEST"
+elif [[ $DRY_RUN -eq 1 ]]; then
+  echo "  [dry-run] 复制 $REGISTRY_EXAMPLE_SOURCE -> $REGISTRY_EXAMPLE_DEST"
+else
+  mkdir -p "$CORPCTL_CONFIG_DIR"
+  cp "$REGISTRY_EXAMPLE_SOURCE" "$REGISTRY_EXAMPLE_DEST"
+  echo "  已复制注册表样例：$REGISTRY_EXAMPLE_DEST"
+fi
+
+# --- corpctl 校验 -------------------------------------------------------------
+# 用绝对路径执行，避免依赖本次会话 PATH 是否已经刷新。只改用户级 PATH，
+# 不碰系统路径。
+if [[ $DRY_RUN -eq 1 ]]; then
+  echo "  [dry-run] 执行 corpctl --version"
+elif [[ -f "$CORPCTL_TGZ" ]]; then
+  CORPCTL_BIN="$GLOBAL_BIN/corpctl"
+  persist_path "$GLOBAL_BIN"
+  if [[ -x "$CORPCTL_BIN" ]]; then
+    if corpctl_version="$("$CORPCTL_BIN" --version 2>&1)"; then
+      echo "  corpctl $corpctl_version"
+    else
+      echo "警告: corpctl --version 失败：$corpctl_version" >&2
+    fi
+  else
+    echo "警告: 未找到 $CORPCTL_BIN；corpctl 可能未安装成功。" >&2
   fi
 fi
 
@@ -380,7 +488,7 @@ if [[ -n "$PORT$UI_PASSWORD$OPENCODE_HOST$OPENCODE_PORT$NPM_REGISTRY" || $NEED_P
   echo "  只用 zsh 的机器请把这块搬到 ~/.zshrc（bashrc 不会被 zsh 读取）。"
   exports=()
   # 只在 PATH 确实缺这个目录时补写；幂等，重复 source 不会反复追加。
-  [[ $NEED_PATH_PERSIST -eq 1 ]] && exports+=("[[ \":\$PATH:\" == *\":$USER_PREFIX/bin:\"* ]] || export PATH=\"$USER_PREFIX/bin:\$PATH\"")
+  [[ $NEED_PATH_PERSIST -eq 1 ]] && exports+=("[[ \":\$PATH:\" == *\":$PATH_PERSIST_DIR:\"* ]] || export PATH=\"$PATH_PERSIST_DIR:\$PATH\"")
   [[ -n "$PORT" ]] && exports+=("export OPENCHAMBER_PORT=$(sh_quote "$PORT")")
   [[ -n "$NPM_REGISTRY" ]] && exports+=("export OPENCHAMBER_NPM_REGISTRY=$(sh_quote "$NPM_REGISTRY")")
   [[ -n "$OPENCODE_HOST" ]] && exports+=("export OPENCODE_HOST=$(sh_quote "$OPENCODE_HOST")")

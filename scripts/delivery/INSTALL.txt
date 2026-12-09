@@ -9,9 +9,12 @@ SDK tarball 读取版本号，换新版本 zip 不需要改脚本。
 - openchamber-web-<version>.tgz  @openchamber/web，服务端 + `openchamber` 命令，
                                 已把 @openchamber/sdk 打进包内
 - openchamber-sdk-<version>.tgz  @openchamber/sdk，带类型定义的 guest SDK
+- openchamber-corpctl-<version>.tgz  @openchamber/corpctl，内网系统接入 CLI
+- registry.example.json          corpctl 注册表样例（安装脚本首次安装时复制到用户配置目录）
 - install.ps1 / install.sh       Windows / Linux、macOS 一键安装与原地更新脚本
 - skills/                        随包 agent skills，安装时复制到用户级 skill 目录
 - commands/                      随包 OpenCode 命令，安装时复制到用户级命令目录
+- docs/intranet-migration/       内网接入方案、接入指南、审查与验收报告、注册表/Skill 模板
 - RELEASE-NOTES.md               本版本更新内容
 - INSTALL.txt                    本说明
 
@@ -81,6 +84,21 @@ OpenCode 会话里都能用 /<name> 调用。
     /gitlab-issue-auto   按模板提交一个 GitLab issue 并直接打上 ai-ready，自动化
                          随即领取；参数是问题描述。
 
+随包文档
+========
+docs/intranet-migration/ 原样保留，解压即可离线阅读，安装脚本不移动这些文件：
+
+    内网系统接入技术方案-v3.md            总体方案与边界
+    内网系统接入需求规格说明书-v3.md      需求与验收口径
+    内网系统接入-Cookie认证接入说明.md    Cookie 会话系统的接入步骤
+    内网系统接入-SSO认证扩展说明.md       login 命令与 OIDC 设备流的接入步骤
+    内网系统接入工具审查记录.md           三轮审查发现、修复与测试证据
+    内网系统接入工具验收报告.html         可视化验收报告（浏览器打开）
+    内网系统接入工具执行报告.html         可视化执行报告
+    templates/                            注册表、单系统 Skill、corp-index、policy 样例
+
+升级时用新 zip 覆盖整个 docs/ 目录即可；这些文档不影响安装结果。
+
 安装
 ====
 web 包自带 @openchamber/sdk，只装 tarball 即可，不需要先发布 SDK，
@@ -103,6 +121,18 @@ B. 预填 npm 缓存
     npm publish openchamber-sdk-<version>.tgz --registry <内部镜像地址>
     npm publish openchamber-web-<version>.tgz --registry <内部镜像地址>
     npm install -g @openchamber/web@<version> --registry <内部镜像地址>
+
+corpctl（内网系统接入 CLI）单独安装，同样全程用户态：
+
+    npm install -g ./openchamber-corpctl-<version>.tgz
+
+首次安装会得到注册表样例 registry.example.json。初始化用户注册表并自检：
+
+    corpctl init        # 把样例写入当前用户配置目录（已存在时不覆盖，--force 可覆盖）
+    corpctl health      # 检查 CLI、注册表、审计目录和 Node 版本
+
+已有的注册表不会被安装脚本覆盖；升级后直接继续使用。corpctl 的配置、审计和
+凭据都落在当前用户目录，不需要管理员/root。
 
 配置
 ====

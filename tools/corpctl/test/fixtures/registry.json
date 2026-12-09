@@ -1,0 +1,160 @@
+{
+  "version": 1,
+  "systems": [
+    {
+      "id": "mock",
+      "name": "Mock System",
+      "mode": "http",
+      "baseUrl": "__BASE_URL__/api",
+      "auth": { "type": "auto" },
+      "owner": "Test",
+      "skill": "mock",
+      "status": "test",
+      "risk": "low",
+      "readOnlyByDefault": true,
+      "allowInsecure": true,
+      "allowLoopback": true,
+      "healthPath": "/health",
+      "scopes": ["read:item", "write:item"],
+      "resources": {
+        "item": {
+          "path": "/items",
+          "itemPath": "/items/{id}",
+          "searchPath": "/items/search",
+          "itemsField": "items",
+          "idField": "id",
+          "limitParam": "limit",
+          "cursorParam": "cursor",
+          "scope": "write:item",
+          "readOnly": false
+        }
+      }
+    },
+    {
+      "id": "private",
+      "name": "Private Token System",
+      "mode": "http",
+      "baseUrl": "__BASE_URL__/api",
+      "auth": { "type": "auto", "scheme": "PRIVATE-TOKEN" },
+      "owner": "Test",
+      "skill": "private",
+      "status": "test",
+      "risk": "low",
+      "readOnlyByDefault": true,
+      "allowInsecure": true,
+      "allowLoopback": true,
+      "healthPath": "/health",
+      "scopes": ["read:item"],
+      "resources": {
+        "item": {
+          "path": "/items",
+          "itemPath": "/items/{id}",
+          "itemsField": "items",
+          "idField": "id",
+          "limitParam": "limit",
+          "cursorParam": "cursor",
+          "scope": "read:item",
+          "readOnly": true
+        }
+      }
+    },
+    {
+      "id": "cookie",
+      "name": "Cookie Session System",
+      "mode": "http",
+      "baseUrl": "__BASE_URL__/api",
+      "auth": { "type": "auto", "scheme": "Cookie" },
+      "owner": "Test",
+      "skill": "cookie",
+      "status": "test",
+      "risk": "low",
+      "readOnlyByDefault": true,
+      "allowInsecure": true,
+      "allowLoopback": true,
+      "healthPath": "/health",
+      "scopes": ["read:item"],
+      "resources": {
+        "item": {
+          "path": "/secure/items",
+          "itemPath": "/secure/items/{id}",
+          "itemsField": "items",
+          "idField": "id",
+          "scope": "read:item",
+          "readOnly": true
+        }
+      }
+    },
+    {
+      "id": "oidc",
+      "name": "OIDC Device Flow System",
+      "mode": "http",
+      "baseUrl": "__BASE_URL__/api",
+      "auth": {
+        "type": "oidc",
+        "oidc": {
+          "issuer": "__BASE_URL__",
+          "clientId": "corpctl-test"
+        }
+      },
+      "owner": "Test",
+      "skill": "oidc",
+      "status": "test",
+      "risk": "low",
+      "readOnlyByDefault": true,
+      "allowInsecure": true,
+      "allowLoopback": true,
+      "healthPath": "/health",
+      "scopes": ["read:item"],
+      "resources": {
+        "item": {
+          "path": "/items",
+          "itemPath": "/items/{id}",
+          "itemsField": "items",
+          "idField": "id",
+          "scope": "read:item",
+          "readOnly": true
+        },
+        "writeItem": {
+          "path": "/items",
+          "itemPath": "/items/{id}",
+          "itemsField": "items",
+          "idField": "id",
+          "scope": "read:item",
+          "readOnly": false
+        }
+      }
+    },
+    {
+      "id": "logincmd",
+      "name": "Login Command System",
+      "mode": "http",
+      "baseUrl": "__BASE_URL__/api",
+      "auth": {
+        "type": "login",
+        "login": {
+          "command": "__LOGIN_COMMAND__",
+          "args": ["__LOGIN_SCRIPT__"]
+        }
+      },
+      "owner": "Test",
+      "skill": "logincmd",
+      "status": "test",
+      "risk": "low",
+      "readOnlyByDefault": true,
+      "allowInsecure": true,
+      "allowLoopback": true,
+      "healthPath": "/health",
+      "scopes": ["read:item"],
+      "resources": {
+        "item": {
+          "path": "/items",
+          "itemPath": "/items/{id}",
+          "itemsField": "items",
+          "idField": "id",
+          "scope": "read:item",
+          "readOnly": true
+        }
+      }
+    }
+  ]
+}

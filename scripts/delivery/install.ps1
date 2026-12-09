@@ -41,20 +41,32 @@ $ErrorActionPreference = 'Stop'
 # 版本号取自随包的 SDK tarball，所以新版本 zip 不需要改脚本。
 # 预发布版本（2.7.0-canary.1）[version] 解析不了，排序只看数字主体，
 # 完整版本号仍从文件名原样取。
+function Get-VersionRaw([string]$Name) {
+  return $Name -replace '^openchamber-sdk-', ''
+}
 function Get-VersionCore([string]$Name) {
-  $raw = $Name -replace '^openchamber-sdk-', ''
   $parsed = $null
-  if ([version]::TryParse(($raw -split '-')[0], [ref]$parsed)) { return $parsed }
+  if ([version]::TryParse(((Get-VersionRaw $Name) -split '-')[0], [ref]$parsed)) { return $parsed }
   return $null
+}
+function Test-Prerelease([string]$Name) {
+  # 核心版本相同（2.7.0 与 2.7.0-canary.1）时，显式把非预发布版排在前面。
+  return (Get-VersionRaw $Name) -match '-'
 }
 $sdkCandidates = @(Get-ChildItem -LiteralPath $PSScriptRoot -Filter 'openchamber-sdk-*.tgz' |
   Where-Object { Get-VersionCore $_.BaseName } |
-  Sort-Object { Get-VersionCore $_.BaseName } -Descending)
+  Sort-Object @{ Expression = { Get-VersionCore $_.BaseName }; Descending = $true },
+              @{ Expression = { [int](Test-Prerelease $_.BaseName) }; Descending = $false })
 $sdkTgzFile = $sdkCandidates | Select-Object -First 1
 if (-not $sdkTgzFile) { throw '找不到版本号可识别的 openchamber-sdk-*.tgz，请确认脚本与 tgz 在同一目录。' }
 $Version = $sdkTgzFile.Name -replace '^openchamber-sdk-', '' -replace '\.tgz$', ''
 $SdkTgz = $sdkTgzFile.FullName
 $WebTgz = Join-Path $PSScriptRoot "openchamber-web-$Version.tgz"
+# Older delivery packages predate corpctl; install continues with a warning
+# instead of treating the missing tarball as a fatal error.
+$CorpctlTgz = Join-Path $PSScriptRoot "openchamber-corpctl-$Version.tgz"
+$CorpctlTgzName = "openchamber-corpctl-$Version.tgz"
+$HasCorpctl = Test-Path -LiteralPath $CorpctlTgz
 $dataDir = if ($env:OPENCHAMBER_DATA_DIR) { $env:OPENCHAMBER_DATA_DIR } else { Join-Path $env:USERPROFILE '.config\openchamber' }
 $PolicyDir = $dataDir
 $PolicyPath = Join-Path $PolicyDir 'policy.json'
@@ -161,6 +173,8 @@ else {
     }
   }
 }
+# Windows 的全局命令（corpctl.cmd）直接放在 prefix 目录，即 npm root -g 的父目录。
+$globalBinDir = if ($DryRun) { $null } else { Split-Path -Parent $globalRoot }
 
 # --- 安装 / 更新 -----------------------------------------------------------
 Write-Title '安装 npm 包'
@@ -178,6 +192,87 @@ else {
   catch {
     Write-Warning '缓存优先安装失败，改用常规 npm 安装（需要可用的 registry）...'
     Invoke-Npm @('install', '-g', $WebTgz) '常规安装 OpenChamber'
+  }
+}
+
+# --- corpctl CLI ------------------------------------------------------------
+Write-Title 'corpctl CLI'
+# Pass the tarball by file name from the script directory: npm accepts it on
+# every platform, and Windows drive-letter paths never reach argument parsing.
+Push-Location -LiteralPath $PSScriptRoot
+try {
+  if (-not $HasCorpctl) {
+    Write-Warning "交付包未包含 openchamber-corpctl-$Version.tgz（旧交付包），跳过 corpctl 安装。"
+  }
+  elseif ($DryRun) {
+    if ($Registry) {
+      Write-Host "  [dry-run] npm install -g --registry $Registry `"@openchamber/corpctl@$Version`""
+    }
+    else {
+      Write-Host "  [dry-run] npm install -g $CorpctlTgzName"
+    }
+  }
+  elseif ($Registry) {
+    # 内部 registry 有收录时优先按包名安装；失败再回退随包 tarball，保证离线可用。
+    Write-Host "  > npm install -g --registry $Registry `"@openchamber/corpctl@$Version`""
+    & npm install -g --registry $Registry "@openchamber/corpctl@$Version"
+    if ($LASTEXITCODE -ne 0) {
+      Write-Warning '从内部 registry 安装 corpctl 失败，改用随包 tarball...'
+      Invoke-Npm @('install', '-g', $CorpctlTgzName) '安装 corpctl'
+    }
+  }
+  else {
+    Invoke-Npm @('install', '-g', $CorpctlTgzName) '安装 corpctl'
+  }
+}
+finally {
+  Pop-Location
+}
+
+# --- corpctl 注册表样例 ------------------------------------------------------
+# corpctl 的配置落在当前用户目录（与 corpctl defaultRegistryPath 一致）。
+# 只在首次安装复制样例；已有文件不覆盖，用户修改过的注册表不会被更新冲掉。
+Write-Title 'corpctl 注册表样例'
+$registryExampleSource = Join-Path $PSScriptRoot 'registry.example.json'
+$corpctlConfigDir = Join-Path $env:APPDATA 'CorpCtl'
+$registryExampleDest = Join-Path $corpctlConfigDir 'registry.example.json'
+if (-not (Test-Path -LiteralPath $registryExampleSource)) {
+  Write-Host '  随包未包含 registry.example.json（旧交付包），跳过。'
+}
+elseif (Test-Path -LiteralPath $registryExampleDest) {
+  Write-Host "  已存在，保持不覆盖：$registryExampleDest"
+}
+elseif ($DryRun) {
+  Write-Host "  [dry-run] 复制 $registryExampleSource -> $registryExampleDest"
+}
+else {
+  New-Item -ItemType Directory -Force -Path $corpctlConfigDir | Out-Null
+  Copy-Item -LiteralPath $registryExampleSource -Destination $registryExampleDest
+  Write-Host "  已复制注册表样例：$registryExampleDest"
+}
+
+# --- corpctl 校验 ------------------------------------------------------------
+# 用绝对路径执行，避免依赖本次会话 PATH 是否已经刷新；Windows 的 npm 全局
+# 命令是 corpctl.cmd。只补用户 PATH，不写系统 PATH。
+if ($DryRun) {
+  Write-Host '  [dry-run] 执行 corpctl --version'
+}
+elseif ($HasCorpctl) {
+  if ($globalBinDir -and @($env:PATH -split ';') -notcontains $globalBinDir) {
+    Add-UserPath $globalBinDir
+  }
+  $corpctlCmd = Join-Path $globalBinDir 'corpctl.cmd'
+  if (Test-Path -LiteralPath $corpctlCmd) {
+    $corpctlVersion = (& $corpctlCmd --version 2>&1 | Out-String).Trim()
+    if ($LASTEXITCODE -eq 0) {
+      Write-Host "  corpctl $corpctlVersion"
+    }
+    else {
+      Write-Warning "corpctl --version 失败（exit $LASTEXITCODE）：$corpctlVersion"
+    }
+  }
+  else {
+    Write-Warning "未找到 $corpctlCmd；corpctl 可能未安装成功。"
   }
 }
 
