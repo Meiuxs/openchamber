@@ -88,8 +88,8 @@ function useReferenceResolveDeps(folders: readonly string[]) {
         contexts,
         contextFor,
         contextOf: (directory) => known.find((entry) => entry.directory === directory)?.context ?? null,
-        readTrackerDetail: (provider, itemId, containerId) => (trackers
-            ? readTrackerItemDetail(trackers, provider, itemId, containerId)
+        readTrackerDetail: (provider, itemId, containerId, instance) => (trackers
+            ? readTrackerItemDetail(trackers, provider, itemId, containerId, instance)
             : Promise.reject(new Error('Trackers are not available here'))),
         trackerName: (provider) => readTrackerDescriptor(provider).name,
     }), [contextFor, contexts, known, primary, sourceControl, trackers]);

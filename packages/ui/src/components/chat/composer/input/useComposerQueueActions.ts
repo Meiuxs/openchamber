@@ -354,7 +354,16 @@ export function useComposerQueueActions({
                 if (payload.sourceLinks) reference.sourceLinks = payload.sourceLinks;
                 restored.push(reference);
             } else if (payload.kind === 'tracker-item') {
-                restored.push({ kind: 'tracker-item', provider: payload.provider, identifier: payload.identifier, title: payload.title, url: payload.url, contextText: part.text });
+                const reference: Extract<ComposerReference, { kind: 'tracker-item' }> = {
+                    kind: 'tracker-item',
+                    provider: payload.provider,
+                    identifier: payload.identifier,
+                    title: payload.title,
+                    url: payload.url,
+                    contextText: part.text,
+                };
+                if (payload.instance) reference.instance = payload.instance;
+                restored.push(reference);
             } else if (payload.kind === 'session') {
                 mentions.push({ kind: 'session', sessionId: payload.sessionId, title: payload.title, contextText: part.text });
             } else if (payload.kind === 'session-message') {
@@ -401,7 +410,9 @@ export function useComposerQueueActions({
                 const currentAttachments = useInputStore.getState().attachedFiles;
                 useInputStore.getState().setAttachedFiles([...currentAttachments, ...queued.attachments.map(withOriginalAttachment)]);
             }
-            setMessage(withMissingCitations(queued.content, queued.attachments ?? []));
+            const queuedText = withMissingCitations(queued.content, queued.attachments ?? []);
+            const draft = getCurrentInputSnapshot().message.replace(/\s+$/, '');
+            setMessage(draft.trim() ? `${draft}\n\n${queuedText}` : queuedText);
             if (queued.goal) useSessionGoalArmStore.getState().setArmed(true, queued.goal.objective ?? null);
             restoreQueuedContext(queued.context ?? []);
             setTimeout(() => {
@@ -411,7 +422,7 @@ export function useComposerQueueActions({
             console.warn('[queue] failed to take queued message for editing:', error);
             toast.error(t('chat.queuedMessage.toast.takeFailed'));
         });
-    }, [messageQueueTarget, queueActionScope, popQueuedToInput, restoreQueuedContext, t, setMessage, composerRef]);
+    }, [messageQueueTarget, queueActionScope, popQueuedToInput, restoreQueuedContext, t, getCurrentInputSnapshot, setMessage, composerRef]);
 
     const handleQueuedMessageSend = React.useCallback((messageId: string) => {
         if (!messageQueueTarget || isChatActionUnavailable()) return;

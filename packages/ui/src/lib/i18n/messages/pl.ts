@@ -14,17 +14,19 @@ import { fileArtifactsI18n } from './file-artifacts.i18n';
 import { fileContentSearchI18n } from './file-content-search.i18n';
 import { fileEditorAidsI18n } from './file-editor-aids.i18n';
 import { htmlRenderI18n } from './html-render.i18n';
+import { mcpAppsI18n } from './mcp-apps.i18n';
 import { browserAuthI18n } from './browser-auth.i18n';
 import { accountLoginI18n } from './account-login.i18n';
 import { documentToolbarI18n } from './document-toolbar.i18n';
 import { uiBlocksI18n } from './ui-blocks.i18n';
-import { updateDialogCanaryI18n } from './update-dialog-canary.i18n'; import { updateIdleI18n } from './update-idle.i18n'; import { machineUpdateI18n } from './machine-update.i18n';
+import { updateDialogCanaryI18n } from './update-dialog-canary.i18n'; import { updateIdleI18n } from './update-idle.i18n'; import { connectLinkHeadersI18n } from './connect-link-headers.i18n'; import { machineUpdateI18n } from './machine-update.i18n';
 import { aboutReleaseNotesI18n } from './about-release-notes.i18n';
 import { themePackageI18n } from './theme-package.i18n';
 import { connectionUnavailableI18n } from './connection-unavailable.i18n';
 import { partLoadFailedI18n } from './part-load-failed.i18n';
 import { updateCheckErrorsI18n } from './update-check-errors.i18n';
 import { secretRequestI18n } from './secret-request.i18n';
+import { folderGoneI18n } from './folder-gone.i18n';
 import { questionsInChatI18n } from './questions-in-chat.i18n';
 import { sessionNoticesI18n } from './session-notices.i18n';
 import { settingsHintsI18n } from './settings-hints.i18n';
@@ -255,17 +257,19 @@ export const dict: Record<I18nKey, string> = {
   ...fileContentSearchI18n.pl,
   ...fileEditorAidsI18n.pl,
   ...htmlRenderI18n.pl,
+  ...mcpAppsI18n.pl,
   ...browserAuthI18n.pl,
   ...accountLoginI18n.pl,
   ...documentToolbarI18n.pl,
   ...uiBlocksI18n.pl,
-  ...updateDialogCanaryI18n.pl, ...updateIdleI18n.pl, ...machineUpdateI18n.pl,
+  ...updateDialogCanaryI18n.pl, ...updateIdleI18n.pl, ...connectLinkHeadersI18n.pl, ...machineUpdateI18n.pl,
   ...aboutReleaseNotesI18n.pl,
   ...themePackageI18n.pl,
   ...connectionUnavailableI18n.pl,
   ...partLoadFailedI18n.pl,
   ...updateCheckErrorsI18n.pl,
   ...secretRequestI18n.pl,
+  ...folderGoneI18n.pl,
   ...questionsInChatI18n.pl,
   ...sessionNoticesI18n.pl,
   ...settingsHintsI18n.pl,
@@ -416,7 +420,9 @@ export const dict: Record<I18nKey, string> = {
   'common.language.turkish': 'Turecki',
   'common.language.arabic': 'Arabski',
   'common.language.hebrew': 'Hebrajski',
+  'common.language.italian': 'Włoski',
   'common.language.dutch': 'Niderlandzki',
+  'common.language.galician': 'Galicyjski',
   'common.revealPath.finder': 'Pokaż w Finderze',
   'common.revealPath.fileExplorer': 'Otwórz w Eksploratorze plików',
   'common.revealPath.fileManager': 'Otwórz w Menedżerze plików',
@@ -1153,6 +1159,8 @@ export const dict: Record<I18nKey, string> = {
   'chat.promptNavigator.aria': 'Nawigacja promptów',
   'chat.promptNavigator.currentPrompt': 'Bieżący prompt',
   'chat.promptNavigator.loadMore': 'Wczytaj więcej promptów',
+  'chat.promptNavigator.searchPlaceholder': 'Szukaj promptów...',
+  'chat.promptNavigator.emptySearch': 'Brak pasujących promptów',
   'chat.timeline.relative.justNow': 'przed chwilą',
   'chat.timeline.relative.minutesAgo': '{count}m temu',
   'chat.timeline.relative.hoursAgo': '{count}h temu',
@@ -1617,6 +1625,7 @@ export const dict: Record<I18nKey, string> = {
   'branchPickerDialog.tooltip.worktreeAlreadyExists': 'Drzewo pracy już istnieje',
   'chat.chatInput.actions.addAttachment': 'Dodaj załącznik',
   'chat.chatInput.actions.attachFiles': 'Attach files',
+  'chat.chatInput.actions.takePhoto': 'Zrób zdjęcie',
   'chat.chatInput.actions.commands': 'Commands',
   'chat.chatInput.actions.modelAgentSettings': 'Model and agent settings',
   'chat.chatInput.actions.queueMessageAria': 'Queue message',
@@ -1628,6 +1637,7 @@ export const dict: Record<I18nKey, string> = {
   'chat.chatInput.draftPicker.searchBranches': 'Szukaj gałęzi...',
   'chat.chatInput.draftPicker.noProjectsFound': 'Nie znaleziono projektów.',
   'chat.chatInput.draftPicker.addProject': 'Dodaj projekt…',
+  'chat.chatInput.draftPicker.noBranchesFound': 'Nie znaleziono gałęzi ani worktree.',
   'chat.chatInput.drop.attachFiles': 'Drop files here to attach',
   'chat.chatInput.drop.insertMention': 'Drop to insert as mention',
   'chat.chatInput.fileFallback': 'file',
@@ -1666,6 +1676,7 @@ export const dict: Record<I18nKey, string> = {
   'chat.chatInput.toast.imageCopySaveFailed': 'Nie udało się zapisać {files}.',
   'chat.chatInput.toast.attachmentsTooLarge': 'Załączniki są zbyt duże, aby je wysłać. Spróbuj zmniejszyć liczbę lub rozmiar obrazów.',
   'chat.chatInput.toast.clipboardAttachFailed': 'Nie udało się dołączyć obrazu ze schowka',
+  'chat.chatInput.toast.photoAttachFailed': 'Nie udało się odczytać zdjęcia',
   'chat.chatInput.toast.clipboardTextAttachFailed': 'Nie udało się dołączyć wklejonego tekstu jako pliku',
   'chat.chatInput.largeTextPaste.title': 'Wykryto duży tekst',
   'chat.chatInput.largeTextPaste.attach': 'Dołącz jako plik',
@@ -2594,6 +2605,7 @@ export const dict: Record<I18nKey, string> = {
   'filesView.editor.cannotPreviewBinary': 'Nie można podglądać pliku binarnego',
   'filesView.editor.binaryFileDescription': 'Ten plik jest binarny i nie można go edytować w OpenChamber. Pobierz go, aby otworzyć w innej aplikacji.',
   'filesView.editor.refreshApps': 'Odśwież aplikacje',
+  'filesView.editor.openInDesktopApp': 'Otwórz w aplikacji desktopowej',
   'filesView.editor.saveFile': 'Zapisz plik',
   'filesView.editor.saveNowTitle': 'Zapisz teraz ({shortcut}) — autozapis po 1,5 s',
   'filesView.editor.saved': 'Zapisano',
@@ -3788,6 +3800,7 @@ export const dict: Record<I18nKey, string> = {
   'common.duration.secondsCompact': '{seconds}s',
   'common.duration.minutesSecondsCompact': '{minutes}m {seconds}s',
   'common.duration.hoursMinutesCompact': '{hours}h {minutes}m',
+  'common.duration.daysHoursCompact': '{days} d. {hours} godz.',
   'contextFileOpen.failure.tooLarge': 'Plik {name} jest za duży, aby go otworzyć',
   'contextFileOpen.failure.tooLargeDetail': 'Ponad {count} wierszy · {size}',
   'contextFileOpen.failure.tooLargeSize': 'Ponad {limit} · {size}',
@@ -3795,6 +3808,8 @@ export const dict: Record<I18nKey, string> = {
   'contextFileOpen.failure.unreadable': 'Nie można otworzyć pliku {name}',
   'quota.window.5h': '5 godzin',
   'quota.window.7d': 'Limit 7-dniowy',
+  'quota.reset.inDuration': 'za {duration}',
+  'quota.reset.lessThanMinute': 'mniej niż minuta',
   'quota.window.extraUsage': 'Dodatkowe zużycie',
   'quota.window.weekly': 'Tygodniowo',
   'quota.window.daily': 'Dziennie',

@@ -250,6 +250,7 @@ export function useReferenceBrowser({
                 id: previewItem.item.id,
                 identifier: previewItem.item.identifier,
                 containerId: previewItem.item.container?.id ?? null,
+                instance: previewItem.item.instance,
             }
             : null,
         previewSettled,
@@ -349,7 +350,8 @@ export function useReferenceBrowser({
             openItem({ source: 'tracker', provider: tracker, item: shown });
             return;
         }
-        const read = await trackers?.get(tracker, identifier.trim(), trackerContainerId).catch(() => null);
+        const instance = previewItem?.source === 'tracker' ? previewItem.item.instance : undefined;
+        const read = await trackers?.get(tracker, identifier.trim(), trackerContainerId, instance).catch(() => null);
         if (read && read.connected && read.item) {
             openItem({ source: 'tracker', provider: tracker, item: read.item });
             return;

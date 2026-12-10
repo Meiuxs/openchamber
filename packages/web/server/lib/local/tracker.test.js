@@ -393,8 +393,8 @@ describe('states and matchUrl', () => {
   });
   it('matches issue URLs like the Linear rules', async () => {
     const t = await tracker();
-    expect(t.matchUrl('https://openchamber.local/tracker/local/LOCAL-3')).toBe('LOCAL-3');
-    expect(t.matchUrl('http://www.openchamber.local/tracker/local/LOCAL-3/')).toBe('LOCAL-3');
+    expect(t.matchUrl('https://openchamber.local/tracker/local/LOCAL-3')).toEqual({ identifier: 'LOCAL-3' });
+    expect(t.matchUrl('http://www.openchamber.local/tracker/local/LOCAL-3/')).toEqual({ identifier: 'LOCAL-3' });
     expect(t.matchUrl('https://evil.example/tracker/local/LOCAL-3')).toBeNull();
   });
 });

@@ -14,17 +14,19 @@ import { fileArtifactsI18n } from './file-artifacts.i18n';
 import { fileContentSearchI18n } from './file-content-search.i18n';
 import { fileEditorAidsI18n } from './file-editor-aids.i18n';
 import { htmlRenderI18n } from './html-render.i18n';
+import { mcpAppsI18n } from './mcp-apps.i18n';
 import { browserAuthI18n } from './browser-auth.i18n';
 import { accountLoginI18n } from './account-login.i18n';
 import { documentToolbarI18n } from './document-toolbar.i18n';
 import { uiBlocksI18n } from './ui-blocks.i18n';
-import { updateDialogCanaryI18n } from './update-dialog-canary.i18n'; import { updateIdleI18n } from './update-idle.i18n'; import { machineUpdateI18n } from './machine-update.i18n';
+import { updateDialogCanaryI18n } from './update-dialog-canary.i18n'; import { updateIdleI18n } from './update-idle.i18n'; import { connectLinkHeadersI18n } from './connect-link-headers.i18n'; import { machineUpdateI18n } from './machine-update.i18n';
 import { aboutReleaseNotesI18n } from './about-release-notes.i18n';
 import { themePackageI18n } from './theme-package.i18n';
 import { connectionUnavailableI18n } from './connection-unavailable.i18n';
 import { partLoadFailedI18n } from './part-load-failed.i18n';
 import { updateCheckErrorsI18n } from './update-check-errors.i18n';
 import { secretRequestI18n } from './secret-request.i18n';
+import { folderGoneI18n } from './folder-gone.i18n';
 import { questionsInChatI18n } from './questions-in-chat.i18n';
 import { sessionNoticesI18n } from './session-notices.i18n';
 import { settingsHintsI18n } from './settings-hints.i18n';
@@ -294,7 +296,9 @@ export const dict: Record<I18nKey, string> = {
   'common.language.turkish': 'التركية',
   'common.language.arabic': 'العربية',
   'common.language.hebrew': 'العبرية',
+  'common.language.italian': 'الإيطالية',
   'common.language.dutch': 'الهولندية',
+  'common.language.galician': 'الجاليكية',
   'common.revealPath.finder': 'إظهار في Finder',
   'common.revealPath.fileExplorer': 'فتح في مستكشف الملفات',
   'common.revealPath.fileManager': 'فتح في مدير الملفات',
@@ -1797,6 +1801,7 @@ export const dict: Record<I18nKey, string> = {
   'filesView.dialog.customApp.description': 'أدخل اسم تطبيق أو أمرًا. يتم تشغيله على الجهاز الذي يستضيف الخادم.',
   'filesView.dialog.customApp.placeholder': 'اسم التطبيق أو الأمر، مثل code',
   'filesView.editor.refreshApps': 'تحديث التطبيقات',
+  'filesView.editor.openInDesktopApp': 'فتح في تطبيق سطح المكتب',
   'filesView.editor.findInFile': 'البحث في الملف',
   'filesView.preview.find.placeholder': 'البحث في المعاينة',
   'filesView.preview.find.nextAria': 'المطابقة التالية',
@@ -2489,6 +2494,8 @@ export const dict: Record<I18nKey, string> = {
   'chat.promptNavigator.aria': 'التنقل بين الطلبات',
   'chat.promptNavigator.currentPrompt': 'الطلب الحالي',
   'chat.promptNavigator.loadMore': 'تحميل المزيد من الطلبات',
+  'chat.promptNavigator.searchPlaceholder': 'البحث في الطلبات...',
+  'chat.promptNavigator.emptySearch': 'لا توجد طلبات مطابقة',
   'chat.timeline.relative.justNow': 'الآن',
   'chat.timeline.relative.minutesAgo': 'قبل {count} د',
   'chat.timeline.relative.hoursAgo': 'قبل {count} س',
@@ -2727,6 +2734,7 @@ export const dict: Record<I18nKey, string> = {
   'chat.messageBody.toast.generateImageFailed': 'تعذّر إنشاء الصورة',
   'chat.chatInput.actions.commands': 'الأوامر',
   'chat.chatInput.actions.attachFiles': 'إرفاق ملفات',
+  'chat.chatInput.actions.takePhoto': 'التقاط صورة',
   'chat.chatInput.actions.addAttachment': 'إضافة مرفق',
   'chat.chatInput.actions.modelAgentSettings': 'إعدادات النموذج والوكيل',
   'chat.chatInput.actions.sendMessageAria': 'إرسال الرسالة',
@@ -2773,6 +2781,7 @@ export const dict: Record<I18nKey, string> = {
   'chat.chatInput.toast.skillLoadFailed': 'لم تُحمَّل المهارة "{skill}" من خادم MCP الخاص بها. تأكد من أن الخادم متصل في الإعدادات، ثم أعد الإرسال.',
   'chat.chatInput.toast.noModelSelected': 'اختر موفرًا ونموذجًا قبل الإرسال.',
   'chat.chatInput.toast.clipboardAttachFailed': 'تعذّر إرفاق الصورة من الحافظة',
+  'chat.chatInput.toast.photoAttachFailed': 'تعذّرت قراءة الصورة',
   'chat.chatInput.toast.clipboardTextAttachFailed': 'تعذّر إرفاق النص الملصق كملف',
   'chat.chatInput.largeTextPaste.title': 'تم اكتشاف نص كبير',
   'chat.chatInput.largeTextPaste.attach': 'إرفاق كملف',
@@ -2809,6 +2818,7 @@ export const dict: Record<I18nKey, string> = {
   'chat.chatInput.draftPicker.searchBranches': 'البحث في الفروع…',
   'chat.chatInput.draftPicker.noProjectsFound': 'لم يتم العثور على مشاريع.',
   'chat.chatInput.draftPicker.addProject': 'إضافة مشروع…',
+  'chat.chatInput.draftPicker.noBranchesFound': 'لم يتم العثور على فروع أو أشجار عمل.',
   'chat.chatInput.worktrees': 'أشجار العمل (worktrees)',
   'chat.chatInput.worktreeQuick': 'شجرة عمل سريعة',
   'chat.chatInput.worktreeCustom': 'شجرة عمل جديدة…',
@@ -3643,6 +3653,7 @@ export const dict: Record<I18nKey, string> = {
   'common.duration.secondsCompact': '{seconds} ث',
   'common.duration.minutesSecondsCompact': '{minutes} د {seconds} ث',
   'common.duration.hoursMinutesCompact': '{hours} س {minutes} د',
+  'common.duration.daysHoursCompact': '{days} ي {hours} س',
   'contextFileOpen.failure.tooLarge': '{name} أكبر من أن يُفتح',
   'contextFileOpen.failure.tooLargeDetail': 'أكثر من {count} سطر · {size}',
   'contextFileOpen.failure.tooLargeSize': 'أكبر من {limit} · {size}',
@@ -3650,6 +3661,8 @@ export const dict: Record<I18nKey, string> = {
   'contextFileOpen.failure.unreadable': 'تعذّر فتح {name}',
   'quota.window.5h': '5 ساعات',
   'quota.window.7d': 'حد 7 أيام',
+  'quota.reset.inDuration': 'خلال {duration}',
+  'quota.reset.lessThanMinute': 'أقل من دقيقة',
   'quota.window.extraUsage': 'استخدام إضافي',
   'quota.window.weekly': 'أسبوعي',
   'quota.window.daily': 'يومي',
@@ -4089,17 +4102,19 @@ export const dict: Record<I18nKey, string> = {
   ...fileContentSearchI18n.ar,
   ...fileEditorAidsI18n.ar,
   ...htmlRenderI18n.ar,
+  ...mcpAppsI18n.ar,
   ...browserAuthI18n.ar,
   ...accountLoginI18n.ar,
   ...documentToolbarI18n.ar,
   ...uiBlocksI18n.ar,
-  ...updateDialogCanaryI18n.ar, ...updateIdleI18n.ar, ...machineUpdateI18n.ar,
+  ...updateDialogCanaryI18n.ar, ...updateIdleI18n.ar, ...connectLinkHeadersI18n.ar, ...machineUpdateI18n.ar,
   ...aboutReleaseNotesI18n.ar,
   ...themePackageI18n.ar,
   ...connectionUnavailableI18n.ar,
   ...partLoadFailedI18n.ar,
   ...updateCheckErrorsI18n.ar,
   ...secretRequestI18n.ar,
+  ...folderGoneI18n.ar,
   ...questionsInChatI18n.ar,
   ...sessionNoticesI18n.ar,
   ...settingsHintsI18n.ar,

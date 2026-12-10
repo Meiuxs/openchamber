@@ -14,17 +14,19 @@ import { fileArtifactsI18n } from './file-artifacts.i18n';
 import { fileContentSearchI18n } from './file-content-search.i18n';
 import { fileEditorAidsI18n } from './file-editor-aids.i18n';
 import { htmlRenderI18n } from './html-render.i18n';
+import { mcpAppsI18n } from './mcp-apps.i18n';
 import { browserAuthI18n } from './browser-auth.i18n';
 import { accountLoginI18n } from './account-login.i18n';
 import { documentToolbarI18n } from './document-toolbar.i18n';
 import { uiBlocksI18n } from './ui-blocks.i18n';
-import { updateDialogCanaryI18n } from './update-dialog-canary.i18n'; import { updateIdleI18n } from './update-idle.i18n'; import { machineUpdateI18n } from './machine-update.i18n';
+import { updateDialogCanaryI18n } from './update-dialog-canary.i18n'; import { updateIdleI18n } from './update-idle.i18n'; import { connectLinkHeadersI18n } from './connect-link-headers.i18n'; import { machineUpdateI18n } from './machine-update.i18n';
 import { aboutReleaseNotesI18n } from './about-release-notes.i18n';
 import { themePackageI18n } from './theme-package.i18n';
 import { connectionUnavailableI18n } from './connection-unavailable.i18n';
 import { partLoadFailedI18n } from './part-load-failed.i18n';
 import { updateCheckErrorsI18n } from './update-check-errors.i18n';
 import { secretRequestI18n } from './secret-request.i18n';
+import { folderGoneI18n } from './folder-gone.i18n';
 import { questionsInChatI18n } from './questions-in-chat.i18n';
 import { sessionNoticesI18n } from './session-notices.i18n';
 import { settingsHintsI18n } from './settings-hints.i18n';
@@ -265,17 +267,19 @@ export const dict: Record<I18nKey, string> = {
   ...fileContentSearchI18n['pt-BR'],
   ...fileEditorAidsI18n['pt-BR'],
   ...htmlRenderI18n['pt-BR'],
+  ...mcpAppsI18n['pt-BR'],
   ...browserAuthI18n['pt-BR'],
   ...accountLoginI18n['pt-BR'],
   ...documentToolbarI18n['pt-BR'],
   ...uiBlocksI18n['pt-BR'],
-  ...updateDialogCanaryI18n['pt-BR'], ...updateIdleI18n['pt-BR'], ...machineUpdateI18n['pt-BR'],
+  ...updateDialogCanaryI18n['pt-BR'], ...updateIdleI18n['pt-BR'], ...connectLinkHeadersI18n['pt-BR'], ...machineUpdateI18n['pt-BR'],
   ...aboutReleaseNotesI18n['pt-BR'],
   ...themePackageI18n['pt-BR'],
   ...connectionUnavailableI18n['pt-BR'],
   ...partLoadFailedI18n['pt-BR'],
   ...updateCheckErrorsI18n['pt-BR'],
   ...secretRequestI18n['pt-BR'],
+  ...folderGoneI18n['pt-BR'],
   ...questionsInChatI18n['pt-BR'],
   ...sessionNoticesI18n['pt-BR'],
   ...settingsHintsI18n['pt-BR'],
@@ -425,7 +429,9 @@ export const dict: Record<I18nKey, string> = {
   "common.language.turkish": "Turco",
   "common.language.arabic": "Árabe",
   "common.language.hebrew": "Hebraico",
+  "common.language.italian": "Italiano",
   "common.language.dutch": "Holandês",
+  "common.language.galician": "Galego",
   "common.revealPath.finder": "Mostrar no Finder",
   "common.revealPath.fileExplorer": "Abrir no File Explorer",
   "common.revealPath.fileManager": "Abrir no gerenciador de arquivos",
@@ -1888,6 +1894,7 @@ export const dict: Record<I18nKey, string> = {
   "filesView.dialog.customApp.description": "Insira um nome de aplicativo ou comando. Ele é executado na máquina que hospeda o servidor.",
   "filesView.dialog.customApp.placeholder": "Nome do aplicativo ou comando, ex. code",
   "filesView.editor.refreshApps": "Atualizar aplicativos",
+  "filesView.editor.openInDesktopApp": "Abrir no aplicativo de desktop",
   "filesView.editor.findInFile": "Buscar no arquivo",
   "filesView.preview.find.placeholder": "Buscar na pré-visualização",
   "filesView.preview.find.nextAria": "Próxima correspondência",
@@ -2600,6 +2607,8 @@ export const dict: Record<I18nKey, string> = {
   "chat.promptNavigator.aria": "Navegação de prompts",
   "chat.promptNavigator.currentPrompt": "Prompt atual",
   "chat.promptNavigator.loadMore": "Carregar mais prompts",
+  "chat.promptNavigator.searchPlaceholder": "Buscar prompts...",
+  "chat.promptNavigator.emptySearch": "Nenhum prompt correspondente",
   "chat.timeline.relative.justNow": "agora mesmo",
   "chat.timeline.relative.minutesAgo": "há {count}m",
   "chat.timeline.relative.hoursAgo": "há {count}h",
@@ -2838,6 +2847,7 @@ export const dict: Record<I18nKey, string> = {
   "chat.messageBody.toast.generateImageFailed": "Não foi possível gerar a imagem",
   "chat.chatInput.actions.commands": "Comandos",
   "chat.chatInput.actions.attachFiles": "Anexar arquivos",
+  "chat.chatInput.actions.takePhoto": "Tirar foto",
   "chat.chatInput.actions.addAttachment": "Adicionar adjunto",
   "chat.chatInput.actions.modelAgentSettings": "Configurações de modelo e agente",
   "chat.chatInput.actions.sendMessageAria": "Enviar mensagem",
@@ -2872,6 +2882,7 @@ export const dict: Record<I18nKey, string> = {
   "chat.chatInput.toast.skillLoadFailed": "A habilidade \"{skill}\" não carregou do servidor MCP dela. Verifique nas Configurações se o servidor está conectado e envie novamente.",
   "chat.chatInput.toast.noModelSelected": "Selecione um provedor e um modelo antes de enviar.",
   "chat.chatInput.toast.clipboardAttachFailed": "Não foi possível anexar a imagem da área de transferência",
+  "chat.chatInput.toast.photoAttachFailed": "Não foi possível ler a foto",
   "chat.chatInput.toast.clipboardTextAttachFailed": "Não foi possível anexar o texto colado como arquivo",
   "chat.chatInput.largeTextPaste.title": "Texto grande detectado",
   "chat.chatInput.largeTextPaste.attach": "Anexar como arquivo",
@@ -2908,6 +2919,7 @@ export const dict: Record<I18nKey, string> = {
   "chat.chatInput.draftPicker.searchBranches": "Buscar branches...",
   "chat.chatInput.draftPicker.noProjectsFound": "Nenhum projeto encontrado.",
   "chat.chatInput.draftPicker.addProject": "Adicionar projeto…",
+  "chat.chatInput.draftPicker.noBranchesFound": "Nenhuma branch ou worktree encontrada.",
   "chat.chatInput.worktrees": "Worktrees",
   "chat.chatInput.worktreeQuick": "Worktree rápido",
   "chat.chatInput.worktreeCustom": "Novo worktree…",
@@ -3774,6 +3786,7 @@ export const dict: Record<I18nKey, string> = {
   "common.duration.secondsCompact": "{seconds}s",
   "common.duration.minutesSecondsCompact": "{minutes}m {seconds}s",
   "common.duration.hoursMinutesCompact": "{hours}h {minutes}m",
+  "common.duration.daysHoursCompact": "{days} d {hours} h",
   "contextFileOpen.failure.tooLarge": "{name} é grande demais para abrir",
   "contextFileOpen.failure.tooLargeDetail": "Mais de {count} linhas · {size}",
   "contextFileOpen.failure.tooLargeSize": "Mais de {limit} · {size}",
@@ -3781,6 +3794,8 @@ export const dict: Record<I18nKey, string> = {
   "contextFileOpen.failure.unreadable": "Não foi possível abrir {name}",
   "quota.window.5h": "5 horas",
   "quota.window.7d": "Limite de 7 dias",
+  "quota.reset.inDuration": "em {duration}",
+  "quota.reset.lessThanMinute": "menos de um minuto",
   "quota.window.extraUsage": "Uso adicional",
   "quota.window.weekly": "Semanal",
   "quota.window.daily": "Diário",

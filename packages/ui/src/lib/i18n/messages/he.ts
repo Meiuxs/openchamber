@@ -13,17 +13,19 @@ import { fileArtifactsI18n } from './file-artifacts.i18n';
 import { fileContentSearchI18n } from './file-content-search.i18n';
 import { fileEditorAidsI18n } from './file-editor-aids.i18n';
 import { htmlRenderI18n } from './html-render.i18n';
+import { mcpAppsI18n } from './mcp-apps.i18n';
 import { browserAuthI18n } from './browser-auth.i18n';
 import { accountLoginI18n } from './account-login.i18n';
 import { documentToolbarI18n } from './document-toolbar.i18n';
 import { uiBlocksI18n } from './ui-blocks.i18n';
-import { updateDialogCanaryI18n } from './update-dialog-canary.i18n'; import { updateIdleI18n } from './update-idle.i18n'; import { machineUpdateI18n } from './machine-update.i18n';
+import { updateDialogCanaryI18n } from './update-dialog-canary.i18n'; import { updateIdleI18n } from './update-idle.i18n'; import { connectLinkHeadersI18n } from './connect-link-headers.i18n'; import { machineUpdateI18n } from './machine-update.i18n';
 import { aboutReleaseNotesI18n } from './about-release-notes.i18n';
 import { themePackageI18n } from './theme-package.i18n';
 import { connectionUnavailableI18n } from './connection-unavailable.i18n';
 import { partLoadFailedI18n } from './part-load-failed.i18n';
 import { updateCheckErrorsI18n } from './update-check-errors.i18n';
 import { secretRequestI18n } from './secret-request.i18n';
+import { folderGoneI18n } from './folder-gone.i18n';
 import { questionsInChatI18n } from './questions-in-chat.i18n';
 import { sessionNoticesI18n } from './session-notices.i18n';
 import { settingsHintsI18n } from './settings-hints.i18n';
@@ -293,7 +295,9 @@ export const dict = {
   'common.language.turkish': 'טורקית',
   'common.language.arabic': 'ערבית',
   'common.language.hebrew': 'עברית',
+  'common.language.italian': 'איטלקית',
   'common.language.dutch': 'הולנדית',
+  'common.language.galician': 'גליסיאנית',
   'common.revealPath.finder': 'הצג ב-Finder',
   'common.revealPath.fileExplorer': 'פתח בסייר הקבצים',
   'common.revealPath.fileManager': 'פתח במנהל הקבצים',
@@ -1796,6 +1800,7 @@ export const dict = {
   'filesView.dialog.customApp.description': 'הזן שם אפליקציה או פקודה. היא תרוץ במחשב שמארח את השרת.',
   'filesView.dialog.customApp.placeholder': 'שם אפליקציה או פקודה, למשל code',
   'filesView.editor.refreshApps': 'רענן אפליקציות',
+  'filesView.editor.openInDesktopApp': 'פתח באפליקציית שולחן העבודה',
   'filesView.editor.findInFile': 'חיפוש בקובץ',
   'filesView.preview.find.placeholder': 'חיפוש בתצוגה המקדימה',
   'filesView.preview.find.nextAria': 'ההתאמה הבאה',
@@ -2488,6 +2493,8 @@ export const dict = {
   'chat.promptNavigator.aria': 'ניווט בין הנחיות',
   'chat.promptNavigator.currentPrompt': 'ההנחיה הנוכחית',
   'chat.promptNavigator.loadMore': 'טען הנחיות נוספות',
+  'chat.promptNavigator.searchPlaceholder': 'חיפוש הנחיות...',
+  'chat.promptNavigator.emptySearch': 'אין הנחיות תואמות',
   'chat.timeline.relative.justNow': 'עכשיו',
   'chat.timeline.relative.minutesAgo': 'לפני {count} דק\'',
   'chat.timeline.relative.hoursAgo': 'לפני {count} שע\'',
@@ -2726,6 +2733,7 @@ export const dict = {
   'chat.messageBody.toast.generateImageFailed': 'לא ניתן היה ליצור את התמונה',
   'chat.chatInput.actions.commands': 'פקודות',
   'chat.chatInput.actions.attachFiles': 'צרף קבצים',
+  'chat.chatInput.actions.takePhoto': 'צלם תמונה',
   'chat.chatInput.actions.addAttachment': 'הוסף קובץ מצורף',
   'chat.chatInput.actions.modelAgentSettings': 'הגדרות מודל וסוכן',
   'chat.chatInput.actions.sendMessageAria': 'שלח הודעה',
@@ -2772,6 +2780,7 @@ export const dict = {
   'chat.chatInput.toast.skillLoadFailed': 'המיומנות "{skill}" לא נטענה משרת ה-MCP שלה. יש לוודא בהגדרות שהשרת מחובר ולשלוח שוב.',
   'chat.chatInput.toast.noModelSelected': 'יש לבחור ספק ומודל לפני השליחה.',
   'chat.chatInput.toast.clipboardAttachFailed': 'לא ניתן היה לצרף תמונה מהלוח',
+  'chat.chatInput.toast.photoAttachFailed': 'לא ניתן היה לקרוא את התמונה',
   'chat.chatInput.toast.clipboardTextAttachFailed': 'לא ניתן היה לצרף את הטקסט שהודבק כקובץ',
   'chat.chatInput.largeTextPaste.title': 'זוהה טקסט ארוך',
   'chat.chatInput.largeTextPaste.attach': 'צרף כקובץ',
@@ -2808,6 +2817,7 @@ export const dict = {
   'chat.chatInput.draftPicker.searchBranches': 'חיפוש ענפים…',
   'chat.chatInput.draftPicker.noProjectsFound': 'לא נמצאו פרויקטים.',
   'chat.chatInput.draftPicker.addProject': 'הוסף פרויקט…',
+  'chat.chatInput.draftPicker.noBranchesFound': 'לא נמצאו ענפים או עצי עבודה.',
   'chat.chatInput.worktrees': 'עצי עבודה',
   'chat.chatInput.worktreeQuick': 'עץ עבודה מהיר',
   'chat.chatInput.worktreeCustom': 'עץ עבודה חדש…',
@@ -3642,6 +3652,7 @@ export const dict = {
   'common.duration.secondsCompact': '{seconds} שנ׳',
   'common.duration.minutesSecondsCompact': '{minutes} דק׳ {seconds} שנ׳',
   'common.duration.hoursMinutesCompact': '{hours} שע׳ {minutes} דק׳',
+  'common.duration.daysHoursCompact': '{days} ימ׳ {hours} שע׳',
   'contextFileOpen.failure.tooLarge': '{name} גדול מדי לפתיחה',
   'contextFileOpen.failure.tooLargeDetail': 'יותר מ-{count} שורות · {size}',
   'contextFileOpen.failure.tooLargeSize': 'גדול מ-{limit} · {size}',
@@ -3649,6 +3660,8 @@ export const dict = {
   'contextFileOpen.failure.unreadable': 'לא ניתן לפתוח את {name}',
   'quota.window.5h': '5 שעות',
   'quota.window.7d': 'מגבלת 7 ימים',
+  'quota.reset.inDuration': 'בעוד {duration}',
+  'quota.reset.lessThanMinute': 'פחות מדקה',
   'quota.window.extraUsage': 'שימוש נוסף',
   'quota.window.weekly': 'שבועי',
   'quota.window.daily': 'יומי',
@@ -4088,17 +4101,19 @@ export const dict = {
   ...fileContentSearchI18n.he,
   ...fileEditorAidsI18n.he,
   ...htmlRenderI18n.he,
+  ...mcpAppsI18n.he,
   ...browserAuthI18n.he,
   ...accountLoginI18n.he,
   ...documentToolbarI18n.he,
   ...uiBlocksI18n.he,
-  ...updateDialogCanaryI18n.he, ...updateIdleI18n.he, ...machineUpdateI18n.he,
+  ...updateDialogCanaryI18n.he, ...updateIdleI18n.he, ...connectLinkHeadersI18n.he, ...machineUpdateI18n.he,
   ...aboutReleaseNotesI18n.he,
   ...themePackageI18n.he,
   ...connectionUnavailableI18n.he,
   ...partLoadFailedI18n.he,
   ...updateCheckErrorsI18n.he,
   ...secretRequestI18n.he,
+  ...folderGoneI18n.he,
   ...questionsInChatI18n.he,
   ...sessionNoticesI18n.he,
   ...settingsHintsI18n.he,

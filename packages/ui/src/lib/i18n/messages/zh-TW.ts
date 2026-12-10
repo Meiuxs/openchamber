@@ -14,17 +14,19 @@ import { fileArtifactsI18n } from './file-artifacts.i18n';
 import { fileContentSearchI18n } from './file-content-search.i18n';
 import { fileEditorAidsI18n } from './file-editor-aids.i18n';
 import { htmlRenderI18n } from './html-render.i18n';
+import { mcpAppsI18n } from './mcp-apps.i18n';
 import { browserAuthI18n } from './browser-auth.i18n';
 import { accountLoginI18n } from './account-login.i18n';
 import { documentToolbarI18n } from './document-toolbar.i18n';
 import { uiBlocksI18n } from './ui-blocks.i18n';
-import { updateDialogCanaryI18n } from './update-dialog-canary.i18n'; import { updateIdleI18n } from './update-idle.i18n'; import { machineUpdateI18n } from './machine-update.i18n';
+import { updateDialogCanaryI18n } from './update-dialog-canary.i18n'; import { updateIdleI18n } from './update-idle.i18n'; import { connectLinkHeadersI18n } from './connect-link-headers.i18n'; import { machineUpdateI18n } from './machine-update.i18n';
 import { aboutReleaseNotesI18n } from './about-release-notes.i18n';
 import { themePackageI18n } from './theme-package.i18n';
 import { connectionUnavailableI18n } from './connection-unavailable.i18n';
 import { partLoadFailedI18n } from './part-load-failed.i18n';
 import { updateCheckErrorsI18n } from './update-check-errors.i18n';
 import { secretRequestI18n } from './secret-request.i18n';
+import { folderGoneI18n } from './folder-gone.i18n';
 import { questionsInChatI18n } from './questions-in-chat.i18n';
 import { sessionNoticesI18n } from './session-notices.i18n';
 import { settingsHintsI18n } from './settings-hints.i18n';
@@ -255,17 +257,19 @@ export const dict: Record<I18nKey, string> = {
   ...fileContentSearchI18n['zh-TW'],
   ...fileEditorAidsI18n['zh-TW'],
   ...htmlRenderI18n['zh-TW'],
+  ...mcpAppsI18n['zh-TW'],
   ...browserAuthI18n['zh-TW'],
   ...accountLoginI18n['zh-TW'],
   ...documentToolbarI18n['zh-TW'],
   ...uiBlocksI18n['zh-TW'],
-  ...updateDialogCanaryI18n['zh-TW'], ...updateIdleI18n['zh-TW'], ...machineUpdateI18n['zh-TW'],
+  ...updateDialogCanaryI18n['zh-TW'], ...updateIdleI18n['zh-TW'], ...connectLinkHeadersI18n['zh-TW'], ...machineUpdateI18n['zh-TW'],
   ...aboutReleaseNotesI18n['zh-TW'],
   ...themePackageI18n['zh-TW'],
   ...connectionUnavailableI18n['zh-TW'],
   ...partLoadFailedI18n['zh-TW'],
   ...updateCheckErrorsI18n['zh-TW'],
   ...secretRequestI18n['zh-TW'],
+  ...folderGoneI18n['zh-TW'],
   ...questionsInChatI18n['zh-TW'],
   ...sessionNoticesI18n['zh-TW'],
   ...settingsHintsI18n['zh-TW'],
@@ -415,7 +419,9 @@ export const dict: Record<I18nKey, string> = {
   'common.language.turkish': '土耳其語',
   'common.language.arabic': '阿拉伯語',
   'common.language.hebrew': '希伯來語',
+  'common.language.italian': '義大利語',
   'common.language.dutch': '荷蘭語',
+  'common.language.galician': '加利西亞語',
   'common.revealPath.finder': '在 Finder 中顯示',
   'common.revealPath.fileExplorer': '在檔案總管中開啟',
   'common.revealPath.fileManager': '在檔案管理員中開啟',
@@ -1917,6 +1923,7 @@ export const dict: Record<I18nKey, string> = {
   'filesView.dialog.customApp.description': '輸入應用程式名稱或命令，它會在伺服器所在的機器上執行。',
   'filesView.dialog.customApp.placeholder': '應用程式名稱或命令，如 code',
   'filesView.editor.refreshApps': '重新整理應用程式',
+  'filesView.editor.openInDesktopApp': '在桌面應用程式中開啟',
   'filesView.editor.findInFile': '檔案內尋找',
   'filesView.preview.find.placeholder': '在預覽中尋找',
   'filesView.preview.find.nextAria': '下一個相符項目',
@@ -2609,6 +2616,8 @@ export const dict: Record<I18nKey, string> = {
   'chat.promptNavigator.aria': '提示詞導覽',
   'chat.promptNavigator.currentPrompt': '目前提示',
   'chat.promptNavigator.loadMore': '載入更多提示',
+  'chat.promptNavigator.searchPlaceholder': '搜尋提示詞...',
+  'chat.promptNavigator.emptySearch': '沒有符合的提示詞',
   'chat.timeline.relative.justNow': '剛剛',
   'chat.timeline.relative.minutesAgo': '{count} 分鐘前',
   'chat.timeline.relative.hoursAgo': '{count} 小時前',
@@ -2847,6 +2856,7 @@ export const dict: Record<I18nKey, string> = {
   'chat.messageBody.toast.generateImageFailed': '生成圖片失敗',
   'chat.chatInput.actions.commands': '命令',
   'chat.chatInput.actions.attachFiles': '附加檔案',
+  'chat.chatInput.actions.takePhoto': '拍照',
   'chat.chatInput.actions.addAttachment': '加入附件',
   'chat.chatInput.actions.modelAgentSettings': '模型與 Agent 設定',
   'chat.chatInput.actions.sendMessageAria': '傳送訊息',
@@ -2893,6 +2903,7 @@ export const dict: Record<I18nKey, string> = {
   'chat.chatInput.toast.skillLoadFailed': '無法從 MCP 伺服器載入 skill "{skill}"。請在設定中確認伺服器已連線，然後重新傳送。',
   'chat.chatInput.toast.noModelSelected': '傳送前請先選擇提供者與模型。',
   'chat.chatInput.toast.clipboardAttachFailed': '從剪貼簿附加圖片失敗',
+  'chat.chatInput.toast.photoAttachFailed': '無法讀取照片',
   'chat.chatInput.toast.clipboardTextAttachFailed': '無法將貼上的文字附加為檔案',
   'chat.chatInput.largeTextPaste.title': '偵測到大段文字',
   'chat.chatInput.largeTextPaste.attach': '附加為檔案',
@@ -2929,6 +2940,7 @@ export const dict: Record<I18nKey, string> = {
   'chat.chatInput.draftPicker.searchBranches': '搜尋分支...',
   'chat.chatInput.draftPicker.noProjectsFound': '找不到專案。',
   'chat.chatInput.draftPicker.addProject': '新增專案…',
+  'chat.chatInput.draftPicker.noBranchesFound': '找不到分支或工作樹。',
   'chat.chatInput.worktrees': 'Worktree',
   'chat.chatInput.worktreeQuick': '快速 worktree',
   'chat.chatInput.worktreeCustom': '新增 worktree…',
@@ -3783,6 +3795,7 @@ export const dict: Record<I18nKey, string> = {
   'common.duration.secondsCompact': '{seconds}秒',
   'common.duration.minutesSecondsCompact': '{minutes}分{seconds}秒',
   'common.duration.hoursMinutesCompact': '{hours}小時{minutes}分',
+  'common.duration.daysHoursCompact': '{days}天{hours}小時',
   'contextFileOpen.failure.tooLarge': '{name} 過大，無法開啟',
   'contextFileOpen.failure.tooLargeDetail': '超過 {count} 行 · {size}',
   'contextFileOpen.failure.tooLargeSize': '超過 {limit} · {size}',
@@ -3790,6 +3803,8 @@ export const dict: Record<I18nKey, string> = {
   'contextFileOpen.failure.unreadable': '無法開啟 {name}',
   'quota.window.5h': '5 小時',
   'quota.window.7d': '7 天上限',
+  'quota.reset.inDuration': '{duration}後',
+  'quota.reset.lessThanMinute': '不到一分鐘',
   'quota.window.extraUsage': '額外用量',
   'quota.window.weekly': '每週',
   'quota.window.daily': '每日',

@@ -14,17 +14,19 @@ import { fileArtifactsI18n } from './file-artifacts.i18n';
 import { fileContentSearchI18n } from './file-content-search.i18n';
 import { fileEditorAidsI18n } from './file-editor-aids.i18n';
 import { htmlRenderI18n } from './html-render.i18n';
+import { mcpAppsI18n } from './mcp-apps.i18n';
 import { browserAuthI18n } from './browser-auth.i18n';
 import { accountLoginI18n } from './account-login.i18n';
 import { documentToolbarI18n } from './document-toolbar.i18n';
 import { uiBlocksI18n } from './ui-blocks.i18n';
-import { updateDialogCanaryI18n } from './update-dialog-canary.i18n'; import { updateIdleI18n } from './update-idle.i18n'; import { machineUpdateI18n } from './machine-update.i18n';
+import { updateDialogCanaryI18n } from './update-dialog-canary.i18n'; import { updateIdleI18n } from './update-idle.i18n'; import { connectLinkHeadersI18n } from './connect-link-headers.i18n'; import { machineUpdateI18n } from './machine-update.i18n';
 import { aboutReleaseNotesI18n } from './about-release-notes.i18n';
 import { themePackageI18n } from './theme-package.i18n';
 import { connectionUnavailableI18n } from './connection-unavailable.i18n';
 import { partLoadFailedI18n } from './part-load-failed.i18n';
 import { updateCheckErrorsI18n } from './update-check-errors.i18n';
 import { secretRequestI18n } from './secret-request.i18n';
+import { folderGoneI18n } from './folder-gone.i18n';
 import { questionsInChatI18n } from './questions-in-chat.i18n';
 import { sessionNoticesI18n } from './session-notices.i18n';
 import { settingsHintsI18n } from './settings-hints.i18n';
@@ -255,17 +257,19 @@ export const dict: Record<I18nKey, string> = {
   ...fileContentSearchI18n.ja,
   ...fileEditorAidsI18n.ja,
   ...htmlRenderI18n.ja,
+  ...mcpAppsI18n.ja,
   ...browserAuthI18n.ja,
   ...accountLoginI18n.ja,
   ...documentToolbarI18n.ja,
   ...uiBlocksI18n.ja,
-  ...updateDialogCanaryI18n.ja, ...updateIdleI18n.ja, ...machineUpdateI18n.ja,
+  ...updateDialogCanaryI18n.ja, ...updateIdleI18n.ja, ...connectLinkHeadersI18n.ja, ...machineUpdateI18n.ja,
   ...aboutReleaseNotesI18n.ja,
   ...themePackageI18n.ja,
   ...connectionUnavailableI18n.ja,
   ...partLoadFailedI18n.ja,
   ...updateCheckErrorsI18n.ja,
   ...secretRequestI18n.ja,
+  ...folderGoneI18n.ja,
   ...questionsInChatI18n.ja,
   ...sessionNoticesI18n.ja,
   ...settingsHintsI18n.ja,
@@ -415,7 +419,9 @@ export const dict: Record<I18nKey, string> = {
   'common.language.turkish': 'トルコ語',
   'common.language.arabic': 'アラビア語',
   'common.language.hebrew': 'ヘブライ語',
+  'common.language.italian': 'イタリア語',
   'common.language.dutch': 'オランダ語',
+  'common.language.galician': 'ガリシア語',
   'common.revealPath.finder': 'Finderで表示',
   'common.revealPath.fileExplorer': 'エクスプローラーで開く',
   'common.revealPath.fileManager': 'ファイルマネージャーで開く',
@@ -1928,6 +1934,7 @@ export const dict: Record<I18nKey, string> = {
   'filesView.dialog.customApp.description': 'アプリ名またはコマンドを入力してください。サーバーが動作しているマシンで実行されます。',
   'filesView.dialog.customApp.placeholder': 'アプリ名またはコマンド（例: code）',
   'filesView.editor.refreshApps': 'アプリを更新',
+  'filesView.editor.openInDesktopApp': 'デスクトップアプリで開く',
   'filesView.editor.findInFile': 'ファイル内を検索',
   'filesView.preview.find.placeholder': 'プレビュー内を検索',
   'filesView.preview.find.nextAria': '次の一致',
@@ -2628,6 +2635,8 @@ export const dict: Record<I18nKey, string> = {
   'chat.promptNavigator.aria': 'プロンプトナビゲーション',
   'chat.promptNavigator.currentPrompt': '現在のプロンプト',
   'chat.promptNavigator.loadMore': 'さらにプロンプトを読み込む',
+  'chat.promptNavigator.searchPlaceholder': 'プロンプトを検索...',
+  'chat.promptNavigator.emptySearch': '一致するプロンプトはありません',
   'chat.timeline.relative.justNow': 'たった今',
   'chat.timeline.relative.minutesAgo': '{count}分前',
   'chat.timeline.relative.hoursAgo': '{count}時間前',
@@ -2866,6 +2875,7 @@ export const dict: Record<I18nKey, string> = {
   'chat.messageBody.toast.generateImageFailed': '画像の生成に失敗しました',
   'chat.chatInput.actions.commands': 'コマンド',
   'chat.chatInput.actions.attachFiles': 'ファイルを添付',
+  'chat.chatInput.actions.takePhoto': '写真を撮る',
   'chat.chatInput.actions.addAttachment': '添付ファイルを追加',
   'chat.chatInput.actions.modelAgentSettings': 'モデルとエージェント設定',
   'chat.chatInput.actions.sendMessageAria': 'メッセージを送信',
@@ -2912,6 +2922,7 @@ export const dict: Record<I18nKey, string> = {
   'chat.chatInput.toast.skillLoadFailed': 'Skill "{skill}" を MCP サーバーから読み込めませんでした。設定でサーバーが接続されていることを確認してから、再送信してください。',
   'chat.chatInput.toast.noModelSelected': '送信する前にプロバイダーとモデルを選択してください。',
   'chat.chatInput.toast.clipboardAttachFailed': 'クリップボードからの画像添付に失敗しました',
+  'chat.chatInput.toast.photoAttachFailed': '写真を読み込めませんでした',
   'chat.chatInput.toast.clipboardTextAttachFailed': '貼り付けたテキストのファイル添付に失敗しました',
   'chat.chatInput.largeTextPaste.title': '大きなテキストを検出',
   'chat.chatInput.largeTextPaste.attach': 'ファイルとして添付',
@@ -2951,6 +2962,7 @@ export const dict: Record<I18nKey, string> = {
   'chat.chatInput.draftPicker.searchBranches': 'ブランチを検索...',
   'chat.chatInput.draftPicker.noProjectsFound': 'プロジェクトが見つかりません。',
   'chat.chatInput.draftPicker.addProject': 'プロジェクトを追加…',
+  'chat.chatInput.draftPicker.noBranchesFound': 'ブランチまたはワークツリーが見つかりません。',
   'chat.chatInput.worktrees': 'ワークツリー',
   'chat.chatInput.worktreeQuick': 'クイックワークツリー',
   'chat.chatInput.worktreeCustom': '新しいワークツリー…',
@@ -3779,6 +3791,7 @@ export const dict: Record<I18nKey, string> = {
   'common.duration.secondsCompact': '{seconds}秒',
   'common.duration.minutesSecondsCompact': '{minutes}分{seconds}秒',
   'common.duration.hoursMinutesCompact': '{hours}時間{minutes}分',
+  'common.duration.daysHoursCompact': '{days}日{hours}時間',
   'contextFileOpen.failure.tooLarge': '{name} は大きすぎて開けません',
   'contextFileOpen.failure.tooLargeDetail': '{count} 行超 · {size}',
   'contextFileOpen.failure.tooLargeSize': '{limit} 超 · {size}',
@@ -3786,6 +3799,8 @@ export const dict: Record<I18nKey, string> = {
   'contextFileOpen.failure.unreadable': '{name} を開けませんでした',
   'quota.window.5h': '5時間',
   'quota.window.7d': '7日間制限',
+  'quota.reset.inDuration': '{duration}後',
+  'quota.reset.lessThanMinute': '1分未満',
   'quota.window.extraUsage': '追加利用',
   'quota.window.weekly': '毎週',
   'quota.window.daily': '日次',
