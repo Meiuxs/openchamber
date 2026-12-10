@@ -124,6 +124,32 @@ describe('install', () => {
     expect(onRuntimeChanged).not.toHaveBeenCalled();
   });
 
+  it('names the cause from the npm log instead of only the exit code', async () => {
+    const { installer } = setup({
+      runner: async (input) => {
+        input.onLine('npm error code E404');
+        input.onLine('npm error 404 Not Found - GET https://mirror.example/@colbymchenry/codegraph');
+        return { code: 1, cancelled: false, timedOut: false };
+      },
+    });
+
+    installer.install();
+    await vi.waitFor(() => expect(installer.info().install.state).toBe('failed'));
+
+    expect(installer.info().install.error).toMatchObject({ code: 'npm-failed', reason: 'version-not-found' });
+  });
+
+  it('keeps an unknown reason when the log says nothing actionable', async () => {
+    const { installer } = setup({
+      runner: async () => ({ code: 1, cancelled: false, timedOut: false }),
+    });
+
+    installer.install();
+    await vi.waitFor(() => expect(installer.info().install.state).toBe('failed'));
+
+    expect(installer.info().install.error).toMatchObject({ code: 'npm-failed', reason: 'unknown' });
+  });
+
   it('removes staging and reports cancellation', async () => {
     const { installer, onRuntimeChanged, dataDirectory } = setup({
       runner: (input) => new Promise((resolve) => {

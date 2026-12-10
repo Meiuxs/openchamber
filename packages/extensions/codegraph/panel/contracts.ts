@@ -1,10 +1,12 @@
 import { z } from 'zod';
 
+import type { Copy } from './copy';
+
 const symbolSchema = z.object({ name: z.string(), kind: z.string(), filePath: z.string(), startLine: z.number().optional() });
 export const statusSchema = z.object({
   ok: z.literal(true),
   data: z.object({
-    availability: z.enum(['ready', 'not-indexed', 'no-cli']).optional(),
+    availability: z.enum(['ready', 'not-indexed', 'no-cli', 'node-unsupported']).optional(),
     version: z.string().optional(),
     initialized: z.boolean(),
     reason: z.string().optional(),
@@ -54,17 +56,30 @@ export type Impact = z.infer<typeof impactSchema>['data'];
 export type Selected = { name: string; kind: string; filePath: string; startLine?: number; signature?: string | null };
 export type View = 'calls' | 'impact';
 export type PanelView = 'symbols' | 'files' | 'cycles';
-export type Availability = 'ready' | 'not-indexed' | 'no-cli';
+export type Availability = 'ready' | 'not-indexed' | 'no-cli' | 'node-unsupported';
 export type TestsChoice = 'include' | 'exclude' | 'only';
 
-export const errorMessage = (text: string | null): string | null => {
+export type FailureDetail = { code: string; message: string };
+
+export const errorFailure = (text: string | null): FailureDetail | null => {
   if (!text) return null;
   try {
     const parsed = failureSchema.safeParse(JSON.parse(text));
-    return parsed.success ? parsed.data.error.message : null;
+    return parsed.success ? parsed.data.error : null;
   } catch {
     return null;
   }
+};
+
+export const errorMessage = (text: string | null): string | null => errorFailure(text)?.message ?? null;
+
+export const failureText = (text: string | null, copy: Copy): string | null => {
+  const failure = errorFailure(text);
+  if (!failure) return null;
+  if (failure.code === 'node-unsupported') return copy.nodeUnsupportedHint;
+  if (failure.code === 'no-cli') return copy.noCliHint;
+  if (failure.code === 'not-indexed') return copy.noIndexHint;
+  return failure.message || copy.failed;
 };
 
 export const createLatestOnly = () => {

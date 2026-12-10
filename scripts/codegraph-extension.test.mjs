@@ -4,7 +4,7 @@ import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
-import { createService, installRoots, locateCodeGraph, runCodeGraph } from '../packages/extensions/codegraph/service/main.ts';
+import { createService, installRoots, locateCodeGraph, managedInstallRoots, runCodeGraph } from '../packages/extensions/codegraph/service/main.ts';
 
 const TOKEN = 'service-token';
 const directories = [];
@@ -59,7 +59,26 @@ const fakeRun = async (_command, args) => {
   if (subcommand === 'callers') return { failed: false, stdout: JSON.stringify({ symbol: 'add', callers: ANSWER.graph.callers }), stderr: '' };
   if (subcommand === 'callees') return { failed: false, stdout: JSON.stringify({ symbol: 'add', callees: [] }), stderr: '' };
   if (subcommand === 'impact') return { failed: false, stdout: JSON.stringify(ANSWER.impact), stderr: '' };
-  if (subcommand === 'node') return { failed: false, stdout: JSON.stringify(ANSWER.node), stderr: '' };
+  if (subcommand === 'node') {
+    return {
+      failed: false,
+      stdout: [
+        '**add** (function)',
+        '',
+        '**Location:** src/math.ts:1',
+        '**Signature:** `(a: number, b: number)`',
+        '',
+        '```typescript',
+        '1\texport const add = (a: number, b: number) => a + b;',
+        '```',
+        '',
+        '**Trail — codegraph_node any of these to follow it (no Read needed)**',
+        '**Called by ←** use (src/math.ts:2)',
+        '**Calls →** sum (src/math.ts:9)',
+      ].join('\n'),
+      stderr: '',
+    };
+  }
   if (subcommand === 'cycles') return { failed: true, stdout: JSON.stringify(ANSWER.cycles), stderr: '' };
   if (subcommand === 'implementations') return { failed: false, stdout: JSON.stringify(ANSWER.implementations), stderr: '' };
   if (subcommand === 'files') return { failed: false, stdout: JSON.stringify(ANSWER.files), stderr: '' };
@@ -76,6 +95,8 @@ describe('installRoots', () => {
       'C:\\ProgramData',
       'C:\\Program Files',
       path.join('C:\\Program Files', 'nodejs'),
+      path.join('C:\\Local', 'pnpm', 'global'),
+      path.join('C:\\Users\\u', '.bun', 'install', 'global', 'node_modules'),
     ]);
     expect(installRoots('win32', { ProgramData: '  ' }, '')).toEqual([]);
   });
@@ -151,6 +172,51 @@ describe('locateCodeGraph', () => {
         throw new Error('missing');
       },
     )).toEqual({ nodeBinary: 'node', cliPath: npm });
+  });
+});
+
+describe('managedInstallRoots', () => {
+  const root = path.join('/data', 'tools', 'codegraph');
+  const versionsDir = path.join(root, 'versions');
+
+  test('puts the pointer first and the remaining installs newest first', () => {
+    expect(managedInstallRoots(
+      root,
+      (candidate) => (candidate === versionsDir ? ['1.6.3', '1.6.7', 'junk', '1.10.0'] : []),
+      (candidate) => (candidate === path.join(root, 'current.json') ? '{"version":"1.6.3"}' : null),
+    )).toEqual([
+      path.join(versionsDir, '1.6.3'),
+      path.join(versionsDir, '1.10.0'),
+      path.join(versionsDir, '1.6.7'),
+    ]);
+  });
+
+  test('falls back to the newest install when the pointer is damaged', () => {
+    expect(managedInstallRoots(
+      root,
+      () => ['1.6.3', '1.6.7'],
+      () => 'not json',
+    )).toEqual([path.join(versionsDir, '1.6.7'), path.join(versionsDir, '1.6.3')]);
+  });
+
+  test('ignores an empty root and a missing versions directory', () => {
+    expect(managedInstallRoots('', () => ['1.6.7'], () => null)).toEqual([]);
+    expect(managedInstallRoots(root, () => [], () => null)).toEqual([]);
+  });
+
+  test('locateCodeGraph finds the OpenChamber-managed copy', async () => {
+    const base = await fixture();
+    const cli = path.join(base, 'versions', '1.6.7', 'node_modules', '@colbymchenry', 'codegraph', 'dist', 'bin', 'codegraph.js');
+    await fs.mkdir(path.dirname(cli), { recursive: true });
+    await fs.writeFile(cli, 'cli');
+    await fs.writeFile(path.join(base, 'current.json'), JSON.stringify({ version: '1.6.7', prefix: 'versions/1.6.7' }));
+
+    expect(locateCodeGraph(
+      'linux',
+      { OPENCHAMBER_CODEGRAPH_MANAGED_ROOT: base },
+      '/home/u',
+      (candidate) => fsSync.existsSync(candidate),
+    )).toEqual({ nodeBinary: 'node', cliPath: cli });
   });
 });
 
@@ -291,6 +357,85 @@ describe('codegraph extension service', () => {
     }
   });
 
+  test('asks the node command for its report and runs it from the project', async () => {
+    const directory = await fixture();
+    const calls = [];
+    const service = await start({
+      locate: fakeLocate,
+      run: async (command, args, _timeout, cwd) => {
+        calls.push({ args, cwd });
+        return fakeRun(command, args);
+      },
+    });
+    try {
+      const node = await service.call('/node', { directory, symbol: 'add', file: 'src/math.ts' });
+      expect(node.status).toBe(200);
+      const call = calls.find((entry) => entry.args[0] === 'node');
+      expect(call.args).not.toContain('--json');
+      expect(call.cwd).toBe(directory);
+    } finally {
+      await service.close();
+    }
+  });
+
+  test('reports an unsupported Node runtime without running the CLI', async () => {
+    const directory = await fixture();
+    let runs = 0;
+    const service = await start({
+      locate: fakeLocate,
+      run: async (command, args) => {
+        runs += 1;
+        return fakeRun(command, args);
+      },
+      nodeSupport: () => ({ supported: false, version: '26.0.0' }),
+    });
+    try {
+      const status = await service.call('/status', { directory });
+      expect(status.status).toBe(200);
+      expect(status.body.data).toEqual({ availability: 'node-unsupported', initialized: false, reason: '26.0.0' });
+
+      const query = await service.call('/query', { directory, search: 'add' });
+      expect(query.status).toBe(503);
+      expect(query.body.error.code).toBe('node-unsupported');
+      expect(runs).toBe(0);
+    } finally {
+      await service.close();
+    }
+  });
+
+  test('recognises the CLI Node guard without the server hint', async () => {
+    const directory = await fixture();
+    const service = await start({
+      locate: fakeLocate,
+      run: async () => ({ failed: true, stdout: '', stderr: '[CodeGraph] Unsupported Node.js version: 25.1.0' }),
+    });
+    try {
+      const status = await service.call('/status', { directory });
+      expect(status.body.data).toEqual({ availability: 'node-unsupported', initialized: false, reason: '' });
+
+      const query = await service.call('/query', { directory, search: 'add' });
+      expect(query.status).toBe(502);
+      expect(query.body.error.code).toBe('node-unsupported');
+    } finally {
+      await service.close();
+    }
+  });
+
+  test('marks a missing index on non-status routes with a stable code', async () => {
+    const directory = await fixture();
+    const service = await start({
+      locate: fakeLocate,
+      run: async () => ({ failed: true, stdout: '', stderr: 'No .codegraph/ index exists here' }),
+    });
+    try {
+      const query = await service.call('/query', { directory, search: 'add' });
+      expect(query.status).toBe(502);
+      expect(query.body.error.code).toBe('not-indexed');
+    } finally {
+      await service.close();
+    }
+  });
+
   test('never answers without the bearer token', async () => {
     const directory = await fixture();
     const service = await start({ locate: fakeLocate, run: fakeRun });
@@ -334,6 +479,11 @@ describe('codegraph extension against the real CLI', () => {
 
       const graph = await service.call('/graph', { directory, symbol: 'add' });
       expect(graph.body.data.callers.some((caller) => caller.name === 'use')).toBe(true);
+
+      const node = await service.call('/node', { directory, symbol: 'add' });
+      expect(node.status).toBe(200);
+      expect(node.body.data.node).toMatchObject({ name: 'add', filePath: 'src/math.ts' });
+      expect(node.body.data.source).toContain('export const add');
     } finally {
       await service.close();
     }

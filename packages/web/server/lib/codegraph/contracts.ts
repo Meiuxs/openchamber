@@ -94,13 +94,24 @@ export type CodeGraphIndexHealth = {
   sizeBytes: number | null;
 };
 
+export type CodeGraphInstallFailureReason =
+  | 'version-not-found'
+  | 'platform-package-missing'
+  | 'registry-unreachable'
+  | 'certificate'
+  | 'auth'
+  | 'disk-full'
+  | 'permission'
+  | 'integrity'
+  | 'unknown';
+
 export type CodeGraphInstallInfo = {
   state: 'idle' | 'installing' | 'done' | 'failed' | 'cancelled';
   jobId: string | null;
   version: string | null;
   startedAt: number | null;
   finishedAt: number | null;
-  error: { code: string; message: string } | null;
+  error: { code: string; message: string; reason?: CodeGraphInstallFailureReason | null } | null;
   lines: string[];
 };
 

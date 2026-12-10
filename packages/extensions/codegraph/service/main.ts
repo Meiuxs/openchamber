@@ -5,6 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import { z } from 'zod';
 
+import { parseNodeOutput } from './node-output';
+
 const CLI_LAUNCHER = path.join('codegraph', 'current', 'lib', 'dist', 'bin', 'codegraph.js');
 const CLI_BUNDLE = path.join('current', 'lib', 'dist', 'bin', 'codegraph.js');
 const CLI_NPM = path.join('node_modules', '@colbymchenry', 'codegraph', 'dist', 'bin', 'codegraph.js');
@@ -33,13 +35,17 @@ export const installRoots = (platform: NodeJS.Platform, env: NodeJS.ProcessEnv, 
   if (platform === 'win32') {
     const appData = trimmed(env.APPDATA);
     const programFiles = trimmed(env.ProgramFiles);
+    const localAppData = trimmed(env.LOCALAPPDATA);
+    const home = trimmed(homedir);
     return [
       custom,
-      trimmed(env.LOCALAPPDATA),
+      localAppData,
       appData ? path.join(appData, 'npm') : '',
       trimmed(env.ProgramData),
       programFiles,
       programFiles ? path.join(programFiles, 'nodejs') : '',
+      localAppData ? path.join(localAppData, 'pnpm', 'global') : '',
+      home ? path.join(home, '.bun', 'install', 'global', 'node_modules') : '',
     ].filter(Boolean);
   }
   const home = trimmed(homedir);
@@ -70,7 +76,61 @@ const expandPnpmRoots = (roots: string[]): string[] => roots.flatMap((root) => {
 
 const defaultRealpath = (candidate: string) => fs.realpathSync.native(candidate);
 
-/** Install prefixes a `codegraph` shim on PATH points into, without executing the shim. */
+const VERSION_DIR = /^\d+\.\d+\.\d+$/;
+const POINTER = z.object({ version: z.string() });
+
+const safeReaddir = (candidate: string): string[] => {
+  try {
+    return fs.readdirSync(candidate);
+  } catch {
+    return [];
+  }
+};
+
+const safeReadText = (candidate: string): string | null => {
+  try {
+    return fs.readFileSync(candidate, 'utf8');
+  } catch {
+    return null;
+  }
+};
+
+const compareVersionsDesc = (left: string, right: string): number => {
+  const a = left.split('.').map((part) => Number.parseInt(part, 10));
+  const b = right.split('.').map((part) => Number.parseInt(part, 10));
+  for (let index = 0; index < 3; index += 1) {
+    const difference = (b[index] ?? 0) - (a[index] ?? 0);
+    if (difference !== 0) return difference;
+  }
+  return 0;
+};
+
+export const managedInstallRoots = (
+  root: string,
+  readdir: (candidate: string) => string[] = safeReaddir,
+  readText: (candidate: string) => string | null = safeReadText,
+): string[] => {
+  const base = trimmed(root);
+  if (!base) return [];
+  const versionsRoot = path.join(base, 'versions');
+  const versions = readdir(versionsRoot).filter((entry) => VERSION_DIR.test(entry)).sort(compareVersionsDesc);
+  if (versions.length === 0) return [];
+
+  let active: string | null = null;
+  const pointer = readText(path.join(base, 'current.json'));
+  if (pointer) {
+    try {
+      const parsed = POINTER.safeParse(JSON.parse(pointer));
+      if (parsed.success && versions.includes(parsed.data.version)) active = parsed.data.version;
+    } catch {
+      active = null;
+    }
+  }
+
+  const ordered = active ? [active, ...versions.filter((version) => version !== active)] : versions;
+  return ordered.map((version) => path.join(versionsRoot, version));
+};
+
 export const pathDerivedRoots = (
   pathEntries: string[],
   realpath: (candidate: string) => string,
@@ -113,7 +173,10 @@ export const locateCodeGraph = (
   const nodeBinary = trimmed(env.OPENCHAMBER_NODE_BINARY) || 'node';
   const override = trimmed(env.OPENCHAMBER_CODEGRAPH_CLI);
   if (override && exists(override)) return { nodeBinary, cliPath: override };
-  const roots = installRoots(platform, env, homedir);
+  const roots = [
+    ...managedInstallRoots(trimmed(env.OPENCHAMBER_CODEGRAPH_MANAGED_ROOT)),
+    ...installRoots(platform, env, homedir),
+  ];
   for (const root of [...roots, ...expandPnpmRoots(roots)]) {
     for (const candidate of CLI_CANDIDATES.map((relative) => path.join(root, relative))) {
       if (exists(candidate)) return { nodeBinary, cliPath: candidate };
@@ -140,10 +203,16 @@ export const locateLocalCodeGraph = () => locateCodeGraph(process.platform, proc
 
 type CliAnswer = { failed: boolean; stdout: string; stderr: string };
 
-export const runCodeGraph = (command: CliCommand, args: string[], timeoutMs: number = TIMEOUT_MS): Promise<CliAnswer> => new Promise((resolve) => {
+export const runCodeGraph = (
+  command: CliCommand,
+  args: string[],
+  timeoutMs: number = TIMEOUT_MS,
+  cwd?: string,
+): Promise<CliAnswer> => new Promise((resolve) => {
   execFile(command.nodeBinary, [command.cliPath, ...args], {
     timeout: timeoutMs,
     maxBuffer: MAX_BUFFER,
+    cwd,
     env: { ...process.env, DO_NOT_TRACK: '1', CODEGRAPH_TELEMETRY: '0', NO_COLOR: '1' },
   }, (error, stdout, stderr) => {
     resolve({ failed: Boolean(error), stdout, stderr });
@@ -198,13 +267,6 @@ const filesSchema = z.array(z.object({
   nodeCount: z.number().optional(),
   size: z.number().optional(),
 }));
-
-const nodeDetailSchema = z.object({
-  node: symbolSchema.nullable().optional(),
-  source: z.string().optional(),
-  callers: z.array(symbolSchema).optional(),
-  callees: z.array(symbolSchema).optional(),
-});
 
 const cyclesSchema = z.union([
   z.array(z.array(z.string())),
@@ -274,10 +336,32 @@ const INTERNAL: Failure = { status: 500, code: 'internal', message: 'The CodeGra
 
 const printable = (value: string) => boundedText(value) ?? '';
 
+const NOT_INDEXED = /no (?:codegraph|\.codegraph[/\\]?) index|no \.codegraph|not (?:yet )?initiali[sz]ed|run .{0,40}init/i;
+const NODE_UNSUPPORTED = /unsupported node\.js version|codegraph requires node\.js \d+ or newer/i;
+
+const isNodeUnsupported = (answer: CliAnswer): boolean => NODE_UNSUPPORTED.test(`${answer.stderr}\n${answer.stdout}`);
+
 const cliFailure = (answer: CliAnswer): Failure => ({
   status: 502,
-  code: 'cli-failed',
+  code: isNodeUnsupported(answer)
+    ? 'node-unsupported'
+    : NOT_INDEXED.test(`${answer.stderr}\n${answer.stdout}`) ? 'not-indexed' : 'cli-failed',
   message: printable(answer.stderr) || printable(answer.stdout) || 'CodeGraph returned no result.',
+});
+
+type NodeSupport = { supported: boolean; version: string | null };
+
+const readNodeSupport = (env: NodeJS.ProcessEnv = process.env): NodeSupport => ({
+  supported: trimmed(env.OPENCHAMBER_CODEGRAPH_NODE_SUPPORTED) !== '0',
+  version: trimmed(env.OPENCHAMBER_CODEGRAPH_NODE_VERSION) || null,
+});
+
+const nodeUnsupported = (support: NodeSupport): Failure => ({
+  status: 503,
+  code: 'node-unsupported',
+  message: support.version
+    ? `CodeGraph needs Node.js 20–24, but this machine uses Node.js ${support.version}.`
+    : 'CodeGraph needs Node.js 20–24.',
 });
 
 const requireDirectory = (value: string | null): Failure | null => {
@@ -298,15 +382,14 @@ const parseLimit = (value: string | null, max: number) => {
   return Number.isInteger(parsed) && parsed > 0 ? Math.min(parsed, max) : Math.min(LIMIT_DEFAULT, max);
 };
 
-type Deps = { locate: () => CliCommand | null; run: typeof runCodeGraph };
-
-const NOT_INDEXED = /no codegraph index|not (?:yet )?initiali[sz]ed|run .{0,40}init/i;
+type Deps = { locate: () => CliCommand | null; run: typeof runCodeGraph; nodeSupport?: () => NodeSupport };
 
 const handleStatus = async (deps: Deps, directory: string): Promise<Answer> => {
   const command = deps.locate();
   if (!command) return ok({ availability: 'no-cli', initialized: false });
-  const answer = await deps.run(command, ['status', '--json', directory], timeoutFor(false));
+  const answer = await deps.run(command, ['status', '--json', directory], timeoutFor(false), directory);
   if (answer.failed) {
+    if (isNodeUnsupported(answer)) return ok({ availability: 'node-unsupported', initialized: false, reason: '' });
     const reason = printable(answer.stderr) || printable(answer.stdout) || 'not-indexed';
     if (NOT_INDEXED.test(reason)) return ok({ availability: 'not-indexed', initialized: false, reason });
     return fail(cliFailure(answer));
@@ -320,7 +403,7 @@ const handleStatus = async (deps: Deps, directory: string): Promise<Answer> => {
 const handleQuery = async (deps: Deps, directory: string, search: string, limit: number): Promise<Answer> => {
   const command = deps.locate();
   if (!command) return fail(NO_CLI);
-  const answer = await deps.run(command, ['query', search, '--json', '-p', directory, '-l', String(limit)]);
+  const answer = await deps.run(command, ['query', search, '--json', '-p', directory, '-l', String(limit)], timeoutFor(false), directory);
   if (answer.failed) return fail(cliFailure(answer));
   const parsed = parseJson(answer.stdout, querySchema);
   return parsed ? ok(queryHits(parsed)) : fail(cliFailure(answer));
@@ -330,8 +413,8 @@ const handleGraph = async (deps: Deps, directory: string, symbol: string): Promi
   const command = deps.locate();
   if (!command) return fail(NO_CLI);
   const [callers, callees] = await Promise.all([
-    deps.run(command, ['callers', symbol, '--json', '-p', directory, '-l', String(GRAPH_LIMIT)]),
-    deps.run(command, ['callees', symbol, '--json', '-p', directory, '-l', String(GRAPH_LIMIT)]),
+    deps.run(command, ['callers', symbol, '--json', '-p', directory, '-l', String(GRAPH_LIMIT)], undefined, directory),
+    deps.run(command, ['callees', symbol, '--json', '-p', directory, '-l', String(GRAPH_LIMIT)], undefined, directory),
   ]);
   const callerEdges = parseJson(callers.stdout, edgesSchema);
   const calleeEdges = parseJson(callees.stdout, edgesSchema);
@@ -346,7 +429,7 @@ const handleGraph = async (deps: Deps, directory: string, symbol: string): Promi
 const handleImpact = async (deps: Deps, directory: string, symbol: string): Promise<Answer> => {
   const command = deps.locate();
   if (!command) return fail(NO_CLI);
-  const answer = await deps.run(command, ['impact', symbol, '--json', '-p', directory]);
+  const answer = await deps.run(command, ['impact', symbol, '--json', '-p', directory], timeoutFor(false), directory);
   if (answer.failed) return fail(cliFailure(answer));
   const parsed = parseJson(answer.stdout, edgesSchema);
   if (!parsed) return fail(cliFailure(answer));
@@ -364,7 +447,7 @@ const handleFiles = async (deps: Deps, directory: string, tests: TestsFilter | n
   if (!command) return fail(NO_CLI);
   const args = ['files', '--json', '-p', directory];
   if (tests) args.push(TEST_FLAGS[tests]);
-  const answer = await deps.run(command, args, timeoutFor(false));
+  const answer = await deps.run(command, args, timeoutFor(false), directory);
   if (answer.failed) return fail(cliFailure(answer));
   const parsed = parseJson(answer.stdout, filesSchema);
   if (!parsed) return fail(cliFailure(answer));
@@ -375,24 +458,17 @@ const handleFiles = async (deps: Deps, directory: string, tests: TestsFilter | n
 const handleNode = async (deps: Deps, directory: string, symbol: string, file: string | null): Promise<Answer> => {
   const command = deps.locate();
   if (!command) return fail(NO_CLI);
-  const args = ['node', symbol, '--json', '-p', directory];
+  const args = ['node', symbol, '-p', directory];
   if (file) args.push('-f', file);
-  const answer = await deps.run(command, args, timeoutFor(false));
+  const answer = await deps.run(command, args, timeoutFor(false), directory);
   if (answer.failed) return fail(cliFailure(answer));
-  const parsed = parseJson(answer.stdout, nodeDetailSchema);
-  if (!parsed) return fail(cliFailure(answer));
-  return ok({
-    node: parsed.node ?? null,
-    source: parsed.source ?? null,
-    callers: parsed.callers ?? [],
-    callees: parsed.callees ?? [],
-  });
+  return ok(parseNodeOutput(answer.stdout));
 };
 
 const handleCycles = async (deps: Deps, directory: string): Promise<Answer> => {
   const command = deps.locate();
   if (!command) return fail(NO_CLI);
-  const answer = await deps.run(command, ['cycles', '--json', '-p', directory], timeoutFor(true));
+  const answer = await deps.run(command, ['cycles', '--json', '-p', directory], timeoutFor(true), directory);
   const parsed = parseJson(answer.stdout, cyclesSchema);
   if (!parsed) return fail(cliFailure(answer));
   return ok({ cycles: parsed });
@@ -401,7 +477,7 @@ const handleCycles = async (deps: Deps, directory: string): Promise<Answer> => {
 const handleImplementations = async (deps: Deps, directory: string, symbol: string): Promise<Answer> => {
   const command = deps.locate();
   if (!command) return fail(NO_CLI);
-  const answer = await deps.run(command, ['implementations', symbol, '--json', '-p', directory], timeoutFor(true));
+  const answer = await deps.run(command, ['implementations', symbol, '--json', '-p', directory], timeoutFor(true), directory);
   if (answer.failed) return fail(cliFailure(answer));
   const parsed = parseJson(answer.stdout, implementationsSchema);
   if (!parsed) return fail(cliFailure(answer));
@@ -415,6 +491,17 @@ const route = async (deps: Deps, { path: routePath, params }: Route): Promise<An
   const directory = params.get('directory');
   const directoryFailure = requireDirectory(directory);
   if (!directory || directoryFailure) return fail(directoryFailure ?? INTERNAL);
+
+  const support = (deps.nodeSupport ?? readNodeSupport)();
+  if (!support.supported) {
+    if (routePath === '/status') {
+      const command = deps.locate();
+      if (!command) return ok({ availability: 'no-cli', initialized: false });
+      return ok({ availability: 'node-unsupported', initialized: false, reason: support.version ?? '' });
+    }
+    return fail(nodeUnsupported(support));
+  }
+
   if (routePath === '/status') return handleStatus(deps, directory);
   if (routePath === '/files') {
     const tests = testsFilter(params.get('tests'));

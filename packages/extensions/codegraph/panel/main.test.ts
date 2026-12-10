@@ -149,6 +149,33 @@ describe('Code Map states', () => {
     expect(text()).toContain('npm install -g @colbymchenry/codegraph');
   });
 
+  test('explains an unsupported Node runtime and hides the search form', async () => {
+    serviceRoutes.set('/status', () => ({
+      ok: true,
+      data: { availability: 'node-unsupported', initialized: false, reason: '26.0.0' },
+    }));
+
+    ready('/repo-node');
+    await settle();
+
+    expect(window.document.querySelector<HTMLElement>('.cm-filters')?.hidden).toBe(true);
+    expect(text()).toContain('CodeGraph cannot run on this Node.js version');
+    expect(text()).toContain('Node 26.0.0');
+  });
+
+  test('turns a missing index into the panel hint instead of the raw CLI text', async () => {
+    serviceRoutes.set('/status', () => ({ ok: true, data: { availability: 'ready', initialized: true, version: '1.6.7', nodeCount: 1, fileCount: 1 } }));
+    serviceRoutes.set('/query', () => ({ ok: false, error: { code: 'not-indexed', message: 'No .codegraph/ index exists here' } }));
+
+    ready('/repo-unindexed');
+    await settle();
+    type('add');
+    await settle();
+
+    expect(text()).toContain('Open the project once and confirm indexing');
+    expect(text()).not.toContain('No .codegraph/ index exists here');
+  });
+
   test('opens a symbol and renders its source lines', async () => {
     serviceRoutes.set('/status', () => ({ ok: true, data: { availability: 'ready', initialized: true, version: '1.6.7', nodeCount: 3, fileCount: 1 } }));
     serviceRoutes.set('/query', () => ({

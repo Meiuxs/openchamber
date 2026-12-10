@@ -3,6 +3,7 @@ import path from 'node:path';
 import { randomUUID } from 'node:crypto';
 
 import type {
+  CodeGraphInstallFailureReason,
   CodeGraphInstallInfo,
   CodeGraphManagedInfo,
   CodeGraphPolicyInfo,
@@ -11,6 +12,7 @@ import type {
   CodeGraphRuntimePayload,
 } from './contracts.js';
 import { buildInstallArgs, buildIsolatedNpmrc, cleanupStaging, commitManagedInstall, installPaths, stagingPrefix } from './install.js';
+import { diagnoseInstallFailure } from './install-failure.js';
 import { listManagedVersions, managedCliPath, readManagedInstall, removeManagedVersion, writeManagedPointer } from './managed.js';
 import { assertRegistryHosts, redactAuth, resolveNpmCommand, runNpm } from './npm-runner.js';
 import type { NpmCommand, NpmRunInput, NpmRunResult } from './npm-runner.js';
@@ -31,6 +33,7 @@ export type CodeGraphInstallErrorCode =
 
 export class CodeGraphInstallError extends Error {
   readonly code: CodeGraphInstallErrorCode;
+  reason: CodeGraphInstallFailureReason | null = null;
 
   constructor(code: CodeGraphInstallErrorCode, message: string) {
     super(message);
@@ -186,7 +189,7 @@ export const createCodeGraphInstaller = ({
 
   const settle = (next: 'done' | 'failed' | 'cancelled', cause: CodeGraphInstallError | null = null) => {
     state = next;
-    failure = cause ? { code: cause.code, message: cause.message } : null;
+    failure = cause ? { code: cause.code, message: cause.message, reason: cause.reason } : null;
     finishedAt = now();
     if (resetTimer) clearTimeout(resetTimer);
     resetTimer = setTimeout(() => {
@@ -275,6 +278,9 @@ export const createCodeGraphInstaller = ({
       const error = cause instanceof CodeGraphInstallError
         ? cause
         : new CodeGraphInstallError('npm-failed', cause instanceof Error ? cause.message : 'Install failed.');
+      if (error.code === 'npm-failed' && !error.reason) {
+        error.reason = diagnoseInstallFailure(lines) ?? 'unknown';
+      }
       settle(error.code === 'cancelled' ? 'cancelled' : 'failed', error);
     } finally {
       controller = null;
