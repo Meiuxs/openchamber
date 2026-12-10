@@ -423,7 +423,7 @@ const SourceBoardBody: React.FC<{
     // tracker item by its identifier. It is read on its own, not typed into the
     // search: the list stays as it was, and the preview opens on the item.
     const [pinnedLink, setPinnedLink] = React.useState<{ kind: RepositoryReferenceKind; url: string; focus?: typeof repositoryFocus } | null>(null);
-    const [pinnedTrackerId, setPinnedTrackerId] = React.useState<string | null>(null);
+    const [pinnedTracker, setPinnedTracker] = React.useState<{ id: string; instance: string; url: string } | null>(null);
     // Counts the requests to show an item, so each is shown once, and the one
     // shown before never answers for the one just asked.
     const [pinRequest, setPinRequest] = React.useState(0);
@@ -474,8 +474,8 @@ const SourceBoardBody: React.FC<{
     });
     const pinnedOutsideItem = asksOutside ? pinnedOutside.items.find(namesPinnedLink) ?? null : null;
     // A tracker's get takes its human identifier as well as its own id.
-    const { detail: pinnedTracker, followed: pinnedTrackerFollowed } = useTrackerItemDetail(
-        tracker && pinnedTrackerId ? { provider: tracker, id: pinnedTrackerId, identifier: pinnedTrackerId } : null,
+    const { detail: pinnedTrackerDetail, followed: pinnedTrackerFollowed } = useTrackerItemDetail(
+        tracker && pinnedTracker ? { provider: tracker, id: pinnedTracker.id, identifier: pinnedTracker.id, instance: pinnedTracker.instance } : null,
         true,
     );
     // Only the item the link names: a lookup that fell back to a search lists others.
@@ -483,7 +483,7 @@ const SourceBoardBody: React.FC<{
     // Across repositories the item names the folder it was read through;
     // singly, that is the folder its link resolved to.
     const pinnedFolder = pinnedOutsideItem ? outsideDirectory : allRepositories ? pinnedAcrossItem?.directory : pinnedDirectory;
-    const pinnedTrackerItem = tracker && pinnedTracker.status === 'ready' ? pinnedTracker.value : null;
+    const pinnedTrackerItem = tracker && pinnedTrackerDetail.status === 'ready' ? pinnedTrackerDetail.value : null;
     const pinnedItem = React.useMemo<ReferencePickerItem | null>(() => {
         if (pinnedReference) return { source: 'repository', reference: pinnedReference, directory: pinnedFolder ?? undefined };
         if (pinnedTrackerItem) return { source: 'tracker', provider: pinnedTrackerItem.provider, item: pinnedTrackerItem };
@@ -536,13 +536,13 @@ const SourceBoardBody: React.FC<{
         : undefined;
     const shownPinRequestRef = React.useRef(0);
     const trackerFocus = useSourceBoardStore((state) => (
-        tracker && state.trackerFocus?.provider === tracker ? state.trackerFocus.identifier : null
+        tracker && state.trackerFocus?.provider === tracker ? state.trackerFocus : null
     ));
     React.useEffect(() => {
         if (!trackerFocus) return;
         setPinRequest((request) => request + 1);
         setQuery('');
-        setPinnedTrackerId(trackerFocus);
+        setPinnedTracker({ id: trackerFocus.identifier, instance: trackerFocus.instance, url: trackerFocus.url });
         useSourceBoardStore.getState().clearTrackerFocus();
     }, [trackerFocus, setQuery]);
     const takenRepositoryFocusRef = React.useRef<typeof repositoryFocus>(null);
@@ -577,12 +577,12 @@ const SourceBoardBody: React.FC<{
         if (pinnedLink.focus && focus === pinnedLink.focus) useSourceBoardStore.getState().clearRepositoryFocus();
         setPinnedLink(null);
     }, [allRepositories, pinnedLink, pinnedLinkFolder.status, pinnedLinkStatus, pinnedReference]);
-    const pinnedTrackerStatus = pinnedTracker.status;
+    const pinnedTrackerStatus = pinnedTrackerDetail.status;
     React.useEffect(() => {
-        if (!pinnedTrackerId || pinnedTrackerStatus !== 'error') return;
-        setQuery(pinnedTrackerId);
-        setPinnedTrackerId(null);
-    }, [pinnedTrackerId, pinnedTrackerStatus, setQuery]);
+        if (!pinnedTracker || pinnedTrackerStatus !== 'error') return;
+        setQuery(trackerDescriptor.capabilities.containersAreProjects === true ? pinnedTracker.id : pinnedTracker.url);
+        setPinnedTracker(null);
+    }, [pinnedTracker, pinnedTrackerStatus, trackerDescriptor, setQuery]);
     const currentDirectory = useEffectiveDirectory();
     const worktreesByProject = useSessionUIStore((state) => state.availableWorktreesByProject);
     // New Worktree opens on the previewed item, or on a new branch on top of a PR's.

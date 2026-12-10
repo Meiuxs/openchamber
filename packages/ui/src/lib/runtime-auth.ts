@@ -372,6 +372,8 @@ const postUrlAuthTokenMint = async (
     const relay = getActiveRelayTunnel();
     const suppliedBase = typeof apiBaseUrl === 'string' ? apiBaseUrl.trim() : '';
     const base = switchedApiBaseUrl ?? (suppliedBase || readInjectedApiBaseUrl());
+    const browserInit: RequestInit = { method: 'POST', headers, credentials: 'include', signal: deadline.signal };
+    if (Object.keys(getRuntimeExtraHeadersSync()).length > 0) browserInit.redirect = 'error';
     const response = relay
       ? await awaitWithAbortSignal(
           relay.fetch(route, { method: 'POST', headers, signal: deadline.signal }),
@@ -379,12 +381,7 @@ const postUrlAuthTokenMint = async (
           deadline.toError,
         )
       : await awaitWithAbortSignal(
-          fetch(buildAuthUrl(base, route), {
-            method: 'POST',
-            headers,
-            credentials: 'include',
-            signal: deadline.signal,
-          }),
+          fetch(buildAuthUrl(base, route), browserInit),
           deadline.signal,
           deadline.toError,
         );

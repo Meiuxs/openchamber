@@ -33,10 +33,11 @@ export type ReferenceResolveDeps = {
     /** The same lookup when the caller already holds its folder contexts. */
     contextOf?: (directory: string) => SourceControlReadContext | null;
     /**
-     * A tracker item with its comments, by tracker, the tracker's id and the
-     * container it was listed under (identifiers restart per container).
+     * A tracker item with its comments, by tracker, the tracker's id, the
+     * container it was listed under (identifiers restart per container) and the
+     * tracker instance it belongs to.
      */
-    readTrackerDetail: (provider: string, itemId: string, containerId?: string | null) => Promise<TrackerItem>;
+    readTrackerDetail: (provider: string, itemId: string, containerId?: string | null, instance?: string) => Promise<TrackerItem>;
     /** The tracker's name for the agent's context header (`Linear`). */
     trackerName: (provider: string) => string;
 };
@@ -97,10 +98,12 @@ async function readTrackerItem(
     provider: string,
     itemId: string,
     containerId: string | null = null,
+    instance?: string,
 ): Promise<ComposerReference> {
-    const item = await deps.readTrackerDetail(provider, itemId, containerId);
+    const item = await deps.readTrackerDetail(provider, itemId, containerId, instance);
     const login = item.assignee?.name;
-    return {
+    const site = item.instance;
+    const reference: Extract<ComposerReference, { kind: 'tracker-item' }> = {
         kind: 'tracker-item',
         provider,
         identifier: item.identifier,
@@ -109,6 +112,8 @@ async function readTrackerItem(
         contextText: buildTrackerItemContextText(item, deps.trackerName(provider)),
         author: login ? { login, avatarUrl: item.assignee?.avatarUrl || undefined } : undefined,
     };
+    if (site) reference.instance = site;
+    return reference;
 }
 
 async function readIssue(
@@ -164,7 +169,9 @@ async function readChangeRequest(
 }
 
 async function resolveOne(selection: ReferencePickerSelection, deps: ReferenceResolveDeps): Promise<ComposerReference> {
-    if (selection.source === 'tracker') return readTrackerItem(deps, selection.provider, selection.item.id, selection.item.container?.id ?? null);
+    if (selection.source === 'tracker') {
+        return readTrackerItem(deps, selection.provider, selection.item.id, selection.item.container?.id ?? null, selection.item.instance);
+    }
 
     const { sourceControl } = deps;
     // A checked item carries the folder it was listed in, so a picker across
@@ -203,7 +210,7 @@ async function resolveOne(selection: ReferencePickerSelection, deps: ReferenceRe
 export type ReferenceLinkTarget =
     | { source: 'repository'; provider: string; instance: string; owner: string; repo: string; kind: 'issue' | 'pull'; number: number }
     | ({ source: 'repository-url' } & RepositoryUrlResolver)
-    | { source: 'tracker'; provider: string; identifier: string };
+    | { source: 'tracker'; provider: string; identifier: string; instance?: string };
 
 const sameReadLocation = (context: SourceControlReadContext, target: { provider: string; instance: string }): boolean => (
     context.provider === target.provider && context.instance === target.instance
@@ -219,7 +226,7 @@ const readContextFor = (
 };
 
 export async function resolveReferenceLink(target: ReferenceLinkTarget, deps: ReferenceResolveDeps): Promise<ComposerReference | null> {
-    if (target.source === 'tracker') return readTrackerItem(deps, target.provider, target.identifier);
+    if (target.source === 'tracker') return readTrackerItem(deps, target.provider, target.identifier, null, target.instance);
     const context = readContextFor(target, deps);
     if (!context) {
         throw new Error('The repository is not available here');

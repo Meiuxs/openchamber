@@ -586,11 +586,11 @@ export function useRepositoryPullStatusesAcross(contexts: AcrossContexts, items:
 
 // Identifiers restart per container (Local numbers per project), so the
 // container a read was for is part of what the cache keys on.
-const trackerDetailKey = (provider: string, account: string, itemId: string, containerId: string | null) =>
-    JSON.stringify([getRuntimeKey(), provider, account, containerId ?? '', itemId]);
+const trackerDetailKey = (provider: string, account: string, itemId: string, containerId: string | null, instance?: string) =>
+    JSON.stringify([getRuntimeKey(), provider, account, containerId ?? '', instance?.toLowerCase() ?? '', itemId]);
 
-const fetchTrackerItem = async (trackers: TrackerAPI, provider: string, itemId: string, containerId: string | null): Promise<TrackerItem> => {
-    const result = await trackers.get(provider, itemId, containerId);
+const fetchTrackerItem = async (trackers: TrackerAPI, provider: string, itemId: string, containerId: string | null, instance?: string): Promise<TrackerItem> => {
+    const result = await trackers.get(provider, itemId, containerId, instance);
     if (result.connected === false) throw new Error(`${provider} is not connected`);
     if (!result.item) throw new Error('Item not found');
     return result.item;
@@ -600,23 +600,24 @@ const fetchTrackerItem = async (trackers: TrackerAPI, provider: string, itemId: 
  * A tracker item with its description and comments, from the same cache the
  * preview fills: attaching an item that was previewed asks the tracker nothing.
  */
-export function readTrackerItemDetail(trackers: TrackerAPI, provider: string, itemId: string, containerId: string | null = null): Promise<TrackerItem> {
+export function readTrackerItemDetail(trackers: TrackerAPI, provider: string, itemId: string, containerId: string | null = null, instance?: string): Promise<TrackerItem> {
     const account = currentTrackerAccountId(useTrackerAuthStore.getState().entries[provider]);
-    return trackerDetails.ensure(trackerDetailKey(provider, account, itemId, containerId), () => fetchTrackerItem(trackers, provider, itemId, containerId));
+    return trackerDetails.ensure(trackerDetailKey(provider, account, itemId, containerId, instance), () => fetchTrackerItem(trackers, provider, itemId, containerId, instance));
 }
 
 /** The previewed tracker item's description and comments; asked once `settled`, like a repository item's. */
-export function useTrackerItemDetail(item: { provider: string; id: string; identifier?: string | null; containerId?: string | null } | null, settled: boolean) {
+export function useTrackerItemDetail(item: { provider: string; id: string; identifier?: string | null; containerId?: string | null; instance?: string } | null, settled: boolean) {
     const { trackers } = useRuntimeAPIs();
     const provider = item?.provider ?? null;
     const itemId = item?.id ?? null;
     const containerId = item?.containerId ?? null;
+    const instance = item?.instance;
     const account = useTrackerAccountId(provider);
-    const key = provider && itemId && trackers ? trackerDetailKey(provider, account, itemId, containerId) : null;
+    const key = provider && itemId && trackers ? trackerDetailKey(provider, account, itemId, containerId, instance) : null;
     const fetch = React.useCallback(async () => {
         if (!trackers || !provider || !itemId) throw new Error('Trackers are not available here');
-        return fetchTrackerItem(trackers, provider, itemId, containerId);
-    }, [containerId, itemId, provider, trackers]);
+        return fetchTrackerItem(trackers, provider, itemId, containerId, instance);
+    }, [containerId, instance, itemId, provider, trackers]);
     const cached = useCachedValue(trackerDetails, key, fetch, settled);
     const items = React.useMemo(() => (cached.status === 'ready' ? [cached.value] : []), [cached]);
     const read = key ? trackerDetails.readOf(key) : null;

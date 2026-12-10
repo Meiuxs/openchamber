@@ -103,7 +103,7 @@ const URL_PATTERNS = LOCAL_TRACKER_DESCRIPTOR.urlPatterns.map((pattern) => ({
   path: new RegExp(pattern.path),
 }));
 
-function matchLocalUrl(value: string): string | null {
+function matchLocalUrl(value: string): { identifier: string } | null {
   const raw = isString(value) ? value.trim() : '';
   if (!raw || !URL.canParse(raw)) return null;
   const url = new URL(raw);
@@ -112,7 +112,7 @@ function matchLocalUrl(value: string): string | null {
   for (const pattern of URL_PATTERNS) {
     if (pattern.host !== host) continue;
     const match = pattern.path.exec(url.pathname);
-    if (match) return match[1] ? decodeURIComponent(match[1]) : null;
+    if (match) return match[1] ? { identifier: decodeURIComponent(match[1]) } : null;
   }
   return null;
 }

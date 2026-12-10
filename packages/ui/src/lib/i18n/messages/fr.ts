@@ -13,17 +13,19 @@ import { fileArtifactsI18n } from './file-artifacts.i18n';
 import { fileContentSearchI18n } from './file-content-search.i18n';
 import { fileEditorAidsI18n } from './file-editor-aids.i18n';
 import { htmlRenderI18n } from './html-render.i18n';
+import { mcpAppsI18n } from './mcp-apps.i18n';
 import { browserAuthI18n } from './browser-auth.i18n';
 import { accountLoginI18n } from './account-login.i18n';
 import { documentToolbarI18n } from './document-toolbar.i18n';
 import { uiBlocksI18n } from './ui-blocks.i18n';
-import { updateDialogCanaryI18n } from './update-dialog-canary.i18n'; import { updateIdleI18n } from './update-idle.i18n'; import { machineUpdateI18n } from './machine-update.i18n';
+import { updateDialogCanaryI18n } from './update-dialog-canary.i18n'; import { updateIdleI18n } from './update-idle.i18n'; import { connectLinkHeadersI18n } from './connect-link-headers.i18n'; import { machineUpdateI18n } from './machine-update.i18n';
 import { aboutReleaseNotesI18n } from './about-release-notes.i18n';
 import { themePackageI18n } from './theme-package.i18n';
 import { connectionUnavailableI18n } from './connection-unavailable.i18n';
 import { partLoadFailedI18n } from './part-load-failed.i18n';
 import { updateCheckErrorsI18n } from './update-check-errors.i18n';
 import { secretRequestI18n } from './secret-request.i18n';
+import { folderGoneI18n } from './folder-gone.i18n';
 import { questionsInChatI18n } from './questions-in-chat.i18n';
 import { sessionNoticesI18n } from './session-notices.i18n';
 import { settingsHintsI18n } from './settings-hints.i18n';
@@ -254,17 +256,19 @@ export const dict = {
   ...fileContentSearchI18n.fr,
   ...fileEditorAidsI18n.fr,
   ...htmlRenderI18n.fr,
+  ...mcpAppsI18n.fr,
   ...browserAuthI18n.fr,
   ...accountLoginI18n.fr,
   ...documentToolbarI18n.fr,
   ...uiBlocksI18n.fr,
-  ...updateDialogCanaryI18n.fr, ...updateIdleI18n.fr, ...machineUpdateI18n.fr,
+  ...updateDialogCanaryI18n.fr, ...updateIdleI18n.fr, ...connectLinkHeadersI18n.fr, ...machineUpdateI18n.fr,
   ...aboutReleaseNotesI18n.fr,
   ...themePackageI18n.fr,
   ...connectionUnavailableI18n.fr,
   ...partLoadFailedI18n.fr,
   ...updateCheckErrorsI18n.fr,
   ...secretRequestI18n.fr,
+  ...folderGoneI18n.fr,
   ...questionsInChatI18n.fr,
   ...sessionNoticesI18n.fr,
   ...settingsHintsI18n.fr,
@@ -414,7 +418,9 @@ export const dict = {
   'common.language.turkish': 'Turc',
   'common.language.arabic': 'Arabe',
   'common.language.hebrew': 'Hébreu',
+  'common.language.italian': 'Italien',
   'common.language.dutch': 'Néerlandais',
+  'common.language.galician': 'Galicien',
   'common.revealPath.finder': 'Révéler dans le Finder',
   'common.revealPath.fileExplorer': 'Ouvrir dans l\'explorateur de fichiers',
   'common.revealPath.fileManager': 'Ouvrir dans le gestionnaire de fichiers',
@@ -1692,6 +1698,7 @@ export const dict = {
   'filesView.dialog.customApp.description': 'Saisissez un nom d\'application ou une commande. Elle s\'exécute sur la machine qui héberge le serveur.',
   'filesView.dialog.customApp.placeholder': 'Nom d\'application ou commande, p. ex. code',
   'filesView.editor.refreshApps': 'Actualiser les applications',
+  'filesView.editor.openInDesktopApp': 'Ouvrir dans l\'application de bureau',
   'filesView.editor.findInFile': 'Rechercher dans le fichier',
   'filesView.preview.find.placeholder': 'Rechercher dans l\'aperçu',
   'filesView.preview.find.nextAria': 'Correspondance suivante',
@@ -2104,7 +2111,7 @@ export const dict = {
   'chat.suggestion.applyAria': 'Utiliser le message suggéré',
   'chat.suggestion.dismissAria': 'Ignorer la suggestion',
   'header.actions.toggleTerminalPanelAria': 'Afficher/masquer le panneau du terminal',
-  'terminalView.stream.processExitedMessage': '[Processus terminé{exitCodeSegment}{signalSegment}]',
+  'terminalView.stream.processExitedMessage': '\r\n[Processus terminé{exitCodeSegment}{signalSegment}]\r\n',
   'terminalView.stream.processExitedWithCode': 'avec le code {exitCode}',
   'terminalView.stream.processExitedWithSignal': '(signal {signal})',
   'terminalView.error.sessionEnded': 'Session terminale terminée',
@@ -2356,6 +2363,8 @@ export const dict = {
   'chat.promptNavigator.aria': 'Navigation des prompts',
   'chat.promptNavigator.currentPrompt': 'Prompt actuel',
   'chat.promptNavigator.loadMore': 'Charger plus de prompts',
+  'chat.promptNavigator.searchPlaceholder': 'Rechercher des prompts...',
+  'chat.promptNavigator.emptySearch': 'Aucun prompt correspondant',
   'chat.timeline.relative.justNow': 'à l’instant',
   'chat.timeline.relative.minutesAgo': 'il y a {count} min',
   'chat.timeline.relative.hoursAgo': 'il y a {count} h',
@@ -2565,6 +2574,7 @@ export const dict = {
   'chat.messageBody.toast.generateImageFailed': 'Échec de la génération de l\'image',
   'chat.chatInput.actions.commands': 'Commandes',
   'chat.chatInput.actions.attachFiles': 'Joindre des fichiers',
+  'chat.chatInput.actions.takePhoto': 'Prendre une photo',
   'chat.chatInput.actions.addAttachment': 'Ajouter une pièce jointe',
   'chat.chatInput.actions.modelAgentSettings': 'Paramètres du modèle et de l\'agent',
   'chat.chatInput.actions.sendMessageAria': 'Envoyer un message',
@@ -2604,6 +2614,7 @@ export const dict = {
   'chat.chatInput.toast.skillLoadFailed': 'Le skill "{skill}" n\'a pas pu être chargé depuis son serveur MCP. Vérifiez dans les Réglages que le serveur est connecté, puis renvoyez le message.',
   'chat.chatInput.toast.noModelSelected': 'Sélectionnez un fournisseur et un modèle avant d\'envoyer.',
   'chat.chatInput.toast.clipboardAttachFailed': 'Échec de la pièce jointe de l\'image du presse-papiers',
+  'chat.chatInput.toast.photoAttachFailed': 'Impossible de lire la photo',
   'chat.chatInput.toast.clipboardTextAttachFailed': 'Échec de la pièce jointe du texte collé comme fichier',
   'chat.chatInput.largeTextPaste.title': 'Texte volumineux détecté',
   'chat.chatInput.largeTextPaste.attach': 'Joindre comme fichier',
@@ -2639,6 +2650,7 @@ export const dict = {
   'chat.chatInput.draftPicker.searchBranches': 'Rechercher des branches...',
   'chat.chatInput.draftPicker.noProjectsFound': 'Aucun projet trouvé.',
   'chat.chatInput.draftPicker.addProject': 'Ajouter un projet…',
+  'chat.chatInput.draftPicker.noBranchesFound': 'Aucune branche ni worktree trouvée.',
   'chat.chatInput.worktrees': 'Worktrees',
   'chat.chatInput.worktreeQuick': 'Worktree rapide',
   'chat.chatInput.worktreeCustom': 'Nouveau worktree…',
@@ -3441,6 +3453,7 @@ export const dict = {
   'common.duration.secondsCompact': '{seconds}s',
   'common.duration.minutesSecondsCompact': '{minutes}m {seconds}s',
   'common.duration.hoursMinutesCompact': '{hours}h {minutes}m',
+  'common.duration.daysHoursCompact': '{days} j {hours} h',
   'contextFileOpen.failure.tooLarge': '{name} est trop volumineux pour être ouvert',
   'contextFileOpen.failure.tooLargeDetail': 'Plus de {count} lignes · {size}',
   'contextFileOpen.failure.tooLargeSize': 'Plus de {limit} · {size}',
@@ -3448,6 +3461,8 @@ export const dict = {
   'contextFileOpen.failure.unreadable': 'Impossible d’ouvrir {name}',
   'quota.window.5h': '5 heures',
   'quota.window.7d': 'Limite sur 7 jours',
+  'quota.reset.inDuration': 'dans {duration}',
+  "quota.reset.lessThanMinute": "moins d'une minute",
   'quota.window.extraUsage': 'Utilisation supplémentaire',
   'quota.window.weekly': 'Hebdomadaire',
   'quota.window.daily': 'Quotidien',

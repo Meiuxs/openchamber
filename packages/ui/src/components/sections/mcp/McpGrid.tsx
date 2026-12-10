@@ -33,6 +33,7 @@ import type { McpServerStatus } from '@/lib/opencode/model';
 import { useIntegrationPolicyBlock } from '@/components/sections/shared/useIntegrationPolicyBlock';
 import { isSharedBindingPointer } from '@/lib/db-bindings/dsn';
 import { MCP_DRAFT_OAUTH_UNSET } from './mcpDraft';
+import { McpAppsCheckbox } from './McpAppsCheckbox';
 
 const nextServerName = (existing: readonly { name: string }[]): string => {
   const baseName = 'new-mcp-server';
@@ -267,6 +268,10 @@ export const McpGrid: React.FC = () => {
             />
           );
         })}
+      </div>
+
+      <div className="mt-6">
+        <McpAppsCheckbox />
       </div>
 
       <Dialog open={deleteTarget !== null} onOpenChange={(open) => { if (!open && !isDeleting) setDeleteTarget(null); }}>

@@ -14,6 +14,7 @@ import {
 import { useRuntimeAPIs } from '@/hooks/useRuntimeAPIs';
 import type { TrackerItemSummary, TrackerWorkflowState } from '@/lib/api/types';
 import { useI18n } from '@/lib/i18n';
+import { isExtensionTrackerId } from '@/lib/trackers/extension';
 import { useTrackerDescriptor } from '@/lib/trackers/registry';
 import { trackerStateCategoryRank, trackerStateGlyph, trackerStateLabel } from '@/lib/trackers/stateLook';
 
@@ -23,20 +24,20 @@ const compareStates = (left: TrackerWorkflowState, right: TrackerWorkflowState):
     || left.name.localeCompare(right.name)
 );
 
-function useContainerStates(provider: string, containerId: string | null, enabled: boolean): TrackerWorkflowState[] {
+function useContainerStates(provider: string, instance: string | undefined, containerId: string | null, enabled: boolean): TrackerWorkflowState[] {
     const { trackers } = useRuntimeAPIs();
     const [loaded, setLoaded] = React.useState<{ key: string; states: TrackerWorkflowState[] } | null>(null);
-    const key = `${provider}:${containerId ?? ''}`;
+    const key = `${provider}:${instance?.toLowerCase() ?? ''}:${containerId ?? ''}`;
     React.useEffect(() => {
         if (!enabled || !containerId || !trackers) return;
         let cancelled = false;
-        void trackers.states(provider, containerId)
+        void trackers.states(provider, containerId, instance)
             .then((result) => {
                 if (!cancelled && result.connected) setLoaded({ key, states: [...result.states].sort(compareStates) });
             })
             .catch(() => undefined);
         return () => { cancelled = true; };
-    }, [containerId, enabled, key, provider, trackers]);
+    }, [containerId, enabled, instance, key, provider, trackers]);
     return loaded && loaded.key === key ? loaded.states : [];
 }
 
@@ -44,10 +45,12 @@ export const SourceBoardTrackerStatus: React.FC<{ item: TrackerItemSummary; onCh
     const { t } = useI18n();
     const { trackers } = useRuntimeAPIs();
     const descriptor = useTrackerDescriptor(item.provider);
-    const canUpdate = descriptor.capabilities.stateUpdate;
+    const site = item.instance;
+    const canUpdate = descriptor.capabilities.stateUpdate
+        && (site !== undefined || !isExtensionTrackerId(item.provider));
     // A tracker that generates its state names gets the board's words for them.
     const translatesStates = descriptor.capabilities.translatedStates === true;
-    const states = useContainerStates(item.provider, item.container?.id ?? null, canUpdate);
+    const states = useContainerStates(item.provider, site, item.container?.id ?? null, canUpdate);
     const [updating, setUpdating] = React.useState(false);
     const currentId = item.state?.id ?? null;
     const look = trackerStateGlyph(item.state?.category);
@@ -62,7 +65,12 @@ export const SourceBoardTrackerStatus: React.FC<{ item: TrackerItemSummary; onCh
         if (stateId === currentId || updating) return;
         setUpdating(true);
         try {
-            const result = await trackers.updateState(item.provider, { id: item.id, stateId, containerId: item.container?.id ?? undefined });
+            const result = await trackers.updateState(item.provider, {
+                id: item.id,
+                stateId,
+                containerId: item.container?.id ?? undefined,
+                instance: site,
+            });
             if (!result.connected || !result.item) {
                 toast.error(t('sourceBoard.toast.statusUpdateFailed'));
                 return;
