@@ -2,9 +2,10 @@ import * as React from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
-import { useI18n } from '@/lib/i18n';
+import { useI18n, type I18nKey } from '@/lib/i18n';
 import { useCodeGraphStore } from '@/stores/useCodeGraphStore';
 import type {
+  CodeGraphInstallFailureReason,
   CodeGraphInstallInfo,
   CodeGraphNpmInfo,
   CodeGraphPolicyInfo,
@@ -26,6 +27,50 @@ const LOG_TAIL = 20;
 const formatElapsed = (elapsedMs: number): string => {
   const total = Math.max(0, Math.floor(elapsedMs / 1000));
   return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+};
+
+const errorCodeKey = (code: string): I18nKey | null => {
+  switch (code) {
+    case 'npm-missing': return 'codegraph.install.npmMissing';
+    case 'registry-required': return 'codegraph.install.registryRequired';
+    case 'invalid-version': return 'codegraph.install.reason.invalidVersion';
+    case 'install-in-progress': return 'codegraph.install.reason.inProgress';
+    case 'install-timeout': return 'codegraph.install.reason.timeout';
+    case 'registry-host-mismatch': return 'codegraph.install.reason.registryMismatch';
+    case 'verify-failed': return 'codegraph.install.reason.verify';
+    case 'cancelled': return 'codegraph.install.reason.cancelled';
+    default: return null;
+  }
+};
+
+const reasonKey = (reason: CodeGraphInstallFailureReason | null | undefined): I18nKey | null => {
+  switch (reason) {
+    case 'version-not-found': return 'codegraph.install.reason.versionNotFound';
+    case 'platform-package-missing': return 'codegraph.install.reason.platformPackageMissing';
+    case 'registry-unreachable': return 'codegraph.install.reason.registryUnreachable';
+    case 'certificate': return 'codegraph.install.reason.certificate';
+    case 'auth': return 'codegraph.install.reason.auth';
+    case 'disk-full': return 'codegraph.install.reason.diskFull';
+    case 'permission': return 'codegraph.install.reason.permission';
+    case 'integrity': return 'codegraph.install.reason.integrity';
+    default: return null;
+  }
+};
+
+type InstallFailureText = {
+  key: I18nKey | null;
+  params: { version: string; registry: string };
+  message: string;
+};
+
+const describeInstallError = (
+  error: CodeGraphInstallInfo['error'],
+  context: { version: string; registry: string },
+): InstallFailureText => {
+  if (!error) return { key: null, params: { version: context.version, registry: context.registry }, message: '' };
+  const params = { version: context.version, registry: context.registry };
+  const key = reasonKey(error.reason) ?? errorCodeKey(error.code);
+  return { key, params, message: error.message };
 };
 
 export const CodeGraphInstallDialogBody = ({
@@ -74,14 +119,26 @@ export const CodeGraphInstallDialogBody = ({
   }
 
   if (state === 'failed') {
+    const version = install?.version ?? runtime?.recommendedVersion ?? '';
+    const registry = runtime?.registry.url ?? t('codegraph.install.registryDefault');
+    const described = describeInstallError(install?.error ?? null, { version, registry });
+    const message = described.key ? t(described.key, described.params) : described.message;
+    const logTail = (install?.lines ?? []).slice(-LOG_TAIL);
     return (
       <div className="flex flex-col gap-3">
         <h2 className="typography-ui-label text-foreground">{t('codegraph.install.confirmTitle')}</h2>
         <p className="text-[0.8125rem] text-[var(--status-error)]">
-          {t('codegraph.install.failed', { message: install?.error?.message ?? '' })}
+          {t('codegraph.install.failed', { message })}
         </p>
-        {install?.error?.code ? (
-          <p className="typography-meta text-muted-foreground">{install.error.code}</p>
+        {logTail.length > 0 ? (
+          <details className="rounded-md bg-[var(--surface-secondary)] p-2">
+            <summary className="cursor-pointer typography-meta text-muted-foreground">
+              {t('codegraph.install.showLog')}
+            </summary>
+            <pre className="mt-2 max-h-48 overflow-auto font-mono text-[0.6875rem] leading-relaxed text-muted-foreground">
+              {logTail.join('\n')}
+            </pre>
+          </details>
         ) : null}
         <div className="flex justify-end">
           <Button variant="default" onClick={onStart}>{t('codegraph.install.confirm')}</Button>
@@ -92,11 +149,17 @@ export const CodeGraphInstallDialogBody = ({
 
   const version = install?.version ?? runtime?.recommendedVersion ?? '';
   const registry = runtime?.registry.url ?? t('codegraph.install.registryDefault');
+  const replacesExisting = runtime?.found && runtime.source !== 'managed' && runtime.version;
 
   return (
     <div className="flex flex-col gap-3">
       <h2 className="typography-ui-label text-foreground">{t('codegraph.install.confirmTitle')}</h2>
       <p className="text-[0.8125rem] text-muted-foreground">{t('codegraph.install.confirmBody', { version })}</p>
+      {replacesExisting ? (
+        <p className="text-[0.8125rem] text-muted-foreground">
+          {t('codegraph.install.replaces', { version: runtime.version ?? '' })}
+        </p>
+      ) : null}
       <p className="text-[0.8125rem] text-muted-foreground">{t('codegraph.install.registry', { registry })}</p>
       <p className="text-[0.8125rem] text-muted-foreground">{t('codegraph.install.target')}</p>
       <p className="typography-meta text-muted-foreground">{t('codegraph.install.diskHint')}</p>

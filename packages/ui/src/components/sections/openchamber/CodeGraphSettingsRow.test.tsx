@@ -155,6 +155,27 @@ describe('CodeGraphSettingsRowBody', () => {
     expect(markup).not.toContain('Uninstall CodeGraph');
   });
 
+  test('offers the managed copy when a global CLI is outdated', () => {
+    const markup = render(status({ runtime: runtime({ source: 'global', version: '1.6.0', outdated: true }) }));
+
+    expect(markup).toContain('Install CodeGraph 1.6.7');
+    expect(markup).toContain('install its own copy');
+  });
+
+  test('offers the managed copy when the node runtime is unsupported', () => {
+    const markup = render(status({
+      runtime: runtime({ source: 'path', node: { binary: '/n', version: '26.0.0', source: 'host', supported: false } }),
+    }));
+
+    expect(markup).toContain('Install CodeGraph 1.6.7');
+  });
+
+  test('does not offer a managed copy when the managed install is current', () => {
+    const markup = render(status());
+
+    expect(markup).not.toContain('Install CodeGraph 1.6.7');
+  });
+
   test('shows the failure of a settings action', () => {
     const markup = render(status(), undefined, undefined, 'CodeGraph request failed: 400');
 

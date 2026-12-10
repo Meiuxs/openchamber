@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { createLatestOnly, errorMessage } from './contracts';
+import { createLatestOnly, errorFailure, errorMessage } from './contracts';
 
 describe('errorMessage', () => {
   test('reads the message out of a failure body', () => {
@@ -10,6 +10,14 @@ describe('errorMessage', () => {
   test('returns null for malformed JSON instead of throwing', () => {
     expect(errorMessage('<html>gateway error</html>')).toBeNull();
     expect(errorMessage(null)).toBeNull();
+  });
+});
+
+describe('errorFailure', () => {
+  test('keeps the code so the panel can choose its own wording', () => {
+    expect(errorFailure(JSON.stringify({ ok: false, error: { code: 'node-unsupported', message: 'Node 26' } })))
+      .toEqual({ code: 'node-unsupported', message: 'Node 26' });
+    expect(errorFailure(null)).toBeNull();
   });
 });
 

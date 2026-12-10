@@ -214,8 +214,23 @@ export const createCodeGraphWiring = ({
     },
     serviceEnv: () => {
       const runtime = manager.runtime();
-      if (!runtime) return {};
-      return { OPENCHAMBER_CODEGRAPH_CLI: runtime.cliPath, OPENCHAMBER_NODE_BINARY: runtime.nodeBinary };
+      const info = manager.current();
+      const entries: Array<[string, string]> = [
+        ['OPENCHAMBER_CODEGRAPH_MANAGED_ROOT', path.join(dataDirectory, 'tools', 'codegraph')],
+      ];
+      if (runtime) {
+        entries.push(
+          ['OPENCHAMBER_CODEGRAPH_CLI', runtime.cliPath],
+          ['OPENCHAMBER_NODE_BINARY', runtime.nodeBinary],
+        );
+      }
+      if (info.found) {
+        entries.push(
+          ['OPENCHAMBER_CODEGRAPH_NODE_SUPPORTED', info.node.supported ? '1' : '0'],
+          ['OPENCHAMBER_CODEGRAPH_NODE_VERSION', info.node.version ?? ''],
+        );
+      }
+      return Object.fromEntries(entries);
     },
     registerRoutes: (app, isKnownDirectory) => registerCodeGraphRoutes(app, {
       service,

@@ -102,17 +102,42 @@ describe('CodeGraphInstallDialogBody', () => {
     expect(markup).toContain('Cancel install');
   });
 
-  test('shows the failure and its code', () => {
+  test('turns a mirror failure into a sentence a person can act on', () => {
     const markup = render({
       install: install({
         state: 'failed',
         version: '1.6.7',
         finishedAt: 1_000_000,
-        error: { code: 'npm-failed', message: 'npm exited with code 1.' },
+        error: { code: 'npm-failed', message: 'npm exited with code 1.', reason: 'version-not-found' },
+        lines: ['npm error code E404', 'npm error 404 Not Found - GET https://mirror.example/@colbymchenry/codegraph'],
+      }),
+    });
+
+    expect(markup).toContain('The configured registry has no CodeGraph 1.6.7');
+    expect(markup).not.toContain('npm-failed');
+    expect(markup).toContain('Show npm output');
+    expect(markup).toContain('npm error code E404');
+  });
+
+  test('falls back to the npm message when the log explains nothing', () => {
+    const markup = render({
+      install: install({
+        state: 'failed',
+        version: '1.6.7',
+        finishedAt: 1_000_000,
+        error: { code: 'npm-failed', message: 'npm exited with code 1.', reason: 'unknown' },
       }),
     });
 
     expect(markup).toContain('npm exited with code 1.');
-    expect(markup).toContain('npm-failed');
+    expect(markup).not.toContain('npm-failed');
+  });
+
+  test('says an existing CLI is replaced by the managed copy', () => {
+    const markup = render({
+      runtime: runtime({ found: true, source: 'global', version: '1.6.0', outdated: true }),
+    });
+
+    expect(markup).toContain('will use its managed copy instead of the CodeGraph 1.6.0');
   });
 });

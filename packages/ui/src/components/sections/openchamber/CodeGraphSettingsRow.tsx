@@ -28,10 +28,12 @@ const installMessageKey = (
 export const CodeGraphInstallControlBody = ({
   npm,
   policy,
+  label,
   onOpen,
 }: {
   npm: CodeGraphNpmInfo | null;
   policy: CodeGraphPolicyInfo | null;
+  label?: string;
   onOpen: () => void;
 }) => {
   const { t } = useI18n();
@@ -42,12 +44,12 @@ export const CodeGraphInstallControlBody = ({
 
   return (
     <Button variant="outline" size="sm" className="mt-1" onClick={onOpen}>
-      {t('codegraph.install.button')}
+      {label ?? t('codegraph.install.button')}
     </Button>
   );
 };
 
-const CodeGraphInstallControl = () => {
+const CodeGraphInstallControl = ({ label }: { label?: string }) => {
   const npm = useCodeGraphStore((state) => state.npm);
   const policy = useCodeGraphStore((state) => state.policy);
   const [open, setOpen] = React.useState(false);
@@ -55,7 +57,7 @@ const CodeGraphInstallControl = () => {
 
   return (
     <>
-      <CodeGraphInstallControlBody npm={npm} policy={policy} onOpen={() => setOpen(true)} />
+      <CodeGraphInstallControlBody npm={npm} policy={policy} label={label} onOpen={() => setOpen(true)} />
       <CodeGraphInstallDialog open={open} onClose={() => setOpen(false)} />
     </>
   );
@@ -214,6 +216,8 @@ export const CodeGraphSettingsRowBody = ({
   const oversizedSize = health?.sizeBytes != null && health.sizeBytes >= CODEGRAPH_SIZE_WARN_BYTES
     ? formatBytes(health.sizeBytes)
     : null;
+  const managedInstallRecommended = runtime.source !== 'managed'
+    && (runtime.outdated || !runtime.node.supported || runtime.version === null);
   return (
     <div data-settings-item="sessions.codegraph-status" className="mt-2 min-w-0 space-y-1 ps-7 typography-meta text-muted-foreground">
       {actionError ? <p className="text-destructive">{t('codegraph.actionFailed', { message: actionError })}</p> : null}
@@ -233,6 +237,14 @@ export const CodeGraphSettingsRowBody = ({
       )}
       {runtime.outdated ? (
         <p className="text-destructive">{t('codegraph.runtime.outdated', { version: runtime.version ?? '—', minimum: runtime.minVersion })}</p>
+      ) : null}
+      {managedInstallRecommended ? (
+        <div className="space-y-1">
+          <p>{t('codegraph.runtime.installManagedHint')}</p>
+          <CodeGraphInstallControl
+            label={t('codegraph.runtime.installManaged', { version: runtime.recommendedVersion })}
+          />
+        </div>
       ) : null}
       {status.healthProbing ? <p>{t('codegraph.health.probing')}</p> : null}
       {health?.stale ? <p>{t('codegraph.index.stale')}</p> : null}

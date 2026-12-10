@@ -41,7 +41,17 @@ directory into place and rewrites `current.json`. Startup removes leftover
 
 - The default version and the minimum supported version live in `version.ts`.
 - The settings row offers "Install CodeGraph" when no CLI was found, and
-  "Upgrade CodeGraph" / "Uninstall CodeGraph" for a managed install.
+  "Upgrade CodeGraph" / "Uninstall CodeGraph" for a managed install. When a
+  non-managed CLI is found but cannot serve the panel — older than the minimum,
+  running on an unsupported Node, or failing to report a version at all — the
+  row offers installing the managed copy instead, and the confirm dialog says
+  the found CLI is left in place and replaced at runtime.
+- A failed npm run keeps its output as the log tail. `install-failure.ts` maps
+  that tail to a reason (`version-not-found`, `platform-package-missing`,
+  `registry-unreachable`, `certificate`, `auth`, `disk-full`, `permission`,
+  `integrity`, or `unknown`), so an intranet mirror problem becomes a sentence
+  naming the registry, certificate or missing platform package instead of
+  "npm exited with code 1".
 - After an install, upgrade or uninstall the managed OpenCode config is
   refreshed, the CodeGraph guest service is stopped, and OpenCode is restarted.
   When OpenChamber does not own the OpenCode process (external or
@@ -103,7 +113,19 @@ pass to `codegraph_explore`. Candidate workspaces list their subprojects.
 The panel (`extensions/codegraph`) talks to the CLI through the guest service:
 status, search, files, cycles, call graph, impact, and symbol source. Every
 child process started by the guest service runs with `DO_NOT_TRACK=1` and
-`CODEGRAPH_TELEMETRY=0`.
+`CODEGRAPH_TELEMETRY=0`, and from the queried project directory so CodeGraph
+does not prepend a working-directory warning.
+
+The guest service finds CLIs on its own, because it may be the only process that
+runs: it reads the managed root and `current.json` passed through
+`OPENCHAMBER_CODEGRAPH_MANAGED_ROOT` first, then the same global locations the
+server probes. `codegraph node` has no `--json` flag, so `node-output.ts`
+parses its Markdown report (header, location, signature, fenced source, trail)
+instead of asking for JSON. The server passes
+`OPENCHAMBER_CODEGRAPH_NODE_SUPPORTED` / `..._NODE_VERSION`; when the runtime is
+outside Node 20–24 the service answers `node-unsupported` (status and every
+other route) without spawning a CLI that would exit immediately, and the panel
+shows a localized explanation instead of raw stderr.
 
 ## Decisions on disk
 

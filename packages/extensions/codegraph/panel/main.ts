@@ -6,7 +6,7 @@ import { PANEL_CSS } from './styles';
 
 import { COPY, copyFor, type Copy } from './copy';
 import {
-  createLatestOnly, cyclesSchema, errorMessage, filesSchema, graphSchema, impactSchema, nodeSchema, querySchema, statusSchema,
+  createLatestOnly, cyclesSchema, failureText, filesSchema, graphSchema, impactSchema, nodeSchema, querySchema, statusSchema,
   type Availability, type Graph, type Hit, type Impact, type PanelView, type Selected, type SymbolNode, type TestsChoice, type View,
 } from './contracts';
 
@@ -43,7 +43,7 @@ const statusCache = new Map<string, StatusCacheEntry>();
 const statusStorageKey = (dir: string) => `status:${dir}`;
 const PROJECTS_STORAGE_KEY = 'projects';
 const cachedStatusSchema = z.object({
-  availability: z.enum(['ready', 'not-indexed', 'no-cli']).optional(),
+  availability: z.enum(['ready', 'not-indexed', 'no-cli', 'node-unsupported']).optional(),
   version: z.string().nullable().optional(),
   initialized: z.boolean(),
   nodeCount: z.number(),
@@ -174,7 +174,7 @@ const answerBody = async (path: string, params: Record<string, string>, at: stri
   return result.body;
 };
 
-const explain = errorMessage;
+const explain = (text: string | null): string | null => failureText(text, locale);
 
 const readStatus = async (dir: string): Promise<IndexState | null> => {
   let text: string | null = null;
@@ -432,7 +432,7 @@ const nodeCard = (node: SymbolNode, onPick: (() => void) | null): HTMLElement =>
   name.textContent = node.name;
   const meta = document.createElement('span');
   meta.className = 'cm-node-meta';
-  meta.textContent = `${node.kind} · ${node.filePath}${node.startLine ? `:${node.startLine}` : ''}`;
+  meta.textContent = `${node.kind ? `${node.kind} · ` : ''}${node.filePath}${node.startLine ? `:${node.startLine}` : ''}`;
   card.append(name, meta);
   if (onPick) card.addEventListener('click', onPick);
   return card;
@@ -446,7 +446,7 @@ const centerCard = (pick: Selected): HTMLElement => {
   name.textContent = `${pick.name}${pick.signature ?? ''}`;
   const meta = document.createElement('span');
   meta.className = 'cm-node-meta';
-  meta.textContent = `${pick.kind} · ${pick.filePath}${pick.startLine ? `:${pick.startLine}` : ''}`;
+  meta.textContent = `${pick.kind ? `${pick.kind} · ` : ''}${pick.filePath}${pick.startLine ? `:${pick.startLine}` : ''}`;
   card.append(name, meta);
   return card;
 };
@@ -697,10 +697,11 @@ const render = () => {
   search.update({ placeholder: locale.search });
   refresh.update({ label: locale.refresh });
   const noCli = indexState.availability === 'no-cli';
-  filters.hidden = noCli;
+  const nodeUnsupported = indexState.availability === 'node-unsupported';
+  filters.hidden = noCli || nodeUnsupported;
   tabsSlot.hidden = !selected;
   if (selected) tabs.update({ items: tabItems(), activeId: view });
-  const showPanelTabs = indexState.availability === 'ready' && !noCli;
+  const showPanelTabs = indexState.availability === 'ready';
   panelTabsSlot.hidden = !showPanelTabs;
   if (showPanelTabs) {
     if (panelView === 'cycles' && !cyclesSupported()) panelView = 'symbols';
@@ -731,6 +732,17 @@ const render = () => {
     body.append(loading);
     return;
   }
+  if (nodeUnsupported) {
+    const empty = document.createElement('div');
+    empty.className = 'cm-home';
+    const lead = document.createElement('strong');
+    lead.textContent = locale.nodeUnsupported;
+    const hint = document.createElement('span');
+    hint.textContent = indexState.reason ? `${locale.nodeUnsupportedHint} (Node ${indexState.reason})` : locale.nodeUnsupportedHint;
+    empty.append(lead, hint);
+    body.append(empty);
+    return;
+  }
   if (noCli) {
     const empty = document.createElement('div');
     empty.className = 'cm-home';
@@ -748,7 +760,7 @@ const render = () => {
     const lead = document.createElement('strong');
     lead.textContent = locale.noIndex;
     const hint = document.createElement('span');
-    hint.textContent = indexState.reason ?? locale.noIndexHint;
+    hint.textContent = locale.noIndexHint;
     empty.append(lead, hint);
     body.append(empty);
     return;
