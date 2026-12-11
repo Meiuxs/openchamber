@@ -11,6 +11,7 @@ import { pluginPanelI18n } from './plugin-panel.i18n';
 import { surfacePanelI18n } from './surface-panel.i18n';
 import { fileArtifactsI18n } from './file-artifacts.i18n';
 import { fileContentSearchI18n } from './file-content-search.i18n';
+import { fileDownloadsI18n } from './file-downloads.i18n';
 import { fileEditorAidsI18n } from './file-editor-aids.i18n';
 import { htmlRenderI18n } from './html-render.i18n';
 import { mcpAppsI18n } from './mcp-apps.i18n';
@@ -255,6 +256,7 @@ export const dict = {
   ...surfacePanelI18n.en,
   ...fileArtifactsI18n.en,
   ...fileContentSearchI18n.en,
+  ...fileDownloadsI18n.en,
   ...fileEditorAidsI18n.en,
   ...htmlRenderI18n.en,
   ...mcpAppsI18n.en,
@@ -4219,7 +4221,7 @@ export const dict = {
   'chat.promptHistorySearch.hint': "↑ ↓ to browse · Enter to load · Esc to close",
   'helpDialog.item.searchPromptHistory': "Search prompt history (chat input)",
 
-} as const;
+}
 
 export type I18nKey = keyof typeof dict;
 export type LocaleDictionary = Record<I18nKey, string>;

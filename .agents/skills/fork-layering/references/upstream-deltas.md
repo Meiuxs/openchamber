@@ -175,6 +175,14 @@ UI, fork features with self-contained blocks:
 - `scripts/delivery/*`, `tools/corpctl/**`, `packages/extensions/codegraph/**`,
   `packages/web/server/lib/{codegraph,gitlab-issues,rate-gate,db,ocr,local}/**` — fork-owned
   or fork-only files; no seam needed.
+- `packages/electron/main.mjs` (32+/1-) — the intranet log level read at startup, the
+  `desktop_set_log_level` and `desktop_get_diagnostics` IPC handlers, and the
+  `initialStartup` wait before revealing the window. Upstream modification: the handlers
+  are wired into the same `handleInvoke` switch as the rest of the desktop commands, so
+  there is no seam to call through; a merge takes upstream's file and re-applies these
+  three blocks by hand.
+- `scripts/verify/zones/chat.json` (18+/2-) — the scenario and copy for the fork's
+  changed-files card. Docs/tests: a verification spec, cheap to merge.
 
 ## Baseline when validating
 

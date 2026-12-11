@@ -13,6 +13,8 @@ import { FileTreeChevron, FileTreeFileMarkers, FileTreeFolderBadge, FileTreeInde
 import { fileTreeRowMenuFillClassName, fileTreeRowPaddingLeft, fileTreeRowStateClassName, type FileTreeGitStatus } from '../fileTreeRow';
 import { Icon } from '@/components/icon/Icon';
 import type { OpenWithMenu } from '../useOpenWithMenu';
+import { startFileDownload } from '@/lib/fileDownloadManager';
+import type { FilesAPI } from '@/lib/api/types';
 import { useI18n } from '@/lib/i18n';
 import type { FileNode } from './fileViewTypes';
 import { getDisplayPath } from './fileViewPaths';
@@ -37,7 +39,7 @@ interface FileRowProps {
     canReveal: boolean;
     canOpenWith: boolean;
   };
-  downloadFile?: (path: string) => Promise<void>;
+  downloadFile?: FilesAPI['downloadFile'];
   contextMenuPath: string | null;
   setContextMenuPath: (path: string | null) => void;
   rightClickMenuPath: string | null;
@@ -157,10 +159,7 @@ export const FileRow: React.FC<FileRowProps> = ({
       {!isDir && downloadFile && (
         <Item onClick={(e: React.MouseEvent) => {
           e.stopPropagation();
-          void downloadFile(node.path).catch((error) => {
-            console.error('Download failed:', error);
-            toast.error(t('sidebarFilesTree.toast.operationFailed'));
-          });
+          void startFileDownload(downloadFile, node.path, root ? { directory: root } : undefined, t);
         }}>
           <Icon name="download" className="me-2 size-4" /> {t(isBrowserClient ? 'sidebarFilesTree.menu.download' : 'sidebarFilesTree.menu.save')}
         </Item>

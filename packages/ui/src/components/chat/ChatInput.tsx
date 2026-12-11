@@ -64,9 +64,9 @@ import { useComposerPromptEnhancement } from './composer/input/useComposerPrompt
 import { createComposerSubmitErrorMessage } from './composer/input/createComposerSubmitErrorMessage';
 
 const ChatInputComponent: React.FC<ChatInputProps> = ({
-    onOpenSettings, scrollToBottom, scrollToLatest, active = true, draftPresentationExiting = false,
+    onOpenSettings, scrollToBottom, active = true, draftPresentationExiting = false,
 }) => {
-    const props = { onOpenSettings, scrollToBottom, scrollToLatest, active, draftPresentationExiting };
+    const props = { onOpenSettings, scrollToBottom, active, draftPresentationExiting };
     const column = useComposerColumn();
     const i18n = useI18n();
     const draftText = useComposerDraftText(column.chatColumnSession);

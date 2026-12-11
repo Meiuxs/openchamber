@@ -17,26 +17,14 @@ import { syncDebug } from "./debug"
 import { shouldSkipStaleSessionEvent } from "./session-event-freshness"
 import { acknowledgeOptimisticEcho, isPendingInboxMessage, isUnechoedOptimistic } from "./optimistic"
 import {
-  insertMessageAboveWaiting,
   insertMessageInEventOrder,
+  replaceMessageInEventOrder,
   findSettledCompactionTwin,
 } from "./message-ordering"
 import { createMessageIndexHints } from "./message-index-hints"
 import { areEquivalent, areMessagesEquivalent, arePartsEquivalent } from "./event-equivalence"
 
 const messageIndexHints = createMessageIndexHints()
-
-const placeReplacedMessage = <T extends Message>(next: T[], index: number, previous: Message, message: T): void => {
-  if (previous.time.created !== message.time.created) {
-    next.splice(index, 1)
-    insertMessageInEventOrder(next, message)
-  } else if (isPendingInboxMessage(previous) && !isPendingInboxMessage(message)) {
-    next.splice(index, 1)
-    insertMessageAboveWaiting(next, message)
-  } else {
-    next[index] = message
-  }
-}
 
 type DedupeMetadata = {
   __dedupeNextDeltaFields?: string[]
@@ -155,15 +143,6 @@ function hasMessage(draft: State, sessionID: string | undefined, messageID: stri
 
 const isInboxRole = (message: Message): message is Extract<Message, { role: "user" | "synthetic" }> =>
   message.role === "user" || message.role === "synthetic"
-
-const isEnqueueOlderThanDelivery = (existing: Message, incoming: Message): boolean => (
-  isInboxRole(incoming)
-  && incoming.pending === true
-  && existing.role === incoming.role
-  && isInboxRole(existing)
-  && existing.pending !== true
-  && existing.time.created >= incoming.time.created
-)
 
 const isHeldAsDelivered = (message: Message): boolean =>
   isInboxRole(message) && message.pending !== true && !isUnechoedOptimistic(message)
@@ -497,7 +476,6 @@ export function applyDirectoryEvent(
       const messageIndex = messageIndexHints.find(messages, info.id)
       if (messageIndex >= 0) {
         const existing = messages[messageIndex]
-        if (isEnqueueOlderThanDelivery(existing, info)) return false
         if (isPendingInboxMessage(info) && existing.role === info.role && isHeldAsDelivered(existing)) return sessionChanged
         if (isInboxRole(existing)) acknowledgeOptimisticEcho(existing)
         if (areMessagesEquivalent(existing, info)) {
@@ -505,7 +483,7 @@ export function applyDirectoryEvent(
           return sessionChanged
         }
         const next = [...messages]
-        placeReplacedMessage(next, messageIndex, existing, info)
+        replaceMessageInEventOrder(next, messageIndex, info)
         draft.message[info.sessionID] = next
       } else {
         const next = [...messages]
@@ -538,7 +516,7 @@ export function applyDirectoryEvent(
       const updated = applyMessagePatch(existing, patch)
       if (updated === existing || areMessagesEquivalent(existing, updated)) return false
       const next = [...messages]
-      placeReplacedMessage(next, messageIndex, existing, updated)
+      replaceMessageInEventOrder(next, messageIndex, updated)
       draft.message[sessionID] = next
       return true
     }
@@ -776,10 +754,12 @@ export function applyDirectoryEvent(
 
 function trimSessions(draft: State) {
   if (draft.session.length <= draft.limit) return
-  const isBlocking = (sessionID: string) =>
-    (draft.permission[sessionID]?.length ?? 0) > 0 || (draft.form[sessionID]?.length ?? 0) > 0
+  const isInUse = (sessionID: string) =>
+    draft.message[sessionID] !== undefined
+    || (draft.permission[sessionID]?.length ?? 0) > 0
+    || (draft.form[sessionID]?.length ?? 0) > 0
   const trimmable = draft.session
-    .filter((session) => !isBlocking(session.id))
+    .filter((session) => !isInUse(session.id))
     .sort((a, b) => a.time.created - b.time.created)
   const excess = trimmable.length - draft.limit
   if (excess <= 0) return

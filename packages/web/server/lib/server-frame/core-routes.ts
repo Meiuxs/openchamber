@@ -1006,7 +1006,7 @@ export const registerAuthAndAccessRoutes = (app: Application, dependencies: Auth
       next(err);
     }
   });
-  return { requireApiAuth };
+  return { requireApiAuth, runWithClientManagementAuth };
 };
 
 export const registerSettingsUtilityRoutes = (app: Application, dependencies: SettingsUtilityDependencies) => {

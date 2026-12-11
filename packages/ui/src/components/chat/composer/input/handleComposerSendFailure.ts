@@ -26,7 +26,7 @@ type SendFailureContext = Pick<ReturnType<typeof useComposerDraftText>, 'current
     & {
     allAttachments: AttachedFile[];
     submitRuntimeKey: string;
-    restoreConsumedDrafts: () => void;
+    restoreConsumedContext: (owner: ChatDraftIdentity | null) => void;
     restoreSessionParts?: () => void;
     restoreComposerText: (target?: ChatDraftIdentity | null) => void;
     keepComposerDraft?: boolean;
@@ -34,7 +34,7 @@ type SendFailureContext = Pick<ReturnType<typeof useComposerDraftText>, 'current
 
 export function handleComposerSendFailure(error: unknown, {
     currentChatDraftIdentityRef, handoffDraft, chatDraftIdentity, composerText, restoreDraft, t,
-    sessionFolder, isBtwActive, allAttachments, submitRuntimeKey, restoreConsumedDrafts, restoreSessionParts,
+    sessionFolder, isBtwActive, allAttachments, submitRuntimeKey, restoreConsumedContext, restoreSessionParts,
     restoreComposerText,
     keepComposerDraft,
 }: SendFailureContext) {
@@ -47,7 +47,6 @@ export function handleComposerSendFailure(error: unknown, {
         const normalized = rawMessage.toLowerCase();
 
         console.error('Message send failed:', rawMessage || error);
-        restoreConsumedDrafts();
         const failedDraftSend = error instanceof DraftSendError ? error : null;
         const failedSessionIdentity = failedDraftSend
             ? createChatDraftIdentity(submitRuntimeKey, failedDraftSend.directory, failedDraftSend.sessionId)
@@ -70,6 +69,7 @@ export function handleComposerSendFailure(error: unknown, {
             }
             restoreComposerText(restoreTarget);
         }
+        restoreConsumedContext(restoreTarget);
 
         const isSoftNetworkError =
             normalized.includes('timeout') ||

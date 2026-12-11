@@ -31,7 +31,7 @@ const fail = (error: Error) => {
     isBtwActive: false,
     allAttachments: [attachment],
     submitRuntimeKey: 'local',
-    restoreConsumedDrafts: () => {},
+    restoreConsumedContext: () => {},
     restoreComposerText: (target) => { restoredText.push(target); },
   });
   return { restoredText, restoredFiles };
@@ -84,7 +84,7 @@ describe('handleComposerSendFailure with per-session SQL context', () => {
     isBtwActive: false,
     allAttachments: [],
     submitRuntimeKey: 'local',
-    restoreConsumedDrafts: () => {},
+    restoreConsumedContext: () => {},
     restoreComposerText: () => {},
     ...overrides,
   });
@@ -123,7 +123,7 @@ describe('handleComposerSendFailure after an Explain submission', () => {
         isBtwActive: true,
         allAttachments: [],
         submitRuntimeKey: 'local',
-        restoreConsumedDrafts: () => {},
+        restoreConsumedContext: () => {},
         restoreComposerText: (target) => { composerRestores.push([target]); },
         keepComposerDraft: true,
       },

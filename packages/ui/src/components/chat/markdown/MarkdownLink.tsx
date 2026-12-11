@@ -20,6 +20,7 @@ import { useOpenChatLink } from '../useOpenChatLink';
 import { useMarkdownPresentation } from './MarkdownPresentationContext';
 import { activateMarkdownFile, resolveMarkdownFile, useOpenCodeReferenceFile, useOpenMarkdownFile, useRevealMarkdownPath } from './markdownFileReferences';
 import type { CodeReferenceLinkProperties } from './remarkCodeReferences';
+import { wholeBareLinkUrl } from './remarkBareLinks';
 import { MarkdownMediaLinkContext, useMarkdownMedia } from './markdown-media-context';
 import { openMarkdownDocumentLink } from '@/components/views/files/previews/useMarkdownLocalAssets';
 import { claimGuestIdentifier } from '@/lib/guests/links';
@@ -156,7 +157,7 @@ function ScreenMarkdownHref({ href, children: originalChildren, node, ...props }
   const referenceLink = React.useContext(ReferenceLinkChipsContext).get(href);
   const probe = probeHref ? href : text;
   const path = useConfirmedInlineFile(probe, probeHref ? 'href' : 'path');
-  const reference = node?.properties.dataOcReference !== undefined;
+  const reference = node?.properties.dataOcReference !== undefined || node?.properties.dataOcBareLink !== undefined;
   const favicon = external && !path && !reference ? getExternalFaviconUrl(href) : null;
   const showPreview = presentation.loopbackPreview && isLoopbackHttpUrl(href) && directory
     && !(isDesktopShell() && openLinksInBrowserPanel);
@@ -221,7 +222,7 @@ function ScreenMarkdownHref({ href, children: originalChildren, node, ...props }
         href={href}
         target="_blank"
         rel="noopener noreferrer"
-        dir={text === href ? 'ltr' : props.dir}
+        dir={text === href || wholeBareLinkUrl(text) === href ? 'ltr' : props.dir}
         className={skill ? INTERACTIVE_REFERENCE_CHIP_CLASS : props.className}
         data-skill-name={skill ?? undefined}
         title={skill ? `$${skill}` : props.title}

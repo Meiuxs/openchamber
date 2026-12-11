@@ -325,8 +325,8 @@ export const createNavigationActions: UIStoreSlice<
     });
   },
 
-  setNewWorktreeDialogOpen: (open) => {
-    set({ isNewWorktreeDialogOpen: open });
+  setNewWorktreeDialogOpen: (open, project = null) => {
+    set(open ? { isNewWorktreeDialogOpen: true, newWorktreeDialogProject: project } : { isNewWorktreeDialogOpen: false });
   },
 
   setModelSelectorOpen: (open) => {

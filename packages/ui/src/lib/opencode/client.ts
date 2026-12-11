@@ -3,7 +3,8 @@ import { directoryHeaders, toOpenCodeDirectory } from "./directory-headers"
 import { AgentUnavailableError } from "./agent-unavailable-error"
 import { isWindowedChildSession } from "@/lib/windowedChildSession"
 import { ROOTS_ONLY_CAPABILITY, ROOTS_ONLY_HEADER, ServerCapabilities } from "./server-capabilities"
-import { requireModelCatalogLocations } from "./location-plugins"
+import { readFolderAgents } from "./folder-agents"
+import { requireModelCatalogLocations, waitForLocationPlugins } from "./location-plugins"
 import { isLocationNotFoundError } from "./location-errors"
 import { ClientError, OpenCode, type OpenCodeClient } from "@opencode/client"
 import type {
@@ -34,6 +35,8 @@ import { captureRuntimeInstance, getRuntimeKey } from "@/lib/runtime-switch"
 import { getRegisteredRuntimeAPIs } from "@/contexts/runtimeAPIRegistry"
 import { markStartupTrace } from "@/lib/startupTrace"
 import { assertProviderCircuitClosed, recordProviderError, recordProviderSuccess } from "./provider-tracker"
+import { captureSendRuntime, inSessionSendOrder, noteSentMessage, resendWhileUndelivered, stopPendingResends } from "./prompt-resend"
+import { runtimeRoutingFailureOf, validateRuntimeResponse } from "./runtime-routing"
 import { normalizePath } from "@/lib/pathNormalization"
 import { PART_SHELLS_HEADER, PART_SHELLS_VERSION } from "./toolContentShells"
 import { isAutoModel } from "@/lib/routing/autoModel"
@@ -60,7 +63,7 @@ import {
   toModelRef,
 } from "./model"
 import { ascendingId } from "./ids"
-import { matchSkillMentions, type SkillAttachmentRef } from "./skill-mentions"
+import { matchSkillMentions, type SkillAttachmentRef, type SkillMentions } from "./skill-mentions"
 import { runningShellFromWire, shellCancellationNote, type RunningShell, type ShellToStop } from "./background-shell"
 import { runningImageJobFromWire, type RunningImageJob } from "./background-image"
 import { writeTempFiles, type TempFileResult, type TempFileSource } from "./temp-files"
@@ -70,7 +73,6 @@ import { projectProviderCatalog, type ProviderCatalog } from "./provider-catalog
 import { readMessageThroughAncestors } from "./message-ownership"
 import { isEphemeralGenerationSession } from "@/lib/sessionEphemeralMetadata"
 import { isEventStreamUrl, isUsageStatsUrl, requestMethodOf, requestUrlOf, toOpencodeClientRoot } from "./requestHelpers"
-import { resendWhileUndelivered, stopPendingResends } from "./prompt-resend"
 import {
   mergeConfigDocuments,
   projectAgent,
@@ -145,32 +147,9 @@ export { AgentUnavailableError }
 
 const taggedErrorSchema = z.object({ _tag: z.string(), message: z.string().optional(), ref: z.string().optional() })
 
-class RuntimeRoutingResponseError extends Error {
-  constructor(readonly status: number, message: string, readonly undelivered = false) {
-    super(message)
-    this.name = 'RuntimeRoutingResponseError'
-  }
-}
-
-const OPENCODE_UNREACHABLE = 'opencode-unreachable'
-
-const validateRuntimeResponse = (response: Response): Response => {
-  const routingError = response.headers.get('x-openchamber-error')
-  const unavailable = routingError === 'runtime-unavailable'
-  const unreachable = routingError === OPENCODE_UNREACHABLE
-  const html = response.ok && (response.headers.get('content-type') ?? '').toLowerCase().includes('text/html')
-  if (!unavailable && !unreachable && !html) return response
-  void response.body?.cancel().catch(() => undefined)
-  if (unreachable) throw new RuntimeRoutingResponseError(response.status, 'OpenCode could not be reached', true)
-  throw new RuntimeRoutingResponseError(response.status, unavailable
-    ? 'runtime_unavailable'
-    : 'the runtime returned a web page instead of an API response')
-}
-
 export function normalizeOpencodeError(operation: string, error: unknown): OpencodeApiError {
   if (error instanceof OpencodeApiError) return error
-  const routingError = error instanceof RuntimeRoutingResponseError ? error
-    : error instanceof ClientError && error.cause instanceof RuntimeRoutingResponseError ? error.cause : null
+  const routingError = runtimeRoutingFailureOf(error)
   if (routingError) {
     const wrapped = new OpencodeApiError(operation, routingError.message, {
       status: routingError.status, cause: error,
@@ -208,10 +187,7 @@ export function normalizeOpencodeError(operation: string, error: unknown): Openc
   return new OpencodeApiError(operation, String(error), { cause: error })
 }
 
-export type SkillMentions = {
-  names: readonly string[]
-  instructionFor: (names: readonly string[]) => string | null
-}
+export type { SkillMentions } from "./skill-mentions"
 
 const isSkillNotFound = (error: OpencodeApiError): boolean =>
   error.tag === "InvalidRequestError" && error.detail.startsWith("Skill not found")
@@ -1197,21 +1173,22 @@ class OpencodeService {
     sessionID: string,
     selection: { model?: ModelSelection; agent?: string },
     directory: string | null | undefined,
-    runtimeKey: string | undefined,
+    runtime: string | undefined | (() => void),
   ): Promise<void> {
+    const assertCanSend = typeof runtime === "function" ? runtime : () => this.assertRuntimeUnchanged(runtime)
     if (selection.agent) {
-      this.assertRuntimeUnchanged(runtimeKey)
+      assertCanSend()
       await this.assertAgentAvailable(selection.agent, directory)
     }
     if (selection.model) {
-      this.assertRuntimeUnchanged(runtimeKey)
+      assertCanSend()
       await this.switchSessionModel(sessionID, selection.model, directory)
     }
     if (selection.agent) {
-      this.assertRuntimeUnchanged(runtimeKey)
+      assertCanSend()
       await this.switchSessionAgent(sessionID, selection.agent, directory)
     }
-    this.assertRuntimeUnchanged(runtimeKey)
+    assertCanSend()
   }
 
   private async assertAgentAvailable(agent: string, directory: string | null | undefined): Promise<void> {
@@ -1231,6 +1208,7 @@ class OpencodeService {
     id: string
     model?: ModelSelection
     agent?: string
+    resolveSelection?: () => Promise<{ model?: ModelSelection; agent?: string }>
     providerID: string
     text: string
     files?: Array<FileInputLite>
@@ -1241,10 +1219,10 @@ class OpencodeService {
     delivery?: SessionInboxDelivery
     directory?: string | null
     skills?: SkillMentions
-    beforeSend?: () => void
+    beforeSend?: () => void | Promise<void>
     commitRevert?: () => Promise<void>
   }): Promise<string> {
-    this.assertRuntimeUnchanged(params.runtimeKey)
+    const { assertCanSend, isCurrent } = captureSendRuntime(params.runtimeKey)
 
     const context = (params.context ?? [])
       .filter((item) => item.text.trim())
@@ -1266,16 +1244,16 @@ class OpencodeService {
 
     let commitRevert = params.commitRevert
     const admitSynthetic = async (item: SyntheticContextInput) => {
-      this.assertRuntimeUnchanged(params.runtimeKey)
+      assertCanSend()
       if (commitRevert) {
         await commitRevert()
         commitRevert = undefined
-        this.assertRuntimeUnchanged(params.runtimeKey)
+        assertCanSend()
       }
       await call("session.synthetic", () =>
         this.clientFor(params.directory).session.synthetic({
           sessionID: params.id,
-          id: item.id,
+          id: noteSentMessage(item.id ?? ascendingId("msg")),
           text: item.text,
           description: item.description,
           metadata: item.metadata ? toJsonRecord(item.metadata) : undefined,
@@ -1284,9 +1262,9 @@ class OpencodeService {
         }),
       )
     }
-    const prompt = (skills: readonly SkillAttachmentRef[]) => {
-      this.assertRuntimeUnchanged(params.runtimeKey)
-      params.beforeSend?.()
+    const prompt = async (skills: readonly SkillAttachmentRef[]) => {
+      assertCanSend()
+      await params.beforeSend?.()
       return resendWhileUndelivered(params.id, () => call("session.prompt", () =>
         this.clientFor(params.directory).session.prompt({
           sessionID: params.id,
@@ -1298,25 +1276,29 @@ class OpencodeService {
           metadata: params.metadata,
           delivery: params.delivery,
         }),
-      ), () => this.assertRuntimeUnchanged(params.runtimeKey))
+      ), assertCanSend)
     }
 
     try {
-      await this.applySendSelection(params.id, { model: params.model, agent: params.agent }, params.directory, params.runtimeKey)
-      const skills = await this.resolveSkillMentions(params.skills?.names ?? [], params.directory)
-      const unresolvedInstruction = params.skills?.instructionFor(skills.unresolved) ?? null
-      for (const item of context) {
-        await admitSynthetic(item)
-      }
-      if (unresolvedInstruction) await admitSynthetic({ text: unresolvedInstruction })
-      try {
-        await prompt(skills.attached)
-      } catch (error) {
-        if (skills.attached.length === 0 || !(error instanceof OpencodeApiError) || !isSkillNotFound(error)) throw error
-        const instruction = params.skills?.instructionFor(skills.attached.map((skill) => skill.name)) ?? null
-        if (instruction) await admitSynthetic({ text: instruction })
-        await prompt([])
-      }
+      await inSessionSendOrder(params.id, isCurrent, async () => {
+        const selection = params.resolveSelection ? await params.resolveSelection() : { model: params.model, agent: params.agent }
+        await this.applySendSelection(params.id, selection, params.directory, assertCanSend)
+        const skills = await this.resolveSkillMentions(params.skills?.names ?? [], params.directory)
+        const unresolvedInstruction = params.skills?.instructionFor(skills.unresolved) ?? null
+        for (const item of context) {
+          await admitSynthetic(item)
+        }
+        if (unresolvedInstruction) await admitSynthetic({ id: params.skills?.instructionId?.(skills.unresolved), text: unresolvedInstruction })
+        try {
+          await prompt(skills.attached)
+        } catch (error) {
+          if (skills.attached.length === 0 || !(error instanceof OpencodeApiError) || !isSkillNotFound(error)) throw error
+          const missing = skills.attached.map((skill) => skill.name)
+          const instruction = params.skills?.instructionFor(missing) ?? null
+          if (instruction) await admitSynthetic({ id: params.skills?.instructionId?.(missing), text: instruction })
+          await prompt([])
+        }
+      })
     } catch (error) {
       if (!(error instanceof AgentUnavailableError) && !(error instanceof Error && isDefiniteTransportFailure(error))) {
         recordProviderError(params.providerID, error instanceof OpencodeApiError ? error.status : undefined)
@@ -1333,48 +1315,52 @@ class OpencodeService {
     id: string
     model?: ModelSelection
     agent?: string
+    resolveSelection?: () => Promise<{ model?: ModelSelection; agent?: string }>
     command: string
     arguments?: string
     files?: Array<FileInputLite>
     context?: SyntheticContextInput[]
     delivery?: SessionInboxDelivery
     directory?: string | null
-    beforeSend?: () => void
+    beforeSend?: () => void | Promise<void>
     commitRevert?: () => Promise<void>
   }): Promise<void> {
-    this.assertRuntimeUnchanged(params.runtimeKey)
+    const { assertCanSend, isCurrent } = captureSendRuntime(params.runtimeKey)
     const files = await Promise.all((params.files ?? []).map((file) => this.toPromptFile(file)))
-    await this.applySendSelection(params.id, { model: params.model, agent: params.agent }, params.directory, params.runtimeKey)
-    const context = (params.context ?? []).filter((item) => item.text.trim())
-    if (context.length > 0 && params.commitRevert) {
-      this.assertRuntimeUnchanged(params.runtimeKey)
-      await params.commitRevert()
-    }
-    for (const item of context) {
-      this.assertRuntimeUnchanged(params.runtimeKey)
-      await call("session.synthetic", () =>
-        this.clientFor(params.directory).session.synthetic({
+    await inSessionSendOrder(params.id, isCurrent, async () => {
+      const selection = params.resolveSelection ? await params.resolveSelection() : { model: params.model, agent: params.agent }
+      await this.applySendSelection(params.id, selection, params.directory, assertCanSend)
+      const context = (params.context ?? []).filter((item) => item.text.trim())
+      if (context.length > 0 && params.commitRevert) {
+        assertCanSend()
+        await params.commitRevert()
+      }
+      for (const item of context) {
+        assertCanSend()
+        await call("session.synthetic", () =>
+          this.clientFor(params.directory).session.synthetic({
+            sessionID: params.id,
+            id: item.id,
+            text: item.text,
+            description: item.description,
+            metadata: item.metadata ? toJsonRecord(item.metadata) : undefined,
+            delivery: params.delivery,
+            resume: false,
+          }),
+        )
+      }
+      assertCanSend()
+      await params.beforeSend?.()
+      await call("session.command", () =>
+        this.clientFor(params.directory).session.command({
           sessionID: params.id,
-          id: item.id,
-          text: item.text,
-          description: item.description,
-          metadata: item.metadata ? toJsonRecord(item.metadata) : undefined,
+          name: params.command,
+          text: params.arguments ?? "",
+          files: files.length > 0 ? files : undefined,
           delivery: params.delivery,
-          resume: false,
         }),
       )
-    }
-    this.assertRuntimeUnchanged(params.runtimeKey)
-    params.beforeSend?.()
-    await call("session.command", () =>
-      this.clientFor(params.directory).session.command({
-        sessionID: params.id,
-        name: params.command,
-        text: params.arguments ?? "",
-        files: files.length > 0 ? files : undefined,
-        delivery: params.delivery,
-      }),
-    )
+    })
   }
 
   async abortSession(id: string, directory?: string | null, options?: { resume?: boolean }): Promise<boolean> {
@@ -1658,6 +1644,11 @@ class OpencodeService {
   }): Promise<void> {
     const ownsRuntime = captureRuntimeInstance()
     const note = shellCancellationNote(params.shells)
+    // external: https://github.com/anomalyco/opencode/blob/v2.4.1/packages/protocol/src/groups/job.ts job.cancel (2.4.0) reports an agent's command as cancelled; a command the user ran is no job, and a server without job.list (before 2.3) or job.cancel (before 2.4) gets its shells removed.
+    const jobs = await this.clientFor(params.sessionDirectory).experimental.job.list({ status: "running" })
+      .then((running) => new Set(running.map((job) => job.id)), () => new Set<string>())
+    const ensureRuntime = () => { if (!ownsRuntime()) throw new Error("Commands were not stopped because the runtime changed.") }
+    ensureRuntime()
     await call("session.synthetic", () =>
       this.clientFor(params.sessionDirectory).session.synthetic({
         sessionID: params.sessionID,
@@ -1667,10 +1658,11 @@ class OpencodeService {
         resume: false,
       }),
     )
-    if (!ownsRuntime()) throw new Error("Commands were not stopped because the runtime changed.")
-    const removals = await Promise.allSettled(params.shells.map((shell) =>
-      call("shell.remove", () => this.clientFor(shell.shellDirectory).shell.remove({ id: shell.shellID })),
-    ))
+    ensureRuntime()
+    const remove = async (shell: ShellToStop) => { ensureRuntime(); return call("shell.remove", () => this.clientFor(shell.shellDirectory).shell.remove({ id: shell.shellID })) }
+    const removals = await Promise.allSettled(params.shells.map((shell) => (jobs.has(shell.shellID)
+      ? this.clientFor(shell.shellDirectory).experimental.job.cancel({ id: shell.shellID }).catch(() => remove(shell))
+      : remove(shell))))
     const failure = removals.find((result) => result.status === "rejected")
     if (failure) throw failure.reason
   }
@@ -1810,7 +1802,7 @@ class OpencodeService {
       return existing
     }
 
-    const request = call("agent.list", () => this.clientFor(effectiveDirectory).agent.list().then((r) => r.data.map(projectAgent)))
+    const request = call("agent.list", () => readFolderAgents(this.clientFor(effectiveDirectory), captureRuntimeInstance()).then((agents) => agents.map(projectAgent)))
 
     this.listAgentsInFlight.set(key, request)
     try {
@@ -1849,7 +1841,9 @@ class OpencodeService {
     if (names.length === 0) return { attached: [], unresolved: [] }
     let known: Skill[]
     try {
-      await call("model.default", () => this.clientFor(directory).model.default()).catch(() => undefined)
+      const isCurrent = captureRuntimeInstance()
+      await waitForLocationPlugins(this.clientFor(directory), isCurrent)
+      if (!isCurrent()) throw new Error("Runtime instance changed")
       known = await this.listSkills(directory)
     } catch (error) {
       console.warn("[opencode] Could not list skills; naming them in an instruction instead:", error)

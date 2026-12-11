@@ -91,6 +91,23 @@ generic rendering.
   Stop on the session (`abortSession`) ends the resends before the interrupt
   goes out, so the prompt fails as not delivered instead of starting once
   OpenCode is back.
+  Sends to one session run one after another on the runtime instance they were
+  captured on (`inSessionSendOrder` in `prompt-resend.ts`): a later send's
+  model and agent writes and synthetic context wait until the earlier prompt
+  is admitted or failed, so they cannot change what it runs with. The composer
+  passes `resolveSelection`, so which writes a send skips is decided after
+  that wait, against what the session runs on then. `sendCommand` takes the
+  same place in that order, without resends. Every synthetic record
+  `sendMessage` admits before its prompt gets an ID from this client,
+  recorded by `noteSentMessage` as the sync layer records each local row's
+  ID, so the reducer can tell the send's own context (Magic Prompt
+  instructions, the skill fallback instruction) from another client's
+  records when the prompt's echo comes late. Each request
+  of a send, including every resend, first checks that runtime instance, so a
+  switch away and back stops it; a send captured on a runtime the user left
+  does not hold back sends to the new one, and other sessions never wait. The
+  server-owned message queue (`packages/web/server/lib/message-queue/runtime.ts`)
+  delivers on the server and does not use this path.
 - Directory probes distinguish missing from unknown. Batched probes share a
   request within the admission window, respect the server's cap and resolve as
   unknown across a runtime switch. Filesystem stats describe OpenChamber's

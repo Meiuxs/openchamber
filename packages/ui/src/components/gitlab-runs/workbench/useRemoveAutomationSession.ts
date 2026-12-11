@@ -63,10 +63,12 @@ export const useRemoveAutomationSession = ({
         {
           setSessionDirectory: (id, directory) => useSessionUIStore.getState().setSessionDirectory(id, directory),
           deleteSessions: (ids) => useSessionUIStore.getState().deleteSessions(ids),
-          removeWorktree: (target, worktree) => removeProjectWorktree(target, worktree, {
-            deleteLocalBranch: false,
-            requireClean: true,
-          }),
+          removeWorktree: async (target, worktree) => {
+            await removeProjectWorktree(target, worktree, {
+              deleteLocalBranch: false,
+              requireClean: true,
+            });
+          },
         },
       );
       if (!result.deleted) {

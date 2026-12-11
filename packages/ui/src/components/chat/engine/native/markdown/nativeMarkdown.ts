@@ -32,13 +32,14 @@ import {
 import { activateMarkdownFile, confirmCodePaths, createMarkdownFileConfirmer, releaseFileReferenceTabStop, resolveMarkdownFile } from '../../../markdown/markdownFileReferences';
 import { parseMarkdownBlocksWithMath } from '../../../markdown/mathBlocks';
 import { getMarkdownCjk, getMarkdownProcessingOptions, markdownMath, remarkLiteralText } from '../../../markdown/streamdownPlugins';
+import { wholeBareLinkUrl } from '../../../markdown/remarkBareLinks';
 import { remarkGuestLinks } from '../../../markdown/remarkGuestLinks';
 import { getMarkdownSyntaxVars } from '../../../markdown/markdownSyntaxVars';
 import { createMarkdownCodePlugin } from '../../../markdown/streamdownCode';
 import { canRenderMarkdownSvg, shownCode } from '../../../markdown/markdownCodeSource';
 import { MarkdownDiff } from '../../../markdown/MarkdownDiff';
 import { alertTitleKey } from '../../../markdown/markdownAlertPresentation';
-import { buildExplainPrompt, requestBtwExplanation } from '../../../lib/btwExplain';
+import { btwCodeExplainAction } from '../../../lib/btwExplain';
 import type { ChatSurfaceMode } from '../../../chatSurfaceContextValue';
 import { hastString } from '../../../markdown/hastProperty';
 import { plainCodeLines, singleCodeBlock, syncCodeLines, type LiveCode } from './nativeCodeBlock';
@@ -601,7 +602,7 @@ export class NativeMarkdownView {
     }
     block.navigation = true;
     setAttributes(link, { target: '_blank', rel: 'noopener noreferrer' });
-    if (label === href) link.dir = 'ltr';
+    if (label === href || wholeBareLinkUrl(label) === href) link.dir = 'ltr';
     if (route.skill) {
       link.className = INTERACTIVE_REFERENCE_CHIP_CLASS;
       setAttributes(link, { 'data-skill-name': route.skill, title: `$${route.skill}` });
@@ -611,7 +612,8 @@ export class NativeMarkdownView {
     } else {
       this.renderChildren(link, node, block, incomplete);
     }
-    const favicon = route.external && node.properties.dataOcReference === undefined ? getExternalFaviconUrl(href) : null;
+    const favicon = route.external && node.properties.dataOcReference === undefined && node.properties.dataOcBareLink === undefined
+      ? getExternalFaviconUrl(href) : null;
     const frame = favicon ? el('span', 'me-1 inline-flex size-[18px] items-center justify-center rounded border border-[var(--border)] bg-[var(--interactive-hover)] align-middle', {
       'data-message-image-export-exclude': 'true',
     }) : null;
@@ -706,18 +708,15 @@ export class NativeMarkdownView {
     label.textContent = title;
     header.append(label);
     const controls = el('div', 'pointer-events-none absolute top-0 end-0 flex items-center');
-    const actions = createCodeActions(proposal, () => live.source, translate, () => {
-      const settledReply = this.state?.presentation.settledReply;
-      if (this.surface === 'peek' || proposal || !settledReply || live.incomplete || !live.source.trim()) return null;
-      return () => {
-        requestBtwExplanation(settledReply.sessionId, buildExplainPrompt({
-          kind: 'code',
-          instruction: translate('chat.explain.prompt.code'),
-          language: live.language.toLowerCase() === 'ansi' ? 'text' : live.language,
-          code: live.source,
-        }));
-      };
-    });
+    const actions = createCodeActions(proposal, () => live.source, translate, () => btwCodeExplainAction({
+      surface: this.surface,
+      proposal,
+      settledReply: this.state?.presentation.settledReply,
+      incomplete: live.incomplete,
+      language: live.language,
+      source: live.source,
+      instruction: translate('chat.explain.prompt.code'),
+    }));
     controls.append(actions.element);
     block.codeActions.push(actions.sync);
     block.refresh.push(actions.sync);

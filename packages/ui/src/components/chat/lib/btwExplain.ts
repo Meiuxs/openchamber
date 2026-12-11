@@ -46,3 +46,26 @@ export const requestBtwExplanation = (parentSessionId: string, prompt: string): 
         submit: true,
     });
 };
+
+type CodeExplainActionInput = {
+    surface: string;
+    proposal: boolean | undefined;
+    settledReply: { sessionId: string } | null | undefined;
+    incomplete: boolean | undefined;
+    language: string;
+    source: string;
+    instruction: string;
+};
+
+export const btwCodeExplainAction = (input: CodeExplainActionInput): (() => void) | null => {
+    if (input.surface === 'peek' || input.proposal || !input.settledReply || input.incomplete || !input.source.trim()) return null;
+    const { settledReply, language, source, instruction } = input;
+    return () => {
+        requestBtwExplanation(settledReply.sessionId, buildExplainPrompt({
+            kind: 'code',
+            instruction,
+            language: language.toLowerCase() === 'ansi' ? 'text' : language,
+            code: source,
+        }));
+    };
+};

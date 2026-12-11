@@ -44,6 +44,8 @@ import {
   type FileTreeGitStatus,
 } from '@/components/views/files/fileTreeRow';
 import { Icon } from "@/components/icon/Icon";
+import { startFileDownload } from '@/lib/fileDownloadManager';
+import type { FilesAPI } from '@/lib/api/types';
 import { useI18n } from '@/lib/i18n';
 import { isFileTreeDragWithinClickSlop, recordFileTreeDragStart, shouldTreatFileTreeDragEndAsClick } from '../fileTreeDragClick';
 import { getFileTreeMoveTarget, type FileTreeEntry } from '../fileTreeMoveDrag';
@@ -78,7 +80,7 @@ interface FileRowProps {
     canOpenWith: boolean;
   };
   renderOpenWithItems: (path: string, components: { Item: React.ElementType; Separator: React.ElementType }) => React.ReactNode;
-  downloadFile?: (path: string) => Promise<void>;
+  downloadFile?: FilesAPI['downloadFile'];
   /** A plain click opens a preview tab; `pin` (double-click) keeps it. */
   onSelect: (node: FileNode, options?: { pin?: boolean }) => void;
   onToggle: (path: string) => void;
@@ -196,10 +198,7 @@ const FileRow: React.FC<FileRowProps> = ({
       {!isDir && downloadFile && (
         <Item onClick={(e: React.MouseEvent) => {
           e.stopPropagation();
-          void downloadFile(node.path).catch((error) => {
-            console.error('Download failed:', error);
-            toast.error(t('sidebarFilesTree.toast.operationFailed'));
-          });
+          void startFileDownload(downloadFile, node.path, root ? { directory: root } : undefined, t);
         }}>
           <Icon name="download" className="me-2 h-4 w-4" /> {t(isBrowserClient ? 'sidebarFilesTree.menu.download' : 'sidebarFilesTree.menu.save')}
         </Item>
