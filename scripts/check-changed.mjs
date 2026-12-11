@@ -277,6 +277,7 @@ const main = () => {
 
   const failed = [];
   if (!runStep('i18n key parity', bun, ['scripts/check-i18n-keys.mjs'])) failed.push('i18n key parity');
+  if (!runStep('Git 2.20 compatibility', bun, ['scripts/check-git-compat.mjs'])) failed.push('Git 2.20 compatibility');
   if (!runStep('fork layering', bun, ['scripts/fork-deltas.mjs', '--check', '--base', base])) failed.push('fork layering');
   if (!ratchetOnly) {
     if (!runStep('type-check', bun, ['run', 'type-check'])) failed.push('type-check');

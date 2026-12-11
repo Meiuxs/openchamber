@@ -118,8 +118,23 @@ Server, private features with self-contained blocks:
   working-tree range index pass), the Windows `cmd /d /s /c` spawn is a replacement of
   upstream's spawn block, `reuseNodeModules` is threaded through upstream's worktree
   signatures, and the rebase-directory fallback sits inside `getConflictDetails`'s
-  merge/rebase branch. `lib/guests/clone.ts` (43+/11-) keeps only the open-mode validation
-  and the `trust.mode === 'open'` branch; `lib/guests/service.ts` (21+/16-) keeps the
+  merge/rebase branch. Revert and unstage keep their `checkout`/`reset` fallback next to
+  `git.raw(['restore', ...])`: simple-git reaches the compatibility layer through
+  `spawnGit` only under Node, and Bun cannot install that loader hook, so the fallback is
+  what runs there on Git 2.20. The files added after the JS→TS migration carry the same kind
+  of one-line substitutions: `task-title-session.ts` and `git/worktree-registry.ts` resolve
+  the common directory themselves, `nodes/satellites-git.ts` calls the compatibility layer
+  for its fetch, and `machine-work/intake.ts`, `refresh-remote-ref.ts`,
+  `lfs-publication-scan.ts`, and `transport-config.ts` hand their commands to the layer or
+  keep the older form where removing the option would change meaning.
+  `node-self/project-files.ts`, `project-identity/git-probe.ts`,
+  `worktree-archive-submodules.ts`, and `machine-work/move-session.ts` drop
+  `--path-format=absolute`. `scripts/check-git-compat.mjs`, part of `bun run check:changed`,
+  scans the server and the VS Code Git callers and fails when a new call site uses a Git
+  2.21+ token without a recorded fallback;
+  `bun run check:git-2.20` replays the host paths through a shim that rejects those tokens.
+  `lib/guests/clone.ts` (43+/11-) keeps only the open-mode validation and the
+  `trust.mode === 'open'` branch; `lib/guests/service.ts` (21+/16-) keeps the
   `extraEnv` type contract and the one call into `guest-service-fork.ts`.
 - `lib/enterprise-mode.ts` (238+/9-) — the intranet policy schema. Upstream modification: the
   policy type and loader are the extension point; moving fields out would fork the loader.
@@ -152,8 +167,11 @@ UI, fork features with self-contained blocks:
   are regenerated rather than seamed.
 - Module `DOCUMENTATION.md` and `packages/docs/**` edits: documentation, cheap to merge.
 - `scripts/check-changed.mjs` — the fork extends the pre-commit gate with the anti-slop
-  ratchet and the fork-layering step; a gate runs inside the gate's own flow, so this is an
-  upstream modification rather than a seam.
+  ratchet, the fork-layering step, and the Git 2.20 compatibility check; a gate runs inside
+  the gate's own flow, so this is an upstream modification rather than a seam.
+- `scripts/check-git-compat.mjs`, `scripts/check-git-compat.test.mjs`,
+  `scripts/git-2.20-compat/**` — fork-only compatibility gate and its shim; no upstream
+  path exists.
 - `scripts/delivery/*`, `tools/corpctl/**`, `packages/extensions/codegraph/**`,
   `packages/web/server/lib/{codegraph,gitlab-issues,rate-gate,db,ocr,local}/**` — fork-owned
   or fork-only files; no seam needed.

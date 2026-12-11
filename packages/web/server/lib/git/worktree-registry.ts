@@ -177,8 +177,16 @@ const assertEnumerableRecords = async (records: WorktreeRecord[]) => {
 
 export const createWorktreeRegistry = (runGit: RunGit, { listDeadlineMs = LIST_DEADLINE_MS } = {}) => {
   const commonDirectoryOf = async (directory: string) => {
-    const { stdout } = await runGit(directory, ['rev-parse', '--path-format=absolute', '--git-common-dir'], LIST_FAILURE);
+    const { stdout } = await runGit(directory, ['rev-parse', '--git-common-dir'], LIST_FAILURE);
     return path.resolve(directory, normalizeGitOutputPath(stdout.trim().split(/\r?\n/).pop() ?? ''));
+  };
+
+  const objectFormatOf = async (directory: string) => {
+    try {
+      return (await runGit(directory, ['rev-parse', '--show-object-format'], LIST_FAILURE)).stdout.trim();
+    } catch {
+      return '';
+    }
   };
 
   const readHead = async (directory: string, gitDirectory: string, name: string): Promise<WorktreeHead> => {
@@ -216,7 +224,7 @@ export const createWorktreeRegistry = (runGit: RunGit, { listDeadlineMs = LIST_D
     }))).filter((row) => row !== null);
     const tips = await readTips(directory, rows.flatMap(({ head }) => head.ref ?? []));
     const unborn = rows.some(({ head }) => head.ref && !tips.has(head.ref))
-      ? '0'.repeat(UNBORN_LENGTH.get((await runGit(directory, ['rev-parse', '--show-object-format'], LIST_FAILURE)).stdout.trim()) ?? 40)
+      ? '0'.repeat(UNBORN_LENGTH.get(await objectFormatOf(directory)) ?? 40)
       : '';
     return rows.map(({ worktree, bare: isBare, notes, head }) => {
       const tip = head.ref ? tips.get(head.ref) ?? { oid: unborn, ref: head.ref } : null;

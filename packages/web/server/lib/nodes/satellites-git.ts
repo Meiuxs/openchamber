@@ -4,6 +4,7 @@ import path from 'node:path';
 
 import { directoryReachability } from '../directory-reachability/index.js';
 import { REMOTE_MACHINES_BLOCKED_ERROR, areRemoteMachinesBlocked } from '../enterprise-mode.js';
+import { runGitCompat } from '../fork/git-compat.js';
 import { GIT_LAUNCH_DIRECTORY, gitArgsIn } from '../git/git-launch.js';
 import { redactGitText } from '../git/redaction.js';
 import { createRemoteCredentials, type ManagedGitAccounts, type RemoteCredential } from '../git/remote-credential.js';
@@ -49,7 +50,8 @@ const configValues = (result: { success: boolean; stdout: string }) => (result.s
 const baseRef = (identity: string) => `refs/openchamber/satellite-start/${createHash('sha256').update(identity).digest('hex')}`;
 
 const localCommit = async (directory: string, ref: string) => {
-  const result = await runGitCommand(directory, ['rev-parse', '--verify', '--quiet', '--end-of-options', `${ref}^{commit}`], { timeoutMs: 2_000 });
+  if (!isString(ref) || !ref || ref.startsWith('-')) return null;
+  const result = await runGitCommand(directory, ['rev-parse', '--verify', '--quiet', `${ref}^{commit}`], { timeoutMs: 2_000 });
   return result.success ? result.stdout.trim() : null;
 };
 
@@ -60,7 +62,11 @@ async function runSatelliteGit(cwd: string, args: string[], signal: AbortSignal,
   const rewritten = remoteUrl !== null && (await runGitCommand(cwd, ['ls-remote', '--get-url', '--', remoteUrl], { env, timeoutMs: 2_000 })).stdout.trim() !== remoteUrl;
   const credential = remoteUrl && !rewritten ? await leaseCredential?.(remoteUrl, cwd, env, GIT_TIMEOUT_MS).catch(() => null) ?? null : null;
   try {
-    const result = await runCommand(getGitBinary(), gitArgsIn(cwd, [...credential?.args ?? [], ...args]), { cwd: GIT_LAUNCH_DIRECTORY, env: credential?.env ?? env, signal, timeoutMs: GIT_TIMEOUT_MS, killTree: true, keepTail: true });
+    const binary = getGitBinary();
+    const result = await runGitCompat(binary, gitArgsIn(cwd, [...credential?.args ?? [], ...args]), (compatibleArgs) => runCommand(binary, compatibleArgs, { cwd: GIT_LAUNCH_DIRECTORY, env: credential?.env ?? env, signal, timeoutMs: GIT_TIMEOUT_MS, killTree: true, keepTail: true }), {
+      failed: (attempt) => attempt.code !== 0,
+      text: (attempt) => attempt.stderr,
+    });
     return { ...result, stderr: redactGitText(result.stderr, { secrets: credential?.secrets ?? [] }) };
   } finally {
     await credential?.release().catch(() => undefined);
@@ -101,7 +107,7 @@ export const satelliteGit: SatelliteGit = {
     const branch = /^ref: refs\/heads\/([^\t\r\n]+)\tHEAD\r?$/m.exec(remoteHead.stdout)?.[1];
     const ref = baseRef(identity);
     const defaultRefspec = branch ? [`+refs/heads/${branch}:${ref}`] : [];
-    const fetch = (refspecs: string[]) => runSatelliteGit(directory, ['fetch', '--prune', '--no-write-fetch-head', '--no-recurse-submodules', '--refmap=', '--', url, ...refspecs], signal, url);
+    const fetch = async (refspecs: string[]) => runSatelliteGit(directory, ['fetch', '--prune', '--no-write-fetch-head', '--no-recurse-submodules', '--refmap=', '--', url, ...refspecs], signal, url);
     const separateDefault = tracking.length > 0 && exclusions.length > 0;
     const refspecs = separateDefault ? [...tracking, ...exclusions] : [...tracking, ...defaultRefspec];
     if (refspecs.length > 0) {

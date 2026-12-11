@@ -44,6 +44,8 @@
     "lint:mobile": "bun run --cwd packages/mobile lint",
     "lint:anti-slop": "oxlint -c oxlint.anti-slop.config.ts",
     "check:changed": "node scripts/check-changed.mjs",
+    "check:git-compat": "node scripts/check-git-compat.mjs",
+    "check:git-2.20": "node scripts/git-2.20-compat/run.mjs",
     "test": "node scripts/run-isolated-tests.mjs scripts && node --test \"tools/corpctl/test/*.test.mjs\" && bun run --cwd packages/sdk test && bun run --cwd packages/ui test && bun run --cwd packages/vscode test && bun run --cwd packages/electron test && bun run --cwd packages/web test",
     "test:corpctl": "node --test \"tools/corpctl/test/*.test.mjs\"",
     "clean": "node scripts/clean.mjs",

@@ -136,6 +136,19 @@ describe('project files a hub sends', () => {
     await expect(fs.access(path.join(worktree, relative))).rejects.toThrow();
   });
 
+  it('reads an ignored file when Git 2.20 answers with a relative common directory', async () => {
+    const { project } = await repository();
+    const relative = 'apps/.env';
+    await writeProjectFiles({ directory: project, files: [{ path: relative, content: base64('fixture') }] }, ignoredAll);
+
+    const oldGit = async (directory, args) => {
+      expect(args).not.toContain('--path-format=absolute');
+      return { success: true, exitCode: 0, stderr: '', stdout: `${path.join(directory, '.git')}\n.git\n${directory}\n` };
+    };
+
+    expect(await readIgnoredProjectFile(project, relative, oldGit)).toMatchObject({ content: Buffer.from('fixture') });
+  });
+
   it.runIf(process.platform !== 'win32')('does not read linked parents, Git metadata or oversized files', async () => {
     const { project, worktree } = await repository();
     const outside = await tempDir();

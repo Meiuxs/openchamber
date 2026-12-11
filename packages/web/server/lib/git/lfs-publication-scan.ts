@@ -19,17 +19,7 @@ const isInterruption = <Value>(cause: Value) => {
 const scanFrom = async (sourceSha: string, excluded: string[], query: LocalGitQuery) => {
   const revisions = [sourceSha, ...excluded.map((sha) => `^${sha}`)].map((line) => `${line}\n`).join('');
   const input = Buffer.from(revisions);
-  let objects: Buffer;
-  try {
-    objects = await query(['rev-list', '--objects', '--no-object-names', '--stdin'], input, LFS_DISCOVERY_LIMITS.maxFilesBytes);
-  } catch (cause) {
-    const failure = failureOf(cause);
-    if (failure.code === 129 || /unknown (option|switch)|no-object-names/i.test(String(failure.stderr || failure.message || ''))) {
-      objects = await query(['rev-list', '--objects', '--stdin'], input, LFS_DISCOVERY_LIMITS.maxFilesBytes);
-    } else {
-      throw cause;
-    }
-  }
+  const objects = await query(['rev-list', '--objects', '--no-object-names', '--stdin'], input, LFS_DISCOVERY_LIMITS.maxFilesBytes);
   return scanLfsPushObjects(objects, (args, input) => query(args, input ?? Buffer.alloc(0), LFS_DISCOVERY_LIMITS.maxBatchBytes));
 };
 

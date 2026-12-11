@@ -1,3 +1,4 @@
+import path from 'node:path';
 import { z } from 'zod';
 import { directoryExists } from './reachable-disk.js';
 import { readGitConfigValue, runGitCommand, setWorktreeTaskTitle, toTaskTitle, writeGitConfigValue } from './service.js';
@@ -13,9 +14,11 @@ interface TaskTitleInput {
 const sessionKey = (branch: string) => `branch.${branch}.openchamberTitleSession`;
 
 const readLinkedBranch = async (directory: string) => {
-  const result = await runGitCommand(directory, ['rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir', '--abbrev-ref', 'HEAD']);
+  const result = await runGitCommand(directory, ['rev-parse', '--absolute-git-dir', '--git-common-dir', '--abbrev-ref', 'HEAD']);
   if (!result.success) return null;
-  const [gitDir, commonDir, branch] = String(result.stdout || '').split(/\r?\n/);
+  const [rawGitDir, rawCommonDir, branch] = String(result.stdout || '').split(/\r?\n/).map((line) => line.trim());
+  const gitDir = rawGitDir ? path.resolve(directory, rawGitDir) : '';
+  const commonDir = rawCommonDir ? path.resolve(directory, rawCommonDir) : '';
   return gitDir && commonDir && gitDir !== commonDir && branch && branch !== 'HEAD' ? branch : null;
 };
 

@@ -54,7 +54,7 @@ export const createGitIdentityProbe = (deps: GitProbeDependencies) => {
 
   const probe = async (directory: string, pathId: string): Promise<IdentityProbe> => {
     const localIdentity = (gitConfig: GitConfigStamp | null): IdentityProbe => ({ status: 'resolved', identity: { kind: 'path', id: pathId }, gitConfig });
-    const located = await runGit(directory, ['rev-parse', '--path-format=absolute', '--show-toplevel', '--git-common-dir'], { timeoutMs });
+    const located = await runGit(directory, ['rev-parse', '--show-toplevel', '--git-common-dir'], { timeoutMs });
     if (!located.success) {
       if (!located.timedOut && !located.spawnFailed && NOT_A_REPOSITORY.test(located.message ?? '')) return localIdentity(null);
       return { status: 'failed', reason: located.timedOut ? 'git timed out' : (located.message || 'git failed') };

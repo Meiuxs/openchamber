@@ -96,7 +96,8 @@ export const checkoutStateSchema = z.object({
 export const readCheckoutState = async (directory: string): Promise<z.infer<typeof checkoutStateSchema>> => {
   const top = (await git(directory, ['rev-parse', '--show-toplevel']))?.trim();
   if (!top) throw new IntakeError('not_a_repository', 'The session does not run in a git checkout', 400);
-  const commonDir = (await git(top, ['rev-parse', '--path-format=absolute', '--git-common-dir']))?.trim() ?? null;
+  const commonDirAnswer = (await git(top, ['rev-parse', '--git-common-dir']))?.trim() ?? null;
+  const commonDir = commonDirAnswer ? path.resolve(top, commonDirAnswer) : null;
   const projectRoot = commonDir && path.basename(commonDir) === '.git' ? path.dirname(commonDir) : top;
   const branch = (await git(top, ['symbolic-ref', '--short', '-q', 'HEAD']))?.trim() || null;
   const commit = (await git(top, ['rev-parse', 'HEAD']))?.trim();

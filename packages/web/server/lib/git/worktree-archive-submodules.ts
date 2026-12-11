@@ -175,8 +175,8 @@ export const createSubmoduleArchive = ({ runGit, readStateTree, commitState, sta
   };
 
   const storeFor = async (primaryWorktree: string, id: string) => {
-    const common = await git(primaryWorktree, ['rev-parse', '--path-format=absolute', '--git-common-dir']);
-    return path.join(common.trim(), 'openchamber', 'archive', id);
+    const common = await git(primaryWorktree, ['rev-parse', '--git-common-dir']);
+    return path.join(path.resolve(primaryWorktree, common.trim().split(/\r?\n/).pop() ?? ''), 'openchamber', 'archive', id);
   };
 
   const discardStore = (store: string) => fsp.rm(store, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })

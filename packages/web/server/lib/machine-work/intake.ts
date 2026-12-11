@@ -196,7 +196,10 @@ export async function restoreMoveCheckout(rollback: CheckoutRollback) {
   }
   const paths = [...rollback.tracked, ...rollback.added];
   if (paths.length && !(await git(directory, ['--literal-pathspecs', 'reset', 'HEAD', '--', ...paths])).success) throw checkoutNotDurable();
-  if (rollback.tracked.length && !(await git(directory, ['--literal-pathspecs', 'restore', '--worktree', '--', ...rollback.tracked])).success) throw checkoutNotDurable();
+  if (rollback.tracked.length) {
+    const restored = await git(directory, ['--literal-pathspecs', 'restore', '--worktree', '--', ...rollback.tracked]);
+    if (!restored.success) throw checkoutNotDurable();
+  }
   if (head !== rollback.head && !(await git(directory, ['reset', '--keep', rollback.head])).success) throw checkoutNotDurable();
 }
 

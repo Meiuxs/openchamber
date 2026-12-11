@@ -53,11 +53,16 @@ export const fileModeOf = (mode = 0o644) => {
 };
 
 const gitPaths = async (directory: string, git: Git) => {
-  const result = await git(directory, ['rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir', '--show-toplevel'], { timeoutMs: 2_000 });
+  const result = await git(directory, ['rev-parse', '--absolute-git-dir', '--git-common-dir', '--show-toplevel'], { timeoutMs: 2_000 });
   if (!result.success) throw new ProjectFilesError('project_git_missing', 'Could not locate Git metadata for this project');
-  const [gitDir, commonDir, top] = await Promise.all(result.stdout.trimEnd().split(/\r?\n/).map((entry) => fs.promises.realpath(entry)));
+  const [gitDir, commonDir, top] = result.stdout.trimEnd().split(/\r?\n/);
   if (!gitDir || !commonDir || !top) throw new ProjectFilesError('project_git_missing', 'Could not locate Git metadata for this project');
-  return { gitDir, excluded: [gitDir, commonDir], top };
+  const [realGitDir, realCommonDir, realTop] = await Promise.all([
+    fs.promises.realpath(gitDir),
+    fs.promises.realpath(path.resolve(directory, commonDir)),
+    fs.promises.realpath(top),
+  ]);
+  return { gitDir: realGitDir, excluded: [realGitDir, realCommonDir], top: realTop };
 };
 
 export async function readIgnoredProjectFile(directory: string, relative: string, git: Git) {

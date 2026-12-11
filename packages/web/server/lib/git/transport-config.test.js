@@ -6,6 +6,7 @@ import path from 'node:path';
 import { promisify } from 'node:util';
 import { describe, expect, it, vi } from 'vitest';
 import { readEffectiveGitTransportRevision } from './transport-config.js';
+import { capabilitiesOf } from '../fork/git-compat.js';
 
 const execFileAsync = promisify(execFile);
 const hash = (value) => crypto.createHash('sha256').update(value).digest('base64url');
@@ -144,26 +145,20 @@ describe('effective Git transport configuration', () => {
       });
   });
 
-  it('falls back to --show-origin without --show-scope on Git 2.20', async () => {
+  it('reads the same revision on Git 2.20 without --show-scope', async () => {
     const raw = Buffer.from('file:/private/global.gitconfig\0credential.helper\nsecret-helper\0');
     const checkoutObjects = Buffer.from(`100644 blob ${'a'.repeat(40)}\t.gitmodules\0`);
-    const execFileImpl = vi.fn(async (_binary, args) => {
-      if (args[0] === 'config' && args.includes('--show-scope')) {
-        throw Object.assign(new Error('unknown option'), {
-          code: 129,
-          stderr: Buffer.from("error: unknown option `show-scope'\n"),
-        });
-      }
-      return {
-        stdout: args[0] === 'config' ? raw : checkoutObjects,
-        stderr: Buffer.alloc(0),
-      };
-    });
+    const execFileImpl = vi.fn(async (_binary, args) => ({
+      stdout: args[0] === 'config' ? raw : checkoutObjects,
+      stderr: Buffer.alloc(0),
+    }));
 
-    await expect(readEffectiveGitTransportRevision('/repository', { execFileImpl }))
-      .resolves.toBe(hash(Buffer.concat([raw, Buffer.from([0]), checkoutObjects])));
-    expect(execFileImpl).toHaveBeenCalledTimes(3);
-    expect(execFileImpl.mock.calls[1][1]).toEqual([
+    await expect(readEffectiveGitTransportRevision('/repository', {
+      execFileImpl,
+      capabilities: capabilitiesOf([2, 20, 0]),
+    })).resolves.toBe(hash(Buffer.concat([raw, Buffer.from([0]), checkoutObjects])));
+    expect(execFileImpl).toHaveBeenCalledTimes(2);
+    expect(execFileImpl.mock.calls[0][1]).toEqual([
       'config', '--includes', '--show-origin', '--null',
       '--get-regexp', expect.any(String),
     ]);

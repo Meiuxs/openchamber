@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { hasSourceControlErrorCode } from '../source-control/input-guards.js';
 import { execGit, type GitExecOptions } from '../git-process/index.js';
+import { adaptGitArgs, gitCapabilities, type GitCapabilities } from '../fork/git-compat.js';
 
 const DEFAULT_TIMEOUT_MS = 5_000;
 const DEFAULT_MAX_BUFFER = 256 * 1024;
@@ -61,6 +62,7 @@ const withNormalizedTraceMetadata = (output: Buffer) => {
 export interface TransportRevisionOptions {
   gitBinary?: string;
   execFileImpl?: (file: string, args: string[], options: GitExecOptions & { encoding: 'buffer' }) => Promise<{ stdout: Buffer }>;
+  capabilities?: GitCapabilities;
   timeoutMs?: number;
   maxBuffer?: number;
 }
@@ -75,6 +77,7 @@ const hasExecutionStderr = (value: unknown): value is { stderr: string | Buffer 
 export async function readEffectiveGitTransportRevision(directory: string, {
   gitBinary = 'git',
   execFileImpl = execGit,
+  capabilities: capabilityOverride,
   timeoutMs = DEFAULT_TIMEOUT_MS,
   maxBuffer = DEFAULT_MAX_BUFFER,
 }: TransportRevisionOptions = {}) {
@@ -85,30 +88,17 @@ export async function readEffectiveGitTransportRevision(directory: string, {
     maxBuffer,
     windowsHide: true,
   };
+  const capabilities = capabilityOverride ?? await gitCapabilities(gitBinary);
   try {
     let configOutput;
     try {
-      ({ stdout: configOutput } = await execFileImpl(gitBinary, [
+      ({ stdout: configOutput } = await execFileImpl(gitBinary, adaptGitArgs([
         'config', '--includes', '--show-origin', '--show-scope', '--null',
         '--get-regexp', TRANSPORT_CONFIG_PATTERN,
-      ], options));
+      ], capabilities), options));
     } catch (error) {
-      const stderr = Buffer.from(hasExecutionStderr(error) ? error.stderr : '').toString('utf8');
-      if ((hasExecutionDetails(error) && error.code === 129) || /unknown (option|switch)|show-scope/i.test(stderr)) {
-        try {
-          ({ stdout: configOutput } = await execFileImpl(gitBinary, [
-            'config', '--includes', '--show-origin', '--null',
-            '--get-regexp', TRANSPORT_CONFIG_PATTERN,
-          ], options));
-        } catch (fallbackError) {
-          if (hasExecutionDetails(fallbackError) && fallbackError.code === 1 && !fallbackError.killed && !fallbackError.signal) configOutput = Buffer.alloc(0);
-          else throw fallbackError;
-        }
-      } else if (hasExecutionDetails(error) && error.code === 1 && !error.killed && !error.signal) {
-        configOutput = Buffer.alloc(0);
-      } else {
-        throw error;
-      }
+      if (hasExecutionDetails(error) && error.code === 1 && !error.killed && !error.signal) configOutput = Buffer.alloc(0);
+      else throw error;
     }
     let checkoutConfigObjects;
     try {

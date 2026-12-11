@@ -72,6 +72,19 @@ describe('worktree registry while a linked worktree does not answer', () => {
     expect(started).not.toContain('worktree list');
   });
 
+  it('lists an unborn worktree when Git does not know --show-object-format or --path-format', async () => {
+    init();
+    git(repo, 'worktree', 'add', '-q', '--detach', path.join(root, 'unborn'));
+    git(path.join(root, 'unborn'), 'switch', '-q', '--orphan', 'unborn');
+    const expected = withoutReasons(list());
+    const oldGit = async (cwd, args) => {
+      expect(args).not.toContain('--path-format=absolute');
+      if (args.includes('--show-object-format')) throw new Error('error: unknown option `show-object-format\'');
+      return runGit(cwd, args);
+    };
+    expect(await createWorktreeRegistry(oldGit).readPorcelain(path.join(root, 'unborn'))).toBe(expected);
+  });
+
   it('lists the bare entry and a branch that is an alias of another', async () => {
     git(root, 'init', '-q', '--bare', '-b', 'main', repo);
     const tree = git(repo, 'hash-object', '-w', '-t', 'tree', '--stdin').trim();

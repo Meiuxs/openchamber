@@ -5,6 +5,7 @@ import os from 'node:os';
 import { Readable, Writable } from 'node:stream';
 import { z } from 'zod';
 import { PROCESS_TITLES, processTitleArgs, titledExecutable } from '../process-title.js';
+import { adaptSpawnArgs, runGitCompatOrThrow } from '../fork/git-compat.js';
 
 const IDLE_STOP_MS = 60_000;
 
@@ -451,9 +452,14 @@ export function execGit(file: string, args: string[], options?: GitExecOptions &
 export function execGit(file: string, args: string[], options?: GitExecOptions): Promise<GitOutput>;
 export async function execGit(file: string, args: string[], options: GitExecOptions = {}) {
   const withEncoding = { encoding: 'utf8' as const, ...options };
-  return forksTheServer ? gitProcesses.execFile(file, args, withEncoding) : execInServer(file, args, withEncoding);
+  return runGitCompatOrThrow(file, args, (adapted) => (
+    forksTheServer ? gitProcesses.execFile(file, adapted, withEncoding) : execInServer(file, adapted, withEncoding)
+  ));
 }
 
-export const spawnGit: StartGit = (file, args, options = {}) => (
-  forksTheServer ? gitProcesses.spawn(file, args, options) : spawnInServer(file, args, { ...options, windowsHide: true })
-);
+export const spawnGit: StartGit = (file, args, options = {}) => {
+  const adapted = adaptSpawnArgs(file, args);
+  return forksTheServer
+    ? gitProcesses.spawn(file, adapted, options)
+    : spawnInServer(file, adapted, { ...options, windowsHide: true });
+};

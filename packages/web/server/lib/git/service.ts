@@ -4539,7 +4539,7 @@ export async function setWorktreePinned(directory: string, pinned: boolean, list
 export async function isWorktreeDirectoryPinned(directory: string) {
   const directoryPath = normalizeDirectoryPath(directory);
   if (!directoryPath || !await directoryExists(directoryPath)) return false;
-  const result = await runGitCommand(directoryPath, ['rev-parse', '--path-format=absolute', '--git-dir', '--git-common-dir', '--abbrev-ref', 'HEAD']);
+  const result = await runGitCommand(directoryPath, ['rev-parse', '--absolute-git-dir', '--git-common-dir', '--abbrev-ref', 'HEAD']);
   if (!result.success) return false;
   const [rawGitDir, rawCommonDir, branch] = String(result.stdout || '').split(/\r?\n/).map((line) => line.trim());
   const gitDir = rawGitDir ? path.resolve(directoryPath, rawGitDir) : '';

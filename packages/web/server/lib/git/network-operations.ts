@@ -17,6 +17,7 @@ import { createLfsFileScanner, discoverLfs, resolveLfsPushConfig, LFS_CLIENT_MIS
 import { checkoutAuxiliaryOf, hydrationError, hydrationFailure, parseHydrationSubmodules, resolveHydrationSubmodule, withDerivedFromRemote } from './hydration-results.js';
 import { fingerprintRemoteUrl, redactRemoteUrl } from '../source-control/url-redaction.js';
 import { birthtimeHoldsStill } from './directory-birthtime.js';
+import { runGitCompat } from '../fork/git-compat.js';
 import { spawnGit, type GitProcess, type StartGit } from '../git-process/index.js';
 import type { Stats } from 'node:fs';
 import type { BinaryLike } from 'node:crypto';
@@ -471,7 +472,7 @@ export function createNetworkOperations({
     onStdout,
   }: RunOptions): Promise<RunResult<string | Buffer>> {
     if (transfer) await controls?.markTransferStarted(transferRole);
-    return new Promise<RunResult<string | Buffer>>((resolve, reject) => {
+    const attempt = (compatibleArgs: string[]) => new Promise<RunResult<string | Buffer>>((resolve, reject) => {
     const remaining = deadline - Date.now();
     if (remaining <= 0) {
       reject(operationError('TIMEOUT', 'Git network operation timed out', 408, { timedOut: true }));
@@ -479,7 +480,7 @@ export function createNetworkOperations({
     }
     let child;
     try {
-      child = spawnImpl(binary, args, {
+      child = spawnImpl(binary, compatibleArgs, {
         cwd, env, shell: false, windowsHide: true, detached: platform !== 'win32',
         stdio: input === undefined ? ['ignore', 'pipe', 'pipe'] : ['pipe', 'pipe', 'pipe'],
       });
@@ -569,6 +570,10 @@ export function createNetworkOperations({
       });
       child.stdin?.end(input);
     }
+    });
+    return runGitCompat(binary, args, attempt, {
+      failed: (result) => result.code !== 0 && !result.cancelled && !result.timedOut,
+      text: (result) => result.stderr,
     });
   }
 
@@ -1756,16 +1761,7 @@ export function createNetworkOperations({
           await commandResult(plan, controls, [
             'fetch', '--atomic', '--no-tags', '--no-prune', '--no-prune-tags', '--no-recurse-submodules', '--refmap=',
             '--', occupied(plan.rawEndpoint), occupied(plan.fetchRefspec),
-          ], context, deadline, { transfer: true }).catch((error) => {
-            if (!controls.isCancellationRequested() && (error?.code === 129
-              || /unknown (option|switch)/i.test(String(error?.stderr || error?.message || '')))) {
-              return commandResult(plan, controls, [
-                'fetch', '--no-tags', '--no-prune', '--no-prune-tags', '--no-recurse-submodules', '--refmap=',
-                '--', occupied(plan.rawEndpoint), occupied(plan.fetchRefspec),
-              ], context, deadline, { transfer: true });
-            }
-            throw error;
-          });
+          ], context, deadline, { transfer: true });
           await controls.markStepCompleted('transferred');
           result = { state: 'succeeded' };
         } else {

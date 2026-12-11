@@ -28,6 +28,7 @@ the behavior itself.
 | `guest-service-fork.ts` | Building a guest service's environment, including the fork's extra environment entries and the handshake names they may never replace |
 | `git-status-cache.ts` | The fork's opt-in cached status read, its directory signature, and invalidation |
 | `git-worktree-dependencies.ts` | Linking a checkout's `node_modules` into a worktree and unlinking it before removal |
+| `git-compat.ts` | The Git 2.20 compatibility layer: capability probe per binary, argument rewrites, and the retry safety net at the central Git spawn boundaries |
 
 ## Invariants
 
@@ -101,4 +102,42 @@ here rather than as a comment.
 `queueWorktreeBootstrap` because it interleaves with upstream's bootstrap state machine.
 The module answers whether the link supplies the dependencies; with no link the caller's
 setup command still runs, as upstream expects.
+
+### Why Git 2.20 compatibility is one layer at the spawn boundaries
+
+The fork has to run on UnionTech UOS, whose Git is 2.20. Upstream targets much newer Git,
+so its files legitimately use options 2.20 does not know. Keeping a try/retry next to each
+of those calls spread the same compatibility knowledge across a dozen upstream-owned files:
+every upstream edit near a call reopened the merge, and each retry had to be remembered
+again. The layer sits where the fork already owns a seam — `execGit`/`spawnGit`,
+`network-operations.run`, `satellites-git`'s runner, and the transport-config read — so an
+upstream file holds one import and one call, and the rules live in one fork module.
+
+The capabilities are probed once per binary from `git version` and cached. A probe failure
+assumes modern Git: a wrong guess only means a rejected call is retried, not that a modern
+host pays the legacy path. The retry remains as a safety net when the probe cannot run, and
+when it fires it marks the binary legacy so synchronous simple-git spawns adapt from then on;
+it only does that when the retry actually changed the arguments. An unrelated failure whose
+message merely names an unknown subcommand — a host without git-lfs answering
+`git lfs version` — must not demote the whole binary.
+
+simple-git reaches `spawnGit` only under Node, through the module-load hook in
+`simple-git-loader.ts`; Bun cannot register that hook, so simple-git starts its own child
+process there and the layer never sees those arguments. The two simple-git call sites that
+use a rewritten command (revert and unstage in `git/service.ts`) therefore keep their own
+`checkout`/`reset` fallback. Under Node the layer translates the call once the capability
+probe has resolved (the binary is not loaded eagerly for it); if it has not, the rejection
+reaches the same fallback. Under Bun the fallback is the only path that works on Git 2.20.
+
+Only options whose removal leaves the command's meaning unchanged are rewritten
+(`--show-scope`, `--no-object-names`, `--no-write-fetch-head`, `fetch --atomic`, and
+`restore`/`switch` translated to `checkout`/`reset`). Tokens that change what Git prints or
+what a path means (`--path-format=absolute`, `--show-object-format`, `--end-of-options`,
+`--git-common-dir` resolution, `GIT_CONFIG_GLOBAL`) are not safe to adapt centrally; the
+call site keeps the older form or parses the old output, and the static gate in
+`scripts/check-git-compat.mjs` keeps the remaining inline cases accounted for.
+
+Always forcing the legacy path would also work, but it would make every modern host parse
+old output and use older commands forever. Probing keeps the modern path exact and confines
+the legacy behavior to the hosts that need it.
 

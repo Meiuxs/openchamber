@@ -103,4 +103,26 @@ describe('git identity probe', () => {
     }).probe;
     expect(await probe('/anywhere', 'path_x')).toEqual({ status: 'failed', reason: 'git timed out' });
   });
+
+  it('reads a relative common directory from Git 2.20', async () => {
+    const repo = path.join(await tempDir(), 'repo');
+    await fsPromises.mkdir(repo);
+    const calls = [];
+    const probe = createGitIdentityProbe({
+      runGit: async (_directory, args) => {
+        calls.push(args);
+        if (args[0] === 'rev-parse') return { success: true, stdout: `${repo}\n.git\n` };
+        return { success: true, stdout: 'origin\thttps://github.com/openchamber/openchamber.git (fetch)\norigin\thttps://github.com/openchamber/openchamber.git (push)\n' };
+      },
+      resolveSshHostName: async () => null,
+      realpath: async (value) => value,
+      statGitConfig: async (configPath) => ({ path: configPath, mtimeMs: 0, size: 0 }),
+      path,
+    }).probe;
+
+    const result = await probe(repo, 'path_repo');
+    expect(result).toMatchObject({ status: 'resolved', identity: { kind: 'git' } });
+    expect(result.status === 'resolved' && result.gitConfig?.path).toBe(path.join(repo, '.git', 'config'));
+    expect(calls[0]).not.toContain('--path-format=absolute');
+  });
 });

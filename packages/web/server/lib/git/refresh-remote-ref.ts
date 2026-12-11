@@ -77,10 +77,11 @@ export function createRemoteRefRefresher({ createRepositoryGitContext, runGitCom
     }
 
     const commonDirRaw = await git
-      .raw(['rev-parse', '--path-format=absolute', '--git-common-dir'])
-      .then((value) => String(value || '').trim())
+      .raw(['rev-parse', '--git-common-dir'])
+      .then((value) => String(value || '').trim().split(/\r?\n/).filter(Boolean).pop() ?? '')
       .catch(() => '');
-    const scopeKey = `${commonDirRaw ? path.resolve(commonDirRaw) : path.resolve(repoRoot)}\0${remoteRef.remote}\0${remoteRef.branch}`;
+    const commonDirectory = path.resolve(repoRoot, commonDirRaw || '.');
+    const scopeKey = `${commonDirectory}\0${remoteRef.remote}\0${remoteRef.branch}`;
 
     const pending = inFlight.get(scopeKey);
     if (pending) {
@@ -99,21 +100,18 @@ export function createRemoteRefRefresher({ createRepositoryGitContext, runGitCom
           succeeded = await fetchBranch(directory, remoteRef);
         } else {
           const refspec = `+refs/heads/${remoteRef.branch}:${remoteRef.fullRef}`;
-          const result = await runGitCommand(
-            repoRoot,
-            [
-              'fetch',
-              '--no-tags',
-              '--no-prune',
-              '--no-prune-tags',
-              '--no-recurse-submodules',
-              '--no-write-fetch-head',
-              '--',
-              remoteRef.remote,
-              refspec,
-            ],
-            { timeoutMs: REMOTE_REF_REFRESH_TIMEOUT_MS },
-          );
+          const fetchArgs = [
+            'fetch',
+            '--no-tags',
+            '--no-prune',
+            '--no-prune-tags',
+            '--no-recurse-submodules',
+            '--no-write-fetch-head',
+            '--',
+            remoteRef.remote,
+            refspec,
+          ];
+          const result = await runGitCommand(repoRoot, fetchArgs, { timeoutMs: REMOTE_REF_REFRESH_TIMEOUT_MS });
           succeeded = result.success;
         }
       } catch {
