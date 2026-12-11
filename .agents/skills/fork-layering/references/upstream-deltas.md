@@ -174,3 +174,15 @@ unused file (`components/chat/message/toolOutputDialogSvg.ts`). None is caused b
 extraction. UI tests must run through `node scripts/run-isolated-tests.mjs <dir>`; the
 same files in one `bun test` process fail by shared singleton state (80 failures in
 `components/references` alone, 0 when isolated).
+
+Web server tests are mostly Vitest files and need `bunx vitest run <path>` from
+`packages/web`; the isolated runner cannot start them (`imports neither bun:test nor
+node:test`). On this Windows machine these environment failures are also part of the
+baseline and are not code regressions: `server/lib/npm/npm-registry.test.js` (two cases
+read the global `~/.npmrc`, which sets `registry=https://registry.npmmirror.com`),
+`npm-registry-config.test.js` passes under Vitest, symlink and Unix-mode cases in
+`guests/*`, `skills-catalog/*`, and `git/*` (`EPERM`, `0o600`, `\\.\nul`), `guests/persist`
+(`python3` not on PATH), and `guests/session-events` (`vi.runAllTimersAsync` under the Bun
+runner). The same Vitest command on `be2853c2a` (before the seam commit) and on
+`f33897d43` (after it) reports identical counts — 36 failed files, 182 failed tests, 2820
+passed, 167 skipped — so a red run there is the machine, not the change.
