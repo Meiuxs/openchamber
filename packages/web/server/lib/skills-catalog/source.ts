@@ -1,20 +1,11 @@
-import { allowedInsecureGitOrigins } from '../enterprise-mode.js';
-import type { EnterprisePolicyOptions } from '../enterprise-mode.js';
 import type { JsonValue } from '../shared/json-values.js';
+import { buildSkillRepoCloneUrls, readSkillRepoTransport } from '../fork/skill-repo-transport.js';
+import type { SkillRepoSourceOptions } from '../fork/skill-repo-transport.js';
 
 const GITHUB_HOST = 'github.com';
 
-interface SourceOptions {
+interface SourceOptions extends SkillRepoSourceOptions {
   subpath?: JsonValue | undefined;
-  policy?: EnterprisePolicyOptions;
-}
-
-function isAllowedPlainHttpOrigin(raw: string, options: SourceOptions) {
-  try {
-    return allowedInsecureGitOrigins(options.policy).has(new URL(raw).origin);
-  } catch {
-    return false;
-  }
 }
 
 interface ParsedSourceBase {
@@ -47,29 +38,6 @@ function normalizeGitOwnerRepo(owner: string | null | undefined, repo: string | 
 
 const GIT_REF_PATTERN = /^(?!-)(?!.*\.\.)[A-Za-z0-9._/-]+$/;
 
-function readHttpSource(raw: string) {
-  try {
-    const url = new URL(raw);
-    if (url.username || url.password) return null;
-    return {
-      host: url.hostname.toLowerCase(),
-      port: url.port,
-      pathSegments: url.pathname.split('/').filter(Boolean),
-    };
-  } catch {
-    return null;
-  }
-}
-
-function readSshSource(raw: string) {
-  const withoutUser = raw.split('@')[1];
-  if (!withoutUser) return null;
-  const hostPart = withoutUser.split(':')[0];
-  const portPart = withoutUser.split(':')[1] ?? '';
-  const port = portPart.match(/^\d+/)?.[0] ?? '';
-  return hostPart ? { host: hostPart.toLowerCase(), port } : null;
-}
-
 function splitSourceRef(source: string) {
   const hashIndex = source.lastIndexOf('#');
   if (hashIndex < 0) return { base: source, ref: null };
@@ -94,20 +62,9 @@ function parseSkillRepoBase(input: JsonValue | undefined, options: SourceOptions
   }
   const explicitSubpath = isSourceString(options.subpath) && options.subpath.trim() ? options.subpath.trim() : null;
 
-  const isPlainHttp = raw.slice(0, 7).toLowerCase() === 'http://';
-  if (isPlainHttp && !isAllowedPlainHttpOrigin(raw, options)) {
-    return { ok: false, error: { kind: 'invalidSource', message: 'Plain HTTP sources must be listed in allowedInsecureGitOrigins' } };
-  }
-
-  const urlFormat = raw.startsWith('https://') || isPlainHttp ? 'https' : raw.startsWith('git@') ? 'ssh' : 'shorthand';
-  const scheme = isPlainHttp ? 'http' : 'https';
-  const urlParts = urlFormat === 'https' ? readHttpSource(raw) : null;
-  const sshParts = urlFormat === 'ssh' ? readSshSource(raw) : null;
-  const gitHost = urlParts ? urlParts.host : sshParts ? sshParts.host : null;
-
-  if (gitHost === null && urlFormat !== 'shorthand') {
-    return { ok: false, error: { kind: 'invalidSource', message: 'Invalid repository URL format' } };
-  }
+  const transport = readSkillRepoTransport(raw, options);
+  if (!transport.ok) return transport;
+  const { urlFormat, scheme, urlParts, sshParts, gitHost } = transport;
 
   const sshPath = raw.split('@')[1] ?? '';
   const pathSegments = urlParts
@@ -131,18 +88,15 @@ function parseSkillRepoBase(input: JsonValue | undefined, options: SourceOptions
       return { ok: false, error: { kind: 'invalidSource', message: `Invalid ${urlFormat} repository URL` } };
     }
 
-    const sourcePort = urlParts ? urlParts.port : sshParts ? sshParts.port : '';
-    const sshCloneUrl = sourcePort
-      ? `ssh://git@${gitHost}:${sourcePort}/${parsed.owner}/${parsed.repo}.git`
-      : `git@${gitHost}:${parsed.owner}/${parsed.repo}.git`;
+    const cloneUrls = buildSkillRepoCloneUrls({ scheme, gitHost, urlParts, sshParts, owner: parsed.owner, repo: parsed.repo });
 
     return {
       ok: true,
       host: gitHost,
       owner: parsed.owner,
       repo: parsed.repo,
-      cloneUrlSsh: sshCloneUrl,
-      cloneUrlHttps: `${scheme}://${sourcePort ? `${gitHost}:${sourcePort}` : gitHost}/${parsed.owner}/${parsed.repo}.git`,
+      cloneUrlSsh: cloneUrls.ssh,
+      cloneUrlHttps: cloneUrls.https,
       effectiveSubpath: explicitSubpath,
       normalizedRepo: `${parsed.owner}/${parsed.repo}`,
     };

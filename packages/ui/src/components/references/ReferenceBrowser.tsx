@@ -12,6 +12,7 @@ import type { ChangeRequestTerm } from '@/lib/source-control/providers/descripto
 import { cn } from '@/lib/utils';
 
 import { ReferencePickerRow } from './ReferencePickerRow';
+import { useTrackerFeatureFilter } from './fork/trackerFilters';
 import { ReferenceFilterPanel, type ReferenceFilterGroup, type ReferenceFilterLabelSection } from './referenceFilterPanel';
 import {
     REPOSITORY_PEOPLE,
@@ -60,35 +61,13 @@ export const ReferenceBrowserTabs: React.FC<{ browser: ReferenceBrowser }> = ({ 
 
 const NO_LABEL_NAMES: readonly string[] = [];
 
-/** The menu's own value for "no feature filter"; a slug never contains `*`. */
-const ALL_FEATURES = '*';
-
-/**
- * Which items the list shows: one trigger, and one panel for status, people,
- * priority and the repository's labels. Picking stays in the panel, so a
- * tracker's parts combine, and a label check reads the list again at once.
- * A tracker offers its descriptor's state filters, people and priority where
- * its `filters` capabilities say so, and the grouping slugs its source reports
- * for the whole container.
- */
 const ReferenceFilterMenu: React.FC<{ browser: ReferenceBrowser }> = ({ browser }) => {
     const { t } = useI18n();
     const { source, trackerDescriptor } = browser;
-    const { state, people, priority, feature, saved } = browser.trackerFilter;
+    const { state, people, priority, saved } = browser.trackerFilter;
     const { filters } = trackerDescriptor.capabilities;
     const repository = browser.repositoryFilter;
-    // Slugs come from the source, which counts them over the whole container:
-    // read off the rows on screen they would narrow to the slug in force, so
-    // switching to another one would need a reset first. The chosen slug stays
-    // listed even after its last issue loses it, so the way back stays open.
-    const features = React.useMemo(() => {
-        const slugs = new Set<string>(browser.trackerFeatures);
-        if (feature) slugs.add(feature);
-        return [...slugs].sort((a, b) => a.localeCompare(b));
-    }, [browser.trackerFeatures, feature]);
-    // The summary names the slug only where the menu offers it, so the button
-    // and the menu can never disagree about which filters are in play.
-    const featureOffered = trackerDescriptor.capabilities.feature && features.length > 0;
+    const featureFilter = useTrackerFeatureFilter(browser);
     const applied = repository.labels;
     const labelsAvailable = source === 'repository' && !browser.across && browser.repositoryKind !== 'discussion' && Boolean(browser.directory);
     const shownLabels = labelsAvailable ? applied : NO_LABEL_NAMES;
@@ -112,7 +91,7 @@ const ReferenceFilterMenu: React.FC<{ browser: ReferenceBrowser }> = ({ browser 
         : null;
     const summary = [savedName, statusText, peopleText, source === 'repository'
         ? labelSummary
-        : [priority === 'all' ? null : t(TRACKER_PRIORITY_LABEL_KEYS[priority]), featureOffered ? feature : null].filter(Boolean).join(' · ')]
+        : [priority === 'all' ? null : t(TRACKER_PRIORITY_LABEL_KEYS[priority]), featureFilter.summary].filter(Boolean).join(' · ')]
         .filter(Boolean)
         .join(' · ');
     const title = source === 'repository' ? [statusText, peopleText, appliedNames || null].filter(Boolean).join(' · ') : summary;
@@ -152,7 +131,7 @@ const ReferenceFilterMenu: React.FC<{ browser: ReferenceBrowser }> = ({ browser 
             group(t('references.picker.filter.group.status'), state, trackerDescriptor.stateFilters, (option) => trackerStateFilterLabel(option, t), (option) => browser.selectTrackerFilter({ state: option })),
             ...(filters.people ? [group(t('references.picker.filter.group.people'), people, TRACKER_PEOPLE_FILTERS, (option) => t(TRACKER_PEOPLE_LABEL_KEYS[option]), (option) => browser.selectTrackerFilter({ people: option }))] : []),
             ...(filters.priority ? [group(t('references.picker.filter.group.priority'), priority, TRACKER_PRIORITY_FILTERS, (option) => t(TRACKER_PRIORITY_LABEL_KEYS[option]), (option) => browser.selectTrackerFilter({ priority: option }))] : []),
-            ...(featureOffered ? [group(t('references.picker.filter.group.feature'), feature ?? ALL_FEATURES, [ALL_FEATURES, ...features], (option) => (option === ALL_FEATURES ? t('references.picker.filter.tracker.feature.all') : option), (option) => browser.selectTrackerFilter({ feature: option === ALL_FEATURES ? null : option }))] : []),
+            ...(featureFilter.group ? [featureFilter.group] : []),
         ];
     const labelSection: ReferenceFilterLabelSection | null = labelsAvailable ? {
         kind: 'provider',

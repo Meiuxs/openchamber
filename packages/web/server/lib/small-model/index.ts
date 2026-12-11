@@ -7,7 +7,8 @@ import type { JsonValue, ModelInfo } from '@opencode/client';
 import type { SmallModelRef } from './client.js';
 import type { ForwardedGenerationInput } from './contracts.js';
 import { readMergedSettingsSync } from '../settings/settings-files.js';
-import { asNonEmptyString, isRecord } from '../shared/guards.js';
+import { asNonEmptyString } from '../shared/guards.js';
+import { createSmallModelTextSender } from '../fork/small-model-session.js';
 import { buildSchemaInstruction, fittingChars, getModelInputCharBudget, getModelInputTokenCap, isInputOverflow, isProviderFailure } from './input-budget.js';
 import {
   findModelInfo,
@@ -89,51 +90,10 @@ const hasProviderFields = (value: unknown): value is { providerID?: unknown; set
 const hasAPIKey = (value: unknown): value is { apiKey?: unknown } =>
   value !== null && value !== undefined;
 
-type ErrorFields = {
-  statusCode?: unknown;
-  status?: unknown;
-  cause?: unknown;
-  error?: unknown;
-  _tag?: unknown;
-  name?: unknown;
-  reason?: unknown;
-  type?: unknown;
-};
-
-const isErrorFields = (value: unknown): value is ErrorFields => isRecord(value);
-
-const readHttpStatus = (fields: ErrorFields | null | undefined): number | undefined => {
-  if (!fields) return undefined;
-  const cause = isErrorFields(fields.cause) ? fields.cause : null;
-  for (const candidate of [fields.statusCode, fields.status, cause?.statusCode, cause?.status]) {
-    if (candidate === 401 || candidate === '401') return 401;
-  }
-  return undefined;
-};
-
-const isProviderAuthRefusal = (error: ErrorFields): boolean => {
-  const candidates = [error, isErrorFields(error.cause) ? error.cause : null, isErrorFields(error.error) ? error.error : null];
-  for (const candidate of candidates) {
-    if (!candidate) continue;
-    if (readHttpStatus(candidate) === 401) return true;
-    if (
-      candidate._tag === 'ProviderAuthError'
-      || candidate.name === 'ProviderAuthError'
-      || candidate.reason === 'ProviderAuthError'
-      || candidate.type === 'ProviderAuthError'
-    ) return true;
-  }
-  return false;
-};
-
 const TIMEOUT_PER_TOKEN_MS = 40;
 const TIMEOUT_MAX_MS = 900_000;
-const SESSION_CLEANUP_TIMEOUT_MS = 2_000;
-let sessionCleanupTimeoutMs = SESSION_CLEANUP_TIMEOUT_MS;
 
-export const setSessionCleanupTimeoutForTest = (timeoutMs = SESSION_CLEANUP_TIMEOUT_MS) => {
-  sessionCleanupTimeoutMs = timeoutMs;
-};
+export { setSessionCleanupTimeoutForTest } from '../fork/small-model-session.js';
 
 export const generationBudgetMs = (promptChars: number) => Math.min(
   TIMEOUT_MAX_MS,
@@ -366,42 +326,6 @@ const requestOptions = ({ timeoutMs, promptChars, signal }: {
   };
 };
 
-type SessionModelInput = { id: string; providerID: string; variant?: string };
-
-const generateInOpenCodeSession = async (
-  client: NonNullable<ReturnType<typeof getSmallModelClient>>,
-  prompt: string,
-  model: { id: unknown; providerID: unknown; variant?: string },
-  signal: AbortSignal,
-): Promise<string | null> => {
-  if (!isString(model.id) || !isString(model.providerID)) return null;
-  const sessionModel: SessionModelInput = {
-    id: model.id,
-    providerID: model.providerID,
-  };
-  if (model.variant) sessionModel.variant = model.variant;
-  const created = await client.session.create({
-    model: sessionModel,
-    metadata: { openchamber: { kind: 'ephemeral-generation' } },
-  }, { signal });
-  const createdData: unknown = created;
-  const createdFields = isRecord(createdData) ? createdData : null;
-  const createdEnvelope = createdFields && isRecord(createdFields.data) ? createdFields.data : null;
-  const sessionID = asNonEmptyString(createdFields?.id) ?? asNonEmptyString(createdEnvelope?.id);
-  if (!sessionID) {
-    throw Object.assign(new Error('OpenCode did not return a session for small model generation'), { statusCode: 502 });
-  }
-  try {
-    const result = await client.session.generate({ sessionID, prompt }, { signal });
-    return isString(result?.text) ? result.text : '';
-  } finally {
-    await client.session.remove(
-      { sessionID },
-      { signal: AbortSignal.timeout(sessionCleanupTimeoutMs) },
-    ).catch(() => {});
-  }
-};
-
 export async function generateSmallModelText({ prompt, system, maxOutputTokens, model, variant: requestVariant, directory: rawDirectory, preferredProviderID, preferredModelID, responseSchema, timeoutMs, signal, onOverflow = 'truncate' }: GenerationOptions) {
   if (!isString(prompt) || !prompt.trim()) {
     throw Object.assign(new Error('prompt is required'), { statusCode: 400 });
@@ -459,27 +383,11 @@ export async function generateSmallModelText({ prompt, system, maxOutputTokens, 
     { statusCode: 504, code: 'generation-timeout', providerID: resolved.providerID, modelID: resolved.modelID },
   );
 
-  let useSessionTransport = false;
+  const sendText = createSmallModelTextSender(client);
   const send = async () => {
     const model: NonNullable<ForwardedGenerationInput['model']> = { id: resolved.modelID, providerID: resolved.providerID };
     if (variant) model.variant = variant;
-    if (useSessionTransport) {
-      const text = await generateInOpenCodeSession(client, fullPrompt, model, generationOptions.signal);
-      if (text !== null) return text;
-    }
-    try {
-      const result = await client.experimental.generate.text(
-        { prompt: fullPrompt, model },
-        generationOptions,
-      );
-      return isString(result?.text) ? result.text : '';
-    } catch (error) {
-      if (!isErrorFields(error) || !isProviderAuthRefusal(error)) throw error;
-      const text = await generateInOpenCodeSession(client, fullPrompt, model, generationOptions.signal);
-      if (text === null) throw error;
-      useSessionTransport = true;
-      return text;
-    }
+    return sendText(fullPrompt, model, generationOptions);
   };
 
   const sendWithCatalogRetry = async () => {

@@ -272,3 +272,21 @@ a file outside the turn diff has no arrow. A file a tool wrote outside the
 session directory can never appear in that snapshot, so where the row offers
 actions its name opens the file itself rather than an empty diff. The four-row
 fold and its labels stay as they were.
+
+### Why an expanded row falls back from the snapshot to the working tree to the file
+
+The row asks the session turn diff for three-line context so it shows the
+changed hunks rather than reprinting the whole file; that request is shared by
+the files of one turn. A snapshot is a Git view and can describe a file Git does
+not track as entirely new, so the row's own tool patch wins whenever the
+snapshot accounts for fewer lines than the row's counts, keeping the expanded
+diff and the counts in agreement. When the snapshot has no entry and the
+working tree has no diff, as in a session whose location is a plain directory of
+projects outside any repository, the row reads the file and renders its
+contents as an added-file diff instead of failing. That read is refused above
+400 000 characters and for content with a NUL byte, because the transcript
+parses and syntax-highlights the patch and a huge file would lock the row; a
+refused or unreadable file keeps the error state. The React footer and the
+native footer's island mount the same component (`body/fork/turnFileInlineDiff`)
+so both surfaces share the loading, error and fallback states.
+

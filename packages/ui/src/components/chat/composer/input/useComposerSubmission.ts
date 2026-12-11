@@ -24,9 +24,11 @@ import type { useComposerAttachmentWork } from './useComposerAttachmentWork';
 import type { useComposerLargePasteState } from './useComposerLargePasteState';
 import type { useComposerQueueActions } from './useComposerQueueActions';
 import type { ComposerSendHandlers } from './composerSendHandlers';
-import { notifyOcrOutcome } from './ocrOutcomeToast';
+import { ocrSummaryHandler } from './ocrOutcomeToast';
 import { isServerOwnedMessageQueue, type QueuedMessage } from '@/stores/messageQueueStore';
 import { restoreTakenQueuedMessages } from './restoreTakenQueuedMessages';
+import { keepsComposerDraft, takeSessionSyntheticParts } from './fork/composerSubmissionFork';
+import { announceDbBindingNote, dbBindingNoteForSend, useDbBindingPrimary } from '@/lib/db-bindings/composerBinding';
 import { readEffortRevision } from '@/lib/modelEfforts';
 import { useSessionUIStore, type SendMessageOptions, type SentMessage } from '@/sync/session-ui-store';
 import { useSelectionStore } from '@/sync/selection-store';
@@ -39,10 +41,6 @@ import { loadMagicPrompts } from '@/lib/magicPrompts';
 import { captureRuntimeInstance, getRuntimeKey } from '@/lib/runtime-switch';
 import { createChatDraftIdentity, getChatDraftIdentityKey, type ChatDraftIdentity } from '@/lib/chatDraftPersistence';
 import { useBtwStore } from '@/stores/useBtwStore';
-import { useDbBindingStore } from '@/stores/useDbBindingStore';
-import { useDbSharedStore } from '@/stores/useDbSharedStore';
-import { selectMcpServersForDirectory, useMcpConfigStore } from '@/stores/useMcpConfigStore';
-import { dbBindingPromptFor, listDbBindings } from '@/lib/db-bindings/dsn';
 import { buildBtwSyntheticTexts, btwPendingComposerKey, preparePendingBtwSend, startBtwSession } from '@/lib/btw';
 import { parseAgentMentions } from '@/lib/messages/agentMentions';
 import { toast } from '@/components/ui';
@@ -62,6 +60,7 @@ import { trackUnconfirmedSend } from '@/lib/unconfirmedSends';
 import { filterMissingInlineAttachments } from '../../composer/attachments/inlineMentionAttachments';
 import { buildOutgoingMessage, expandCommentSnippets } from '../../composer/submit/buildOutgoingMessage';
 import { buildCommandVariables, canRunCommand, findMagicPromptCommand, planLocalSlashCommand } from '../../composer/submit/slashCommands';
+import { isForkSessionlessAction } from '../../composer/submit/fork/slashCommandsFork';
 import { refuseSpaceModel, stoppedSpaceText } from './refuseSpaceModel';
 import { stoppedSpaceOfTarget } from '@/lib/spaces/space-model-access';
 import { useNodesStore } from '@/lib/locations/nodes-store';
@@ -135,12 +134,8 @@ export function useComposerSubmission({
     const { parallel } = parallelRun;
     const { sessionPhase, autoReviewRunning } = sessionLifecycle;
 
-    // The primary lives on disk; the composer has to read it even when the
-    // settings page (the other reader) was never opened in this client.
     const dbBindingDirectory = currentSessionDirectoryForSync ?? currentDirectory ?? null;
-    React.useEffect(() => {
-        if (dbBindingDirectory) void useDbBindingStore.getState().loadPrimary(dbBindingDirectory);
-    }, [dbBindingDirectory]);
+    useDbBindingPrimary(dbBindingDirectory);
     const { messageQueueTarget, takeForSend } = queueState;
     const {
         effectiveBtwSelection, currentProviderId, currentModelId, currentAgentName, currentVariant,
@@ -182,7 +177,7 @@ export function useComposerSubmission({
         if (isChatActionUnavailable() || isMobileCommentOpen()) return;
         if (newSessionDraftOpen && newSessionDraft.target !== 'chat' && unavailableMachineOf(useNodesStore.getState().nodes, useNodesStore.getState().loaded, newSessionDraft.directoryOverride, '') !== null) return;
         if (options?.startedInDraft !== undefined && options.startedInDraft !== draftKey) return;
-        if (largeTextPasteOffer && !options?.queuedOnly && !options?.keepComposerDraft) return;
+        if (largeTextPasteOffer && !options?.queuedOnly && !keepsComposerDraft(options)) return;
         const pendingQueueItem = options?.pendingQueueItem;
         const resumed = { ...options, startedInDraft: draftKey };
         const attachmentsWerePending = await waitForPendingAttachments();
@@ -191,7 +186,7 @@ export function useComposerSubmission({
             void handleSubmitRef.current(resumed);
             return;
         }
-        if (!options?.queuedOnly && !options?.keepComposerDraft) {
+        if (!options?.queuedOnly && !keepsComposerDraft(options)) {
             const sent = attachmentsToSend(options?.presetText ?? getCurrentInputSnapshot().message);
             const draftDirectory = newSessionDraft.target === 'chat' ? null : newSessionDraft.bootstrapPendingDirectory ?? newSessionDraft.directoryOverride;
             const sessionDirectory = isBtwActive ? btwDirectory ?? currentSessionDirectoryForSync : messageQueueTarget?.directory ?? currentSessionDirectoryForSync;
@@ -301,7 +296,7 @@ export function useComposerSubmission({
 
         const confirmedMentionsSnapshot = new Set(confirmedMentionsRef.current);
         const restoreComposerText = (target: ChatDraftIdentity | null = chatDraftIdentity) => {
-            if (queuedOnly || options?.keepComposerDraft || !inputSnapshot.message) return;
+            if (queuedOnly || keepsComposerDraft(options) || !inputSnapshot.message) return;
             restoreDraft(target, inputSnapshot.message, confirmedMentionsSnapshot);
         };
 
@@ -385,7 +380,7 @@ export function useComposerSubmission({
             deferredQuestions = forms.deferred;
         }
 
-        if (commandPlan?.kind === 'action' && (currentSessionId || commandPlan.command.name === 'gitlab-issue')) {
+        if (commandPlan?.kind === 'action' && (currentSessionId || isForkSessionlessAction(commandPlan.command.name))) {
             await runComposerActionCommand({
                 setMessage, confirmedMentionsRef, persistDraftImmediately, chatDraftIdentity, messageHistory,
                 setPromptHistorySearch, isBtwActive, setExpandedInput, isMobile, composerRef,
@@ -418,7 +413,7 @@ export function useComposerSubmission({
             keepSessionModel,
             ...(keepSessionModel && !queuedOnly && inputSnapshot.hasContent && { shownModelFallback: true }),
             keepSessionAgent: capturedSendConfig?.keepSessionAgent === true,
-            onOcrSummary: (summary) => notifyOcrOutcome(summary, t),
+            onOcrSummary: ocrSummaryHandler(t),
         };
         let sent: SentMessage | undefined;
         if (deferredQuestions.length > 0) sendMessageOptions.onSent = (route) => { sent = route; };
@@ -441,7 +436,7 @@ export function useComposerSubmission({
         const preparedMentions = readOnSendMentions.prepared;
 
         let queuedMessagesToSend: QueuedMessage[] = [];
-        if (!options?.keepComposerDraft && capturedTarget && (takesQueue || pendingQueueItem) && !commandPlan) {
+        if (!keepsComposerDraft(options) && capturedTarget && (takesQueue || pendingQueueItem) && !commandPlan) {
             try {
                 queuedMessagesToSend = await takeForSend(capturedTarget, queuedMessageId, pendingQueueItem);
             } catch (error) {
@@ -456,24 +451,25 @@ export function useComposerSubmission({
             }
         }
 
-        const sentAttachedFiles = options?.keepComposerDraft ? [] : attachmentsToSend(inputSnapshot.message);
+        const sentAttachedFiles = keepsComposerDraft(options) ? [] : attachmentsToSend(inputSnapshot.message);
         const historySubmissions = buildChatInputHistorySubmissions({
             inputMode,
             queuedMessages: isServerOwnedMessageQueue() ? [] : queuedMessagesToSend,
             composerText: inputSnapshot.message,
             composerAttachments: sentAttachedFiles,
-            includeComposer: !queuedOnly && inputSnapshot.hasContent && !options?.keepComposerDraft,
+            includeComposer: !queuedOnly && inputSnapshot.hasContent && !keepsComposerDraft(options),
         });
         if (historySubmissions?.length) {
             sendMessageOptions = { ...sendMessageOptions, historySubmissions };
         }
 
-        const syntheticParts = isBtwActive || options?.keepComposerDraft ? [] : consumePendingSyntheticParts(mailboxTarget);
-        const sessionContextTarget = isBtwActive || options?.keepComposerDraft ? null : currentSessionId;
-        const sessionSyntheticParts = sessionContextTarget
-            ? useInputStore.getState().consumeSessionSyntheticParts(sessionContextTarget) ?? []
-            : [];
-        const consumedDraftTarget = options?.keepComposerDraft ? null : inlineDraftTarget;
+        const syntheticParts = isBtwActive || keepsComposerDraft(options) ? [] : consumePendingSyntheticParts(mailboxTarget);
+        const sessionSynthetic = takeSessionSyntheticParts({
+            sessionId: currentSessionId,
+            isBtwActive,
+            keepComposerDraft: keepsComposerDraft(options),
+        });
+        const consumedDraftTarget = keepsComposerDraft(options) ? null : inlineDraftTarget;
         const consumedDraftRuntimeKey = getRuntimeKey();
         const drafts: InlineCommentDraft[] = consumedDraftTarget
             ? consumeDrafts(consumedDraftTarget)
@@ -483,18 +479,13 @@ export function useComposerSubmission({
                 useInlineCommentDraftStore.getState().restoreDrafts({ ...consumedDraftTarget, runtimeKey: consumedDraftRuntimeKey }, drafts);
             }
         };
-        const restoreSessionParts = () => {
-            if (sessionContextTarget && sessionSyntheticParts.length > 0) {
-                useInputStore.getState().restoreSessionSyntheticParts(sessionContextTarget, sessionSyntheticParts);
-            }
-        };
         const restoreConsumedInput = () => {
             restoreConsumedDrafts();
             if (syntheticParts?.length) {
                 const inputState = useInputStore.getState();
                 inputState.setPendingSyntheticParts([...syntheticParts, ...(inputState.getPendingSyntheticParts(mailboxTarget) ?? [])], mailboxTarget);
             }
-            restoreSessionParts();
+            sessionSynthetic.restore();
             restoreComposerText();
             if (!queuedOnly && attachedFiles.length > 0) {
                 useInputStore.getState().restoreAttachedFiles(attachedFiles, chatDraftIdentity);
@@ -510,27 +501,12 @@ export function useComposerSubmission({
         const sentComposerText = !queuedOnly && inputSnapshot.hasContent ? inputSnapshot.message : '';
         const linkedReferencesToSend = await withRegisteredSharedPages(withReferencesFromText(referencesLinkedIn(sentComposerText, linkedReferences), referenceLinksIn(sentComposerText)));
 
-        // Point the session at its chosen database once, and again after a change.
-        // A brand-new draft has no session yet, so the first message carries the
-        // project primary; it is not marked as announced (nothing to mark).
-        const sendDirectory = currentSessionDirectoryForSync ?? currentDirectory ?? null;
-        const dbBindingNote = isBtwActive ? null : (() => {
-            const bindingStore = useDbBindingStore.getState();
-            const sharedStore = useDbSharedStore.getState();
-            void sharedStore.ensureLoaded();
-            const bindings = listDbBindings(selectMcpServersForDirectory(useMcpConfigStore.getState(), sendDirectory), sharedStore.definitionsBySlug);
-            return dbBindingPromptFor({
-                bindings,
-                primaryName: sendDirectory ? (bindingStore.primaryByDirectory[sendDirectory] ?? null) : null,
-                selectedEntry: currentSessionId ? (bindingStore.selectionBySession[currentSessionId] ?? null) : null,
-                announcedKey: currentSessionId ? (bindingStore.announcedBySession[currentSessionId] ?? null) : null,
-                template: t('settings.db.prompt.binding'),
-                modeLabel: {
-                    readonly: t('settings.db.grid.readonly'),
-                    readwrite: t('settings.db.grid.readwrite'),
-                },
-            });
-        })();
+        const dbBindingNote = dbBindingNoteForSend({
+            directory: dbBindingDirectory,
+            sessionId: currentSessionId,
+            isBtwActive,
+            t,
+        });
 
         const outgoing = buildOutgoingMessage({
             queued: queuedMessagesToSend,
@@ -540,7 +516,7 @@ export function useComposerSubmission({
             syntheticTexts: [
                 ...buildBtwSyntheticTexts({ isBtwActive, isPromotedBtwSession }),
                 ...(syntheticParts?.map((part) => part.text) ?? []),
-                ...sessionSyntheticParts.map((part) => part.text),
+                ...sessionSynthetic.parts.map((part) => part.text),
                 ...(dbBindingNote ? [dbBindingNote.text] : []),
             ],
             references: isBtwActive ? [] : linkedReferencesToSend.map(toContextReference).concat(
@@ -592,7 +568,7 @@ export function useComposerSubmission({
             : null;
         if (unconfirmedSend) sendMessageOptions = { ...sendMessageOptions, progress: unconfirmedSend.progress };
 
-        if (!queuedOnly && !options?.keepComposerDraft) {
+        if (!queuedOnly && !keepsComposerDraft(options)) {
             setMessage('');
             confirmedMentionsRef.current.clear();
             persistDraftImmediately(chatDraftIdentity, '');
@@ -633,9 +609,7 @@ export function useComposerSubmission({
                         sendMessageOptions,
                     );
                     if (currentSessionId) actionsNote?.commit(currentSessionId);
-                    if (dbBindingNote && currentSessionId) {
-                        useDbBindingStore.getState().markAnnounced(currentSessionId, dbBindingNote.key);
-                    }
+                    announceDbBindingNote(dbBindingNote, currentSessionId);
                 } catch (error) {
                     restoreConsumedInput();
                     toast.error(getSubmitErrorMessage(error, t(command.errorToastKey)));
@@ -756,11 +730,7 @@ export function useComposerSubmission({
             if (isBtwActive) return;
             const sessionState = useSessionUIStore.getState();
             const linkTargetSessionId = currentSessionId ?? sessionState.currentSessionId;
-            // Only after the message went out: a failed send must announce again.
-            // A draft's first message is announced against the session it created.
-            if (dbBindingNote && linkTargetSessionId) {
-                useDbBindingStore.getState().markAnnounced(linkTargetSessionId, dbBindingNote.key);
-            }
+            announceDbBindingNote(dbBindingNote, linkTargetSessionId);
             const linkTargetDirectory = currentSessionId
                 ? currentSessionDirectoryForSync ?? currentDirectory
                 : sessionState.currentSessionDirectory
@@ -786,7 +756,7 @@ export function useComposerSubmission({
         }).catch((error) => handleComposerSendFailure(error, {
             currentChatDraftIdentityRef, handoffDraft, chatDraftIdentity, composerText, restoreDraft, t,
             sessionFolder, isBtwActive, allAttachments, submitRuntimeKey, restoreConsumedDrafts,
-            restoreSessionParts, restoreComposerText, keepComposerDraft: options?.keepComposerDraft,
+            restoreSessionParts: sessionSynthetic.restore, restoreComposerText, keepComposerDraft: keepsComposerDraft(options),
         })).finally(() => unconfirmedSend?.settle());
 
         if (!isMobile) {

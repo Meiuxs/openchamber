@@ -10,6 +10,7 @@ import { AppLinkSecuritySettings } from './AppLinkSecuritySettings';
 import { DefaultsSettings, SessionContextSettings } from './DefaultsSettings';
 import { RateGateSettings } from './RateGateSettings';
 import { GitSettings } from './GitSettings';
+import { GitDiscoverySection, GitInsecureOriginsSection } from './fork/GitForkSections';
 import { NotificationSettings } from './NotificationSettings';
 import { VoiceSettings } from './VoiceSettings';
 import { TunnelSettings } from './TunnelSettings';
@@ -125,10 +126,7 @@ const GeneralSectionContent: React.FC = () => {
             <GeneralInterfaceSettings />
             {isLocalDesktop && <DesktopQuickAccessSettings />}
             {!isVSCode && <OpenCodeCliSettings />}
-            {/* Fork: intranet npm mirror. Same gate as the CLI above, where the
-                registry serves plugin metadata and update checks. */}
             {!isVSCode && <NpmRegistrySettings />}
-            {/* Remounts on a runtime switch: the names come from that server. */}
             <SettingsAnchorGate id="general.outbound-proxy">
                 <OutboundProxySettings key={runtimeEndpointEpoch} />
             </SettingsAnchorGate>
@@ -178,7 +176,13 @@ const SessionsSectionContent: React.FC<{ runtimeEndpointEpoch: number }> = ({ ru
 };
 
 const GitSectionContent: React.FC = () => {
-    return <GitSettings />;
+    return (
+        <>
+            <GitSettings />
+            <GitDiscoverySection />
+            <GitInsecureOriginsSection />
+        </>
+    );
 };
 
 const NotificationSectionContent: React.FC = () => {

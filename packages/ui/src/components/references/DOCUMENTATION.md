@@ -89,6 +89,18 @@ The menu first appeared wherever the preview had a refresh handler and a signed-
 | `resolveComposerReferences.ts`, `useAttachReferences.ts` | Turning confirmed items into composer chips with their full context. |
 | `referencePickerItems.ts` | Item union (`source: 'repository'`, or `source: 'tracker'` with its `provider`), sources (`'repository'` or `` `tracker:${id}` ``), keys, number labels, state looks, filters. |
 
+## Fork modules
+
+`fork/` holds the fork's private behavior so the files above keep only a seam.
+
+- `fork/repositoryScope.ts`, `fork/useNestedReferenceScope.tsx` and `fork/ReferenceAcrossForkNote.tsx` own the picker's nested repository scope: the remembered board choice seeds the dialog instead of every repository being read, a folder that is not a repository shows the board's discovery state with Retry, and folders left out of an across list are named by the board's note.
+- `fork/trackerFilters.ts` owns the tracker's feature-slug filter, whose options come from the whole container rather than the rows on screen (a result-derived set would leave the chosen slug as its only option), and the blocker identifier opener, which reads an item the filter hides. `fork/TrackerBlockedMarker.tsx` is the row's lock marker.
+- `fork/trackerPreview.ts` owns the preview's tracker fallbacks: a detail read that predates the grouping and blocker fields falls back to the listed row, a tracker whose links are not pages (Local) is copied as an app address and gets no host link, and a tracker that generates its slugs (Local) shows the translated state words. `fork/trackerPreviewParts.tsx` holds the preview's meta rows, comment box and host link.
+- `fork/referenceResolveDeps.ts` and `fork/nestedRepositories.ts` own attach and link resolution under a folder that is not a repository: repositories are discovered only when the session's own directory has none, each checked folder is read through its own binding, and a folder outside the scan is read on demand.
+- `fork/referenceLinkContext.ts` picks the read context for an attached selection and for a pasted link, which may belong to a repository found under the session directory.
+- `fork/referenceBodyLinks.ts` resolves code references in a tracker item against the panel's project, since a tracker item has no repository folder of its own.
+- `fork/referenceDetail.ts` carries a list-backed change request's `diffUnavailable` result, and `fork/ChangeSummary.tsx` shows it as the partial-comparison message.
+
 ## Providers
 
 The repository source lists the project's issues and change requests on

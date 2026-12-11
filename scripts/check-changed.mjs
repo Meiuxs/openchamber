@@ -16,6 +16,11 @@
 //
 // The size limit: a source file over 800 lines cannot be added and cannot grow.
 //
+// The fork-layering gate (`scripts/fork-deltas.mjs --check`) fails when this change adds
+// real fork code to a file `upstream/main` owns without recording that file's disposition
+// in the fork-layering inventory. Only files this change touches are inspected; the older
+// backlog is left alone.
+//
 // The base is where the branch left origin/main, so the comparison covers
 // uncommitted edits and commits not yet in main alike.
 //
@@ -272,6 +277,7 @@ const main = () => {
 
   const failed = [];
   if (!runStep('i18n key parity', bun, ['scripts/check-i18n-keys.mjs'])) failed.push('i18n key parity');
+  if (!runStep('fork layering', bun, ['scripts/fork-deltas.mjs', '--check', '--base', base])) failed.push('fork layering');
   if (!ratchetOnly) {
     if (!runStep('type-check', bun, ['run', 'type-check'])) failed.push('type-check');
     if (!runStep('lint', bun, ['run', 'lint'])) failed.push('lint');

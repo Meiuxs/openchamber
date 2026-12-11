@@ -20,6 +20,7 @@ import type {
 import type { SourceControlProviderDescriptor } from '@/lib/source-control/providers/descriptor';
 import type { RepositoryUrlMatcher } from '@/lib/source-control/repositoryUrlMatcher';
 
+import { markForkDiffUnavailable } from './fork/referenceDetail';
 import type { ListPage } from './referenceCache';
 
 type ListBackedReads = Pick<SourceControlAPI, 'issuesList' | 'changeRequestsList' | 'issueComments' | 'changeRequestContext' | 'issueGet'>;
@@ -265,13 +266,12 @@ export const fetchListBackedReferenceDetail = async (
         ...threadedComments([...changeRequestContext.issueComments, ...changeRequestContext.reviewComments]),
         ...(changeRequestContext.verdicts ?? []).map(toVerdict),
     ].sort(byCreation);
-    const detail: RepositoryReferenceDetail = {
+    const detail = markForkDiffUnavailable<RepositoryReferenceDetail>({
         number: reference.number,
         comments: comments.slice(-50),
         commentTotal: changeRequestContext.issueComments.length,
         pull: pullDetail(changeRequestContext),
-    };
-    if (changeRequestContext.diffUnavailable) detail.diffUnavailable = true;
+    }, changeRequestContext.diffUnavailable);
     if (changeRequestContext.branchWriteAccess !== undefined) detail.branchWriteAccess = changeRequestContext.branchWriteAccess;
     if (crossReferences && changeRequestContext.references && changeRequestContext.references.length > 0) detail.references = changeRequestContext.references;
     return detail;

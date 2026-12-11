@@ -26,6 +26,7 @@ import { getSourceControlAuthKey, useConnectedAccountIds, useSourceControlAuthSt
 import { useRuntimeAPIs } from '@/hooks/useRuntimeAPIs';
 import { useShallow } from 'zustand/react/shallow';
 import { GitSettings } from '@/components/sections/openchamber/GitSettings';
+import { GitDiscoverySection, GitInsecureOriginsSection } from '@/components/sections/openchamber/fork/GitForkSections';
 import { GitIdentityEditorDialog } from './GitIdentityEditorDialog';
 import { Icon } from "@/components/icon/Icon";
 import type { IconName } from "@/components/icon/icons";
@@ -170,6 +171,8 @@ export const GitPage: React.FC = () => {
         </SettingsSection>
 
         <GitSettings />
+        <GitDiscoverySection />
+        <GitInsecureOriginsSection />
       </SettingsPageLayout>
 
       <GitIdentityEditorDialog

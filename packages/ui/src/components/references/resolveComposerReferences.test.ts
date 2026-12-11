@@ -3,7 +3,7 @@ import { describe, expect, spyOn, test } from 'bun:test';
 import type { Issue, RepositoryDiscussionReference, RepositoryItemRef, RepositoryReferenceDetail, SourceControlAPI, SourceControlReadContext } from '@/lib/api/types';
 
 import { resolveComposerReferences, resolveReferenceLink } from './resolveComposerReferences';
-import { repositorySelection } from './referencePickerItems';
+import { repositorySelection } from './fork/repositoryScope';
 import { createRepositoryUrlMatcher } from '@/lib/source-control/repositoryUrlMatcher';
 import { githubLikeDescriptor, gitlabLikeDescriptor } from '@/lib/source-control/providers/descriptor.fixture';
 import { createTrackerUrlMatcher } from '@/lib/trackers/matchTrackerUrl';

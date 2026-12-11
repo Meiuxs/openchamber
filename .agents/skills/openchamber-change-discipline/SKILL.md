@@ -13,7 +13,7 @@ Make the smallest complete change and validate at the narrowest level that cover
 
 1. Classify every applicable change risk below.
 2. Identify every affected consumer, runtime, persisted format, and public export. This step is complete only when each risk has an owner and required validation.
-
+3. A change that adds or changes fork-private behavior, or edits a path that exists in `upstream/main`, also follows `fork-layering`: the seam rule and the inventory update are part of the change, not later cleanup.
 
 ## Risk Classification
 

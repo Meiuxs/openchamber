@@ -3,6 +3,10 @@ import os from 'os';
 import path from 'path';
 
 import { readNpmRegistry } from '../enterprise-mode.js';
+import { resolveForkNpmRegistryInfo } from '../fork/npm-registry-info.js';
+import type { NpmRegistryInfo, NpmRegistryInfoOptions } from '../fork/npm-registry-info.js';
+
+export type { NpmRegistryInfo, NpmRegistryInfoSource } from '../fork/npm-registry-info.js';
 
 const DEFAULT_NPM_REGISTRY = 'https://registry.npmjs.org';
 
@@ -103,57 +107,8 @@ function authFor(registry: URL, values: ReadonlyMap<string, string>): NpmRegistr
   return {};
 }
 
-export type NpmRegistryInfoSource = 'policy' | 'env' | 'profile' | 'npmrc' | 'default';
-
-export type NpmRegistryInfo = { url: string | null; source: NpmRegistryInfoSource };
-
-const firstConfigured = (...values: Array<string | null | undefined>): string | null => {
-  for (const value of values) {
-    const trimmed = (value ?? '').trim();
-    if (trimmed) return trimmed;
-  }
-  return null;
-};
-
-const validRegistryUrl = (value: string | null): string | null => {
-  if (!value) return null;
-  try {
-    const registry = new URL(value);
-    if (!['http:', 'https:'].includes(registry.protocol) || registry.search || registry.hash) return null;
-    if (registry.username || registry.password) return null;
-    return value;
-  } catch {
-    return null;
-  }
-};
-
-export function resolveNpmRegistryInfo({
-  policyRegistry,
-  profileRegistry,
-  env = process.env,
-  npmrcRegistry,
-  required = false,
-}: {
-  policyRegistry?: string | null;
-  profileRegistry?: string | null;
-  env?: NodeJS.ProcessEnv;
-  npmrcRegistry?: string | null;
-  required?: boolean;
-} = {}): NpmRegistryInfo {
-  const fromPolicy = validRegistryUrl(firstConfigured(policyRegistry));
-  if (fromPolicy) return { url: fromPolicy, source: 'policy' };
-  if (required) return { url: null, source: 'default' };
-
-  const fromEnvironment = validRegistryUrl(firstConfigured(env.OPENCHAMBER_NPM_REGISTRY, env.npm_config_registry, env.NPM_CONFIG_REGISTRY));
-  if (fromEnvironment) return { url: fromEnvironment, source: 'env' };
-
-  const fromProfile = validRegistryUrl(firstConfigured(profileRegistry));
-  if (fromProfile) return { url: fromProfile, source: 'profile' };
-
-  const fromNpmrc = validRegistryUrl(firstConfigured(npmrcRegistry === undefined ? configValues().get('registry') : npmrcRegistry));
-  if (fromNpmrc) return { url: fromNpmrc, source: 'npmrc' };
-
-  return { url: null, source: 'default' };
+export function resolveNpmRegistryInfo(options: NpmRegistryInfoOptions = {}): NpmRegistryInfo {
+  return resolveForkNpmRegistryInfo(options, () => configValues().get('registry'));
 }
 
 export function resolveNpmRegistryRequest(packageName: string, metadataPath?: string): NpmRegistryRequest {

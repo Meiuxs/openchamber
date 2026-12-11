@@ -15,6 +15,7 @@ import { buildTrackerItemContextText } from '@/lib/trackers/itemContext';
 import type { RepositoryUrlResolver } from '@/lib/source-control/repositoryUrlMatcher';
 
 import { referencePickerItemKey, type ReferencePickerSelection } from './referencePickerItems';
+import { readForkLinkContext, readForkSelectionContext } from './fork/referenceLinkContext';
 
 export type ReferenceResolveDeps = {
     sourceControl: Pick<SourceControlAPI, 'issueGet' | 'issueComments' | 'changeRequestContext' | 'referenceDetail'>;
@@ -174,13 +175,7 @@ async function resolveOne(selection: ReferencePickerSelection, deps: ReferenceRe
     }
 
     const { sourceControl } = deps;
-    // A checked item carries the folder it was listed in, so a picker across
-    // several repositories still reads each through its own binding.
-    const context = selection.directory
-        ? (deps.contextFor
-            ? await deps.contextFor(selection.directory)
-            : (deps.contextOf ? deps.contextOf(selection.directory) : deps.context))
-        : deps.context;
+    const context = await readForkSelectionContext(selection, deps);
     if (!context) throw new Error('The repository is not available here');
     const { reference } = selection;
     const project = { owner: reference.sourceRepo.owner, name: reference.sourceRepo.repo };
@@ -212,22 +207,9 @@ export type ReferenceLinkTarget =
     | ({ source: 'repository-url' } & RepositoryUrlResolver)
     | { source: 'tracker'; provider: string; identifier: string; instance?: string };
 
-const sameReadLocation = (context: SourceControlReadContext, target: { provider: string; instance: string }): boolean => (
-    context.provider === target.provider && context.instance === target.instance
-);
-
-/** The session's own repository when the link lives there, else a repository found under it. */
-const readContextFor = (
-    target: { provider: string; instance: string },
-    deps: ReferenceResolveDeps,
-): SourceControlReadContext | null => {
-    if (deps.context && sameReadLocation(deps.context, target)) return deps.context;
-    return deps.contexts?.find((candidate) => sameReadLocation(candidate, target)) ?? null;
-};
-
 export async function resolveReferenceLink(target: ReferenceLinkTarget, deps: ReferenceResolveDeps): Promise<ComposerReference | null> {
     if (target.source === 'tracker') return readTrackerItem(deps, target.provider, target.identifier, null, target.instance);
-    const context = readContextFor(target, deps);
+    const context = readForkLinkContext(target, deps);
     if (!context) {
         throw new Error('The repository is not available here');
     }

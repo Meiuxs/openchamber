@@ -16,3 +16,7 @@ export const notifyOcrOutcome = (summary: OcrRunSummary, t: Translate): void => 
     }), { id: 'ocr-failed' });
   }
 };
+
+export const ocrSummaryHandler = (t: Translate) => (summary: OcrRunSummary): void => {
+  notifyOcrOutcome(summary, t);
+};

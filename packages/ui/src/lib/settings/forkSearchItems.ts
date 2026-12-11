@@ -1,0 +1,98 @@
+import type { SettingsSearchItem } from './search';
+
+export const FORK_CHAT_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
+  {
+    id: 'chat.image-ocr',
+    page: 'chat',
+    titleKey: 'settings.openchamber.visual.field.ocrEnabled',
+    descriptionKey: 'settings.openchamber.visual.field.ocrEnabledInfo',
+    keywords: ['ocr', 'image', 'screenshot', 'text-only', 'text only', 'vision', 'recognize', 'extract', 'endpoint'],
+  },
+  {
+    id: 'chat.assume-text-only',
+    page: 'chat',
+    titleKey: 'settings.openchamber.visual.field.assumeTextOnlyForUnknownModels',
+    descriptionKey: 'settings.openchamber.visual.field.assumeTextOnlyForUnknownModelsInfo',
+    keywords: ['unknown', 'metadata', 'modalities', 'text-only', 'text only', 'image', 'attachment'],
+  },
+];
+
+export const FORK_GIT_SCAN_DEPTH_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
+  {
+    id: 'git.scan-depth',
+    page: 'git',
+    titleKey: 'settings.openchamber.git.scanDepthLabel',
+    descriptionKey: 'settings.openchamber.git.scanDepthInfo',
+    keywords: ['nested', 'subdirectory', 'repository', 'issues', 'pull requests'],
+    isAvailable: (ctx) => ctx.isWeb && !ctx.isDesktop && !ctx.isMobile,
+  },
+];
+
+export const FORK_GIT_INSECURE_ORIGINS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
+  {
+    id: 'git.insecure-origins',
+    page: 'git',
+    titleKey: 'settings.openchamber.git.insecureTitle',
+    descriptionKey: 'settings.openchamber.git.insecureInfo',
+    keywords: ['http', 'plaintext', 'allowlist', 'self-hosted', 'gitlab', 'origin', 'certificate'],
+    isAvailable: (ctx) => !ctx.enterpriseMode,
+  },
+];
+
+export const FORK_PROJECT_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
+  {
+    id: 'projects.auto-dispatch',
+    page: 'projects',
+    titleKey: 'settings.projects.page.field.autoDispatch',
+    descriptionKey: 'settings.projects.page.field.autoDispatchInfo',
+    keywords: ['issues', 'auto-fix', 'dispatch', 'local issues', 'automation', 'project metadata'],
+  },
+  {
+    id: 'projects.gitlab-auto-dispatch',
+    page: 'projects',
+    titleKey: 'settings.projects.page.field.gitlabAutoDispatch',
+    descriptionKey: 'settings.projects.page.field.gitlabAutoDispatchInfo',
+    keywords: ['gitlab', 'issues', 'automation', 'merge request', 'project metadata'],
+  },
+  {
+    id: 'projects.gitlab-branch-prefix',
+    page: 'projects',
+    titleKey: 'settings.projects.page.field.gitlabBranchPrefix',
+    descriptionKey: 'settings.projects.page.field.gitlabBranchPrefixInfo',
+    keywords: ['gitlab', 'branch', 'prefix', 'automation', 'project metadata'],
+  },
+  {
+    id: 'projects.gitlab-timeout',
+    page: 'projects',
+    titleKey: 'settings.projects.page.field.gitlabTimeout',
+    descriptionKey: 'settings.projects.page.field.gitlabTimeoutInfo',
+    keywords: ['gitlab', 'timeout', 'automation', 'project metadata'],
+  },
+  {
+    id: 'projects.gitlab-bot-account',
+    page: 'projects',
+    titleKey: 'settings.projects.page.field.gitlabBotAccount',
+    descriptionKey: 'settings.projects.page.field.gitlabBotAccountInfo',
+    keywords: ['gitlab', 'account', 'bot', 'automation', 'project metadata'],
+  },
+  {
+    id: 'projects.gitlab-review-model', page: 'projects', titleKey: 'settings.projects.page.field.gitlabReviewModel',
+    descriptionKey: 'settings.projects.page.field.gitlabReviewModelInfo', keywords: ['gitlab', 'review', 'model', 'automation', 'project metadata'],
+  },
+  { id: 'projects.gitlab-review-variant', page: 'projects', titleKey: 'settings.projects.page.field.gitlabReviewVariant', keywords: ['gitlab', 'review', 'thinking', 'variant', 'reasoning', 'effort', 'automation', 'project metadata'] },
+  { id: 'projects.gitlab-review-agent', page: 'projects', titleKey: 'settings.projects.page.field.gitlabReviewAgent',
+    descriptionKey: 'settings.projects.page.field.gitlabReviewAgentInfo', keywords: ['gitlab', 'review', 'agent', 'automation', 'project metadata'] },
+  { id: 'projects.gitlab-second-review', page: 'projects', titleKey: 'settings.projects.page.field.gitlabSecondReview',
+    descriptionKey: 'settings.projects.page.field.gitlabSecondReviewInfo', keywords: ['gitlab', 'review', 'second', 'blind', 'automation', 'project metadata'] },
+  { id: 'projects.gitlab-auto-close-not-an-issue', page: 'projects', titleKey: 'settings.projects.page.field.gitlabAutoCloseNotAnIssue',
+    descriptionKey: 'settings.projects.page.field.gitlabAutoCloseNotAnIssueInfo', keywords: ['gitlab', 'issue', 'close', 'not an issue', 'automation', 'project metadata'] },
+  { id: 'projects.gitlab-verify-command', page: 'projects', titleKey: 'settings.projects.page.field.gitlabVerifyCommand',
+    descriptionKey: 'settings.projects.page.field.gitlabVerifyCommandInfo', keywords: ['gitlab', 'verify', 'command', 'check', 'gate', 'automation', 'project metadata'] },
+  {
+    id: 'projects.gitlab-templates',
+    page: 'projects',
+    titleKey: 'settings.projects.page.field.gitlabTemplates',
+    descriptionKey: 'settings.projects.page.field.gitlabTemplatesInfo',
+    keywords: ['gitlab', 'issue', 'template', 'description', 'project metadata'],
+  },
+];

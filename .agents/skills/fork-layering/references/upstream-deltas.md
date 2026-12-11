@@ -1,0 +1,176 @@
+# Fork deltas in upstream-owned files
+
+This is the working inventory for `fork-layering`. It records what the fork still changes
+inside files that `upstream/main` owns, and what has already been moved behind a seam.
+Print the raw inventory at any time:
+
+```
+node scripts/fork-deltas.mjs            # footprint per upstream-owned file
+node scripts/fork-deltas.mjs --min 10   # only files at or above a size
+node scripts/fork-deltas.mjs --check    # fail on unrecorded growth in this change
+```
+
+`--check` runs inside `bun run check:changed`. It inspects only the files the change
+touches: a file that exists in `upstream/main`, is edited by at least five lines, keeps a
+fork footprint of at least ten lines, and is not named in this file fails the check. The
+legacy backlog is not inspected, so this file never needs a bulk cleanup. Markdown, tests,
+and the raw footprint print stay out of the check.
+
+Only files whose path exists in `upstream/main` can conflict. A file that is fork-only is
+fork-owned and needs no seam.
+
+## Dispositions
+
+- **Seamed** — fork logic lives in a fork module; the upstream file keeps an import plus a
+  call/spread. Done when the remaining delta is only those lines.
+- **Integration point** — the delta is a call site, one changed expression, or a type
+  re-export that cannot move without editing many upstream importers. Leave it.
+- **Type contract** — extra optional fields or result shapes on an upstream interface.
+  Leave them: moving a field out of an interface means changing the upstream declaration
+  line and every structural duplicate, which costs more than it saves.
+- **Upstream modification** — the fork changed upstream control flow in a way that has no
+  extension point. Leave it and record why; a rewrite would duplicate upstream logic.
+- **Docs/tests** — module `DOCUMENTATION.md`, `.mdx`, and `*.test.*` edits. Low conflict
+  cost; move a fork-only test next to its fork module only when the test is entirely fork
+  feature coverage.
+
+## Seamed so far
+
+| File | Upstream delta after | Fork module |
+|---|---|---|
+| `packages/web/server/runtime.ts` | 76+/31- | `packages/web/server/lib/fork/runtime.ts` |
+| `packages/web/server/lib/server-frame/feature-routes-runtime.ts` | 30+/0- | `lib/fork/db-routes.ts`, `lib/fork/source-control-cache.ts`, `lib/fork/gitlab-issue-runtime.ts` |
+| `packages/web/server/lib/opencode/mcp.ts` | 22+/6- | `lib/fork/managed-mcp.ts` (five call points) |
+| `packages/web/server/lib/settings/settings-normalization-runtime.ts` | 17+/0- | `lib/fork/settings-normalization.ts` |
+| `packages/web/server/lib/npm/npm-registry-config.ts` | 13+/0- | `lib/fork/npm-registry-info.ts` |
+| `packages/web/server/lib/skills-catalog/source.ts` | 13+/12- | `lib/fork/skill-repo-transport.ts` |
+| `packages/web/server/lib/small-model/index.ts` | 5+/5- | `lib/fork/small-model-session.ts` |
+| `packages/ui/src/components/chat/composer/input/useComposerSubmission.ts` | 42+/39- | `input/fork/composerSubmissionFork.ts`, `lib/db-bindings/composerBinding.ts` |
+| `packages/ui/src/components/chat/composer/ui/ComposerFooter.tsx` | 24+/0- | `ui/fork/ComposerFooterFork.tsx` |
+| `packages/ui/src/components/chat/engine/native/assistant/assistantFooter.tsx` | 14+/28- | `engine/native/assistant/fork/changedFileChips.ts` |
+| `packages/ui/src/components/chat/message/body/TurnChangedFilePills.tsx` | 41+/11- | `message/body/fork/turnFileInlineDiff.ts` (barrel), `turnFileInlineDiffPanel.tsx`, `turnFileExpansion.tsx`, `turnFilePatchHelpers.ts` |
+| `packages/ui/src/components/chat/work-status/WorkStatusContextSection.tsx` | 6+/5- | `lib/trackers/fork/linkedTrackerLook.ts` |
+| `packages/ui/src/components/chat/composer/submit/slashCommands.ts` | 5+/0- | `submit/fork/slashCommandsFork.ts` |
+| `packages/ui/src/lib/settings/registry.ts` | 11+/128- | `settings/forkRegistry.ts`, `settings/field.ts` |
+| `packages/ui/src/lib/settings/parsers.ts` | 3+/1- | `settings/forkParsers.ts`, `settings/forkProjectSettings.ts` |
+| `packages/ui/src/lib/settings/search.ts` | 5+/0- | `settings/forkSearchItems.ts` |
+| `packages/ui/src/lib/magicPrompts.ts` | 10+/1- | `magicPromptsFork.ts` |
+| `packages/ui/src/lib/router/parseRoute.ts` | 18+/0- | `lib/router/referenceLink.ts` (existing) |
+| `packages/ui/src/sync/model-attachment-paths.ts` | 28+/5- | `lib/ocr/attachmentOcr.ts` |
+| `packages/ui/src/components/sections/openchamber/ChatSettings.tsx` | 3+/0- | `sections/openchamber/fork/ChatImageOcrSection.tsx` |
+| `packages/ui/src/components/sections/openchamber/AboutSettings.tsx` | 3+/0- | `sections/openchamber/fork/AboutDiagnosticsSection.tsx` |
+| `packages/ui/src/components/sections/openchamber/GitSettings.tsx` | 0 | `sections/openchamber/fork/GitForkSections.tsx`, rendered by `OpenChamberPage` and `GitPage` |
+| `packages/ui/src/components/sections/openchamber/SourceControlAccountList.tsx` | 6+/113- | `sections/openchamber/fork/SourceControlAccountListFork.tsx` (fork replaces the whole component; the upstream file is the wrapper) |
+| `packages/ui/src/lib/i18n/messages/gl.ts` | 21+/3- | `*.i18n.ts` fragments |
+| `packages/ui/src/lib/i18n/messages/it.ts` | 20+/1- | `*.i18n.ts` fragments |
+| `packages/web/server/lib/guests/clone.ts` | 43+/11- | `lib/fork/guest-clone-trust.ts` |
+| `packages/web/server/lib/guests/service.ts` | 21+/16- | `lib/fork/guest-service-fork.ts` |
+| `packages/web/server/lib/git/service.ts` | 121+/49- | `lib/fork/git-status-cache.ts`, `lib/fork/git-worktree-dependencies.ts` |
+| `packages/ui/src/components/references/ReferencePreview.tsx` | 59+/35- | `references/fork/trackerPreview.ts`, `references/fork/trackerPreviewParts.tsx`, `references/fork/ChangeSummary.tsx` |
+| `packages/ui/src/components/references/useAttachReferences.ts` | 5+/22- | `references/fork/referenceResolveDeps.ts`, `references/fork/nestedRepositories.ts` |
+| `packages/ui/src/components/references/ReferencePickerDialog.tsx` | 23+/6- | `references/fork/useNestedReferenceScope.tsx`, `references/fork/ReferenceAcrossForkNote.tsx`, `references/fork/repositoryScope.ts` |
+| `packages/ui/src/components/references/resolveComposerReferences.ts` | 36+/8- | `references/fork/referenceLinkContext.ts` |
+| `packages/ui/src/components/references/referenceSources.ts` | 24+/16- | `references/fork/nestedRepositories.ts` (container and facet threading remains) |
+| `packages/ui/src/components/references/useReferenceBrowser.ts` | 24+/1- | `references/fork/trackerFilters.ts` (preview container and the `branchWriteAllowed` re-export remain) |
+| `packages/ui/src/components/references/referencePickerItems.ts` | 9+/7- | `references/fork/repositoryScope.ts` (the filter's `feature` field and the state-label spread remain) |
+| `packages/ui/src/components/references/ReferenceBrowser.tsx` | 8+/3- | `references/fork/trackerFilters.ts` (the across empty-text key remains) |
+| `packages/ui/src/components/references/CollapsedBody.tsx` | 5+/1- | `references/fork/referenceBodyLinks.ts` |
+| `packages/ui/src/components/references/listBackedReferences.ts` | 3+/2- | `references/fork/referenceDetail.ts` |
+| `packages/ui/src/components/references/ReferencePickerRow.tsx` | 2+/0- | `references/fork/TrackerBlockedMarker.tsx` |
+| `packages/ui/src/components/references/TrackerItemMeta.tsx` | 0 | reverted; its field rows live in `references/fork/trackerPreviewParts.tsx` |
+
+`registry.ts` keeps a deliberate relocation (`field.ts`); `parseRoute.ts` keeps only the
+`reference` route parameter and its parse; the rest of its old delta was fork-added comments
+that the repository's `no-comments` rule rejects anyway.
+
+Three deltas above are deliberate residues, not missed seams:
+
+- `useComposerSubmission.ts` calls `keepsComposerDraft(options)` at eleven points in the
+  send flow. The option is fork-owned, but each condition interleaves with upstream control
+  flow, so removing the calls would mean rewriting the flow. Keep the accessor call.
+- `assistantFooter.tsx` and `TurnChangedFilePills.tsx` keep `data-changed-files-more` on the
+  overflow button they build. The changed-file parity test reads it; it is one attribute in
+  each file.
+- `feature-routes-runtime.ts` passes one extra `listConfiguredProjects` argument into
+  `registerSourceControlRoutes`; it is an upstream call site, not fork logic.
+
+## Next candidates
+
+Server, private features with self-contained blocks:
+
+- `lib/gitlab/resources.ts` (174+/74-) — the fork-only `lib/gitlab/*` imports and the
+  version-gate helpers (`legacyDiscussionPosition`, `supportsThreadPermissions`) are
+  already seamed in `lib/gitlab/legacy-reviews.ts`; what remains is upstream modification.
+  The two local gates (`supportsDraftReview`, `supportsChangeRequestVerdict`) are four-line
+  closures over the service's `client` and stay inline: moving them would thread client and
+  version through every call site.
+- `lib/trackers/routes.ts` (140+/7-) — upstream modification: the fork changes handler
+  signatures (descriptor-aware item reads, container/project queries) and adds routes, so
+  there is no block to lift without reimplementing the handlers.
+- `lib/fs/routes.ts` (102+/3-) — the fork's "open with application" routes and the
+  git-directory scan-depth option. Candidate: lift the routes into
+  `lib/fork/fs-open-with-routes.ts` together with their two spawn helpers, if a later pass
+  can carry the closure values (`spawn`, `resolveWorkspaceTarget`) as parameters.
+- `lib/git/service.ts` (121+/49-) — status caching and the shared-dependency link are
+  seamed (table above). What remains is deliberate: the Git 2.20 argument compatibility
+  changes are one-line substitutions inside upstream functions (`resolveRepositoryGitPaths`,
+  `getRangeFileVersions`, `canonicalizeWorktreeState`, `commitShowArgs`, `getLog`, the
+  working-tree range index pass), the Windows `cmd /d /s /c` spawn is a replacement of
+  upstream's spawn block, `reuseNodeModules` is threaded through upstream's worktree
+  signatures, and the rebase-directory fallback sits inside `getConflictDetails`'s
+  merge/rebase branch. `lib/guests/clone.ts` (43+/11-) keeps only the open-mode validation
+  and the `trust.mode === 'open'` branch; `lib/guests/service.ts` (21+/16-) keeps the
+  `extraEnv` type contract and the one call into `guest-service-fork.ts`.
+- `lib/enterprise-mode.ts` (238+/9-) — the intranet policy schema. Upstream modification: the
+  policy type and loader are the extension point; moving fields out would fork the loader.
+- `lib/settings/settings-helpers.ts` (58+/41-) — the settings-key unions already live in the
+  fork-only `settings-keys.ts`, and the fork sanitizers in fork-only `settings-ocr.ts` /
+  `settings-repository.ts` / `managed-plugin-settings.ts`. What remains in the upstream file
+  is the merging itself (one call per fork section inside `sanitizeSettings`), which is an
+  integration point: the merge order is part of upstream's function.
+
+UI, fork features with self-contained blocks:
+
+- `components/sourceBoard/*` (324+170+118+89) — fork board features inside upstream files.
+- `stores/useProjectsStore.ts` (193), `stores/ui/navigationActions.ts` (90) — state
+  additions. `navigationActions` is upstream modification: every surface that opens also
+  closes the GitLab runs page, so the fork field appears at the tail of nine long `set`
+  objects that upstream edits; a wrapper around `set` would have to know which branch is
+  the open one, which costs more than the nine tails. `useProjectsStore` adds fork project
+  fields to the store shape — a type contract with its actions alongside.
+- `lib/opencode/client.ts` (259), `lib/opencode/events.ts` (151), `sync/event-reducer.ts` (79)
+  — core protocol changes. Treat as upstream modification until a dedicated review proves
+  an extension point.
+
+## Known non-extractable
+
+- Type contracts: `lib/trackers/types.ts`, `lib/trackers/tracker-contract.d.ts`,
+  `stores/ui/types.ts`, `lib/api/types.ts` (the fork project fields `ProjectEntry` carries).
+- Generated settings registries: `packages/web/server/lib/settings/settings-registry.json`,
+  `packages/vscode/src/settings-registry.json`. They are output of
+  `bun run settings-registry:generate`; fork fields arrive with the registry itself, so they
+  are regenerated rather than seamed.
+- Module `DOCUMENTATION.md` and `packages/docs/**` edits: documentation, cheap to merge.
+- `scripts/check-changed.mjs` — the fork extends the pre-commit gate with the anti-slop
+  ratchet and the fork-layering step; a gate runs inside the gate's own flow, so this is an
+  upstream modification rather than a seam.
+- `scripts/delivery/*`, `tools/corpctl/**`, `packages/extensions/codegraph/**`,
+  `packages/web/server/lib/{codegraph,gitlab-issues,rate-gate,db,ocr,local}/**` — fork-owned
+  or fork-only files; no seam needed.
+
+## Baseline when validating
+
+`packages/ui` type-check has 21 errors in six native/Capacitor files (the two Capacitor
+packages do not link on this machine); `bun test packages/ui/src/lib/i18n` has four
+pre-existing failures (`first-party-integrations`, `reference-picker`, `source-board`,
+`workbench-terms`); `server/lib/opencode/mcp-folder-config.test.js` fails two cases because
+the fork scopes a parent-folder MCP file as `user` where the upstream test expects
+`project`; `server/lib/settings/settings-helpers.test.js` packs the package with `npm`,
+which is not on PATH on this machine; `bun run lint` reports errors only in fork files
+committed earlier (`server/lib/db/*`, `server/lib/git/status-cache.ts`,
+`server/lib/gitlab-issues/dispatcher.ts`), so `check:changed` fails on lint until that
+backlog is cleaned; `bunx knip` keeps its pre-existing unused-export/type counts and one
+unused file (`components/chat/message/toolOutputDialogSvg.ts`). None is caused by a seam
+extraction. UI tests must run through `node scripts/run-isolated-tests.mjs <dir>`; the
+same files in one `bun test` process fail by shared singleton state (80 failures in
+`components/references` alone, 0 when isolated).

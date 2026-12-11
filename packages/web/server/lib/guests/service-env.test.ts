@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { buildGuestServiceEnv } from './service.js';
+import { buildGuestServiceEnv } from '../fork/guest-service-fork.js';
 
 const BUILTIN_CODEGRAPH = 'openchamber-builtin-codegraph';
 
@@ -13,13 +13,13 @@ const codeGraphEnv = ({ id }: { id: string }) => (
 const build = ({
   guestId = BUILTIN_CODEGRAPH,
   extraEnv = codeGraphEnv,
-  sourceEnv = { PATH: '/usr/bin', HOME: '/home/u', OPENCHAMBER_UNRELATED: 'nope' },
+  inheritedEnv = { PATH: '/usr/bin', HOME: '/home/u' },
 }: {
   guestId?: string;
   extraEnv?: (guest: { id: string }) => Record<string, string>;
-  sourceEnv?: NodeJS.ProcessEnv;
+  inheritedEnv?: Record<string, string>;
 } = {}) => buildGuestServiceEnv({
-  sourceEnv,
+  inheritedEnv,
   guestId,
   port: 4321,
   token: 'token-1',

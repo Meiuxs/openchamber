@@ -1,37 +1,33 @@
-import { createElement } from 'react';
 import { getFileTypeIconHref } from '@/lib/fileTypeIcons';
 import { hasTextSelectionInside } from '@/lib/textSelection';
 import { cn } from '@/lib/utils';
 import type { TurnChangedFile, TurnGroupingContext } from '../../../lib/turns/types';
-import { dispatchRowExpand } from '../../../lib/scroll/timelineScrollIntent';
 import { TURN_ACTION_GROUP_CLASS } from '../../../message/body/AssistantTurnFooter';
-import { canExpandChangedFile, TurnFileInlineDiff } from '../../../message/body/TurnChangedFilePills';
 import { MESSAGE_FOOTER_CONTAINER_STYLE } from '../../../message/body/messageBodyStyles';
 import {
     getDisplayFileName, CHANGED_FILE_CHIP_BUTTON_CLASS_NAME,
     CHANGED_FILE_CHIP_CLASS_NAME, CHANGED_FILE_CHIP_HOVER_CLASS_NAME, CHANGED_FILE_CHIP_LIMIT, CHANGED_FILE_CHIP_STYLE,
 } from '../../../message/body/changedFileChip';
 import { createAssistantFacts } from './assistantFacts';
-import { el, iconElement, islandHost, patchChildren, syncAttribute, syncChildren, syncText } from '../dom';
-import type { IslandHandle } from '../islandHub';
+import { createChangedFileChips } from './fork/changedFileChips';
+import { el, iconElement, patchChildren, syncAttribute, syncChildren, syncText } from '../dom';
 import type { NativeContext } from '../types';
 
 const emptyFiles: TurnChangedFile[] = [];
 
-function fileChip(file: TurnChangedFile, context: NativeContext, open: (file: string) => void) {
-    const node = el('button', CHANGED_FILE_CHIP_BUTTON_CLASS_NAME, {
-        type: 'button', title: file.file, 'aria-label': context.i18n.t('chat.changedFiles.actions.openFileTitle', { path: file.file }),
-    });
-    node.addEventListener('click', (event) => {
-        event.preventDefault();
-        event.stopPropagation();
-        if (!hasTextSelectionInside(node)) open(file.file);
-    });
-    appendChipContent(node, file, context, true);
-    return node;
-}
-
-function appendChipContent(node: HTMLElement, file: TurnChangedFile, context: NativeContext, interactive: boolean) {
+function fileChip(file: TurnChangedFile, interactive: boolean, context: NativeContext, open: (file: string) => void) {
+    const node = interactive
+        ? el('button', CHANGED_FILE_CHIP_BUTTON_CLASS_NAME, {
+            type: 'button', title: file.file, 'aria-label': context.i18n.t('chat.changedFiles.actions.openFileTitle', { path: file.file }),
+        })
+        : el('span', 'inline-flex h-8 max-w-full items-center', { title: file.file });
+    if (interactive) {
+        node.addEventListener('click', (event) => {
+            event.preventDefault();
+            event.stopPropagation();
+            if (!hasTextSelectionInside(node)) open(file.file);
+        });
+    }
     const pill = el('span', cn(CHANGED_FILE_CHIP_CLASS_NAME, interactive && CHANGED_FILE_CHIP_HOVER_CLASS_NAME));
     pill.style.lineHeight = CHANGED_FILE_CHIP_STYLE.lineHeight;
     const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
@@ -57,37 +53,7 @@ function appendChipContent(node: HTMLElement, file: TurnChangedFile, context: Na
         pill.append(counts);
     }
     node.append(pill);
-}
-
-function staticFileChip(file: TurnChangedFile, context: NativeContext) {
-    const node = el('span', 'inline-flex h-8 max-w-full items-center', { title: file.file });
-    appendChipContent(node, file, context, false);
     return node;
-}
-
-function expandLabel(file: TurnChangedFile, expanded: boolean, context: NativeContext): string {
-    return context.i18n.t(expanded ? 'chat.changedFiles.actions.collapse' : 'chat.changedFiles.actions.expand', { path: file.file });
-}
-
-function syncExpandToggle(toggle: HTMLButtonElement, file: TurnChangedFile, expanded: boolean, context: NativeContext) {
-    const label = expandLabel(file, expanded, context);
-    syncAttribute(toggle, 'aria-expanded', String(expanded));
-    syncAttribute(toggle, 'aria-label', label);
-    syncAttribute(toggle, 'title', label);
-    syncChildren(toggle, [iconElement(expanded ? 'arrow-down-s' : 'arrow-right-s', 'size-3.5')]);
-}
-
-function expandToggle(file: TurnChangedFile, context: NativeContext, onToggle: (file: string) => void) {
-    const toggle = el('button', 'flex size-7 shrink-0 items-center justify-center rounded text-muted-foreground hover:text-foreground md:size-6', {
-        type: 'button', 'data-changed-file-expand': '',
-    });
-    syncExpandToggle(toggle, file, false, context);
-    toggle.addEventListener('click', (event) => {
-        event.stopPropagation();
-        if (toggle.getAttribute('aria-expanded') !== 'true') dispatchRowExpand(toggle);
-        onToggle(file.file);
-    });
-    return toggle;
 }
 
 export function createNativeAssistantFooter(touchActions: boolean) {
@@ -113,22 +79,14 @@ export function createNativeAssistantFooter(touchActions: boolean) {
     let turnId: string | undefined;
     let latest = false;
     let expanded = false;
-    const expandedFiles = new Set<string>();
-    const chips = new Map<string, { file: TurnChangedFile; interactive: boolean; expandable: boolean; node: HTMLElement; toggle?: HTMLButtonElement }>();
-    const panels = new Map<string, { wrapper: HTMLElement; host: HTMLElement; handle: IslandHandle }>();
-
-    const clickableFor = (file: TurnChangedFile) => Boolean((latest || turnId) && file.inTurnDiff !== false);
-    const expandableFor = (file: TurnChangedFile) => clickableFor(file) && canExpandChangedFile(file, context.directory);
-    const inlineTurnId = () => latest ? undefined : turnId;
-    const open = (file: string) => context.assistant?.openTurnDiff({
-        directory: context.directory ?? null, file, sessionId: context.sessionId, turnId: inlineTurnId(),
+    const changedFiles = createChangedFileChips({
+        context: () => context,
+        canOpen: () => Boolean(latest || turnId),
+        inlineTurnId: () => latest ? undefined : turnId,
+        createChip: (file, open) => fileChip(file, true, context, open),
+        createStaticChip: (file) => fileChip(file, false, context, () => undefined),
+        repaint: () => paint(),
     });
-    const openFile = (file: string) => context.assistant?.openChangedFile(file);
-    const toggleFile = (file: string) => {
-        if (expandedFiles.has(file)) expandedFiles.delete(file);
-        else expandedFiles.add(file);
-        paint();
-    };
     overflow.onclick = (event) => {
         event.stopPropagation();
         expanded = !expanded;
@@ -138,66 +96,9 @@ export function createNativeAssistantFooter(touchActions: boolean) {
         }
     };
 
-    function panelFor(file: TurnChangedFile): HTMLElement {
-        const previous = panels.get(file.file);
-        if (previous) {
-            previous.handle.update(createElement(TurnFileInlineDiff, { file, turnId: inlineTurnId() }));
-            return previous.wrapper;
-        }
-        const wrapper = el('div', 'flex w-full basis-full flex-col');
-        const host = islandHost();
-        const handle = context.islands.mount(host, createElement(TurnFileInlineDiff, { file, turnId: inlineTurnId() }));
-        context.islands.requestCommit?.();
-        wrapper.append(host);
-        panels.set(file.file, { wrapper, host, handle });
-        return wrapper;
-    }
-
-    function releasePanel(name: string) {
-        const panel = panels.get(name);
-        if (!panel) return;
-        panel.handle.dispose();
-        panel.wrapper.remove();
-        panels.delete(name);
-    }
-
     function paint() {
         const hiddenCount = files.length - CHANGED_FILE_CHIP_LIMIT;
-        const nodes = (expanded ? files : files.slice(0, CHANGED_FILE_CHIP_LIMIT)).map((file) => {
-            const clickable = clickableFor(file);
-            const expandable = clickable && canExpandChangedFile(file, context.directory);
-            const isExpanded = expandable && expandedFiles.has(file.file);
-            const previous = chips.get(file.file);
-            if (previous && previous.interactive === clickable && previous.expandable === expandable && sameFile(previous.file, file)) {
-                if (expandable && previous.toggle) syncExpandToggle(previous.toggle, file, isExpanded, context);
-                return previous.node;
-            }
-            previous?.node.remove();
-            let node: HTMLElement;
-            let toggle: HTMLButtonElement | undefined;
-            if (!clickable) {
-                node = staticFileChip(file, context);
-            } else if (!expandable) {
-                const wrapper = el('span', 'inline-flex h-8 max-w-full items-center');
-                wrapper.append(fileChip(file, context, openFile));
-                node = wrapper;
-            } else {
-                const wrapper = el('span', 'inline-flex h-8 max-w-full items-center');
-                toggle = expandToggle(file, context, toggleFile);
-                if (isExpanded) syncExpandToggle(toggle, file, true, context);
-                wrapper.append(toggle, fileChip(file, context, open));
-                node = wrapper;
-            }
-            chips.set(file.file, { file, interactive: clickable, expandable, node, toggle });
-            return node;
-        });
-        const visible = new Set(nodes);
-        for (const [name, chip] of chips) {
-            if (!visible.has(chip.node)) {
-                chip.node.remove();
-                chips.delete(name);
-            }
-        }
+        const nodes = changedFiles.render(files, expanded);
         if (hiddenCount > 0) {
             const { t } = context.i18n;
             const label = expanded ? t('chat.changedFiles.actions.showFewer') : t('chat.changedFiles.actions.otherFiles', { count: hiddenCount });
@@ -210,17 +111,7 @@ export function createNativeAssistantFooter(touchActions: boolean) {
         } else {
             overflow.remove();
         }
-        const panelNodes: HTMLElement[] = [];
-        const openPanels = new Set<string>();
-        for (const file of files) {
-            if (!expandableFor(file) || !expandedFiles.has(file.file)) continue;
-            openPanels.add(file.file);
-            panelNodes.push(panelFor(file));
-        }
-        for (const name of [...panels.keys()]) {
-            if (!openPanels.has(name)) releasePanel(name);
-        }
-        patchChildren(changed, [...nodes, ...panelNodes]);
+        patchChildren(changed, [...nodes, ...changedFiles.renderPanels(files)]);
     }
 
     return {
@@ -239,25 +130,18 @@ export function createNativeAssistantFooter(touchActions: boolean) {
             if (!showChangedFiles) {
                 changed.remove();
                 expanded = false;
-                expandedFiles.clear();
-                for (const name of [...panels.keys()]) releasePanel(name);
+                changedFiles.clear();
             } else if (!changed.parentNode) element.append(changed);
             if (newPresentation) {
-                for (const { node } of chips.values()) node.remove();
-                chips.clear();
+                changedFiles.clearChips();
             }
             if (needsPaint) paint();
         },
         dispose() {
             facts.dispose();
             overflow.onclick = null;
-            for (const name of [...panels.keys()]) releasePanel(name);
+            changedFiles.dispose();
             element.remove();
         },
     };
-}
-
-function sameFile(a: TurnChangedFile, b: TurnChangedFile) {
-    return a.file === b.file && a.additions === b.additions && a.deletions === b.deletions
-        && a.inTurnDiff === b.inTurnDiff && Boolean(a.patch) === Boolean(b.patch);
 }

@@ -2,7 +2,8 @@ import type osModule from 'node:os';
 import type pathModule from 'node:path';
 import type { SettingsDocument } from './settings-helpers.js';
 import type { ManagedRemoteTunnelPreset } from '../tunnels/managed-config.js';
-import { isBoolean, isString, isRecord, asNonEmptyString } from '../shared/object-guards.js';
+import { isBoolean, isString } from '../shared/object-guards.js';
+import { applyForkProjectFields } from '../fork/settings-normalization.js';
 
 const hasFields = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === 'object');
 const isFiniteNumber = (value: unknown): value is number => Number.isFinite(value);
@@ -65,12 +66,6 @@ export interface SettingsSkillCatalog {
 }
 
 type TypographyKey = 'markdown' | 'code' | 'uiHeader' | 'uiLabel' | 'meta' | 'micro';
-type GitlabIssueTemplateInput = {
-  id?: unknown;
-  name?: unknown;
-  kind?: unknown;
-  body?: unknown;
-};
 
 export const createSettingsNormalizationRuntime = (dependencies: SettingsNormalizationDependencies) => {
   const {
@@ -190,12 +185,6 @@ export const createSettingsNormalizationRuntime = (dependencies: SettingsNormali
     }
 
     const hexColorPattern = /^#(?:[\da-fA-F]{3}|[\da-fA-F]{6})$/;
-    const issuesDirEscapesProject = (value: string) =>
-      /^[a-zA-Z]:[\\/]/.test(value)
-      || value.startsWith('/')
-      || value.startsWith('\\')
-      || value.split(/[\\/]/).some((segment) =>
-        segment === '..' || /^\.\.\s[\s.]*$/.test(segment));
     const normalizeIconBackground = (value: SettingsDocument[string]) => {
       if (!isString(value)) {
         return null;
@@ -282,70 +271,7 @@ export const createSettingsNormalizationRuntime = (dependencies: SettingsNormali
         project.sidebarCollapsed = candidate.sidebarCollapsed;
       }
 
-      if (candidate.issuesDir !== undefined) {
-        const issuesDir = asNonEmptyString(candidate.issuesDir);
-        project.issuesDir = issuesDir && !issuesDirEscapesProject(issuesDir) ? issuesDir : null;
-      }
-
-      if (candidate.autoDispatchIssues === true) {
-        project.autoDispatchIssues = true;
-      }
-
-      if (candidate.autoDispatchGitlabIssues === true) {
-        project.autoDispatchGitlabIssues = true;
-      }
-      if (isString(candidate.gitlabIssueBranchPrefix)) {
-        const prefix = candidate.gitlabIssueBranchPrefix.trim();
-        if (prefix) project.gitlabIssueBranchPrefix = prefix;
-      }
-      if (isString(candidate.gitlabIssueBotAccountId)) {
-        const accountId = candidate.gitlabIssueBotAccountId.trim();
-        if (accountId) project.gitlabIssueBotAccountId = accountId;
-      }
-      const gitlabTimeout = candidate.gitlabIssueTimeoutMinutes;
-      if (Number.isFinite(gitlabTimeout)) {
-        // SAFETY: Number.isFinite only returns true for finite numbers, so gitlabTimeout is a number here.
-        project.gitlabIssueTimeoutMinutes = gitlabTimeout as number;
-      }
-      if (isString(candidate.gitlabIssueReviewModel)) {
-        const reviewModel = candidate.gitlabIssueReviewModel.trim();
-        if (/^\S+\/\S+$/.test(reviewModel)) project.gitlabIssueReviewModel = reviewModel;
-      }
-      if (isString(candidate.gitlabIssueReviewVariant)) {
-        const reviewVariant = candidate.gitlabIssueReviewVariant.trim();
-        if (reviewVariant) project.gitlabIssueReviewVariant = reviewVariant;
-      }
-      if (isString(candidate.gitlabIssueReviewAgent)) {
-        const reviewAgent = candidate.gitlabIssueReviewAgent.trim();
-        if (reviewAgent) project.gitlabIssueReviewAgent = reviewAgent;
-      }
-      if (candidate.gitlabIssueSecondReview === true || candidate.gitlabIssueSecondReview === false) {
-        project.gitlabIssueSecondReview = candidate.gitlabIssueSecondReview;
-      }
-      if (candidate.gitlabIssueAutoCloseNotAnIssue === true || candidate.gitlabIssueAutoCloseNotAnIssue === false) {
-        project.gitlabIssueAutoCloseNotAnIssue = candidate.gitlabIssueAutoCloseNotAnIssue;
-      }
-      if (isString(candidate.gitlabIssueVerifyCommand)) {
-        const verifyCommand = candidate.gitlabIssueVerifyCommand.trim().slice(0, 500);
-        if (verifyCommand) project.gitlabIssueVerifyCommand = verifyCommand;
-      }
-      if (Array.isArray(candidate.gitlabIssueTemplates)) {
-        const templates = candidate.gitlabIssueTemplates.slice(0, 50).flatMap((entry: GitlabIssueTemplateInput) => {
-          if (!isRecord(entry)) return [];
-          const id = asNonEmptyString(entry.id);
-          const name = asNonEmptyString(entry.name);
-          if (!id || !name) return [];
-          const kind: 'bug' | 'feature' | null = entry.kind === 'bug' || entry.kind === 'feature' ? entry.kind : null;
-          return [{ id, name, kind, body: isString(entry.body) ? entry.body : '' }];
-        });
-        const seen = new Set<string>();
-        const unique = templates.filter((template) => {
-          if (seen.has(template.id)) return false;
-          seen.add(template.id);
-          return true;
-        });
-        if (unique.length) project.gitlabIssueTemplates = unique;
-      }
+      applyForkProjectFields(candidate, project);
 
       result.push(project);
     }

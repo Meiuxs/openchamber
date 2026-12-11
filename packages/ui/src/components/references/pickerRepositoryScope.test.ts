@@ -2,7 +2,7 @@ import { describe, expect, test } from 'bun:test';
 
 import type { RepositoryScope } from '@/lib/source-control/repositoryScope';
 
-import { DEFAULT_REPOSITORY_CHOICE, listDirectoriesOf, listDirectoryOf, repositoryChoiceFromPicker, scopesRepositories } from './pickerRepositoryScope';
+import { DEFAULT_REPOSITORY_CHOICE, listDirectoriesOf, listDirectoryOf, repositoryChoiceFromPicker, scopesRepositories } from './fork/repositoryScope';
 
 const scope = (patch: Partial<RepositoryScope>): RepositoryScope => ({
     status: 'ready', directory: '/work/a', repositories: ['/work/a', '/work/b'],

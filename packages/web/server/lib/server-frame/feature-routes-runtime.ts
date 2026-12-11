@@ -1,5 +1,4 @@
 import { registerFsRoutes } from '../fs/routes.js';
-import { invalidateStatusCache } from '../git/service.js';
 import { createRipgrepResolver } from '../fs/ripgrep.js';
 import { registerEnvironmentRoutes } from '../environment/routes.js';
 import { registerQuotaRoutes } from '../quota/routes.js';
@@ -45,8 +44,6 @@ import { registerExtensionWaitsRoutes } from '../extension-waits/routes.js';
 import { registerWorkflowRoutes } from '../workflows/routes.js';
 import { registerRoutingPromptRewrite, registerRoutingRoutes } from '../routing/routes.js';
 import { registerConfigEntityRoutes } from '../opencode/config-entity-routes.js';
-import { registerDbTestRoutes } from '../db/db-test-routes.js';
-import { registerDbSharedRoutes } from '../db/db-shared-routes.js';
 import { createFeatureFolderWatches } from './feature-folder-watches.js';
 import { registerSettingsUtilityRoutes } from './core-routes.js';
 import { registerModelVisibility } from '../settings/model-visibility.js';
@@ -106,17 +103,11 @@ import { installSkillsFromRepository } from '../skills-catalog/install.js';
 import { fetchGitHubRepoMetas } from '../skills-catalog/github-meta.js';
 import crypto from 'node:crypto';
 import { createSourceControlAuthStore } from '../source-control/auth-storage.js';
-import { createGitCredentialBroker } from '../git/credential-broker.js';
-import { createOpenCodeClient } from '../openchamber-sessions/opencode-client.js';
-import { createGitlabIssueDispatcher } from '../gitlab-issues/dispatcher.js';
-import { createGitlabIssueWorkspace } from '../gitlab-issues/workspace.js';
-import { createClientForAccount, createGitlabIssueApi } from '../gitlab-issues/gitlab.js';
-import { registerGitlabIssueRoutes } from '../gitlab-issues/routes.js';
 import { createSourceControlProviders } from '../source-control/provider-registry.js';
 import { createGitCredentialResolver, createHttpsCredentialReference, parseGitCredentialReference } from '../git/credential-resolver.js';
 import { createGitRepositoryCredentialRuntime } from '../git/repository-credential-runtime.js';
-import { createNetworkOperations, createTrustedDirectoriesConfig } from '../git/network-operations.js';
 import { managedSshCommand } from '../git/managed-transport.js';
+import { createNetworkOperations, createTrustedDirectoriesConfig } from '../git/network-operations.js';
 import { createManagedSshCredentialStore } from '../git/ssh-credential-storage.js';
 import { createManagedSshInventory } from '../git/credentials.js';
 import { createSshPassphraseStore } from '../git/ssh-passphrases.js';
@@ -125,8 +116,7 @@ import { createContributorProvenanceStore } from '../git/contributor-provenance-
 import { createGitNetworkOperationStore } from '../git/network-operation-storage.js';
 import { createWithPlannedRemote, hydrateFollowingPlannedRemotes } from '../git/planned-remotes.js';
 import { readEffectiveGitTransportRevision } from '../git/transport-config.js';
-import { completeWorktreeCheckoutHydration, configureRepositoryTransport, deleteBranch as deleteBranchService, getWorktreeBootstrapStatus, isGitRepository as isGitRepositoryService, removeWorktree as removeWorktreeService, resolvePrimaryWorktreeRoot, resolveWorktreeTopLevel } from '../git/service.js';
-import { worktreeSetupOf } from '../projects/worktree-setup.js';
+import { completeWorktreeCheckoutHydration, configureRepositoryTransport, deleteBranch as deleteBranchService, isGitRepository as isGitRepositoryService, removeWorktree as removeWorktreeService, resolvePrimaryWorktreeRoot, resolveWorktreeTopLevel } from '../git/service.js';
 import { createPrivateRepositoryIdentityResolver, resolveRepositoryId } from '../source-control/repository-identity.js';
 import { createSourceControlAuditStore } from '../source-control/audit-storage.js';
 import type { Application } from '../shared/http-contracts.js';
@@ -146,6 +136,9 @@ import type { createWorktreeBootstrapStore } from '../git/worktree-bootstrap-sto
 import type { HydrationRequirement, ProviderAccount, TransportAuthority } from '../git/network-plan-contracts.js';
 import { isString } from '../shared/object-guards.js';
 import type { createMergeFollowRuntime } from '../github/merge-follow.js';
+import { registerForkDbRoutes } from '../fork/db-routes.js';
+import { invalidateSourceControlStatus } from '../fork/source-control-cache.js';
+import { startGitlabIssueRuntime } from '../fork/gitlab-issue-runtime.js';
 
 type PluginRouteOptions = Parameters<typeof registerPluginRoutes>[1];
 type FeatureRuntimeDependencies = Required<Pick<PluginRouteOptions, 'pluginSwitchStore' | 'isPluginSwitchAvailable' | 'refreshPluginSwitches'>> & {
@@ -264,8 +257,7 @@ export const createFeatureRoutesRuntime = (dependencies: FeatureRuntimeDependenc
   let gitRepositoryCredentialRuntime: ReturnType<typeof createGitRepositoryCredentialRuntime> | null = null;
   let networkOperations: ReturnType<typeof createNetworkOperations> | null = null;
   let gitWorktreeCreation: ReturnType<typeof registerGitRoutes> | null = null;
-  let gitlabIssueDispatcher: ReturnType<typeof createGitlabIssueDispatcher> | null = null;
-  let gitlabIssueCredentialBroker: ReturnType<typeof createGitCredentialBroker> | null = null;
+  let gitlabIssueRuntime: ReturnType<typeof startGitlabIssueRuntime> | null = null;
   const getWalkthroughService = async () => {
     if (!walkthroughService) {
       const [service, pullRequest] = await Promise.all([
@@ -519,8 +511,7 @@ export const createFeatureRoutesRuntime = (dependencies: FeatureRuntimeDependenc
       previewSnippet,
     });
 
-    registerDbTestRoutes(app);
-    registerDbSharedRoutes(app);
+    registerForkDbRoutes(app);
 
     registerPluginRoutes(app, {
       resolveOptionalProjectDirectory,
@@ -701,9 +692,7 @@ export const createFeatureRoutesRuntime = (dependencies: FeatureRuntimeDependenc
       if (settlingDirectories.has(directory)) return;
       settlingDirectories.set(directory, setTimeout(() => {
         settlingDirectories.delete(directory);
-        // The turn just touched files; drop the cached status so the
-        // refresh the clients are about to request reads the new state.
-        invalidateStatusCache(directory);
+        invalidateSourceControlStatus(directory);
         broadcastToEventClients({ type: 'openchamber:source-control.activity', properties: { directory } });
       }, TURN_SETTLE_MS));
     };
@@ -820,58 +809,24 @@ export const createFeatureRoutesRuntime = (dependencies: FeatureRuntimeDependenc
       resolveGitIdentity,
       trustedDirectoriesConfig: createTrustedDirectoriesConfig({ gitBinary }),
     });
-    gitlabIssueCredentialBroker = createGitCredentialBroker();
-    gitlabIssueDispatcher = createGitlabIssueDispatcher({
-      listProjects: async () => sanitizeProjects((await readSettingsFromDiskMigrated())?.projects || []),
+    gitlabIssueRuntime = startGitlabIssueRuntime({
+      app,
+      dataDir: openchamberDataDir,
+      readSettings: readSettingsFromDiskMigrated,
+      sanitizeProjects,
       authStore: sourceControlAuthStore,
       bindingService: walkthroughBindingService,
       credentialResolver: gitCredentialResolver,
-      createHttpsCredentialReference,
-      resolveSshCommand: async (credentialId) => {
-        let reference: ReturnType<typeof parseGitCredentialReference> | null = null;
-        try { reference = parseGitCredentialReference(credentialId); } catch { return null; }
-        if (!reference || reference.transport !== 'ssh') return null;
-        const key = await sshCredentialStore.lookup(reference.keyId);
-        return key?.privateKeyPath ? managedSshCommand(key.privateKeyPath) : null;
-      },
+      sshCredentialStore,
       worktreeBootstrapStore,
-      resolveWorktreeSetup: async (project) => worktreeSetupOf(
-        await projectConfigRuntime.readProjectSetup(project.id),
-        project.path,
-      ),
-      worktreeSetupState: async ({ directory, bootstrapStore }) => {
-        if (!directory || !bootstrapStore) return 'ready';
-        const status = await getWorktreeBootstrapStatus(directory, { bootstrapStore });
-        if (!status || status.status === 'ready') return 'ready';
-        return status.status === 'failed' ? 'failed' : 'pending';
-      },
-      apiFactory: ({ origin, account }) => createGitlabIssueApi({
-        client: createClientForAccount(origin, account),
-      }),
-      workspace: createGitlabIssueWorkspace({
-        spawnImpl: spawn,
-        gitBinary,
-        credentialBroker: gitlabIssueCredentialBroker,
-      }),
-      clientFactory: ({ directory }) => createOpenCodeClient({
-        baseUrl: buildOpenCodeUrl('/', '').replace(/\/$/, ''),
-        headers: getOpenCodeAuthHeaders(),
-        directory,
-      }),
+      projectConfigRuntime,
+      spawn,
+      gitBinary,
+      buildOpenCodeUrl,
+      getOpenCodeAuthHeaders,
       waitForOpenCodeReady,
-      onSessionCreated: emitSessionCreatedEvent,
-      artifactsDirectory: async () => { const value = (await readSettingsFromDiskMigrated())?.artifactsDirectory; return isString(value) ? value : null; },
-      ledgerPath: path.join(openchamberDataDir, 'gitlab-issue-runs.json'),
-      logger: console,
-    });
-    gitlabIssueDispatcher.start();
-    registerGitlabIssueRoutes(app, {
-      readProjects: async () => sanitizeProjects((await readSettingsFromDiskMigrated())?.projects || []),
-      bindingService: walkthroughBindingService,
-      authStore: sourceControlAuthStore,
+      emitSessionCreatedEvent,
       normalizeDirectoryPath,
-      dispatcher: gitlabIssueDispatcher,
-      logger: console,
     });
     await registerBuiltInGuests({ persistPath: extensionsPersistPath(openchamberDataDir), root: routeDependencies.builtInExtensionsDir });
     const announceChange = (type: string, properties: SettingsFileChange | Record<string, never> = {}) => {
@@ -1056,8 +1011,7 @@ export const createFeatureRoutesRuntime = (dependencies: FeatureRuntimeDependenc
     createChangeRequestWorktree,
     publishRepositoryCredentialEndpoint: async () => { await gitRepositoryCredentialRuntime?.publish(); },
     stopGitlabIssueDispatcher: async () => {
-      await gitlabIssueDispatcher?.close();
-      await gitlabIssueCredentialBroker?.close();
+      await gitlabIssueRuntime?.stop();
     },
     stopFolderWatches: () => {
       folderWatches.stop();

@@ -1,49 +1,22 @@
-/**
- * The composer's local slash commands.
- *
- * Most of them do the same thing: render a pair of magic prompts — one the
- * user sees, one the model is instructed with — and send them as a single
- * message. That shape was previously written out nine times as an `else if`
- * chain, so adding a command meant copying twenty lines and remembering to
- * change every string in them. Here the shape is the executor and the
- * commands are data.
- *
- * Commands that are not "send a prompt pair" (undo, redo, timeline, compact,
- * handoff-review, fork, gitlab-issue) stay with the composer: they manipulate
- * session state or open UI rather than producing a message.
- */
 
 import type { I18nKey } from '@/lib/i18n';
 import type { MagicPromptId } from '@/lib/magicPrompts';
+import { FORK_MAGIC_PROMPT_COMMANDS, planForkSlashCommand } from './fork/slashCommandsFork';
 
-/** What a command needs before it can run. */
 type CommandRequirement = 'session' | 'session-or-draft';
 
 export interface MagicPromptCommand {
-    /** The name typed after the slash. */
     name: string;
-    /** Magic prompt shown to the user as their message. */
     visiblePrompt: MagicPromptId;
-    /** Magic prompt attached as synthetic instructions for the model. */
     instructionsPrompt: MagicPromptId;
-    /** i18n key for the toast shown when the command fails. */
     errorToastKey: I18nKey;
     requires: CommandRequirement;
-    /**
-     * Turn the text typed after the command name into template variables.
-     * Commands without an argument omit this.
-     */
     buildVariables?: (argument: string) => {
         visible?: Record<string, string>;
         instructions?: Record<string, string>;
     };
 }
 
-/**
- * `/summary rate limiting` focuses the summary on that topic. The topic is
- * woven into the visible message as a phrase and into the instructions as a
- * directive, so both read naturally when it is absent.
- */
 const summaryVariables = (topic: string) => ({
     visible: { topic_line: topic ? ` focused on: ${topic}` : '' },
     instructions: {
@@ -53,28 +26,9 @@ const summaryVariables = (topic: string) => ({
     },
 });
 
-/** `/craft-goal <idea>` and `/schedule-task <idea>` seed the prompt with the idea. */
 const ideaVariables = (idea: string) => ({
     visible: { idea_block: idea ? `\n\nHere is my initial idea:\n${idea}` : '' },
 });
-
-/** `/local-issues <request>` carries the request into both prompts. */
-const localIssuesVariables = (argument: string) => ({
-    visible: { arguments_block: argument ? `\n\nHere is what I want to do:\n${argument}` : '' },
-    instructions: { arguments_block: argument ? `\n\nThe user's request for this invocation:\n${argument}` : '' },
-});
-
-/** `/issue-work <focus>` narrows the menu to that focus. */
-const issueWorkVariables = (argument: string) => ({
-    visible: { focus_block: argument ? ` Focus: ${argument}.` : '' },
-    instructions: { focus_block: argument ? ` ${argument}` : '' },
-});
-
-/**
- * `/gitlab-issue` files through the confirmation dialog rather than the model:
- * the dialog is the confirmation step, and the bot token lives on the server.
- */
-const GITLAB_ISSUE_COMMAND = 'gitlab-issue';
 
 export const MAGIC_PROMPT_COMMANDS: readonly MagicPromptCommand[] = [
     {
@@ -82,7 +36,6 @@ export const MAGIC_PROMPT_COMMANDS: readonly MagicPromptCommand[] = [
         visiblePrompt: 'session.summary.visible',
         instructionsPrompt: 'session.summary.instructions',
         errorToastKey: 'chat.chatInput.toast.summaryFailed',
-        // Summarizing needs a conversation to summarize.
         requires: 'session',
         buildVariables: summaryVariables,
     },
@@ -144,29 +97,13 @@ export const MAGIC_PROMPT_COMMANDS: readonly MagicPromptCommand[] = [
         errorToastKey: 'chat.chatInput.toast.exploreFailed',
         requires: 'session-or-draft',
     },
-    {
-        name: 'local-issues',
-        visiblePrompt: 'session.localIssues.visible',
-        instructionsPrompt: 'session.localIssues.instructions',
-        errorToastKey: 'chat.chatInput.toast.localIssuesFailed',
-        requires: 'session-or-draft',
-        buildVariables: localIssuesVariables,
-    },
-    {
-        name: 'issue-work',
-        visiblePrompt: 'session.issueWork.visible',
-        instructionsPrompt: 'session.issueWork.instructions',
-        errorToastKey: 'chat.chatInput.toast.issueWorkFailed',
-        requires: 'session-or-draft',
-        buildVariables: issueWorkVariables,
-    },
+    ...FORK_MAGIC_PROMPT_COMMANDS,
 ];
 
 const COMMANDS_BY_NAME = new Map(MAGIC_PROMPT_COMMANDS.map((command) => [command.name, command]));
 
 export interface ParsedSlashCommand {
     name: string;
-    /** Everything typed after the command name, trimmed. */
     argument: string;
 }
 
@@ -185,10 +122,6 @@ const LOCAL_ACTION_COMMANDS = new Set([
     'fork',
 ]);
 
-/**
- * Read the leading slash command out of a message, if there is one. Only the
- * first word counts as the command; the rest is its argument.
- */
 export function parseSlashCommand(text: string): ParsedSlashCommand | null {
     const trimmed = text.trimStart();
     if (!trimmed.startsWith('/')) return null;
@@ -203,11 +136,6 @@ export function parseSlashCommand(text: string): ParsedSlashCommand | null {
     };
 }
 
-/**
- * Plan commands owned by the composer before attached context is consumed.
- * Action commands leave that context in the composer; prompt commands send it.
- * Unknown commands return null so the OpenCode command router remains authoritative.
- */
 export function planLocalSlashCommand(
     text: string,
     inputMode: 'normal' | 'shell' | undefined,
@@ -228,14 +156,8 @@ export function planLocalSlashCommand(
         };
     }
 
-    // The dialog owns the whole flow, so a new-session draft runs it too.
-    if (command.name === GITLAB_ISSUE_COMMAND) {
-        return {
-            command,
-            kind: 'action',
-            attachedContext: hasAttachedContext ? 'retain' : 'none',
-        };
-    }
+    const forkPlan = planForkSlashCommand(command, hasAttachedContext);
+    if (forkPlan) return forkPlan;
 
     if (command.name === 'btw' || findMagicPromptCommand(command.name)) {
         return {
@@ -248,12 +170,10 @@ export function planLocalSlashCommand(
     return null;
 }
 
-/** The prompt-pair command for `name`, or null when it is not one. */
 export function findMagicPromptCommand(name: string): MagicPromptCommand | null {
     return COMMANDS_BY_NAME.get(name) ?? null;
 }
 
-/** Whether the current session state satisfies the command's requirement. */
 export function canRunCommand(
     command: MagicPromptCommand,
     state: { hasSession: boolean; hasDraft: boolean },
@@ -263,7 +183,6 @@ export function canRunCommand(
         : state.hasSession || state.hasDraft;
 }
 
-/** The template variables for both prompts of a command invocation. */
 export function buildCommandVariables(
     command: MagicPromptCommand,
     argument: string,

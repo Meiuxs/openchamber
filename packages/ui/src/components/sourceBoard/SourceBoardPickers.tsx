@@ -24,7 +24,6 @@ import { useRuntimeAPIs } from '@/hooks/useRuntimeAPIs';
 import type { ProjectEntry, TrackerContainer } from '@/lib/api/types';
 import { useI18n } from '@/lib/i18n';
 import { isIMECompositionEvent } from '@/lib/ime';
-import { repositoryLabel } from '@/lib/nestedRepositories';
 import { rankByQuery } from '@/lib/search/fuzzySearch';
 import { cn, formatDirectoryName } from '@/lib/utils';
 import { trackerPresentation } from '@/lib/trackers/presentation';

@@ -120,4 +120,20 @@ export const rateGateI18n = {
     'chat.workStatus.rateLimit.refresh': 'רענון קצב הבקשות',
     'chat.rateLimit.waiting': 'ממתין למכסה, ממשיך בעוד {time}',
   },
+  it: {
+    'chat.workStatus.section.rateLimit': 'Request rate',
+    'chat.workStatus.rateLimit.resetIn': 'next slot in {time}',
+    'chat.workStatus.rateLimit.limitedUntil': 'limited until {time}',
+    'chat.workStatus.rateLimit.queued': '{count} queued',
+    'chat.workStatus.rateLimit.refresh': 'Refresh request rate',
+    'chat.rateLimit.waiting': 'Waiting for quota, resuming in {time}',
+  },
+  gl: {
+    'chat.workStatus.section.rateLimit': 'Request rate',
+    'chat.workStatus.rateLimit.resetIn': 'next slot in {time}',
+    'chat.workStatus.rateLimit.limitedUntil': 'limited until {time}',
+    'chat.workStatus.rateLimit.queued': '{count} queued',
+    'chat.workStatus.rateLimit.refresh': 'Refresh request rate',
+    'chat.rateLimit.waiting': 'Waiting for quota, resuming in {time}',
+  },
 } as const;

@@ -1437,6 +1437,8 @@ export const firstPartyIntegrationsI18n = {
     'settings.integrations.tracker.sessionComments.info': "Aggiunge un commento all'issue quando una sessione inizia, termina o fallisce. I commenti vengono pubblicati solo quando questo server ha un indirizzo pubblico, così il link apre la sessione per tutti sull'issue.",
     'settings.integrations.tracker.sessionComments.aria': "Pubblica commenti di stato della sessione su {provider}",
     'settings.integrations.tracker.sessionComments.loadFailed': "Impossibile caricare le impostazioni dei commenti {provider}.",
+    'settings.integrations.local.title': 'Local issues',
+    'settings.integrations.local.description': 'Issues live as markdown files inside each project on this machine. Nothing to connect.',
   },
   gl: {
     "settings.sourceControl.provider.description.pullRequest": "Conecta unha conta de {provider} para pull requests e issues.",
@@ -1525,5 +1527,7 @@ export const firstPartyIntegrationsI18n = {
     "settings.integrations.tracker.sessionComments.info": "Engade un comentario á issue cando unha sesión comeza, remata ou falla. Os comentarios só se publican se este servidor ten un enderezo público, para que a ligazón abra a sesión a todos.",
     "settings.integrations.tracker.sessionComments.aria": "Publicar comentarios do estado da sesión en {provider}",
     "settings.integrations.tracker.sessionComments.loadFailed": "Non se puideron cargar os axustes de comentarios de {provider}.",
+    "settings.integrations.local.title": "Local issues",
+    "settings.integrations.local.description": "Issues live as markdown files inside each project on this machine. Nothing to connect.",
   },
 } as const;

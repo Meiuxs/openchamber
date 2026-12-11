@@ -959,6 +959,19 @@ the row's head states the file and line it anchors to.
 | `largeTextPaste.ts` | Detect large plain-text pastes, own the double-paste gesture, and build virtual `.txt` files |
 | `largeTextPasteOffer.ts` | Offer id begin/resolve for the choice above the composer, large paste or office documents (supersede + double-apply guards) |
 
+### Fork layers
+
+The composer pieces this fork keeps private live in `fork/` directories, so the
+upstream files above hold one import and one call at each seam:
+
+| File | Owns |
+|---|---|
+| `submit/fork/slashCommandsFork.ts` | The `/gitlab-issue` action plan (the dialog owns that flow, so a new-session draft runs it too), the `local-issues` and `issue-work` prompt pairs, and which commands run without a session |
+| `ui/fork/ComposerFooterFork.tsx` | The database-binding slot, hidden in BTW and parallel mode, and the prompt-enhance button, rendered from both the mobile and desktop footer layouts |
+| `input/fork/composerSubmissionFork.ts` | The keep-draft option and the session-level synthetic context parts: taken at Send, restored when the send fails |
+| `input/restoreTakenQueuedMessages.ts` | Undoing an already-taken queue when a send fails |
+| `lib/db-bindings/composerBinding.ts` | Reading the directory's primary binding, the binding note the first message carries, and marking it announced after the send |
+
 `ChatInput.handlePaste` owns paste orchestration: URL-over-selection markdown
 links, clipboard files, and large plain-text pastes. Pasted, dropped and picked files
 share `attachFilesWithCitation`: every file attaches and is cited in the draft

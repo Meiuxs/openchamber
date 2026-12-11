@@ -1,11 +1,11 @@
-
 import type { RepositoryChoice, RepositoryScope } from '@/lib/source-control/repositoryScope';
 
-import type { ReferencePickerSource } from './referencePickerItems';
+import type { ReferencePickerItem, ReferencePickerSelection, ReferencePickerSource } from '../referencePickerItems';
+
+type RepositoryPickerItem = Extract<ReferencePickerItem, { source: 'repository' }>;
 
 export const DEFAULT_REPOSITORY_CHOICE: RepositoryChoice = { path: null, all: undefined };
 
-/** Only a repository source carries a repository scope; a tracker's directory is unrelated. */
 export const scopesRepositories = (source: ReferencePickerSource, nestedRepositories: boolean): boolean => (
     nestedRepositories && source === 'repository'
 );
@@ -21,3 +21,14 @@ export const listDirectoriesOf = (scope: RepositoryScope | null): readonly strin
 export const repositoryChoiceFromPicker = (repository: string | null): RepositoryChoice => (
     repository === null ? { path: null, all: true } : { path: repository, all: false }
 );
+
+export const itemWithDirectory = (item: RepositoryPickerItem, directory: string | null): RepositoryPickerItem => (
+    item.directory || !directory ? item : { ...item, directory }
+);
+
+export const repositorySelection = (item: RepositoryPickerItem, includeDiff: boolean, directory: string | null): ReferencePickerSelection => ({
+    source: 'repository',
+    reference: item.reference,
+    includeDiff,
+    directory: item.directory ?? directory ?? undefined,
+});

@@ -3,8 +3,6 @@ import * as React from 'react';
 
 import { Icon } from '@/components/icon/Icon';
 import { ProviderIcon } from '@/components/sourceControl/ProviderIcon';
-import { RepositoryPicker } from '@/components/sourceControl/RepositoryPicker';
-import { RepositoryAcrossNote } from '@/components/sourceControl/RepositoryAcrossNote';
 import { trackerPresentation } from '@/lib/trackers/presentation';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
@@ -12,20 +10,19 @@ import { MobileOverlayPanel } from '@/components/ui/MobileOverlayPanel';
 import { ScrollableOverlay } from '@/components/ui/ScrollableOverlay';
 import type { RepositoryReferenceKind } from '@/lib/api/types';
 import { useI18n } from '@/lib/i18n';
-import { useRememberedRepositoryChoice, useRepositoryScope, type RepositoryChoice } from '@/lib/source-control/repositoryScope';
 import { cn } from '@/lib/utils';
 import { useUIStore } from '@/stores/useUIStore';
 
 import { itemDirectory } from './acrossRepositories';
-import { listDirectoriesOf, listDirectoryOf, repositoryChoiceFromPicker, scopesRepositories } from './pickerRepositoryScope';
+import { ReferenceAcrossForkNote } from './fork/ReferenceAcrossForkNote';
+import { itemWithDirectory, repositorySelection } from './fork/repositoryScope';
+import { useNestedReferenceScope } from './fork/useNestedReferenceScope';
 import { ReferenceBrowserList, ReferenceBrowserSearch, ReferenceBrowserTabs } from './ReferenceBrowser';
 import { usePreviewReturnScroll } from './usePreviewReturnScroll';
 import { IDLE_PULL_STATUS, useReferenceBrowser } from './useReferenceBrowser';
 import { ReferencePreview, type ReferencePreviewPurpose } from './ReferencePreview';
 import {
-    itemWithDirectory,
     referencePickerItemKey,
-    repositorySelection,
     type ReferencePickerItem,
     type ReferencePickerSelection,
     type ReferencePickerSource,
@@ -70,22 +67,12 @@ function ReferencePickerSurface({
     const [diffIncluded, setDiffIncluded] = React.useState<ReadonlySet<string>>(new Set());
     const [confirming, setConfirming] = React.useState(false);
     const [confirmError, setConfirmError] = React.useState<string | null>(null);
-    const scoped = scopesRepositories(source, nestedRepositories);
-    // The board's choice for this project: start on the repository it lists,
-    // so opening here costs the same single read instead of every repository.
-    const rememberedChoice = useRememberedRepositoryChoice(scoped ? directory : null);
-    const [choice, setChoice] = React.useState<RepositoryChoice>(rememberedChoice);
-    const [repositoryChosen, setRepositoryChosen] = React.useState(false);
-    // A store hydrated after the dialog opened still seeds it, until the user picks.
-    React.useEffect(() => {
-        if (!repositoryChosen) setChoice(rememberedChoice);
-    }, [rememberedChoice, repositoryChosen]);
-    const scope = useRepositoryScope(scoped ? directory : null, choice);
+    const nested = useNestedReferenceScope({ source, directory, directories, nestedRepositories, isMobile });
 
     const browser = useReferenceBrowser({
         source,
-        directory: listDirectoryOf(scope, directory),
-        directories: scoped ? listDirectoriesOf(scope) : directories,
+        directory: nested.directory,
+        directories: nested.directories,
         isMobile,
         initialGitHubKind,
         retainedItems: checked,
@@ -164,44 +151,14 @@ function ReferencePickerSurface({
     };
 
     const tabs = <ReferenceBrowserTabs browser={browser} />;
-    const repositoryPicker = scoped && scope.choosable && directory ? (
-        <RepositoryPicker
-            repositories={scope.repositories}
-            selected={scope.all ? null : scope.directory}
-            root={directory}
-            allAvailable={scope.allAvailable}
-            onSelect={(repository) => {
-                setRepositoryChosen(true);
-                setChoice(repositoryChoiceFromPicker(repository));
-            }}
-            sheet={isMobile}
-            size="inline"
-        />
-    ) : null;
     const searchAndFilters = <ReferenceBrowserSearch browser={browser} onKeyDown={handleSearchKeyDown} />;
-    // While the folder is probed and searched, or when the search failed, the
-    // picker says so instead of reading as "no repository" — the board's rule.
-    const discoveryPanel = scoped && (scope.discoveryFailed || scope.status !== 'ready') ? (
-        <div role="status" className="flex h-full min-h-[12rem] flex-col items-center justify-center gap-3 px-6 py-10 text-center typography-meta text-muted-foreground">
-            {scope.status !== 'failed' ? <Icon name="loader-4" className="size-5 animate-spin" /> : null}
-            <span>{t(scope.discoveryFailed || scope.status === 'failed' ? 'gitView.empty.discoverFailed' : 'gitView.empty.discoveringRepositories')}</span>
-            {scope.discoveryFailed || scope.status === 'failed' ? (
-                <Button size="sm" variant="outline" onClick={scope.retry}>
-                    <Icon name="refresh" className="size-3.5" />
-                    {t('gitView.empty.retryDiscovery')}
-                </Button>
-            ) : null}
-        </div>
-    ) : null;
-    const listBody = discoveryPanel ?? (
+    const listBody = nested.discoveryPanel ?? (
         <ReferenceBrowserList
             browser={browser}
             label={title}
             multiselectable={selection === 'multiple'}
             onOpenSettings={openSettings}
-            notice={browser.across && directory ? (
-                <RepositoryAcrossNote leftOut={browser.leftOut} root={directory} askedProvider={browser.acrossProvider} />
-            ) : null}
+            notice={<ReferenceAcrossForkNote browser={browser} directory={directory} />}
             rowSelection={(item, key) => ({
                 checked: selection === 'multiple' ? checked.has(key) : null,
                 diffIncluded: diffIncluded.has(key),
@@ -281,7 +238,7 @@ function ReferencePickerSurface({
                         </div>
                         {inPreview ? null : (
                             <>
-                                {repositoryPicker}
+                                {nested.repositoryPicker}
                                 {tabs}
                                 {searchAndFilters}
                             </>
@@ -323,7 +280,7 @@ function ReferencePickerSurface({
                         <DialogDescription className="sr-only">
                             {t(selection === 'multiple' ? 'references.picker.footer.hint.multiple' : 'references.picker.footer.hint.single')}
                         </DialogDescription>
-                        {repositoryPicker}
+                        {nested.repositoryPicker}
                         {tabs}
                         {searchAndFilters}
                     </div>

@@ -7,8 +7,6 @@ import path from 'node:path';
 import {
   GUEST_REQUEST_RESPONSE_MAX,
   GUEST_REQUEST_TIMEOUT_MS,
-  OPENCHAMBER_HOST_CALLBACK_URL,
-  OPENCHAMBER_SERVICE_DATA_DIR,
   isGuestRequestPath,
   serviceProvides,
 } from '@openchamber/sdk';
@@ -18,7 +16,6 @@ import { hostCallbackUrl } from './host-callback.js';
 import { readExtensionStore, updateExtensionStore } from './persist.js';
 import { readBoundedResponseBytes } from './response-body.js';
 import {
-  SERVICE_TOKEN_ENV,
   reapOrphanedGuestServices,
   recordGuestService,
   releaseGuestService,
@@ -30,6 +27,7 @@ import type { ServiceContribution } from '@openchamber/sdk';
 import type { createGuestOpenCodeProvider } from './opencode-provider/index.js';
 import { hasErrorMessage, isString } from './input-guards.js';
 import { PROCESS_TITLES, processTitleArgs, titledExecutable } from '../process-title.js';
+import { buildGuestServiceEnv, type GuestServiceExtraEnv } from '../fork/guest-service-fork.js';
 
 const METHODS = new Set(['GET', 'POST', 'PUT', 'PATCH', 'DELETE']);
 export const SERVICE_READY_TIMEOUT_MS = 15_000;
@@ -92,8 +90,6 @@ export const configureGuestOpenCodeProvider = (provider: ReturnType<typeof creat
   if (openCodeProvider) throw new Error('Stop the previous OpenCode provider before replacing it.');
   openCodeProvider = provider;
 };
-
-export type GuestServiceExtraEnv = (guest: { id: string }) => Record<string, string>;
 
 export const beginGuestServiceHost = ({
   registryDir = null,
@@ -460,6 +456,7 @@ const startGuestService = async ({
     throw stoppedError();
   }
   const env: NodeJS.ProcessEnv = buildGuestServiceEnv({
+    inheritedEnv: inheritedServiceEnv(process.env),
     guestId,
     port,
     token,
@@ -548,51 +545,6 @@ const inheritedServiceEnv = (source: NodeJS.ProcessEnv) => {
       env[name] = value;
     }
   }
-  return env;
-};
-
-const RESERVED_SERVICE_ENV_NAMES = new Set([
-  'OPENCHAMBER_SERVICE_PORT',
-  SERVICE_TOKEN_ENV,
-  OPENCHAMBER_SERVICE_DATA_DIR,
-  OPENCHAMBER_HOST_CALLBACK_URL,
-  'OPENCHAMBER_SERVICE_SOCKETS',
-  'ELECTRON_RUN_AS_NODE',
-]);
-
-export const buildGuestServiceEnv = ({
-  sourceEnv = process.env,
-  guestId,
-  port,
-  token,
-  dataDir,
-  callbackUrl,
-  socketEnv = {},
-  extraEnv = null,
-}: {
-  sourceEnv?: NodeJS.ProcessEnv;
-  guestId: string;
-  port: number | string;
-  token: string;
-  dataDir: string;
-  callbackUrl: string;
-  socketEnv?: Record<string, string>;
-  extraEnv?: GuestServiceExtraEnv | null;
-}): NodeJS.ProcessEnv => {
-  const env: NodeJS.ProcessEnv = { ...inheritedServiceEnv(sourceEnv) };
-  const extra = extraEnv?.({ id: guestId }) ?? {};
-  for (const [name, value] of Object.entries(extra)) {
-    if (RESERVED_SERVICE_ENV_NAMES.has(name.toUpperCase())) continue;
-    if (isString(value)) env[name] = value;
-  }
-  env.OPENCHAMBER_SERVICE_PORT = String(port);
-  env[SERVICE_TOKEN_ENV] = token;
-  env[OPENCHAMBER_SERVICE_DATA_DIR] = dataDir;
-  env.ELECTRON_RUN_AS_NODE = '1';
-  if (Object.keys(socketEnv).length > 0) {
-    env.OPENCHAMBER_SERVICE_SOCKETS = JSON.stringify(socketEnv);
-  }
-  env[OPENCHAMBER_HOST_CALLBACK_URL] = callbackUrl;
   return env;
 };
 

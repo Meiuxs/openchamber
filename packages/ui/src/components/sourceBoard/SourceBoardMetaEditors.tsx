@@ -23,8 +23,6 @@ import type {
 import { useI18n } from '@/lib/i18n';
 import { useSourceControlProvider } from '@/lib/source-control/providers/registry';
 import { editTrackerItem } from '@/lib/trackers/mutations';
-import type { ReviewerStateValue } from '@/lib/source-control/types';
-import { cn } from '@/lib/utils';
 import { SourceBoardChoicePicker, type BoardChoice } from './SourceBoardChoicePicker';
 import { SourceBoardTextChoiceField } from './SourceBoardTextChoiceField';
 import { newMutationKey } from './mutationKey';

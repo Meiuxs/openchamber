@@ -5,9 +5,8 @@ import { Icon } from '@/components/icon/Icon';
 import { Button } from '@/components/ui/button';
 import { useEmojiShortcodes } from '@/lib/emoji/shortcodes';
 import { useI18n } from '@/lib/i18n';
-import { useEffectiveDirectory } from '@/hooks/useEffectiveDirectory';
-import { parseCodeReferences } from '@/lib/trackers/codeReferences';
 
+import { useForkCodeReferences } from './fork/referenceBodyLinks';
 import { ReferenceMarkdownRewriteContext } from './projectUploads';
 import { ReferenceLinksContext } from './referenceLinks';
 
@@ -40,11 +39,7 @@ const hideFromTabOrder = (root: HTMLElement, clippedBottom: number) => {
 export const ReferenceBody: React.FC<{ content: string }> = ({ content }) => {
     const rewrite = React.useContext(ReferenceMarkdownRewriteContext);
     const links = React.useContext(ReferenceLinksContext);
-    // A tracker item is read without a repository folder; its code references resolve against the panel's project.
-    const projectDirectory = useEffectiveDirectory();
-    const directory = links.directory ?? projectDirectory ?? '';
-    // Cheap gate first: the remark plugin only pays for texts that hold one.
-    const references = React.useMemo(() => parseCodeReferences(content), [content]);
+    const codeReferences = useForkCodeReferences(content, links.directory);
     const shown = React.useMemo(() => (rewrite ? rewrite(content) : content), [content, rewrite]);
     const emojiShortcodes = useEmojiShortcodes(shown);
     return (
@@ -57,7 +52,7 @@ export const ReferenceBody: React.FC<{ content: string }> = ({ content }) => {
             repositoryLinks={links.repository}
             emojiShortcodes={emojiShortcodes}
             directory={links.directory}
-            codeReferences={references && directory ? { directory } : null}
+            codeReferences={codeReferences}
             hostsDiagramPreview
         />
     );

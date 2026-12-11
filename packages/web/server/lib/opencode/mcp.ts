@@ -1,6 +1,5 @@
 import fs from 'fs';
 import path from 'path';
-import { z } from 'zod';
 import {
   CONFIG_FILE,
   AGENT_SCOPE,
@@ -10,7 +9,6 @@ import {
   getJsonWriteTarget,
   getLayerError,
   getFolderConfigPaths,
-  getProjectConfigCandidates,
   patchConfig,
 } from './config-files.js';
 import {
@@ -21,8 +19,16 @@ import {
   deleteMcpEntry,
 } from './config-v2.js';
 import { isString } from '../shared/object-guards.js';
+import {
+  filterManagedMcpSources,
+  findManagedMcpConfig,
+  mergeManagedMcpConfigs,
+  refuseManagedMcp,
+  resolveMcpSourceScope,
+} from '../fork/managed-mcp.js';
 import type { ConfigLayerError, OpenCodeConfigLayer } from './config-files.js';
-import type { McpEntity } from './config-v2.js';
+
+export { setManagedMcpConfigPath } from '../fork/managed-mcp.js';
 
 interface McpSource {
   path: string;
@@ -50,8 +56,7 @@ function readMcpSources(workingDirectory: string | null): McpSource[] {
     ...(customPath ? [required(customPath, layers.customConfig)] : []),
     ...getFolderConfigPaths(workingDirectory).map((filePath) => ({ path: filePath, ...readConfigLayer(filePath), required: false })),
   ];
-  const managedPath = managedConfigPath;
-  return managedPath ? sources.filter((source) => !samePath(source.path, managedPath)) : sources;
+  return filterManagedMcpSources(sources);
 }
 
 function findMcpSource(sources: McpSource[], name: string) {
@@ -72,61 +77,11 @@ function throwIfLayerError(sourceError: Pick<ConfigLayerError, 'code' | 'message
   throw Object.assign(new Error(sourceError.message), { code: sourceError.code });
 }
 
-let managedConfigPath: string | null = null;
-
-const samePath = (left: string, right: string) => process.platform === 'win32'
-  ? path.resolve(left).toLowerCase() === path.resolve(right).toLowerCase()
-  : path.resolve(left) === path.resolve(right);
-
-export const setManagedMcpConfigPath = (filePath: string | null) => {
-  managedConfigPath = filePath;
-};
-
-const managedConfigSchema = z.object({
-  mcp: z.object({ servers: z.record(z.string(), z.unknown()) }).optional(),
-});
-
-type ManagedMcpConfigEntry = McpEntity & { name: string; scope: null; path: null; legacy: false; managed: true };
-
-const readManagedMcpConfigs = (): ManagedMcpConfigEntry[] => {
-  if (!managedConfigPath) return [];
-  let text: string;
-  try {
-    text = fs.readFileSync(managedConfigPath, 'utf8');
-  } catch {
-    return [];
-  }
-  let parsedJson: unknown;
-  try {
-    parsedJson = JSON.parse(text);
-  } catch {
-    return [];
-  }
-  const parsed = managedConfigSchema.safeParse(parsedJson);
-  if (!parsed.success) return [];
-  return Object.entries(parsed.data.mcp?.servers ?? {}).map(([name, raw]) => ({
-    name,
-    ...toMcpEntity(raw),
-    scope: null,
-    path: null,
-    legacy: false,
-    managed: true,
-  }));
-};
-
-const refuseManagedMcp = (name: string) => {
-  if (readManagedMcpConfigs().some((entry) => entry.name === name)) {
-    throw new Error(`MCP server "${name}" is managed by OpenChamber and cannot be changed from the settings page`);
-  }
-};
-
 function toMcpConfigEntry(name: string, source: NonNullable<ReturnType<typeof findMcpSource>>, workingDirectory: string | null) {
   return {
     name,
     ...toMcpEntity(source.section),
-    scope: !source.required && getProjectConfigCandidates(workingDirectory).includes(source.path)
-      ? AGENT_SCOPE.PROJECT
-      : AGENT_SCOPE.USER,
+    scope: resolveMcpSourceScope(source, workingDirectory),
     sectionKey: source.sectionKey,
     legacy: source.legacy,
   };
@@ -148,13 +103,11 @@ function listMcpConfigs(workingDirectory: string | null) {
     if (!source) throw new TypeError("Cannot read properties of null (reading 'section')");
     return toMcpConfigEntry(name, source, workingDirectory);
   });
-  const managed = readManagedMcpConfigs();
-  const managedNames = new Set(managed.map((entry) => entry.name));
-  return [...managed, ...configs.filter((config) => !managedNames.has(config.name))];
+  return mergeManagedMcpConfigs(configs);
 }
 
 function getMcpConfig(name: string, workingDirectory: string | null) {
-  const managed = readManagedMcpConfigs().find((entry) => entry.name === name);
+  const managed = findManagedMcpConfig(name);
   if (managed) return managed;
   const source = findMcpSource(readMcpSources(workingDirectory), name);
   return source ? toMcpConfigEntry(name, source, workingDirectory) : null;

@@ -10,7 +10,6 @@ import { localeUi } from '@/lib/settings/localeField';
 import { isInputHistoryLimit, isInputHistoryScope, type InputHistoryScope } from '@/lib/inputHistoryScope';
 import { LIVE_BROWSER_TABS_MAX, LIVE_BROWSER_TABS_MIN } from '@/lib/browser/liveTabs';
 import { normalizeMobileKeyboardMode } from '@/lib/mobileKeyboardMode';
-import { getNestedRepositoryScanDepth, setNestedRepositoryScanDepth } from '@/lib/nestedRepositoryScanDepth';
 import { isTerminalShell } from '@/lib/terminalShell';
 import { sanitizeWorkStatusHiddenSections, sanitizeWorkStatusSectionOrder } from '@/components/chat/work-status/sections';
 import { useInputHistoryStore } from '@/stores/useInputHistoryStore';
@@ -35,8 +34,6 @@ import {
   parseGuarded,
   parseIntegerAtLeast,
   parseIntegerInRange,
-  parseInsecureGitOriginsText,
-  parseNpmRegistryText,
   parseLastUsedEfforts,
   parseManagedRemoteTunnelPresetTokens,
   parseManagedRemoteTunnelPresets,
@@ -67,76 +64,16 @@ import {
   type ModelRef,
   type NotificationTemplates,
   type SettingsParser,
-  type SettingsRawDocument,
   type SkillCatalogConfig,
   type UsageModelGroups,
 } from './parsers';
+import { configField, field, setUi, uiStore } from './field';
+import { FORK_SETTINGS } from './forkRegistry';
+import type { SettingsFieldSpec, SettingsScope, SettingsSiblingView, SettingsSurface, SettingsUiBinding } from './field';
 import { REFERENCE_PREVIEW_DISPLAY_FIELDS } from './referencePreviewDisplayFields';
 import { SESSION_COST_FIELDS } from './sessionCostFields';
 
-type SettingsScope = 'instance' | 'profile' | 'device';
-export type SettingsSurface = 'web' | 'desktop' | 'vscode' | 'mobile';
-
-type SettingsSiblingView = {
-  readonly draftStartersCraftGoalAdded?: boolean;
-  readonly draftStartersScheduleTaskAdded?: boolean;
-  readonly workStatusHiddenSectionsExplicit?: boolean;
-  readonly workStatusSectionOrderExplicit?: boolean;
-};
-
-type SettingsUiBinding<T> = {
-  read(): T | undefined;
-  write(value: T, snapshot: SettingsSiblingView): void;
-  autoSave: boolean;
-  initial?(): T;
-};
-
-export type SettingsFieldSpec<T> = {
-  scope: SettingsScope;
-  parse(value: unknown, raw: SettingsRawDocument): T | undefined;
-  ui?: SettingsUiBinding<T>;
-  perSurface?: true;
-  surfaces?: readonly SettingsSurface[];
-  adopt?: 'bootstrap-only';
-  derived?: true;
-  secret?: true;
-  computed?: true;
-};
-
-const field = <T>(spec: SettingsFieldSpec<T>): SettingsFieldSpec<T> => spec;
-
-type UIStoreState = ReturnType<typeof useUIStore.getState>;
-
-const uiStore = <K extends keyof UIStoreState>(
-  key: K,
-  write: (value: UIStoreState[K], snapshot: SettingsSiblingView) => void,
-  options: { autoSave?: boolean } = {},
-): SettingsUiBinding<UIStoreState[K]> => ({
-  read: () => useUIStore.getState()[key],
-  write,
-  autoSave: options.autoSave ?? true,
-  initial: () => useUIStore.getInitialState()[key],
-});
-
-const setUi = <K extends keyof UIStoreState>(key: K) => (value: UIStoreState[K]): void => {
-  // SAFETY: a single-key patch built from the key it is typed by.
-  useUIStore.setState({ [key]: value } as Pick<UIStoreState, K>);
-};
-
-const configStore = () => globalThis.window?.__zustand_config_store__ ?? null;
-
-type ConfigStoreState = NonNullable<ReturnType<NonNullable<ReturnType<typeof configStore>>['getState']>>;
-
-const configField = <K extends keyof ConfigStoreState>(
-  key: K,
-): SettingsUiBinding<ConfigStoreState[K]> => ({
-  read: () => configStore()?.getState()[key],
-  write: (value) => {
-    // SAFETY: a single-key patch built from the key it is typed by.
-    configStore()?.setState({ [key]: value } as Pick<ConfigStoreState, K>);
-  },
-  autoSave: false,
-});
+export type { SettingsFieldSpec, SettingsSurface } from './field';
 
 type SessionDisplayState = ReturnType<typeof useSessionDisplayStore.getState>;
 
@@ -188,7 +125,7 @@ export const SETTINGS_REGISTRY = {
   locale: field<Locale>({ scope: 'profile', parse: parseOneOf(LOCALES), ui: localeUi }),
 
   lastDirectory: field({ scope: 'instance', adopt: 'bootstrap-only', parse: parseNonEmptyString }),
-  homeDirectory: field({ scope: 'instance', parse: parseNonEmptyString }), artifactsDirectory: field({ scope: 'instance', parse: parseTrimmedString }),
+  homeDirectory: field({ scope: 'instance', parse: parseNonEmptyString }),
   opencodeBinary: field({ scope: 'instance', parse: parseTrimmedString }),
   outboundProxyUrl: field({ scope: 'instance', parse: parseTrimmedString }), outboundProxySupported: field({ scope: 'instance', computed: true, parse: parseBoolean }),
   useGlobalOpenCodeService: field({ scope: 'instance', parse: parseBoolean }),
@@ -238,7 +175,7 @@ export const SETTINGS_REGISTRY = {
   agentImageToolEnabled: field({ scope: 'instance', parse: parseBoolean, ui: uiStore('agentImageToolEnabled', (v) => useUIStore.getState().setAgentImageToolEnabled(v)) }),
   agentImageModel: field({ scope: 'instance', parse: parseNonEmptyString, ui: uiStore('agentImageModel', (v) => useUIStore.getState().setAgentImageModel(v)) }),
   agentSecretToolEnabled: field({ scope: 'instance', parse: parseBoolean, ui: uiStore('agentSecretToolEnabled', (v) => useUIStore.getState().setAgentSecretToolEnabled(v)) }),
-  agentMemoryToolEnabled: field({ scope: 'instance', parse: parseBoolean, ui: uiStore('agentMemoryToolEnabled', (v) => useUIStore.getState().setAgentMemoryToolEnabled(v)) }), codegraphEnabled: field({ scope: 'instance', parse: parseBoolean, ui: uiStore('codegraphEnabled', (v) => useUIStore.getState().setCodegraphEnabled(v)) }),
+  agentMemoryToolEnabled: field({ scope: 'instance', parse: parseBoolean, ui: uiStore('agentMemoryToolEnabled', (v) => useUIStore.getState().setAgentMemoryToolEnabled(v)) }),
   agentMemoryDreamingEnabled: field({ scope: 'instance', parse: parseBoolean, ui: uiStore('agentMemoryDreamingEnabled', (v) => useUIStore.getState().setAgentMemoryDreamingEnabled(v)) }),
   agentMemoryDreamingModel: field({ scope: 'instance', parse: fromSchema(z.string()), ui: uiStore('agentMemoryDreamingModel', (v) => useUIStore.getState().setAgentMemoryDreamingModel(v)) }),
   agentMemoryDreamingVariant: field({ scope: 'instance', parse: fromSchema(z.string()), ui: uiStore('agentMemoryDreamingVariant', (v) => useUIStore.getState().setAgentMemoryDreamingVariant(v)) }),
@@ -303,18 +240,6 @@ export const SETTINGS_REGISTRY = {
   sttLanguage: field({ scope: 'profile', parse: parseTrimmedStringUpTo(64), ui: configField('sttLanguage') }),
   sttPrompt: field({ scope: 'profile', parse: parseTextUpTo(STT_PROMPT_MAX_LENGTH), ui: { read: readTranscriptionPrompt, write: setTranscriptionPrompt, autoSave: false } }),
   sttCorrectTranscript: field({ scope: 'profile', parse: parseBoolean, ui: configField('sttCorrectTranscript') }),
-  assumeTextOnlyForUnknownModels: field({ scope: 'instance', parse: parseBoolean, ui: configField('assumeTextOnlyForUnknownModels') }),
-  ocrEnabled: field({ scope: 'instance', parse: parseBoolean, ui: configField('ocrEnabled') }),
-  ocrEngine: field({ scope: 'instance', parse: parseOneOf(['http']) }),
-  ocrEndpoint: field({ scope: 'instance', parse: parseTrimmedStringUpTo(2048) }),
-  ocrApiKey: field({ scope: 'instance', secret: true, parse: parseNullableTrimmedString }),
-  hasOcrApiKey: field({ scope: 'instance', computed: true, parse: parseBoolean }),
-  ocrTimeoutMs: field({ scope: 'instance', parse: parseIntegerInRange(1000, 120000) }),
-  ocrLanguages: field({ scope: 'instance', parse: parseStringList }),
-  ocrMaxImageBytes: field({ scope: 'instance', parse: parseIntegerInRange(1024, 52428800), ui: configField('ocrMaxImageBytes') }),
-  ocrMaxTextChars: field({ scope: 'instance', parse: parseIntegerInRange(100, 200000) }),
-  ocrConcurrency: field({ scope: 'instance', parse: parseIntegerInRange(1, 8), ui: configField('ocrConcurrency') }),
-
   tunnelProvider: field({ scope: 'instance', parse: mapParser(parseNonEmptyTrimmedString, (value) => value.toLowerCase()) }),
   tunnelMode: field({ scope: 'instance', parse: fromSchema(z.string().transform((value) => value.trim().toLowerCase()).pipe(z.enum(['quick', 'managed-remote', 'managed-local', 'serve', 'funnel']))) }),
   tunnelHttpsPort: field({ scope: 'instance', parse: parseIntegerInRange(1, 65535) }),
@@ -414,50 +339,12 @@ export const SETTINGS_REGISTRY = {
   timeFormatPreference: field({ scope: 'profile', parse: parseOneOf(['auto', '12h', '24h']), ui: uiStore('timeFormatPreference', (v) => useUIStore.getState().setTimeFormatPreference(v)) }),
   weekStartPreference: field({ scope: 'profile', parse: parseOneOf(['auto', 'sunday', 'monday']), ui: uiStore('weekStartPreference', (v) => useUIStore.getState().setWeekStartPreference(v)) }),
   messageStreamTransport: field({ scope: 'profile', parse: parseOneOf(['auto', 'ws', 'sse']), ui: configField('settingsMessageStreamTransport') }),
-  logLevel: field({ scope: 'profile', parse: parseOneOf(['normal', 'debug']), ui: configField('logLevel') }),
   diffLayoutPreference: field({ scope: 'profile', parse: parseOneOf(['dynamic', 'inline', 'side-by-side']), ui: uiStore('diffLayoutPreference', (v) => useUIStore.getState().setDiffLayoutPreference(v)) }),
   diffWrapLines: field({ scope: 'profile', parse: parseBoolean, ui: uiStore('diffWrapLines', (v) => useUIStore.getState().setDiffWrapLines(v)) }),
   diffHideWhitespace: field({ scope: 'profile', parse: parseBoolean, ui: uiStore('diffHideWhitespace', (v) => useUIStore.getState().setDiffHideWhitespace(v)) }),
   ...REFERENCE_PREVIEW_DISPLAY_FIELDS,
   gitChangesViewMode: field({ scope: 'profile', parse: parseOneOf(['flat', 'tree']), ui: uiStore('gitChangesViewMode', (v) => useUIStore.getState().setGitChangesViewMode(v)) }),
-  nestedRepositoryScanDepth: field({
-    scope: 'profile',
-    surfaces: ['web'],
-    parse: parseOneOf(['shallow', 'deep', 'all']),
-    ui: { read: getNestedRepositoryScanDepth, write: setNestedRepositoryScanDepth, autoSave: false },
-  }),
   gitmojiEnabled: field({ scope: 'profile', parse: parseBoolean }),
-  // Merged with the policy file's list of the same name at the server's check
-  // point, and ignored entirely once enterprise mode is on. The store keeps
-  // the Settings box's raw text; only accepted origins persist, one per line.
-  allowedInsecureGitOrigins: field({
-    scope: 'profile',
-    parse: parseInsecureGitOriginsText,
-    ui: uiStore('allowedInsecureGitOrigins', setUi('allowedInsecureGitOrigins')),
-  }),
-  // Merged into the registry resolution on the server (`readNpmRegistry`),
-  // behind the policy file and the environment, and ignored entirely once
-  // enterprise mode is on (fork: intranet npm mirror).
-  npmRegistry: field({
-    scope: 'profile',
-    parse: parseNpmRegistryText,
-    ui: uiStore('npmRegistry', setUi('npmRegistry')),
-  }),
-  modelRateLimitRequests: field({
-    scope: 'profile',
-    parse: parseIntegerInRange(1, 10000),
-    ui: uiStore('modelRateLimitRequests', setUi('modelRateLimitRequests')),
-  }),
-  modelRateLimitWindowMinutes: field({
-    scope: 'profile',
-    parse: parseIntegerInRange(1, 1440),
-    ui: uiStore('modelRateLimitWindowMinutes', setUi('modelRateLimitWindowMinutes')),
-  }),
-  modelRateLimitGateways: field({
-    scope: 'profile',
-    parse: parseTextUpTo(10_000),
-    ui: uiStore('modelRateLimitGateways', setUi('modelRateLimitGateways')),
-  }),
   defaultFileViewerPreview: field({ scope: 'profile', parse: parseBoolean }),
   directoryShowHidden: field({
     scope: 'profile',
@@ -654,6 +541,7 @@ export const SETTINGS_REGISTRY = {
     ui: uiStore('desktopWindowControlsStyle', (v) => useUIStore.getState().setDesktopWindowControlsStyle(v)),
   }),
   inputBarOffset: field({ scope: 'device', surfaces: ['mobile', 'web'], parse: parseFiniteNumber, ui: uiStore('inputBarOffset', (v) => useUIStore.getState().setInputBarOffset(v)) }),
+  ...FORK_SETTINGS,
 } as const;
 
 type SettingsKey = keyof typeof SETTINGS_REGISTRY;

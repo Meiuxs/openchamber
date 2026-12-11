@@ -14,13 +14,12 @@ import { useAvatarImage } from '@/hooks/useAvatarImage';
 import { useI18n, type I18nKey } from '@/lib/i18n';
 import { isIMECompositionEvent } from '@/lib/ime';
 import { cn } from '@/lib/utils';
-import { referenceLinkHref } from '@/lib/router';
-import { commentTrackerItem } from '@/lib/trackers/mutations';
-import { Textarea } from '@/components/ui/textarea';
 import { selectReferencePreviewDisplay, useReferencePreviewDisplayStore } from '@/stores/useReferencePreviewDisplayStore';
 
 import { ButtonTooltip } from '@/components/ui/action-toolbar';
-import { ChangeSummary } from './ChangeSummary';
+import { ChangeSummary } from './fork/ChangeSummary';
+import { trackerItemCommenter, useForkTrackerPreview } from './fork/trackerPreview';
+import { TrackerCommentBoxFork, TrackerHostLinkFork, TrackerPreviewMetaFork } from './fork/trackerPreviewParts';
 import type { CachedValue } from './referenceCache';
 import { ReferenceMarkdownRewriteContext, useProjectUploadRewrite } from './projectUploads';
 import { ReferenceMarkdownEditor } from './ReferenceMarkdownEditor';
@@ -32,14 +31,12 @@ import { ReferenceLinksContext, useReferenceLinks } from './referenceLinks';
 import { branchWriteAllowed, canReplyToReference, canEditReferenceText } from './referenceControls';
 import { useSourceControlProvider } from '@/lib/source-control/providers/registry';
 import { useTrackerDescriptor } from '@/lib/trackers/registry';
-import { trackerPresentation } from '@/lib/trackers/presentation';
-import { isSettledTrackerState, trackerStateGlyph, trackerStateLabel } from '@/lib/trackers/stateLook';
+import { isSettledTrackerState, trackerStateGlyph } from '@/lib/trackers/stateLook';
 import { type ReferenceCommentActions, type ReferenceThreadActions, type ScopedCommentActions } from './ReferenceComments';
 import { ReferenceReviews, type ReviewActionsTarget } from './ReferenceReviews';
-import { TrackerFieldRows } from './TrackerItemMeta';
+import { RelatedTrackerItem } from './TrackerItemMeta';
 import { ReferenceCommentsSection, type CommentAttachments } from './ReferenceCommentsSection';
 
-const CommentsSection = ReferenceCommentsSection;
 import { commentDraftScope } from './referenceCommentDrafts';
 import { useRepositoryReadContext } from './referenceSources';
 import { getRuntimeKey } from '@/lib/runtime-switch';
@@ -55,7 +52,6 @@ import {
     labelColor,
     newerTrackerRead,
     REFERENCE_META_TEXT,
-    TRACKER_PRIORITY_KEYS,
     relativeTimeOf,
     type ReferencePickerItem,
     referenceNumberLabel,
@@ -744,62 +740,6 @@ const RepositoryPreview: React.FC<{
     );
 };
 
-const RelatedTrackerItem: React.FC<{
-    issue: TrackerItemSummary;
-    onOpen?: (issue: TrackerItemSummary) => void;
-    showAssignee?: boolean;
-}> = ({ issue, onOpen, showAssignee = false }) => {
-    const look = trackerStateGlyph(issue.state?.category);
-    const assignee = issue.assignee?.name;
-    const content = (
-        <>
-            <Icon name={look.icon} className="size-3.5 shrink-0" style={{ color: look.color }} />
-            <span className={cn('shrink-0 font-mono', REFERENCE_META_TEXT)}>{issue.identifier}</span>
-            <span dir="auto" className="min-w-0 truncate">{issue.title}</span>
-            {showAssignee && assignee ? (
-                <span className={cn('ms-auto shrink-0 ps-2', REFERENCE_META_TEXT)}>{assignee}</span>
-            ) : null}
-        </>
-    );
-    const className = 'flex w-full min-w-0 items-center gap-1.5 text-start typography-meta';
-    if (!onOpen) return <span className={cn(className, 'text-muted-foreground')}>{content}</span>;
-    return (
-        <button
-            type="button"
-            onClick={() => onOpen(issue)}
-            title={issue.title}
-            className={cn(className, 'rounded-sm text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring')}
-        >
-            {content}
-        </button>
-    );
-};
-
-/**
- * The identifiers an item waits on, each opening its blocker where the surface
- * can preview one; plain text otherwise, like a parent or child.
- */
-const BlockerIdentifiers: React.FC<{
-    identifiers: readonly string[];
-    onOpen?: (identifier: string) => void;
-}> = ({ identifiers, onOpen }) => (
-    <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-        {identifiers.map((identifier) => (onOpen ? (
-            <button
-                key={identifier}
-                type="button"
-                onClick={() => onOpen(identifier)}
-                className="rounded-sm font-mono outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
-            >
-                {identifier}
-            </button>
-        ) : (
-            <span key={identifier} className="font-mono">{identifier}</span>
-        )))}
-    </span>
-);
-
-/** A tracker item's children, finished of all, in the tracker's order. */
 const SubIssuesSection: React.FC<{
     issue: TrackerItem;
     onOpen?: (issue: TrackerItemSummary) => void;
@@ -862,13 +802,9 @@ const TrackerPreview: React.FC<{
     const relative = useRelative(now);
     const full = detail.status === 'ready' && detail.value.id === listed.id ? detail.value : null;
     const issue = newerTrackerRead(listed, full);
-    // A detail read that predates the grouping/blocker fields leaves them out;
-    // fall back to what the listed row carries, as labels and the parent do.
-    const feature = issue.feature ?? full?.feature ?? listed.feature ?? null;
-    const blockedBy = issue.blockedBy ?? full?.blockedBy ?? listed.blockedBy ?? [];
-    const blocked = issue.blocked ?? full?.blocked ?? listed.blocked ?? false;
     const descriptor = useTrackerDescriptor(issue.provider);
     const { capabilities } = descriptor;
+    const fork = useForkTrackerPreview(issue, full, listed, capabilities);
     const look = trackerStateGlyph(issue.state?.category);
     const labels = capabilities.labels
         ? (issue.labels ?? full?.labels ?? listed.labels ?? []).map((label) => ({ name: label.name, color: labelColor(label.color) }))
@@ -876,13 +812,6 @@ const TrackerPreview: React.FC<{
     const parent = capabilities.children ? issue.parent ?? full?.parent ?? listed.parent ?? null : null;
     const updated = relative(issue.updatedAt);
     const assignee = issue.assignee?.name;
-    // A tracker whose links are not pages (Local) hands out a link to this app
-    // instead: the item's own address only resolves once it is pasted back.
-    const externalUrl = capabilities.externalUrl;
-    // A tracker that generates its state names (Local's slugs) gets the board's
-    // words for them; one whose names a team wrote is shown as written.
-    const stateLabel = issue.state ? trackerStateLabel(issue.state, t, capabilities.translatedStates === true) : '';
-    const copyUrl = externalUrl ? issue.url : (referenceLinkHref(issue.url) ?? issue.url);
     const comments = React.useMemo(
         () => mapDetail(detail, (value) => {
             const items = (value.comments ?? []).map((comment): ReferenceCommentItem => ({
@@ -900,24 +829,6 @@ const TrackerPreview: React.FC<{
         [detail, newestFirst],
     );
 
-    const composer = capabilities.itemComments === true && onComment !== undefined && detail.status === 'ready';
-    const [commentText, setCommentText] = React.useState('');
-    const [postingComment, setPostingComment] = React.useState(false);
-    const [commentError, setCommentError] = React.useState<string | null>(null);
-    const sendComment = async () => {
-        const body = commentText.trim();
-        if (!onComment || !body || postingComment) return;
-        setPostingComment(true);
-        setCommentError(null);
-        try {
-            if (await onComment(body)) setCommentText('');
-        } catch (error) {
-            setCommentError(error instanceof Error && error.message ? error.message : String(error));
-        } finally {
-            setPostingComment(false);
-        }
-    };
-
     const footer = footerOverride ?? (
         <p className="typography-meta text-muted-foreground">
             {purpose === 'worktree' ? t('references.picker.preview.worktree.issue') : t('references.picker.preview.sends.tracker')}
@@ -931,67 +842,36 @@ const TrackerPreview: React.FC<{
             header={
                 <>
                     <div className="flex items-center gap-2">
-                        {stateControl ?? (stateLabel ? <StatePill icon={look.icon} color={look.color} label={stateLabel} /> : null)}
+                        {stateControl ?? (fork.stateLabel ? <StatePill icon={look.icon} color={look.color} label={fork.stateLabel} /> : null)}
                         <span className={cn('truncate typography-meta', REFERENCE_META_TEXT)}>{issue.identifier}</span>
                         {onRefresh ? <PreviewRefreshButton onRefresh={onRefresh} className="ms-auto" /> : null}
                         <CopyReferenceLinkButton
-                            url={copyUrl}
+                            url={fork.copyUrl}
                             className={onRefresh ? undefined : 'ms-auto'}
-                            label={externalUrl ? undefined : t('references.link.copyInApp')}
+                            label={fork.externalUrl ? undefined : t('references.link.copyInApp')}
                         />
-                        {externalUrl ? (
-                            <Tooltip>
-                                <TooltipTrigger asChild>
-                                    <a
-                                        href={issue.url}
-                                        target="_blank"
-                                        rel="noopener noreferrer"
-                                        className={cn('inline-flex shrink-0 items-center gap-1 rounded-md px-1.5 py-0.5 typography-meta hover:bg-interactive-hover hover:text-foreground', REFERENCE_META_TEXT)}
-                                    >
-                                        {descriptor.name}
-                                        <Icon name="external-link" className="size-3.5" />
-                                    </a>
-                                </TooltipTrigger>
-                                <TooltipContent side="bottom" sideOffset={6}>{t('contextTooltips.tracker.openOnHost', { host: descriptor.name })}</TooltipContent>
-                            </Tooltip>
-                        ) : null}
+                        <TrackerHostLinkFork shown={Boolean(fork.externalUrl)} url={issue.url} name={descriptor.name} />
                         <PreviewDisplayMenu />
                     </div>
                     <h3 dir="auto" className="typography-ui-header font-semibold break-words text-foreground">{issue.title}</h3>
                 </>
             }
             meta={
-                <dl className="grid grid-cols-[max-content_minmax(0,1fr)] items-center gap-x-4 gap-y-1.5">
-                    {parent ? (
-                        <MetaRow label={t('references.picker.preview.parent')}>
-                            <RelatedTrackerItem issue={parent} onOpen={onOpenIssue} />
-                        </MetaRow>
-                    ) : null}
-                    {assigneeControl ? (
-                        // Shown with no assignee too, so one can be given.
-                        <MetaRow label={t('references.picker.preview.assignee')}>{assigneeControl}</MetaRow>
-                    ) : assignee ? <MetaRow label={t('references.picker.preview.assignee')}>{assignee}</MetaRow> : null}
-                    {issue.container ? <MetaRow label={t(trackerPresentation(issue.provider).copy.containerMeta)}>{issue.container.name}</MetaRow> : null}
-                    {capabilities.priority && issue.priority && issue.priority !== 'none' ? (
-                        <MetaRow label={t('references.picker.preview.priority')}>{t(TRACKER_PRIORITY_KEYS[issue.priority])}</MetaRow>
-                    ) : null}
-                    <TrackerFieldRows capabilities={capabilities} fields={issue.fields} />
-                    {feature ? (
-                        <MetaRow label={t('references.picker.preview.feature')}>{feature}</MetaRow>
-                    ) : null}
-                    {blockersControl ? (
-                        // Shown with no blockers too, so some can be added.
-                        <MetaRow label={t('references.picker.preview.blockedBy')}>{blockersControl}</MetaRow>
-                    ) : blocked ? (
-                        <MetaRow label={t('references.picker.preview.blockedBy')}>
-                            <BlockerIdentifiers identifiers={blockedBy} onOpen={onOpenIdentifier} />
-                        </MetaRow>
-                    ) : null}
-                    {updated ? <MetaRow label={t('references.picker.preview.updated')}>{updated}</MetaRow> : null}
-                    {labels.length > 0 ? (
-                        <MetaRow label={t('references.picker.preview.labels')}><ReferenceLabelChips labels={labels} /></MetaRow>
-                    ) : null}
-                </dl>
+                <TrackerPreviewMetaFork
+                    issue={issue}
+                    parent={parent}
+                    assignee={assignee}
+                    updated={updated}
+                    labels={labels}
+                    capabilities={capabilities}
+                    feature={fork.feature}
+                    blockedBy={fork.blockedBy}
+                    blocked={fork.blocked}
+                    blockersControl={blockersControl}
+                    assigneeControl={assigneeControl}
+                    onOpenIssue={onOpenIssue}
+                    onOpenIdentifier={onOpenIdentifier}
+                />
             }
         >
             <div className="min-w-0 flex-1">
@@ -1012,33 +892,8 @@ const TrackerPreview: React.FC<{
             </div>
 
             {full && capabilities.children ? <SubIssuesSection issue={full} onOpen={onOpenIssue} /> : null}
-            {detail.status === 'ready' ? <CommentsSection state={comments} total={null} now={now} /> : null}
-            {composer ? (
-                <div className="flex flex-col gap-2 border-t border-edge pt-3">
-                    <Textarea
-                        value={commentText}
-                        onChange={(event) => setCommentText(event.target.value)}
-                        onKeyDown={(event) => {
-                            if (isIMECompositionEvent(event)) return;
-                            if (event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
-                                event.preventDefault();
-                                void sendComment();
-                            }
-                        }}
-                        placeholder={t('references.picker.preview.commentPlaceholder')}
-                        aria-label={t('references.picker.preview.commentPlaceholder')}
-                        rows={2}
-                        disabled={postingComment}
-                    />
-                    <div className="flex items-center gap-2">
-                        <span className="min-w-0 flex-1 truncate typography-meta text-[var(--status-error-text)]">{commentError}</span>
-                        <Button size="sm" onClick={() => void sendComment()} disabled={postingComment || !commentText.trim()}>
-                            {postingComment ? <Icon name="loader-4" className="size-3.5 animate-spin" /> : null}
-                            {t('references.picker.preview.commentSend')}
-                        </Button>
-                    </div>
-                </div>
-            ) : null}{capabilities.comments ? reply : null}
+            {detail.status === 'ready' ? <ReferenceCommentsSection state={comments} total={null} now={now} /> : null}
+            <TrackerCommentBoxFork itemComments={capabilities.itemComments} ready={detail.status === 'ready'} onComment={onComment} />{capabilities.comments ? reply : null}
         </PreviewFrame>
     );
 };
@@ -1101,16 +956,7 @@ export const ReferencePreview: React.FC<{
         );
     }
     if (item.source === 'tracker') {
-        // The refresh the surface hands in doubles as the signal that comments
-        // may be posted here: a write only shows up once the item is read
-        // again, and a caller without a read has nothing to show it with.
-        const onComment = onRefresh
-            ? async (body: string) => {
-                await commentTrackerItem(item.item.provider, { id: item.item.id, body, containerId: item.item.container?.id ?? undefined });
-                await onRefresh();
-                return true;
-            }
-            : undefined;
+        const onComment = trackerItemCommenter(item.item, onRefresh);
         return <TrackerPreview issue={item.item} detail={trackerDetail} purpose={purpose} pinned={pinned} now={now} footer={footer} stateControl={trackerStateControl} reply={reply} blockersControl={blockersControl} assigneeControl={assigneeControl} onOpenIssue={onOpenTrackerItem} onOpenIdentifier={onOpenTrackerIdentifier} onComment={onComment} onRefresh={onRefresh} />;
     }
     return (

@@ -5,6 +5,7 @@ import { isCustomProviderIcon, type CustomProviderIcon } from '@/lib/customProvi
 import { customProviderLogoSchema, type CustomProviderLogo } from '@/lib/customProviderLogos';
 import { createProjectIdFromPath } from '@/lib/projectId';
 import { normalizePath } from '@/lib/pathNormalization';
+import { applyForkProjectFields, forkProjectEntryFields } from './forkProjectSettings';
 
 export type SettingsParser<T> = (value: unknown, raw: SettingsRawDocument) => T | undefined;
 
@@ -61,79 +62,9 @@ export const parseTrimmedStringUpTo = (maxLength: number): SettingsParser<string
   trimmed.transform((value) => value.slice(0, maxLength)),
 );
 
-/**
- * One typed plain-HTTP Git origin, as the server's allowlist accepts it:
- * `http:` only, no credentials, path, query or fragment, a hostname a real
- * origin can have (empty and wildcard hosts are refused). A bare host gets the
- * scheme added. `null` for anything else, so a control can show the line back
- * as not understood. Mirrors `normalizeInsecureGitOrigin` in the server's
- * `enterprise-mode.js` by hand.
- */
-export const normalizeInsecureGitOrigin = (raw: string): string | null => {
-  const value = raw.trim();
-  if (!value || value.length > 512) return null;
-  let url: URL;
-  try {
-    url = new URL(value.includes('://') ? value : `http://${value}`);
-  } catch {
-    return null;
-  }
-  if (url.protocol !== 'http:' || url.username || url.password || url.search || url.hash) return null;
-  if (url.pathname !== '' && url.pathname !== '/') return null;
-  if (!url.hostname || url.hostname.includes('*')) return null;
-  return url.origin;
-};
-
-/**
- * Distinct origins the list names; anything else is dropped, capped like the
- * policy file. The server's sanitizer mirrors this by hand.
- */
-const insecureGitOriginsFromEntries = (entries: readonly string[]): string[] => {
-  const origins: string[] = [];
-  for (const entry of entries) {
-    const origin = normalizeInsecureGitOrigin(entry);
-    if (origin && !origins.includes(origin)) origins.push(origin);
-    if (origins.length >= 100) break;
-  }
-  return origins;
-};
-
-/**
- * The one-origin-per-line box as a plain string. What persists is the same
- * list the server's check accepts — a line it would refuse is dropped here —
- * so the stored value and the trust it buys never diverge.
- */
-export const parseInsecureGitOriginsText: SettingsParser<string> = (value, raw) => {
-  const text = parseTextUpTo(10_000)(value, raw);
-  return text === undefined ? undefined : insecureGitOriginsFromEntries(text.split(/\r?\n/)).join('\n');
-};
-
 export const parseOneOf = <const T extends readonly [string, ...string[]]>(options: T): SettingsParser<T[number]> => fromSchema(
   trimmed.pipe(z.enum(options)),
 );
-
-/**
- * The npm registry box as a plain string: a trimmed `http(s)` URL without
- * credentials, query or fragment, a trailing slash added, '' kept as '' (the
- * box is cleared) and anything else dropped so it stays unused. `normalizeNpmRegistryUrl`
- * mirrors the server's validation; what persists and the registry the requests
- * use never diverge.
- */
-export const parseNpmRegistryText: SettingsParser<string> = (value, raw) => {
-  const text = parseTextUpTo(512)(value, raw);
-  if (text === undefined) return undefined;
-  const trimmed = text.trim();
-  if (!trimmed) return '';
-  try {
-    const url = new URL(trimmed);
-    if (url.protocol !== 'https:' && url.protocol !== 'http:') return undefined;
-    if (url.username || url.password || url.search || url.hash) return undefined;
-    if (url.pathname.includes('*')) return undefined;
-    return `${url.protocol}//${url.host}${url.pathname.replace(/\/+$/, '')}/`;
-  } catch {
-    return undefined;
-  }
-};
 
 export const parseFiniteNumber = fromSchema(finiteNumber);
 
@@ -430,30 +361,7 @@ const projectEntrySchema = z.object({
   defaultModel: nonEmptyTrimmed.optional().catch(undefined),
   defaultAgent: nonEmptyTrimmed.optional().catch(undefined),
   defaultVariant: nonEmptyTrimmed.optional().catch(undefined),
-  autoDispatchIssues: z.literal(true).optional().catch(undefined),
-  autoDispatchGitlabIssues: z.literal(true).optional().catch(undefined),
-  gitlabIssueBranchPrefix: nonEmptyTrimmed.optional().catch(undefined),
-  gitlabIssueBotAccountId: nonEmptyTrimmed.optional().catch(undefined),
-  // Out-of-range values are kept: the settings page shows the error and the
-  // dispatcher stays off until the value is fixed.
-  gitlabIssueTimeoutMinutes: z.number().finite().optional().catch(undefined),
-  gitlabIssueReviewModel: nonEmptyTrimmed.optional().catch(undefined),
-  gitlabIssueReviewVariant: nonEmptyTrimmed.optional().catch(undefined),
-  gitlabIssueReviewAgent: nonEmptyTrimmed.optional().catch(undefined),
-  // Both booleans default to on when absent, so an explicit `false` must
-  // survive the round trip instead of being dropped.
-  gitlabIssueSecondReview: z.boolean().optional().catch(undefined),
-  gitlabIssueAutoCloseNotAnIssue: z.boolean().optional().catch(undefined),
-  gitlabIssueVerifyCommand: nonEmptyTrimmed.optional().catch(undefined),
-  // The issue description templates this project offers. A built-in template is
-  // overridden by an entry that reuses its id; custom templates carry their own.
-  gitlabIssueTemplates: z.array(z.object({
-    id: nonEmptyTrimmed,
-    name: nonEmptyTrimmed,
-    kind: z.enum(['bug', 'feature']).nullish().catch(null),
-    body: z.string().catch(''),
-  })).optional().catch(undefined),
-});
+}).extend(forkProjectEntryFields(nonEmptyTrimmed));
 
 export const parseProjects = fromSchema(
   z.array(z.unknown()).transform((entries) => {
@@ -483,29 +391,7 @@ export const parseProjects = fromSchema(
       if (parsed.data.defaultAgent) project.defaultAgent = parsed.data.defaultAgent;
       if (parsed.data.defaultVariant) project.defaultVariant = parsed.data.defaultVariant;
       if (parsed.data.sidebarCollapsed !== undefined) project.sidebarCollapsed = parsed.data.sidebarCollapsed;
-      if (parsed.data.autoDispatchIssues === true) project.autoDispatchIssues = true;
-      if (parsed.data.autoDispatchGitlabIssues === true) project.autoDispatchGitlabIssues = true;
-      if (parsed.data.gitlabIssueBranchPrefix) project.gitlabIssueBranchPrefix = parsed.data.gitlabIssueBranchPrefix;
-      if (parsed.data.gitlabIssueBotAccountId) project.gitlabIssueBotAccountId = parsed.data.gitlabIssueBotAccountId;
-      if (parsed.data.gitlabIssueTimeoutMinutes !== undefined) {
-        project.gitlabIssueTimeoutMinutes = parsed.data.gitlabIssueTimeoutMinutes;
-      }
-      if (parsed.data.gitlabIssueReviewModel) project.gitlabIssueReviewModel = parsed.data.gitlabIssueReviewModel;
-      if (parsed.data.gitlabIssueReviewVariant) project.gitlabIssueReviewVariant = parsed.data.gitlabIssueReviewVariant;
-      if (parsed.data.gitlabIssueReviewAgent) project.gitlabIssueReviewAgent = parsed.data.gitlabIssueReviewAgent;
-      if (parsed.data.gitlabIssueSecondReview !== undefined) project.gitlabIssueSecondReview = parsed.data.gitlabIssueSecondReview;
-      if (parsed.data.gitlabIssueAutoCloseNotAnIssue !== undefined) {
-        project.gitlabIssueAutoCloseNotAnIssue = parsed.data.gitlabIssueAutoCloseNotAnIssue;
-      }
-      if (parsed.data.gitlabIssueVerifyCommand) project.gitlabIssueVerifyCommand = parsed.data.gitlabIssueVerifyCommand;
-      if (parsed.data.gitlabIssueTemplates?.length) {
-        project.gitlabIssueTemplates = parsed.data.gitlabIssueTemplates.map((template) => ({
-          id: template.id,
-          name: template.name,
-          kind: template.kind ?? null,
-          body: template.body,
-        }));
-      }
+      applyForkProjectFields(parsed.data, project);
       result.push(project);
     }
     return result;

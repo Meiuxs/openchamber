@@ -4,8 +4,9 @@ import type { RepositoryIssueReference } from '@/lib/api/types';
 import { acmeTrackerDescriptor, linearLikeTrackerDescriptor } from '@/lib/trackers/descriptor.fixture';
 
 import {
-    DEFAULT_TRACKER_FILTER, itemWithDirectory, normalizedTrackerFilter, repositorySelection, trackerSavedFilterOptions,
+    DEFAULT_TRACKER_FILTER, normalizedTrackerFilter, trackerSavedFilterOptions,
 } from './referencePickerItems';
+import { itemWithDirectory, repositorySelection } from './fork/repositoryScope';
 
 const issue = (number: number, owner = 'acme', repo = 'app'): RepositoryIssueReference => ({
     kind: 'issue', provider: 'github', number, title: `#${number}`,

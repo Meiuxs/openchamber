@@ -4,7 +4,6 @@ import * as React from 'react';
 import { handleDropdownNavigationKey } from '@/components/ui/dropdown-navigation';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { useMinuteTickerNow } from '@/hooks/useDurationTicker';
-import { useRuntimeAPIs } from '@/hooks/useRuntimeAPIs';
 import { useTrackerReferenceFilter } from '@/hooks/useTrackerReferenceFilter';
 import type { ChangeRequestListStatus, Label, RepositoryReference, RepositoryReferenceKind, RepositoryReferenceFilter } from '@/lib/api/types';
 import { isIMECompositionEvent } from '@/lib/ime';
@@ -13,6 +12,7 @@ import { useTrackedItems } from '@/lib/trackedItems/interest';
 import type { TrackedItem } from '@/lib/trackedItems/model';
 
 import { itemDirectory, leftOutFolders, type AcrossReference } from './acrossRepositories';
+import { trackerFeatureFacets, useTrackerIdentifierOpener } from './fork/trackerFilters';
 import { recordLabelWrite } from './labelWrites';
 import type { CachedValue } from './referenceCache';
 import {
@@ -53,7 +53,6 @@ const NO_DIRECTORIES: readonly string[] = [];
 const NO_ACROSS_ITEMS: AcrossReference[] = [];
 const NO_ITEMS: ReadonlyMap<string, ReferencePickerItem> = new Map();
 const NO_FOLLOWED: TrackedItem[] = [];
-const NO_FEATURES: readonly string[] = [];
 const SEARCH_DEBOUNCE_MS = 300;
 const DETAIL_DEBOUNCE_MS = 250;
 
@@ -94,7 +93,6 @@ export function useReferenceBrowser({
     crossReferences = false,
 }: ReferenceBrowserOptions) {
     const [chosenRepositoryKind, setRepositoryKind] = React.useState<RepositoryReferenceKind>(initialGitHubKind ?? lastRepositoryKind);
-    const { trackers } = useRuntimeAPIs();
     const [chosenRepositoryFilter, setRepositoryFilter] = React.useState<RepositoryReferenceFilter>(lastRepositoryFilter.get(initialGitHubKind ?? lastRepositoryKind) ?? DEFAULT_REPOSITORY_FILTER);
     const tracker = trackerOfSource(source);
     const trackerDescriptor = useTrackerDescriptor(tracker);
@@ -218,10 +216,7 @@ export function useReferenceBrowser({
         if (across) return acrossList.items.map((reference) => ({ source: 'repository', reference, directory: reference.directory }));
         return repositoryList.items.map((reference) => ({ source: 'repository', reference }));
     }, [across, acrossList.items, repositoryList.items, trackerList.items, tracker]);
-    // The slugs the feature filter offers come from the source, which counts
-    // them over the whole container: taken from the rows on screen they would
-    // narrow to the slug in force, leaving no way to switch without a reset.
-    const trackerFeatures = trackerList.facets?.feature ?? NO_FEATURES;
+    const trackerFeatures = trackerFeatureFacets(trackerList.facets);
 
     const [openedItem, setOpenedItem] = React.useState<ReferencePickerItem | null>(null);
 
@@ -336,28 +331,14 @@ export function useReferenceBrowser({
         showItem(referencePickerItemKey(item));
     };
 
-    /**
-     * Previews an item named only by its identifier, as a blocker is. A row the
-     * list holds opens at once; one the filter hides is read from the tracker,
-     * and when the tracker cannot resolve it either the search is set to the
-     * identifier, which is what the user would have typed.
-     */
-    const openTrackerIdentifier = async (identifier: string) => {
-        if (!tracker) return;
-        const wanted = identifier.trim().toLowerCase();
-        const shown = trackerList.items.find((item) => item.identifier.toLowerCase() === wanted);
-        if (shown) {
-            openItem({ source: 'tracker', provider: tracker, item: shown });
-            return;
-        }
-        const instance = previewItem?.source === 'tracker' ? previewItem.item.instance : undefined;
-        const read = await trackers?.get(tracker, identifier.trim(), trackerContainerId, instance).catch(() => null);
-        if (read && read.connected && read.item) {
-            openItem({ source: 'tracker', provider: tracker, item: read.item });
-            return;
-        }
-        setQuery(identifier);
-    };
+    const openTrackerIdentifier = useTrackerIdentifierOpener({
+        tracker,
+        items: trackerList.items,
+        containerId: trackerContainerId,
+        previewItem,
+        openItem,
+        setQuery,
+    });
 
     return {
         source,

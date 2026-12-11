@@ -108,6 +108,15 @@ cheap. The full procedure —
 backup, merge branch, conflict rules, validation, publishing, and shared-checkout
 hazards — is the `upstream-merge` skill.
 
+Fork-private behavior follows the `fork-layering` skill. Its rule decides every such
+change: an upstream-owned file is any path that exists in `upstream/main`, and it may hold
+only an import of one fork module, one call into it, or one spread of a fork registry. The
+skill names the fork-owned locations, the settings and i18n fragments, and the generated
+files the fork does not merge by hand. When fork code has to stay inline, record the file
+and its disposition in the skill's `references/upstream-deltas.md`; `bun run check:changed`
+runs `scripts/fork-deltas.mjs --check` and fails when a change grows an unrecorded
+upstream-owned file. `node scripts/fork-deltas.mjs` prints the current footprint.
+
 ## Pull Request Handoff
 
 Before creating or updating a pull request, read `CONTRIBUTING.md` (*Pull Requests*) and fill `.github/PULL_REQUEST_TEMPLATE.md` with evidence for the final HEAD.

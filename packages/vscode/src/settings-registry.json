@@ -31,9 +31,6 @@
     "homeDirectory": {
       "scope": "instance"
     },
-    "artifactsDirectory": {
-      "scope": "instance"
-    },
     "opencodeBinary": {
       "scope": "instance"
     },
@@ -206,9 +203,6 @@
     "agentMemoryToolEnabled": {
       "scope": "instance"
     },
-    "codegraphEnabled": {
-      "scope": "instance"
-    },
     "agentMemoryDreamingEnabled": {
       "scope": "instance"
     },
@@ -335,41 +329,6 @@
     },
     "sttCorrectTranscript": {
       "scope": "profile"
-    },
-    "assumeTextOnlyForUnknownModels": {
-      "scope": "instance"
-    },
-    "ocrEnabled": {
-      "scope": "instance"
-    },
-    "ocrEngine": {
-      "scope": "instance"
-    },
-    "ocrEndpoint": {
-      "scope": "instance"
-    },
-    "ocrApiKey": {
-      "scope": "instance",
-      "secret": true
-    },
-    "hasOcrApiKey": {
-      "scope": "instance",
-      "computed": true
-    },
-    "ocrTimeoutMs": {
-      "scope": "instance"
-    },
-    "ocrLanguages": {
-      "scope": "instance"
-    },
-    "ocrMaxImageBytes": {
-      "scope": "instance"
-    },
-    "ocrMaxTextChars": {
-      "scope": "instance"
-    },
-    "ocrConcurrency": {
-      "scope": "instance"
     },
     "tunnelProvider": {
       "scope": "instance"
@@ -581,9 +540,6 @@
     "messageStreamTransport": {
       "scope": "profile"
     },
-    "logLevel": {
-      "scope": "profile"
-    },
     "diffLayoutPreference": {
       "scope": "profile"
     },
@@ -602,28 +558,7 @@
     "gitChangesViewMode": {
       "scope": "profile"
     },
-    "nestedRepositoryScanDepth": {
-      "scope": "profile",
-      "surfaces": [
-        "web"
-      ]
-    },
     "gitmojiEnabled": {
-      "scope": "profile"
-    },
-    "allowedInsecureGitOrigins": {
-      "scope": "profile"
-    },
-    "npmRegistry": {
-      "scope": "profile"
-    },
-    "modelRateLimitRequests": {
-      "scope": "profile"
-    },
-    "modelRateLimitWindowMinutes": {
-      "scope": "profile"
-    },
-    "modelRateLimitGateways": {
       "scope": "profile"
     },
     "defaultFileViewerPreview": {
@@ -1091,6 +1026,71 @@
         "mobile",
         "web"
       ]
+    },
+    "artifactsDirectory": {
+      "scope": "instance"
+    },
+    "codegraphEnabled": {
+      "scope": "instance"
+    },
+    "assumeTextOnlyForUnknownModels": {
+      "scope": "instance"
+    },
+    "ocrEnabled": {
+      "scope": "instance"
+    },
+    "ocrEngine": {
+      "scope": "instance"
+    },
+    "ocrEndpoint": {
+      "scope": "instance"
+    },
+    "ocrApiKey": {
+      "scope": "instance",
+      "secret": true
+    },
+    "hasOcrApiKey": {
+      "scope": "instance",
+      "computed": true
+    },
+    "ocrTimeoutMs": {
+      "scope": "instance"
+    },
+    "ocrLanguages": {
+      "scope": "instance"
+    },
+    "ocrMaxImageBytes": {
+      "scope": "instance"
+    },
+    "ocrMaxTextChars": {
+      "scope": "instance"
+    },
+    "ocrConcurrency": {
+      "scope": "instance"
+    },
+    "logLevel": {
+      "scope": "profile"
+    },
+    "nestedRepositoryScanDepth": {
+      "scope": "profile",
+      "surfaces": [
+        "web"
+      ]
+    },
+    "allowedInsecureGitOrigins": {
+      "scope": "profile"
+    },
+    "npmRegistry": {
+      "scope": "profile"
+    },
+    "modelRateLimitRequests": {
+      "scope": "profile"
+    },
+    "modelRateLimitWindowMinutes": {
+      "scope": "profile"
+    },
+    "modelRateLimitGateways": {
+      "scope": "profile"
     },
     "theme": {
       "scope": "device",

@@ -42,23 +42,6 @@ export const RelatedTrackerItem: React.FC<{
     );
 };
 
-export const TrackerFieldRows: React.FC<{
-    capabilities: Pick<TrackerDescriptor['capabilities'], 'fields'>;
-    fields: TrackerItemSummary['fields'];
-}> = ({ capabilities, fields: itemFields }) => {
-    const fields = capabilities.fields ? itemFields ?? [] : [];
-    return (
-        <>
-            {fields.map((field) => (
-                <React.Fragment key={field.id}>
-                    <dt dir="auto" className={cn('min-w-0 oc-ui-start-align typography-meta [overflow-wrap:anywhere]', REFERENCE_META_TEXT)}>{field.label}</dt>
-                    <dd dir="auto" className="min-w-0 oc-ui-start-align typography-meta text-muted-foreground [overflow-wrap:anywhere]">{field.value}</dd>
-                </React.Fragment>
-            ))}
-        </>
-    );
-};
-
 export const TrackerItemMeta: React.FC<{
     issue: TrackerItemSummary;
     parent: TrackerItemSummary | null;
@@ -69,6 +52,7 @@ export const TrackerItemMeta: React.FC<{
     onOpenIssue?: (issue: TrackerItemSummary) => void;
 }> = ({ issue, parent, assignee, updated, labels, capabilities, onOpenIssue }) => {
     const { t } = useI18n();
+    const fields = capabilities.fields ? issue.fields ?? [] : [];
     return (
         <dl className="grid grid-cols-[fit-content(40%)_minmax(0,1fr)] items-center gap-x-4 gap-y-1.5">
             {parent ? (
@@ -81,7 +65,12 @@ export const TrackerItemMeta: React.FC<{
             {capabilities.priority && issue.priority && issue.priority !== 'none' ? (
                 <MetaRow label={t('references.picker.preview.priority')}>{t(TRACKER_PRIORITY_KEYS[issue.priority])}</MetaRow>
             ) : null}
-            <TrackerFieldRows capabilities={capabilities} fields={issue.fields} />
+            {fields.map((field) => (
+                <React.Fragment key={field.id}>
+                    <dt dir="auto" className={cn('min-w-0 oc-ui-start-align typography-meta [overflow-wrap:anywhere]', REFERENCE_META_TEXT)}>{field.label}</dt>
+                    <dd dir="auto" className="min-w-0 oc-ui-start-align typography-meta text-muted-foreground [overflow-wrap:anywhere]">{field.value}</dd>
+                </React.Fragment>
+            ))}
             {updated ? <MetaRow label={t('references.picker.preview.updated')}>{updated}</MetaRow> : null}
             {labels.length > 0 ? (
                 <MetaRow label={t('references.picker.preview.labels')}><ReferenceLabelChips labels={labels} /></MetaRow>
