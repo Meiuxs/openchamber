@@ -63,6 +63,7 @@ fork-owned and needs no seam.
 | `packages/ui/src/components/sections/openchamber/SourceControlAccountList.tsx` | 6+/113- | `sections/openchamber/fork/SourceControlAccountListFork.tsx` (fork replaces the whole component; the upstream file is the wrapper) |
 | `packages/ui/src/lib/i18n/messages/gl.ts` | 21+/3- | `*.i18n.ts` fragments |
 | `packages/ui/src/lib/i18n/messages/it.ts` | 20+/1- | `*.i18n.ts` fragments |
+| `packages/ui/src/lib/i18n/messages/en.ts` | 18+/1- | `*.i18n.ts` fragments; the closing `as const` is dropped so the declaration emit stays under TypeScript's type-size limit with the fork fragments, which leaves dictionary values as `string` while `I18nKey` stays the literal key union |
 | `packages/web/server/lib/guests/clone.ts` | 43+/11- | `lib/fork/guest-clone-trust.ts` |
 | `packages/web/server/lib/guests/service.ts` | 21+/16- | `lib/fork/guest-service-fork.ts` |
 | `packages/web/server/lib/git/service.ts` | 121+/49- | `lib/fork/git-status-cache.ts`, `lib/fork/git-worktree-dependencies.ts` |
