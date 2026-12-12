@@ -24,5 +24,9 @@ afterAll(() => {
     if (value === undefined) delete process.env[key];
     else process.env[key] = value;
   });
-  fs.rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  try {
+    fs.rmSync(temp, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 });
+  } catch (error) {
+    if (process.platform !== 'win32') throw error;
+  }
 });

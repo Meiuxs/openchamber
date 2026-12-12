@@ -662,12 +662,14 @@ describe('the first worktree from a contributor fork, with real Git', () => {
     const [first, second] = (await Promise.allSettled([
       creation.create(repository, forkRequest), creation.create(repository, forkRequest),
     ])).sort((left, right) => left.status.localeCompare(right.status));
-    expect(first).toMatchObject({ status: 'fulfilled', value: { path: failed.path, branch: 'feature', provenance: failed.provenance } });
+    expect(first).toMatchObject({ status: 'fulfilled', value: { branch: 'feature', provenance: failed.provenance } });
+    expect(path.normalize(first.value.path)).toBe(path.normalize(failed.path));
     expect(second).toMatchObject({ status: 'rejected', reason: { message: expect.stringContaining('already checked out') } });
     expect(await settled(first.value)).toMatchObject({ status: 'ready', error: null });
     expect(childReadme(failed)).toBe('child\n');
     expect(clones).toHaveLength(2);
-    expect(disposeInstance).toHaveBeenCalledExactlyOnceWith(failed.path);
+    expect(disposeInstance).toHaveBeenCalledTimes(1);
+    expect(path.normalize(disposeInstance.mock.calls[0][0])).toBe(path.normalize(failed.path));
     expect(fs.readFileSync(path.join(failed.path, 'README.md'), 'utf8')).toBe('edited\n');
     expect((await provenance.read(failed.path)).revision).toBe(1);
 
@@ -701,7 +703,7 @@ describe('the first worktree from a contributor fork, with real Git', () => {
     fs.rmSync(marker);
     if (resumes) expect(await settled(await creation.create(repository, input))).toMatchObject({ status: 'ready' });
     else await expect(creation.create(repository, input)).rejects.toThrow('already checked out');
-    expect(fs.existsSync(marker) ? fs.readFileSync(marker, 'utf8') : '').toBe(resumes ? 'run\n' : '');
+    expect(fs.existsSync(marker) ? fs.readFileSync(marker, 'utf8').trim() : '').toBe(resumes ? 'run' : '');
   });
 
   it('leaves a failed checkout alone for a different change request', async () => {

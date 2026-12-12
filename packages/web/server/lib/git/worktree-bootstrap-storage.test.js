@@ -201,7 +201,7 @@ describe('worktree bootstrap storage', () => {
 
     await expect(createWorktreeBootstrapStore({ filePath }).read(directory)).resolves.toEqual(status);
     expect(await fs.readFile(filePath, 'utf8')).not.toContain(directory);
-    expect((await fs.stat(filePath)).mode & 0o777).toBe(0o600);
+    if (process.platform !== 'win32') expect((await fs.stat(filePath)).mode & 0o777).toBe(0o600);
   });
 
   it('makes room only by evicting ready records, never a failure that blocks a worktree', async () => {
