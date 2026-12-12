@@ -43,7 +43,7 @@
         "@radix-ui/react-tooltip": "^1.2.8",
         "@xenova/transformers": "^2.17.2",
         "@zumer/snapdom": "^2.12.8",
-        "bun-pty": "0.6.2",
+        "bun-pty": "0.6.3",
         "class-variance-authority": "^0.7.1",
         "clsx": "^2.1.1",
         "cmdk": "^1.1.1",
@@ -305,7 +305,7 @@
         "@dnd-kit/sortable": "^10.0.0",
         "@dnd-kit/utilities": "^3.2.2",
         "@ironcalc/wasm": "0.9.1",
-        "@jvmr/pptx-to-html": "1.1.2",
+        "@jvmr/pptx-to-html": "1.1.3",
         "@lezer/highlight": "^1.2.3",
         "@openchamber/account-core": "workspace:*",
         "@openchamber/sdk": "workspace:*",
@@ -428,7 +428,7 @@
         "@parcel/watcher": "2.5.1",
         "@simplewebauthn/server": "13.3.3",
         "@vscode/ripgrep": "^1.18.0",
-        "bun-pty": "0.6.2",
+        "bun-pty": "0.6.3",
         "compression": "^1.8.1",
         "cron-parser": "^5.10.1",
         "express": "^5.1.0",
@@ -809,7 +809,7 @@
 
     "@base-ui/utils": ["@base-ui/utils@0.5.0", "https://registry.npmmirror.com/@base-ui/utils/-/utils-0.5.0.tgz", { "dependencies": { "@babel/runtime": "^7.29.7 || ^8.0.0", "@floating-ui/utils": "^0.2.12", "reselect": "^5.3.0", "use-sync-external-store": "^1.7.0" }, "peerDependencies": { "@types/react": "^17 || ^18 || ^19", "react": "^17 || ^18 || ^19", "react-dom": "^17 || ^18 || ^19" }, "optionalPeers": ["@types/react"] }, "sha512-dYGGcEttjkYiMoa5nHm8vLaJ2UcuTWxo3BFAwOYXeRg/q7UVVvA6cacEIXEs3FgBfK1CGtW1ptElqs7wsx+t9A=="],
 
-    "@capacitor-mlkit/barcode-scanning": ["@capacitor-mlkit/barcode-scanning@8.1.0", "https://registry.npmjs.org/@capacitor-mlkit/barcode-scanning/-/barcode-scanning-8.1.0.tgz", { "peerDependencies": { "@capacitor/core": ">=8.0.0" } }, "sha512-lhOYHZINLOCT0i5YSbSMkouik3zh0BncJouumNTgXCT0/533Z4733jAX9zv+nEd++bE8QHeUl2g0NrewreumnQ=="],
+    "@capacitor-mlkit/barcode-scanning": ["@capacitor-mlkit/barcode-scanning@8.1.0", "https://registry.npmmirror.com/@capacitor-mlkit/barcode-scanning/-/barcode-scanning-8.1.0.tgz", { "peerDependencies": { "@capacitor/core": ">=8.0.0" } }, "sha512-lhOYHZINLOCT0i5YSbSMkouik3zh0BncJouumNTgXCT0/533Z4733jAX9zv+nEd++bE8QHeUl2g0NrewreumnQ=="],
 
     "@capacitor/android": ["@capacitor/android@8.4.1", "https://registry.npmmirror.com/@capacitor/android/-/android-8.4.1.tgz", { "peerDependencies": { "@capacitor/core": "^8.4.0" } }, "sha512-igtDCJ7QQn0P2qHFD9p4KXaa6V1b2PRNt+MxjVwtjTm/BJvqmiazOJq6rPjwFSZnfHm6iFoZk8TfzHd44pyBGw=="],
 
@@ -823,7 +823,7 @@
 
     "@capacitor/keyboard": ["@capacitor/keyboard@8.0.5", "https://registry.npmmirror.com/@capacitor/keyboard/-/keyboard-8.0.5.tgz", { "peerDependencies": { "@capacitor/core": ">=8.0.0" } }, "sha512-oFXygC4eKYA5l2MdpTR06L2M/4x6e2SLD5yS1T9+UBDKTkzyvhWKEhbYLUaTIBPpLKqlfGudJw1X73S1H9eUzQ=="],
 
-    "@capacitor/push-notifications": ["@capacitor/push-notifications@8.1.1", "https://registry.npmjs.org/@capacitor/push-notifications/-/push-notifications-8.1.1.tgz", { "peerDependencies": { "@capacitor/core": ">=8.0.0" } }, "sha512-WqzjPKIbYbARMN+GC0XMAJcxJpUUzqgzS/Ny8RODLrro38pQhm3GXYwX2Mwd+LZlLY39rGImkCkrKyQSNfuikA=="],
+    "@capacitor/push-notifications": ["@capacitor/push-notifications@8.1.1", "https://registry.npmmirror.com/@capacitor/push-notifications/-/push-notifications-8.1.1.tgz", { "peerDependencies": { "@capacitor/core": ">=8.0.0" } }, "sha512-WqzjPKIbYbARMN+GC0XMAJcxJpUUzqgzS/Ny8RODLrro38pQhm3GXYwX2Mwd+LZlLY39rGImkCkrKyQSNfuikA=="],
 
     "@capacitor/status-bar": ["@capacitor/status-bar@8.0.2", "https://registry.npmmirror.com/@capacitor/status-bar/-/status-bar-8.0.2.tgz", { "peerDependencies": { "@capacitor/core": ">=8.0.0" } }, "sha512-WXs8YB8B9eEaPZz+bcdY6t2nForF1FLoj/JU0Dl9RRgQnddnS98FEEyDooQhaY7wivr000j4+SC1FyeJkrFO7A=="],
 
@@ -1155,7 +1155,7 @@
 
     "@jridgewell/trace-mapping": ["@jridgewell/trace-mapping@0.3.31", "https://registry.npmmirror.com/@jridgewell/trace-mapping/-/trace-mapping-0.3.31.tgz", { "dependencies": { "@jridgewell/resolve-uri": "^3.1.0", "@jridgewell/sourcemap-codec": "^1.4.14" } }, "sha512-zzNR+SdQSDJzc8joaeP8QQoCQr8NuYx2dIIytl1QeBEZHJ9uW6hebsrYgbz8hJwUQao3TWCMtmfV8Nu1twOLAw=="],
 
-    "@jvmr/pptx-to-html": ["@jvmr/pptx-to-html@1.1.2", "https://registry.npmmirror.com/@jvmr/pptx-to-html/-/pptx-to-html-1.1.2.tgz", { "dependencies": { "jszip": "^3.10.1" } }, "sha512-ixZ6ikF8j7uNNA1QdF0wWnZUd7nzhJhBnzjzKILwrCr73xb8b1h8ciZW+BCae+9OwMMF/Af9SiIdWkq5Zcg7Yw=="],
+    "@jvmr/pptx-to-html": ["@jvmr/pptx-to-html@1.1.3", "https://registry.npmmirror.com/@jvmr/pptx-to-html/-/pptx-to-html-1.1.3.tgz", { "dependencies": { "jszip": "^3.10.2" } }, "sha512-yvD81zJatmR32i+DGpLOHCUDbABy9oFC97IQZvm2Ues8BdStqxd5gUWMRtHjZRSq4XeLyIW4Mdkgl+f6ehH58A=="],
 
     "@kwsites/file-exists": ["@kwsites/file-exists@1.1.1", "https://registry.npmmirror.com/@kwsites/file-exists/-/file-exists-1.1.1.tgz", { "dependencies": { "debug": "^4.1.1" } }, "sha512-m9/5YGR18lIwxSFDwfE3oA7bWuq9kdau6ugN4H2rJeyhFQZcG9AgSHkQtSD15a8WvTgfz9aikZMrKPHvbpqFiw=="],
 
@@ -2235,7 +2235,7 @@
 
     "bun-ffi-structs": ["bun-ffi-structs@0.3.1", "https://registry.npmmirror.com/bun-ffi-structs/-/bun-ffi-structs-0.3.1.tgz", { "peerDependencies": { "typescript": "^5" } }, "sha512-3gM7PpVWLyrwxWjcilSiGuhWanhZivvo6l0u573NziPH6f/gwk6McbaYgn7oJWov6pKGRTDbrg94W5DcJsKTtQ=="],
 
-    "bun-pty": ["bun-pty@0.6.2", "https://registry.npmmirror.com/bun-pty/-/bun-pty-0.6.2.tgz", {}, "sha512-RJtVQwYt6oNlBiZ4OfFg1XUA+AafcIi/wTYpqO65pFeMjSK34RrJfLxLy7WDiQXoS9ZWVmQopOaivF920R/GZQ=="],
+    "bun-pty": ["bun-pty@0.6.3", "https://registry.npmmirror.com/bun-pty/-/bun-pty-0.6.3.tgz", {}, "sha512-NUcJFYMZjKJ4vLsT9Tbk3LsWoh4gqCyPTIsVzlj7gSX1NbQZkDvWajG13yYg4yh5qeMgZFS+6dYCK+008+1xew=="],
 
     "bundle-name": ["bundle-name@4.1.0", "https://registry.npmmirror.com/bundle-name/-/bundle-name-4.1.0.tgz", { "dependencies": { "run-applescript": "^7.0.0" } }, "sha512-tjwM5exMg6BGRI+kNmTntNsvdZS1X8BFYS6tnJ2hdH0kVxM6/eVZ2xy+FqStSWvYmtfFMDLIxurorHwDKfDz5Q=="],
 
@@ -2779,7 +2779,7 @@
 
     "hyparquet": ["hyparquet@1.33.0", "https://registry.npmmirror.com/hyparquet/-/hyparquet-1.33.0.tgz", {}, "sha512-8EKLe73vRIMEKVEOe5y+kIzFxo6AvbLvd5ukd7P+yv3RvG0+TZM4qO8imbqxU6zds5pV+OeWRTMwy95mhHUheg=="],
 
-    "hyparquet-compressors": ["hyparquet-compressors@1.1.5", "https://registry.npmjs.org/hyparquet-compressors/-/hyparquet-compressors-1.1.5.tgz", { "dependencies": { "fzstd": "0.1.1", "hysnappy": "1.1.1" } }, "sha512-l34Dsd9rRxt99WBhZxPagGi54TQgURA2VrMqqOmEByPAlEE1PciAUUZ1QiaSAS/PNDBJ50rcOfrHXGrTaq7MKw=="],
+    "hyparquet-compressors": ["hyparquet-compressors@1.1.5", "https://registry.npmmirror.com/hyparquet-compressors/-/hyparquet-compressors-1.1.5.tgz", { "dependencies": { "fzstd": "0.1.1", "hysnappy": "1.1.1" } }, "sha512-l34Dsd9rRxt99WBhZxPagGi54TQgURA2VrMqqOmEByPAlEE1PciAUUZ1QiaSAS/PNDBJ50rcOfrHXGrTaq7MKw=="],
 
     "hysnappy": ["hysnappy@1.1.1", "https://registry.npmmirror.com/hysnappy/-/hysnappy-1.1.1.tgz", {}, "sha512-/V9XcN2NtRyWjR4LYMfvnvasVVF8jbT/ej0eofBQjZel91E3D813FQ3mQC6gDSMMTCq/FJh28XHeyqr3I/oBRw=="],
 
