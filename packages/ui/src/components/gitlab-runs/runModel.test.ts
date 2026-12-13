@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 
-import { runEventSchema, projectLabelOf, sessionTrailOf, worktreeFreedBy, type Run } from './runModel';
+import { runEventSchema, projectLabelOf, runsResponseSchema, sessionTrailOf, worktreeFreedBy, type Run } from './runModel';
 
 // A full run record, in the shape the schema infers, so the overrides stay
 // checked and no test relies on a blind cast.
@@ -158,5 +158,22 @@ describe('session trail', () => {
 
   test('answers empty when there is nothing to show', () => {
     expect(sessionTrailOf(run({}))).toEqual([]);
+  });
+});
+
+describe('gitlab runs response', () => {
+  test('accepts the boolean rule-conflict flag the server writes', () => {
+    const parsed = runsResponseSchema.parse({
+      runs: [run({
+        effectiveRules: {
+          capturedAt: '2026-12-13T00:00:00.000Z',
+          baseRef: 'origin/main',
+          conflict: true,
+          sources: [{ id: 'repo:AGENTS.md', source: 'repo', text: 'use tabs', truncated: false }],
+        },
+      })],
+    });
+
+    expect(parsed.runs[0]?.effectiveRules?.conflict).toBe(true);
   });
 });

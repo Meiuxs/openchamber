@@ -72,6 +72,10 @@ export const parseIntegerInRange = (min: number, max: number): SettingsParser<nu
   finiteNumber.transform((value) => Math.max(min, Math.min(max, Math.round(value)))),
 );
 
+export const parseIntegerWithin = (min: number, max: number): SettingsParser<number> => fromSchema(
+  finiteNumber.int().min(min).max(max),
+);
+
 export const parseIntegerAtLeast = (min: number): SettingsParser<number> => fromSchema(
   finiteNumber.transform((value) => Math.max(min, Math.round(value))),
 );

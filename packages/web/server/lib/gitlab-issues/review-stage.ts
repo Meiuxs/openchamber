@@ -162,7 +162,6 @@ export const createReviewStage = (deps: ReviewStageDeps) => {
           warn(`[gitlab-issues] retrying the ${key} review for #${latest.iid} (attempt ${entry.attempts ?? 0}/${MAX_ATTEMPTS})`);
           latest = await ledger.update(keyOf(latest), {
             reviewAxes: { ...latest.reviewAxes, [key]: { ...entry, sessionId: null } },
-            since: isoNow(),
             leaseUntil: new Date(now() + leaseMs).toISOString(),
           });
           continue;
@@ -247,8 +246,16 @@ export const createReviewStage = (deps: ReviewStageDeps) => {
     const allVerdicts = Boolean(current.requirements?.verdict) && Boolean(current.quality?.verdict);
     if (pending || !allVerdicts) {
       const plan = reviewPlanOf(reloaded.reviewTier ?? 'standard');
-      if (!pending && plan.mode === 'dual' && current.requirements?.verdict && !current.quality?.sessionId) {
-        return startSession(reloaded, context, 'review-quality', { axis: 'quality' });
+      if (!pending) {
+        if (plan.mode === 'single') {
+          return startSession(reloaded, context, 'review-both', { axis: 'both' });
+        }
+        if (!current.requirements?.verdict) {
+          return startSession(reloaded, context, 'review-requirements', { axis: 'requirements' });
+        }
+        if (!current.quality?.verdict) {
+          return startSession(reloaded, context, 'review-quality', { axis: 'quality' });
+        }
       }
       return reloaded;
     }
@@ -365,8 +372,8 @@ export const createReviewStage = (deps: ReviewStageDeps) => {
       }
       const reviewedSha = await headShaOf(run);
       const approvedAxes: ReviewAxes = {
-        requirements: { ...requirementsEntry, reviewedSha },
-        quality: { ...qualityEntry, reviewedSha },
+        requirements: { ...requirementsEntry, reviewedSha: requirementsEntry.reviewedSha ?? reviewedSha },
+        quality: { ...qualityEntry, reviewedSha: qualityEntry.reviewedSha ?? reviewedSha },
       };
       if (tiers === 'complex' && !run.rechecked) {
         return transition(run, PHASES.RECHECKING, {

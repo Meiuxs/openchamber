@@ -728,6 +728,38 @@ describe('GitLab issue dispatcher review tiers', () => {
     expect(run.phase).toBe('verifying');
   });
 
+  it('reopens a failed requirements axis when the quality axis never ran', async () => {
+    const { dispatcher, ledger, state } = await harness({
+      projectOverrides: { gitlabIssueReviewParallel: false },
+    });
+    state.issue.labels = ['ai-ready', 'ai-working'];
+    await ledger.put(reviewingRun({
+      reviewTier: 'standard', reviewTierHint: 'standard',
+      reviewAxes: {
+        requirements: { startedAt: NOW_ISO, sessionId: 'ses_r', attempts: 0 },
+        quality: { startedAt: NOW_ISO },
+      },
+    }));
+    // An idle record without an assistant answer is a failed session.
+    state.messages = [{ type: 'idle' }];
+
+    await dispatcher.tick();
+    let run = (await ledger.list())[0];
+    expect(run.phase).toBe('reviewing');
+    expect(run.reviewAxes.requirements.sessionId).not.toBe('ses_r');
+    expect(state.calls.sessionCreates).toBe(1);
+
+    state.messages = [message(axisApproveJson)];
+    await dispatcher.tick();
+    run = (await ledger.list())[0];
+    expect(run.reviewAxes.requirements.verdict).toBe('approve');
+    expect(state.calls.sessionCreates).toBe(2);
+
+    await dispatcher.tick();
+    run = (await ledger.list())[0];
+    expect(run.phase, `${run.blockedReason}: ${run.lastError}`).toBe('verifying');
+  });
+
   it('escalates a simple run that exhausts its revision budget instead of blocking', async () => {
     const { dispatcher, ledger, state } = await harness();
     state.issue.labels = ['ai-ready', 'ai-working'];

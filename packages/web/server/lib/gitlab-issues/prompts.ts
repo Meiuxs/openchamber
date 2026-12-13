@@ -98,7 +98,7 @@ export const isJsonRecord = (value: unknown): value is JsonObject => isPlainObje
 export const isInteger = (value: unknown): value is number => Number.isInteger(value);
 
 export const defuseClosers = (text: string) => String(text).replace(
-  /<\/(issue-content|issue-comments|review-findings|feedback|implementation-report)/gi,
+  /<\/(issue-content|issue-comments|review-findings|feedback|implementation-report|issue-review-rules|acceptance-checklist)/gi,
   '<\\/$1',
 );
 

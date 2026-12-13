@@ -55,7 +55,7 @@ export const RunReviewPlan: React.FC<{ run: Run }> = ({ run }) => {
   const manual = run.manualVerification;
   const attachments = run.attachments;
   const attachmentsDirectory = run.attachmentsDirectory;
-  const conflict = run.effectiveRules?.conflict ?? null;
+  const conflict = run.effectiveRules?.conflict ?? false;
   if (!tier && acceptance.length === 0 && manual.length === 0 && attachments.length === 0 && !conflict) {
     return null;
   }
@@ -80,7 +80,7 @@ export const RunReviewPlan: React.FC<{ run: Run }> = ({ run }) => {
       </div>
 
       {conflict ? (
-        <p className="mt-2 typography-meta text-[var(--status-error-text)]">{conflict}</p>
+        <p className="mt-2 typography-meta text-[var(--status-error-text)]">{t('gitlabRuns.detail.ruleConflict')}</p>
       ) : null}
 
       {acceptance.length > 0 ? (

@@ -257,7 +257,7 @@ const attachmentSchema = z.object({
 const effectiveRulesSchema = z.object({
   capturedAt: z.string().nullish().transform((value) => value ?? null),
   baseRef: z.string().nullish().transform((value) => value ?? null),
-  conflict: z.string().nullish().transform((value) => value ?? null),
+  conflict: z.boolean().nullish().transform((value) => value ?? false),
   sources: z.array(z.object({
     id: z.string(),
     source: z.enum(['repo', 'project', 'issue']),

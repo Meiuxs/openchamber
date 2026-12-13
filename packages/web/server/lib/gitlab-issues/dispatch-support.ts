@@ -66,4 +66,3 @@ export const endpointForRemote = (rawUrl: string | null | undefined) => {
     path: url.pathname,
   };
 };
-

@@ -1,5 +1,5 @@
 import {
-  parseBoolean, parseFiniteNumber, parseIntegerInRange, parseNonEmptyTrimmedString,
+  parseBoolean, parseFiniteNumber, parseIntegerWithin, parseNonEmptyTrimmedString,
 } from '@/lib/settings/parsers';
 
 interface GitlabProjectMetaCandidate {
@@ -72,7 +72,7 @@ export const applyGitlabProjectMeta = (
   if (gitlabReviewRules) project.gitlabIssueReviewRules = gitlabReviewRules;
   const gitlabSensitivePaths = parseNonEmptyTrimmedString(candidate.gitlabIssueSensitivePaths, {});
   if (gitlabSensitivePaths) project.gitlabIssueSensitivePaths = gitlabSensitivePaths;
-  const readThreshold = parseIntegerInRange(1, 1000);
+  const readThreshold = parseIntegerWithin(1, 1000);
   const simpleMaxFiles = readThreshold(candidate.gitlabIssueSimpleMaxFiles, {});
   if (simpleMaxFiles !== undefined) project.gitlabIssueSimpleMaxFiles = simpleMaxFiles;
   const simpleMaxLines = readThreshold(candidate.gitlabIssueSimpleMaxLines, {});

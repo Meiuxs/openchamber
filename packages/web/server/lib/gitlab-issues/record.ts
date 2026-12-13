@@ -263,7 +263,10 @@ const renderAttachments = (run: RunEntry): string | null => {
   return [
     `附件目录：\`issue-${run.iid}.attachments/\``,
     '',
-    ...items.map((entry) => `- [${escapeMarkdownText(entry.name)}](${encodeURI(`issue-${run.iid}.attachments/${entry.name}`)})（${entry.size} 字节，${escapeMarkdownText(entry.addedAt)}）`),
+    ...items.map((entry) => {
+      const href = `issue-${run.iid}.attachments/${entry.name}`.split('/').map(encodeURIComponent).join('/');
+      return `- [${escapeMarkdownText(entry.name)}](<${href}>)（${entry.size} 字节，${escapeMarkdownText(entry.addedAt)}）`;
+    }),
   ].join('\n');
 };
 
