@@ -39,7 +39,7 @@ fork-owned and needs no seam.
 | File | Upstream delta after | Fork module |
 |---|---|---|
 | `packages/web/server/runtime.ts` | 76+/31- | `packages/web/server/lib/fork/runtime.ts` |
-| `packages/web/server/lib/server-frame/feature-routes-runtime.ts` | 30+/0- | `lib/fork/db-routes.ts`, `lib/fork/source-control-cache.ts`, `lib/fork/gitlab-issue-runtime.ts` |
+| `packages/web/server/lib/server-frame/feature-routes-runtime.ts` | 30+/0- | `lib/fork/routes.ts` (databases and branch comparison), `lib/fork/source-control-cache.ts`, `lib/fork/gitlab-issue-runtime.ts` |
 | `packages/web/server/lib/opencode/mcp.ts` | 22+/6- | `lib/fork/managed-mcp.ts` (five call points) |
 | `packages/web/server/lib/settings/settings-normalization-runtime.ts` | 17+/0- | `lib/fork/settings-normalization.ts` |
 | `packages/web/server/lib/settings/settings-reconciliation.ts` | 2+/1- | `lib/fork/managed-plugin-settings.ts` |
@@ -51,6 +51,7 @@ fork-owned and needs no seam.
 | `packages/ui/src/components/chat/engine/native/assistant/assistantFooter.tsx` | 14+/28- | `engine/native/assistant/fork/changedFileChips.ts` |
 | `packages/ui/src/components/chat/message/body/TurnChangedFilePills.tsx` | 41+/11- | `message/body/fork/turnFileInlineDiff.ts` (barrel), `turnFileInlineDiffPanel.tsx`, `turnFileExpansion.tsx`, `turnFilePatchHelpers.ts` |
 | `packages/ui/src/components/chat/work-status/WorkStatusContextSection.tsx` | 6+/5- | `lib/trackers/fork/linkedTrackerLook.ts` |
+| `packages/ui/src/components/chat/work-status/WorkStatusPrimaryGroup.tsx` | 83+/48- | `components/chat/work-status/fork/` (branch comparison, worktree binding, changed-file list, recent commits, open-only PR filter) |
 | `packages/ui/src/components/chat/composer/submit/slashCommands.ts` | 5+/0- | `submit/fork/slashCommandsFork.ts` |
 | `packages/ui/src/lib/settings/registry.ts` | 11+/128- | `settings/forkRegistry.ts`, `settings/field.ts` |
 | `packages/ui/src/lib/settings/parsers.ts` | 3+/1- | `settings/forkParsers.ts`, `settings/forkProjectSettings.ts` |
