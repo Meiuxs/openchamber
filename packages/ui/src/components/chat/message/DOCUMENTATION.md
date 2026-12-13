@@ -299,5 +299,7 @@ contents as an added-file diff instead of failing. That read is refused above
 parses and syntax-highlights the patch and a huge file would lock the row; a
 refused or unreadable file keeps the error state. The React footer and the
 native footer's island mount the same component (`body/fork/turnFileInlineDiff`)
-so both surfaces share the loading, error and fallback states.
-
+so both surfaces share the loading, error and fallback states. The card around
+it is built twice, by `body/fork/changedFilesCard.tsx` and the native
+`engine/native/assistant/fork/changedFileChips.ts`, and the footer parity test
+compares the two trees.

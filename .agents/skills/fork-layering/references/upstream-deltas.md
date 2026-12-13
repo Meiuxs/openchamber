@@ -48,8 +48,8 @@ fork-owned and needs no seam.
 | `packages/web/server/lib/small-model/index.ts` | 5+/5- | `lib/fork/small-model-session.ts` |
 | `packages/ui/src/components/chat/composer/input/useComposerSubmission.ts` | 42+/39- | `input/fork/composerSubmissionFork.ts`, `lib/db-bindings/composerBinding.ts` |
 | `packages/ui/src/components/chat/composer/ui/ComposerFooter.tsx` | 24+/0- | `ui/fork/ComposerFooterFork.tsx` |
-| `packages/ui/src/components/chat/engine/native/assistant/assistantFooter.tsx` | 14+/28- | `engine/native/assistant/fork/changedFileChips.ts` |
-| `packages/ui/src/components/chat/message/body/TurnChangedFilePills.tsx` | 41+/11- | `message/body/fork/turnFileInlineDiff.ts` (barrel), `turnFileInlineDiffPanel.tsx`, `turnFileExpansion.tsx`, `turnFilePatchHelpers.ts` |
+| `packages/ui/src/components/chat/engine/native/assistant/assistantFooter.tsx` | 12+/107- | `engine/native/assistant/fork/changedFileChips.ts` |
+| `packages/ui/src/components/chat/message/body/TurnChangedFilePills.tsx` | 8+/131- | `message/body/fork/changedFilesCard.tsx` (import and call), `turnFileInlineDiff.ts` (barrel), `turnFileInlineDiffPanel.tsx`, `turnFileExpansion.tsx`, `turnFilePatchHelpers.ts` |
 | `packages/ui/src/components/chat/work-status/WorkStatusContextSection.tsx` | 6+/5- | `lib/trackers/fork/linkedTrackerLook.ts` |
 | `packages/ui/src/components/chat/composer/submit/slashCommands.ts` | 5+/0- | `submit/fork/slashCommandsFork.ts` |
 | `packages/ui/src/lib/settings/registry.ts` | 11+/128- | `settings/forkRegistry.ts`, `settings/field.ts` |
@@ -90,9 +90,10 @@ Three deltas above are deliberate residues, not missed seams:
 - `useComposerSubmission.ts` calls `keepsComposerDraft(options)` at eleven points in the
   send flow. The option is fork-owned, but each condition interleaves with upstream control
   flow, so removing the calls would mean rewriting the flow. Keep the accessor call.
-- `assistantFooter.tsx` and `TurnChangedFilePills.tsx` keep `data-changed-files-more` on the
-  overflow button they build. The changed-file parity test reads it; it is one attribute in
-  each file.
+- `assistantFooter.tsx` and `TurnChangedFilePills.tsx` hold one import and one call each. The
+  changed-files card, its rows and its `data-changed-files-more` overflow button live in
+  `engine/native/assistant/fork/changedFileChips.ts` and
+  `message/body/fork/changedFilesCard.tsx`, which the changed-file parity test compares.
 - `feature-routes-runtime.ts` passes one extra `listConfiguredProjects` argument into
   `registerSourceControlRoutes`; it is an upstream call site, not fork logic.
 
