@@ -21,7 +21,7 @@ import {
   matchReusableBranch, resolveAccount, resolveProjectConfig,
 } from './gitlab.js';
 import {
-  buildAcceptanceChecklist, classifyReviewTier, matchSensitivePaths, nextReviewTier,
+  buildAcceptanceChecklist, buildManualVerification, classifyReviewTier, matchSensitivePaths, nextReviewTier,
   parseAcceptanceCriteria, reviewShapeOf, reviewTierBudget,
 } from './review-policy.js';
 import type { ReviewTier } from './review-policy.js';
@@ -45,7 +45,7 @@ import {
 import type {
   EvidenceResult, Finding, FeedbackLine, RequirementsReviewResult, QualityReviewResult,
 } from './prompts.js';
-import { recordPathFor, writeRunRecord } from './record.js';
+import { listRunAttachments, recordPathFor, writeRunRecord } from './record.js';
 import { resolveArtifactsRoot } from './artifacts.js';
 import { captureChangeSummary, createRecordSweeper, createRecordWriter, pruneRunArtifacts } from './record-writer.js';
 import { createFeedbackFlow } from './feedback-flow.js';
@@ -396,7 +396,27 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
 
   const ledgerDirectory = dependencies.ledgerPath ? path.dirname(dependencies.ledgerPath) : null;
   const artifactRootFor = async () => resolveArtifactsRoot({ configured: artifactsDirectory ? await artifactsDirectory().catch(() => null) : null, dataDirectory: ledgerDirectory });
-  const writeRecordFor = createRecordWriter({ workspace, writeRecord, warn });
+  const writeRecordBase = createRecordWriter({ workspace, writeRecord, warn });
+  const writeRecordFor = async (
+    run: RunEntry,
+    context: Parameters<typeof writeRecordBase>[1],
+    artifactRoot: string | null | undefined,
+  ) => {
+    const attachments = await listRunAttachments({
+      artifactRoot, projectPath: run.projectPath ?? '', iid: run.iid,
+    });
+    return writeRecordBase(
+      attachments.length ? { ...run, deliveryAttachments: attachments } : run,
+      context,
+      artifactRoot,
+    );
+  };
+  const attachmentsStamp = async (run: RunEntry, artifactRoot: string | null) => {
+    const attachments = await listRunAttachments({
+      artifactRoot, projectPath: run.projectPath ?? '', iid: run.iid,
+    });
+    return attachments.map((entry) => `${entry.name}:${entry.size}:${entry.addedAt}`).join('|');
+  };
 
   const transition = async (run: RunEntry, to: string, patch: Partial<RunEntry> = {}) => {
     if (!canTransition(run.phase, to)) throw new Error(`Illegal transition ${run.phase} -> ${to}`);
@@ -1319,6 +1339,11 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
     );
   };
 
+  const actorLoginOf = async (run: RunEntry): Promise<string> => {
+    const account = await resolveAccount(authStore, run.origin, run.actorAccountId).catch(() => null);
+    return asText(account?.user?.login);
+  };
+
   const reviewFactsOf = (run: RunEntry, context: DispatchContext) => {
     const files = Array.isArray(run.changeSummary?.files) ? run.changeSummary.files : [];
     const lines = files.reduce((sum, file) => sum + (file.added ?? 0) + (file.removed ?? 0), 0);
@@ -1551,6 +1576,12 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
         ? { ...entry, status: report.status, evidence: report.evidence ?? entry.evidence }
         : entry;
     });
+    const manualVerification = buildManualVerification({
+      checklist: acceptanceChecklist,
+      manualChecks: run.evidence?.manualChecks,
+      owner: await actorLoginOf(run),
+      existing: run.manualVerification,
+    });
     const rejected = requirements.verdict === 'request-changes' || quality.verdict === 'request-changes';
     const rounds = (run.reviewRounds ?? 0) + (rejected ? 1 : 0);
     const findings: Finding[] = [
@@ -1604,12 +1635,20 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
           reviewFindings: findings,
           reviewAxes: axes,
           acceptanceChecklist,
+          manualVerification,
           sessionId: null,
           reviewHistory: history,
         },
       );
     }
     if (!rejected) {
+      if (tiers === 'complex' && manualVerification.length > 0) {
+        await context.api.postNote(
+          run.projectId,
+          run.iid ?? 0,
+          `### 待人工确认\n\n需要人工确认 ${manualVerification.length} 项，清单见合并请求描述与交付说明。`,
+        ).catch((error) => warn(`[gitlab-issues] manual check note failed for #${run.iid}:`, error));
+      }
       const reviewedSha = await headShaOf(run);
       const approvedAxes: ReviewAxes = {
         requirements: { ...requirementsEntry, reviewedSha },
@@ -1622,6 +1661,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
           reviewImpact: quality.impact ?? null,
           reviewAxes: approvedAxes,
           acceptanceChecklist,
+          manualVerification,
           sessionId: null,
           attempts: 0,
           feedbackItems: null,
@@ -1635,6 +1675,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
         reviewedSha,
         reviewAxes: approvedAxes,
         acceptanceChecklist,
+        manualVerification,
         sessionId: null,
         feedbackItems: null,
         reviewHistory: history,
@@ -1692,6 +1733,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
       reviewImpact: null,
       reviewAxes: null,
       acceptanceChecklist,
+      manualVerification,
       sessionId: null,
       attempts: 0,
       reviewHistory: history,
@@ -1711,6 +1753,14 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
         reviewTierHint: prepared.reviewTierHint ?? null,
         reviewFacts: facts,
         effectiveRules: prepared.effectiveRules ?? await buildRulesSnapshot(prepared, context),
+        // Manual checks are derived once the checklist and the
+        // implementation's hand-check list are both known.
+        manualVerification: buildManualVerification({
+          checklist: prepared.acceptanceChecklist,
+          manualChecks: prepared.evidence?.manualChecks,
+          owner: await actorLoginOf(prepared),
+          existing: prepared.manualVerification,
+        }),
       });
     }
     if (!current.reviewAxes) {
@@ -1880,6 +1930,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
           reviewRounds: rounds,
           reviewFindings: findings,
           reviewImpact: null,
+          reviewAxes: null,
           sessionId: null,
           reviewHistory,
         },
@@ -1894,6 +1945,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
       reviewRounds: rounds,
       reviewFindings: findings,
       reviewImpact: null,
+      reviewAxes: null,
       sessionId: null,
       attempts: 0,
       reviewHistory,
@@ -2437,6 +2489,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
         contextFor,
         writeRecordFor,
         written: writtenRecords,
+        stampExtra: attachmentsStamp,
         stopped: () => stopped,
         warn,
       });

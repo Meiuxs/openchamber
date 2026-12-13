@@ -324,6 +324,24 @@ describe('GitLab issue prompts', () => {
     )).toThrow(AgentOutputError);
   });
 
+  it('reads the optional delivery evidence fields and omits blank ones', () => {
+    const parsed = parseAgentOutput(
+      '```json\n{"rootCause":"x","changes":"y","verification":[{"command":"bun test","result":"pass"}],"risks":"z","environment":" needs data ","operations":"restart","migration":"","limitations":"desktop only","manualChecks":"check logout"}\n```',
+      'implement',
+    );
+    expect(parsed).toMatchObject({
+      environment: 'needs data', operations: 'restart', limitations: 'desktop only',
+      manualChecks: 'check logout',
+    });
+    expect(parsed).not.toHaveProperty('migration');
+    const prompt = buildImplementPrompt({
+      issue, iid: 17, projectPath: 'D:/repo', actorLogin: 'sam',
+      branch: 'openchamber/issue-17', targetBranch: 'main',
+    });
+    expect(prompt).toContain('manualChecks');
+    expect(prompt).toContain('environment');
+  });
+
   it('gives the requirements axis the acceptance contract and the rule snapshot', () => {
     const prompt = buildRequirementsReviewPrompt({
       issue, iid: 17, projectPath: 'D:/repo', actorLogin: 'sam', baseRef: 'origin/main',

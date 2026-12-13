@@ -63,6 +63,8 @@ export interface RecordSweeperInput {
   contextFor: (run: RunEntry) => RecordContext | undefined;
   writeRecordFor: WriteRecordFor;
   written: Map<string, string>;
+  /** Extra state, such as the attachment listing, that must invalidate the cached record. */
+  stampExtra?: ((run: RunEntry, artifactRoot: string | null) => Promise<string>) | undefined;
   stopped: () => boolean;
   warn: <Cause>(message: string, error?: Cause) => void;
 }
@@ -75,7 +77,8 @@ export const createRecordSweeper = (input: RecordSweeperInput) => async (): Prom
     if (!input.select(run)) continue;
     const key = `${run.origin}|${run.projectId}|${run.iid}`;
     seen.add(key);
-    const stamp = `${artifactRoot ?? ''}|${run.updatedAt ?? ''}`;
+    const extra = input.stampExtra ? await input.stampExtra(run, artifactRoot).catch(() => '') : '';
+    const stamp = `${artifactRoot ?? ''}|${run.updatedAt ?? ''}|${extra}`;
     if (input.written.get(key) === stamp) {
       const recordPath = recordPathFor({ artifactRoot, projectPath: run.projectPath ?? '', iid: run.iid });
       if (await recordExists(recordPath).catch(() => null)) continue;

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildAcceptanceChecklist,
+  buildManualVerification,
   classifyReviewTier,
   DEFAULT_TIER_THRESHOLDS,
   matchSensitivePaths,
@@ -77,6 +78,24 @@ describe('review policy', () => {
     const existing = [{ id: 'a1', criterion: '登录成功', status: 'met', evidence: 'test', owner: 'sam' }];
     expect(mergeAcceptanceChecklist(existing, buildAcceptanceChecklist(['登录成功']))[0])
       .toMatchObject({ status: 'met', evidence: 'test', owner: 'sam' });
+  });
+
+  it('merges unverified acceptance items with the implementer hand-checks', () => {
+    const checklist = [
+      { id: 'a1', criterion: '登录成功', status: 'met', evidence: 'test', owner: 'sam' },
+      { id: 'a2', criterion: '登出后会话失效', status: 'unverified', evidence: '', owner: 'sam' },
+    ];
+    const existing = [{ item: '登出后会话失效', steps: '点登出', status: 'confirmed', owner: 'lee' }];
+    const manual = buildManualVerification({
+      checklist,
+      manualChecks: '- 重启后配置生效\n登出后会话失效',
+      owner: 'sam',
+      existing,
+    });
+    expect(manual).toEqual([
+      { item: '登出后会话失效', steps: '点登出', status: 'confirmed', owner: 'lee' },
+      { item: '重启后配置生效', steps: '', status: 'pending', owner: 'sam' },
+    ]);
   });
 
   it('assigns stable rule ids', () => {

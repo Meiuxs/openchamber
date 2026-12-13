@@ -106,6 +106,11 @@ export interface EvidenceResult {
   changes: string;
   verification: VerificationEntry[];
   risks: string;
+  environment?: string | undefined;
+  operations?: string | undefined;
+  migration?: string | undefined;
+  limitations?: string | undefined;
+  manualChecks?: string | undefined;
 }
 
 export type ParsedAgentOutput =
@@ -149,6 +154,18 @@ const outputRules = [
   'Never push, never open a merge request, and never read credential stores. The server does that after your turn.',
   'Work only inside the current worktree. Keep the change scoped to this issue.',
   'Finish your final answer with exactly one fenced json block that matches the schema below. Do not put anything after it.',
+].join('\n');
+
+const deliverableFieldsLine = [
+  'Beyond the required fields, record what a person cannot see from the issue or',
+  'the merge request. Leave a field out when it does not apply; never fill it',
+  'with "none" to look complete:',
+  '',
+  '- environment: the runtime, data preconditions, accounts or permissions needed.',
+  '- operations: release, configuration, restart, and rollback steps.',
+  '- migration: data migration, compatibility handling, and how to undo it.',
+  '- limitations: known limits, uncovered cases, risks someone must accept.',
+  '- manualChecks: what a person must confirm by hand, one step per line.',
 ].join('\n');
 
 const repoRulesLine = (action: string) => [
@@ -284,12 +301,14 @@ export const buildImplementPrompt = ({
   'Reproduce the problem, fix the cause, run the narrowest check that covers the change, and commit locally.',
   `The commit message must follow this repository's own convention and end with a line: Requested-by: @${actorLogin}`,
   'Do not amend, rebase, force push, or touch the target branch.',
+  deliverableFieldsLine,
   outputRules,
   '',
   'Required json schema:',
   '```json',
-  '{"rootCause":"what caused it","changes":"what changed","verification":[{"command":"command run","result":"what it showed"}],"risks":"what is still uncertain"}',
+  '{"rootCause":"what caused it","changes":"what changed","verification":[{"command":"command run","result":"what it showed"}],"risks":"what is still uncertain","environment":"runtime and data preconditions","operations":"release and rollback steps","migration":"data migration and compatibility","limitations":"known limits and accepted risks","manualChecks":"one manual check per line"}',
   '```',
+  'environment, operations, migration, limitations and manualChecks are optional; omit the ones that do not apply.',
 ].join('\n');
 
 export interface FeedbackPromptInput {
@@ -329,12 +348,14 @@ export const buildFeedbackPrompt = ({
   'Run the narrowest check that covers the change and commit locally.',
   `The commit message must follow this repository's own convention and end with a line: Requested-by: @${actorLogin}`,
   'Do not amend, rebase, force push, or touch the target branch.',
+  deliverableFieldsLine,
   outputRules,
   '',
   'Required json schema:',
   '```json',
-  '{"rootCause":"what the feedback asked for","changes":"what changed","verification":[{"command":"command run","result":"what it showed"}],"risks":"what is still uncertain"}',
+  '{"rootCause":"what the feedback asked for","changes":"what changed","verification":[{"command":"command run","result":"what it showed"}],"risks":"what is still uncertain","environment":"runtime and data preconditions","operations":"release and rollback steps","migration":"data migration and compatibility","limitations":"known limits and accepted risks","manualChecks":"one manual check per line"}',
   '```',
+  'environment, operations, migration, limitations and manualChecks are optional; omit the ones that do not apply.',
 ].join('\n');
 
 export interface ReviewPromptInput {
@@ -825,7 +846,10 @@ export function parseAgentOutput(text: string, stage: string): ParsedAgentOutput
       || !isString(entry.result) || !entry.result.trim())) {
     throw new AgentOutputError('verification must be a non-empty array of command/result pairs');
   }
-  return {
+  const optionalText = (value: JsonValue | undefined): string | undefined => (
+    isString(value) && value.trim() ? value.trim() : undefined
+  );
+  const evidence: EvidenceResult = {
     rootCause: textField(parsed.rootCause, 'rootCause'),
     changes: textField(parsed.changes, 'changes'),
     verification: parsed.verification.map((entry): VerificationEntry => ({
@@ -834,6 +858,11 @@ export function parseAgentOutput(text: string, stage: string): ParsedAgentOutput
     })),
     risks: textField(parsed.risks, 'risks'),
   };
+  for (const field of ['environment', 'operations', 'migration', 'limitations', 'manualChecks'] as const) {
+    const value = optionalText(parsed[field]);
+    if (value) evidence[field] = value;
+  }
+  return evidence;
 }
 
 export const formatTriageComment = (triage: TriageResult) => {

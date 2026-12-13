@@ -253,6 +253,45 @@ export const buildAcceptanceChecklist = (
   }));
 };
 
+export interface ManualVerificationSeed {
+  item: string;
+  steps: string;
+  status: 'pending' | 'confirmed';
+  owner: string;
+}
+
+const splitManualChecks = (text: string | null | undefined): string[] => String(text ?? '')
+  .split(/\r?\n|;/)
+  .map((line) => line.replace(/^\s*(?:[-*]|\d+[.)])\s+/, '').trim())
+  .filter(Boolean);
+
+/**
+ * Manual checks come from two places: acceptance items the requirements axis
+ * could not verify automatically, and the implementer's own hand-check list.
+ * An item already confirmed keeps that status across rounds.
+ */
+export const buildManualVerification = ({
+  checklist, manualChecks = '', owner = '', existing = [],
+}: {
+  checklist?: AcceptanceChecklistEntry[] | null | undefined;
+  manualChecks?: string | null | undefined;
+  owner?: string | null | undefined;
+  existing?: ManualVerificationSeed[] | null | undefined;
+}): ManualVerificationSeed[] => {
+  const items = [
+    ...(Array.isArray(checklist) ? checklist : [])
+      .filter((entry) => entry.status === 'unverified')
+      .map((entry) => entry.criterion),
+    ...splitManualChecks(manualChecks),
+  ].map((item) => String(item ?? '').trim()).filter(Boolean);
+  const previous = Array.isArray(existing) ? existing : [];
+  return Array.from(new Set(items)).map((item) => {
+    const match = previous.find((entry) => entry.item === item);
+    if (match) return { item, steps: match.steps, status: match.status, owner: match.owner || (owner ?? '') };
+    return { item, steps: '', status: 'pending', owner: String(owner ?? '') };
+  });
+};
+
 export const mergeAcceptanceChecklist = (
   existing: AcceptanceChecklistEntry[] | null | undefined,
   next: AcceptanceChecklistEntry[],
