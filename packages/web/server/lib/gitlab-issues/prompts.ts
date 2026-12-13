@@ -956,12 +956,83 @@ export const formatOscillationComment = (recurring: Finding[], round: number, ma
   `若下一轮仍未解决，将在用完 ${maxRounds} 轮上限后暂停，等待人工处理。`,
 ].join('\n');
 
+export interface AxisReviewSummary {
+  tier: ReviewTier;
+  round: number;
+  maxRevisions: number;
+  requirements: RequirementsReviewResult;
+  quality: QualityReviewResult;
+}
+
+const TIER_LABELS: Record<ReviewTier, string> = {
+  simple: '简单（单会审双清单）',
+  standard: '标准（双轴并行）',
+  complex: '复杂（双轴加盲审）',
+};
+
+const axisSection = (
+  title: string,
+  review: ReviewResult,
+  extra: string[],
+  acceptance: AcceptanceReviewEntry[] = [],
+) => [
+  `#### ${title}`,
+  '',
+  `**结论**：${review.verdict === 'approve' ? '通过' : '要求修改'}`,
+  '',
+  `**说明**：${review.summary}`,
+  '',
+  ...extra,
+  ...(review.findings.length
+    ? ['**发现**：', '', ...review.findings.map(formatFindingLine), '']
+    : []),
+  ...(acceptance.length
+    ? [
+      '**验收对照**：',
+      '',
+      ...acceptance.map((entry) => `- [${entry.status}] ${entry.criterion}${entry.evidence ? ` — ${entry.evidence}` : ''}`),
+      '',
+    ]
+    : []),
+];
+
+export const formatAxisReviewComment = ({ tier, round, maxRevisions, requirements, quality }: AxisReviewSummary) => [
+  '### 审核',
+  '',
+  `**档位**：${TIER_LABELS[tier]}　**轮次**：${round}/${maxRevisions}`,
+  '',
+  ...axisSection('需求实现完整性', requirements, [], requirements.acceptance),
+  ...axisSection('规范、安全与质量', quality, []),
+  ...(quality.ruleConflicts.length
+    ? [
+      '#### 规则冲突',
+      '',
+      ...quality.ruleConflicts.map((conflict) => `- ${conflict.ruleIds.join(' ↔ ')}：${conflict.note}`),
+      '',
+    ]
+    : []),
+  quality.verdict === 'approve' && quality.impact
+    ? [
+      '### 影响分析',
+      '',
+      `**模块**：${quality.impact.modules}`,
+      `**业务**：${quality.impact.business}`,
+      `**兼容性**：${quality.impact.compatibility}`,
+      `**回滚**：${quality.impact.rollback}`,
+      `**测试范围**：${quality.impact.testScope}`,
+    ].join('\n')
+    : '',
+].join('\n');
+
 export const formatMrComment = (mr: { web_url?: string | null | undefined }) => `合并请求已创建：${mr.web_url}`;
 
 export const sessionStageLabel = (stage: string, round?: number | null | undefined) => {
   if (stage === 'triage') return '判定';
   if (stage === 'plan') return '方案';
   if (stage === 'review') return '审核';
+  if (stage === 'review-requirements') return '需求审核';
+  if (stage === 'review-quality') return '质量审核';
+  if (stage === 'review-both') return '审核';
   if (stage === 'recheck') return '复核';
   if (stage === 'feedback') return round ? `反馈修复第 ${round} 轮` : '反馈修复';
   return '修复';

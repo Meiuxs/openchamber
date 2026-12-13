@@ -1,7 +1,9 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isPlainObject, isRecord, isString } from '../shared/guards.js';
-import type { EvidenceResult, Finding, PlanResult, ReviewImpact, TriageResult } from './prompts.js';
+import type {
+  AcceptanceReviewEntry, EvidenceResult, Finding, PlanResult, ReviewImpact, TriageResult,
+} from './prompts.js';
 import type {
   AcceptanceChecklistEntry, EffectiveRules, ReviewRiskSignal, ReviewTier,
 } from './review-policy.js';
@@ -102,7 +104,7 @@ export interface ReviewAxisEntry {
   summary?: string | null | undefined;
   findings?: Finding[] | null | undefined;
   impact?: ReviewImpact | null | undefined;
-  acceptance?: AcceptanceChecklistEntry[] | null | undefined;
+  acceptance?: AcceptanceReviewEntry[] | null | undefined;
   reviewedSha?: string | null | undefined;
   ruleConflicts?: RuleConflict[] | null | undefined;
 }

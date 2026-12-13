@@ -22,6 +22,7 @@ const triageValidJson = '```json\n{"verdict":"valid","summary":"the timeout is u
 const triageNotAnIssueJson = '```json\n{"verdict":"not-an-issue","summary":"by design","evidence":"src/login.js:40 returns early"}\n```';
 const reviewApproveJson = '```json\n{"verdict":"approve","summary":"fix matches the report","findings":[],"impact":{"modules":"login","business":"login works","compatibility":"none","rollback":"revert the branch","testScope":"login flow"}}\n```';
 const recheckApproveJson = '```json\n{"verdict":"approve","summary":"the fix stands on its own","findings":[]}\n```';
+const axisApproveJson = '```json\n{"verdict":"approve","summary":"both axes pass","findings":[],"acceptance":[{"criterion":"the request times out","status":"met","evidence":"login.test.js:40"}],"ruleConflicts":[],"impact":{"modules":"login","business":"login works","compatibility":"none","rollback":"revert the branch","testScope":"login flow"}}\n```';
 const planJson = '```json\n{"files":["src/login.js"],"dataFlow":"add timeout","verification":"bun test","risks":"none","outOfScope":"no ui"}\n```';
 
 async function createFixture() {
@@ -255,25 +256,16 @@ describe('GitLab issue automation integration', () => {
     expect((await ledger.list())[0].phase).toBe('reviewing');
 
     await dispatcher.tick();
-    expect(state.calls.sessionCreates).toBe(3);
+    // A standard tier opens the two review axes.
+    expect(state.calls.sessionCreates).toBe(4);
 
     state.messages = [{
       type: 'assistant',
-      content: [{ type: 'text', text: reviewApproveJson }],
+      content: [{ type: 'text', text: axisApproveJson }],
       time: { completed: NOW + 2000 },
     }];
     await dispatcher.tick();
-    // The first approve hands the change to the blind recheck, not to the push.
-    expect((await ledger.list())[0].phase).toBe('rechecking');
-
-    await dispatcher.tick();
-    expect(state.calls.sessionCreates).toBe(4);
-    state.messages = [{
-      type: 'assistant',
-      content: [{ type: 'text', text: recheckApproveJson }],
-      time: { completed: NOW + 2500 },
-    }];
-    await dispatcher.tick();
+    // Both axes approved, so a standard tier goes to the push gate.
     expect((await ledger.list())[0].phase).toBe('verifying');
 
     await dispatcher.tick();
@@ -344,17 +336,8 @@ describe('GitLab issue automation integration', () => {
     await dispatcher.tick();
     state.messages = [{
       type: 'assistant',
-      content: [{ type: 'text', text: reviewApproveJson }],
+      content: [{ type: 'text', text: axisApproveJson }],
       time: { completed: NOW + 4000 },
-    }];
-    await dispatcher.tick();
-    expect((await ledger.list())[0].phase).toBe('rechecking');
-
-    await dispatcher.tick();
-    state.messages = [{
-      type: 'assistant',
-      content: [{ type: 'text', text: recheckApproveJson }],
-      time: { completed: NOW + 5000 },
     }];
     await dispatcher.tick();
     expect((await ledger.list())[0].phase).toBe('verifying');
