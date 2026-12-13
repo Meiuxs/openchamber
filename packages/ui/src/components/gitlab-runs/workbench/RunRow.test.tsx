@@ -71,7 +71,7 @@ describe('the run row', () => {
     const html = renderRow(makeRun({}), { selected: true });
 
     expect(html).toContain('aria-current="true"');
-    expect(html).toContain('inset 2px 0 0');
+    expect(html).toContain('inset-y-1 start-0');
   });
 
   test('names the project only when the list spans projects', () => {

@@ -164,7 +164,7 @@ describe('asking the server to act on a run', () => {
     }
   });
 
-  test('translates a server refusal and refreshes the list', async () => {
+  test('keeps the dialog open when another account may have access', async () => {
     const restoreDom = installDom();
     const errorSpy = captureErrors();
     failure = new Error('insufficient-access');
@@ -177,9 +177,9 @@ describe('asking the server to act on a run', () => {
       await act(async () => { current().request(makeRun(), 'reset'); });
       await click(container, '[data-confirm]');
 
-      expect(refreshed).toBe(1);
+      expect(refreshed).toBe(0);
       expect(errorMessages[0]).toContain('Developer access');
-      expect(container.querySelector('[data-confirm]')).toBeNull();
+      expect(container.querySelector('[data-confirm]')).not.toBeNull();
     } finally {
       await act(async () => { root.unmount(); });
       errorSpy.mockRestore();

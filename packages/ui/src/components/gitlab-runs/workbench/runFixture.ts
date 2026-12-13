@@ -37,6 +37,8 @@ export const makeRun = (overrides: Partial<Run> = {}): Run => ({
   triage: null,
   plan: null,
   evidence: null,
+  changeSummary: null,
+  automationEnabled: null,
   reviewFindings: [],
   reviewImpact: null,
   ...overrides,

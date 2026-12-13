@@ -239,6 +239,7 @@ describe('action errors', () => {
   test('maps timeouts and network failures to one readable message', () => {
     expect(actionErrorKeyOf(new DOMException('slow', 'TimeoutError'))).toBe('gitlabRuns.workbench.error.timeout');
     expect(actionErrorKeyOf(new TypeError('fetch failed'))).toBe('gitlabRuns.workbench.error.timeout');
+    expect(actionErrorKeyOf(new TypeError('Cannot read properties of undefined'))).toBeNull();
   });
 
   test('leaves anything else to the server message', () => {
@@ -296,7 +297,7 @@ describe('links and filtering', () => {
     // Open tab, only finished runs matched: the results are in History.
     expect(crossTabOf('workbench', 'fix', [done], [])).toBe('history');
     // History tab, only open runs matched: the results are in the open tab.
-    expect(crossTabOf('history', 'fix', [open], [open])).toBe('workbench');
+    expect(crossTabOf('history', 'fix', [], [open])).toBe('workbench');
     // Matches on the shown tab stay there.
     expect(crossTabOf('workbench', 'fix', [open, done], [open])).toBeNull();
     // A filter with no search is not a search, and no results is no hint.

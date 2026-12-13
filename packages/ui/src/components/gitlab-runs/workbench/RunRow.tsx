@@ -10,7 +10,7 @@ import * as React from 'react';
 import { useI18n, type I18nKey } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 
-import { phaseLabelKey, type Phase, type Run } from '../runModel';
+import { isKnownPhase, phaseLabelKey, type Phase, type Run } from '../runModel';
 import {
   formatDuration,
   isAutoRetrying,
@@ -70,6 +70,9 @@ export const RunRow: React.FC<{
   const nodePhase: Phase | null = run.phase === 'blocked'
     ? (run.blockedFrom as Phase | null)
     : run.phase === 'done' ? null : phase;
+  const nodeLabel = nodePhase
+    ? (isKnownPhase(nodePhase) ? t(phaseLabelKey(nodePhase)) : nodePhase)
+    : null;
   const ageAt = state === 'blocked' ? (run.updatedAt ?? run.since) : run.since;
   const duration = formatDuration(ageAt, now);
   // A run that retries on its own is still blocked, but "blocked" would invite
@@ -81,6 +84,7 @@ export const RunRow: React.FC<{
   return (
     <div
       role="button"
+      data-run-row=""
       tabIndex={0}
       aria-current={selected ? 'true' : undefined}
       onClick={onSelect}
@@ -90,12 +94,18 @@ export const RunRow: React.FC<{
           onSelect();
         }
       }}
-      style={selected ? { boxShadow: `inset 2px 0 0 ${stateColor(run, state)}` } : undefined}
       className={cn(
-        'flex w-full cursor-pointer flex-col gap-0.5 rounded-md px-3 py-2 text-start hover:bg-[var(--surface-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]',
+        'relative flex w-full cursor-pointer flex-col gap-0.5 rounded-md px-3 py-2 text-start hover:bg-[var(--surface-subtle)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--focus-ring)]',
         selected && 'bg-[var(--surface-subtle)]',
       )}
     >
+      {selected ? (
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-y-1 start-0 w-0.5 rounded-full"
+          style={{ backgroundColor: stateColor(run, state) }}
+        />
+      ) : null}
       <div className="flex min-w-0 items-center gap-2">
         <span className={cn('size-2 shrink-0 rounded-full', dotClass(run, state))} aria-hidden="true" />
         <span className="shrink-0 typography-meta tabular-nums text-muted-foreground">#{run.iid}</span>
@@ -128,10 +138,10 @@ export const RunRow: React.FC<{
         >
           {stateLabel}
         </span>
-        {nodePhase ? (
+        {nodeLabel ? (
           <>
             <span className="shrink-0 opacity-50" aria-hidden="true">·</span>
-            <span className="shrink-0">{t(phaseLabelKey(nodePhase))}</span>
+            <span className="shrink-0">{nodeLabel}</span>
           </>
         ) : null}
         {matchedSession ? (
@@ -152,6 +162,12 @@ export const RunRow: React.FC<{
           <>
             <span className="shrink-0 opacity-50" aria-hidden="true">·</span>
             <code className="min-w-0 truncate" title={run.branch}>{run.branch}</code>
+          </>
+        ) : null}
+        {showProject && run.automationEnabled === false ? (
+          <>
+            <span className="shrink-0 opacity-50" aria-hidden="true">·</span>
+            <span className="shrink-0">{t('gitlabRuns.workbench.automationOffShort')}</span>
           </>
         ) : null}
       </div>

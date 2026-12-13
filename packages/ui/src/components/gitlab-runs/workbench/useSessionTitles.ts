@@ -1,16 +1,3 @@
-/**
- * The titles of automation sessions, read once and shared by every surface.
- *
- * Automation sessions are hidden from the session listing, so their titles are
- * not in any store the UI already reads, and the run ledger records only which
- * sessions a run opened. A title is therefore read from the server on demand,
- * once per session, and kept for the rest of the app run: a title changes only
- * when a person renames the session, which this module is told about directly.
- *
- * A failed read is remembered too. A session deleted outside this app would
- * otherwise be re-requested on every render, and the row is already marked as
- * removed by the surface that owns it.
- */
 import * as React from 'react';
 
 import { opencodeClient } from '@/lib/opencode/client';
@@ -20,8 +7,14 @@ export type SessionTitleRequest = {
   directory: string | null;
 };
 
+const MAX_CONCURRENT_READS = 4;
+const FAILED_RETRY_MS = 60_000;
+
 const titles = new Map<string, string | null>();
+const failedAt = new Map<string, number>();
 const inFlight = new Set<string>();
+const queue: SessionTitleRequest[] = [];
+let active = 0;
 const listeners = new Set<() => void>();
 
 const notify = () => {
@@ -31,21 +24,48 @@ const notify = () => {
 /** Records a title this app has just written, so the rename shows everywhere at once. */
 export const rememberSessionTitle = (sessionId: string, title: string): void => {
   titles.set(sessionId, title.trim() || null);
+  failedAt.delete(sessionId);
   notify();
 };
 
-const readTitle = async ({ sessionId, directory }: SessionTitleRequest): Promise<void> => {
-  if (titles.has(sessionId) || inFlight.has(sessionId)) return;
-  inFlight.add(sessionId);
+const read = async ({ sessionId, directory }: SessionTitleRequest): Promise<void> => {
   try {
     const session = await opencodeClient.getSession(sessionId, directory ?? undefined);
     titles.set(sessionId, session.title?.trim() || null);
+    failedAt.delete(sessionId);
   } catch {
     titles.set(sessionId, null);
+    failedAt.set(sessionId, Date.now());
   } finally {
     inFlight.delete(sessionId);
     notify();
   }
+};
+
+const pump = (): void => {
+  while (active < MAX_CONCURRENT_READS && queue.length > 0) {
+    const request = queue.shift();
+    if (!request) return;
+    active += 1;
+    void read(request).finally(() => {
+      active -= 1;
+      pump();
+    });
+  }
+};
+
+const requestTitle = (request: SessionTitleRequest): void => {
+  if (inFlight.has(request.sessionId)) return;
+  if (titles.has(request.sessionId)) {
+    const known = titles.get(request.sessionId);
+    if (known !== null) return;
+    const failed = failedAt.get(request.sessionId);
+    if (failed === undefined) return;
+    if (Date.now() - failed < FAILED_RETRY_MS) return;
+  }
+  inFlight.add(request.sessionId);
+  queue.push(request);
+  pump();
 };
 
 /**
@@ -54,6 +74,8 @@ const readTitle = async ({ sessionId, directory }: SessionTitleRequest): Promise
  */
 export const useSessionTitles = (requests: readonly SessionTitleRequest[]): ReadonlyMap<string, string | null> => {
   const [, rerender] = React.useReducer((count: number) => count + 1, 0);
+  const requestsRef = React.useRef(requests);
+  requestsRef.current = requests;
   React.useEffect(() => {
     listeners.add(rerender);
     return () => {
@@ -63,10 +85,9 @@ export const useSessionTitles = (requests: readonly SessionTitleRequest[]): Read
 
   const key = requests.map((request) => `${request.sessionId}\u0000${request.directory ?? ''}`).join('\u0001');
   React.useEffect(() => {
-    for (const request of requests) void readTitle(request);
+    for (const request of requestsRef.current) requestTitle(request);
     // The key stands for the request list; `requests` is a fresh array on every
     // render and would re-run this effect for nothing.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [key]);
 
   const known = new Map<string, string | null>();
@@ -79,5 +100,8 @@ export const useSessionTitles = (requests: readonly SessionTitleRequest[]): Read
 /** Tests only: forget every read title so one case cannot answer another. */
 export const resetSessionTitleCacheForTests = (): void => {
   titles.clear();
+  failedAt.clear();
   inFlight.clear();
+  queue.length = 0;
+  active = 0;
 };

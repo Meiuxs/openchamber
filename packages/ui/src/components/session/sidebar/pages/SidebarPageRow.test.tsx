@@ -72,8 +72,10 @@ test('the pages come in their order, each row opens its page and closes it on th
     await act(async () => { row('Automation runs')!.click(); });
     expect(useUIStore.getState().gitlabRunsPageProjectId).toBe('__all__');
     expect(useUIStore.getState().automationWorkbenchMemory.tab).toBe('workbench');
+    useUIStore.getState().setAutomationWorkbenchMemory({ selectedKey: 'run-1' });
     await act(async () => { row('Automation runs')!.click(); });
     expect(useUIStore.getState().gitlabRunsPageProjectId).toBeNull();
+    expect(useUIStore.getState().automationWorkbenchMemory.selectedKey).toBeNull();
   } finally {
     useUIStore.setState(initial);
     await act(async () => root.unmount());

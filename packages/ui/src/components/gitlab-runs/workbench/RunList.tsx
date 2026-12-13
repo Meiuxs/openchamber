@@ -80,8 +80,27 @@ export const RunList: React.FC<{
     return <p className="px-3 py-6 typography-meta text-muted-foreground">{t('gitlabRuns.workbench.empty.active')}</p>;
   }
 
+  const onKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
+    if (!(event.target instanceof Element)) return;
+    const row = event.target.closest<HTMLElement>('[data-run-row]');
+    if (!row) return;
+    const rows = [...event.currentTarget.querySelectorAll<HTMLElement>('[data-run-row]')];
+    const index = rows.indexOf(row);
+    if (index === -1) return;
+    event.preventDefault();
+    const next = event.key === 'Home'
+      ? 0
+      : event.key === 'End'
+        ? rows.length - 1
+        : event.key === 'ArrowDown'
+          ? Math.min(rows.length - 1, index + 1)
+          : Math.max(0, index - 1);
+    rows[next]?.focus();
+  };
+
   return (
-    <div className="px-1 pb-8">
+    <div className="px-1 pb-8" onKeyDown={onKeyDown}>
       {section('waiting', 'gitlabRuns.caption.waiting' as I18nKey, groups.waiting)}
       {section('blocked', 'gitlabRuns.caption.blocked' as I18nKey, groups.blocked, groups.retrying)}
       {section('active', 'gitlabRuns.caption.active' as I18nKey, groups.active)}

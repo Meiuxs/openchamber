@@ -19,6 +19,16 @@ This module turns one labeled GitLab issue into a reviewable merge request. It o
 - `record-writer.ts` turns a finished run into that note: it captures the reviewed diff, reuses it until the run, worktree or base ref changes (bounded to the 64 most recent), sweeps every run once per tick without rewriting unchanged notes, and deletes a pruned run's note and diff.
 - `artifacts.ts` resolves one root for every artifact the automation produces: the `artifactsDirectory` setting when set (absolute, `~`, or relative to the data directory), otherwise `<data dir>/artifacts`.
 
+The runs read answers with the project's automation state (`automation:
+{ enabled, reason }` in project scope, `automationEnabled` on each run) and the
+ledger's `changeSummary`, so the panel does not have to infer either from a
+different source. The all-projects answer keeps runs from a project whose switch
+is now off: those runs can still be blocked, dirty or in need of a person, and
+hiding them made the queue lie about what existed. `resolveProjectConfig`
+returns `enabledReason` (`off`, `missing-bot`, `invalid-prefix`,
+`invalid-timeout`, or null) next to `enabled`; the dispatcher still reads only
+`enabled`.
+
 
 The GitLab labels are a mirror for humans. A label change a human makes is read back each tick; a label change the bot makes follows a ledger write.
 

@@ -22,11 +22,11 @@ import { sessionTrailOf, type Run } from './runModel';
 
 export type ChangedFile = {
   path: string;
-  status: 'added' | 'modified';
+  status: 'added' | 'modified' | 'deleted' | 'renamed';
   added: number | null;
   removed: number | null;
-  /** The last session whose tool call touched this path, for opening its diff. */
-  sessionId: string;
+  /** The last session whose tool call touched this path, when the ledger has no summary. */
+  sessionId: string | null;
 };
 
 const readStats = (input: Record<string, unknown> | undefined, metadata: Metadata | undefined, isWrite: boolean): { added: number | null; removed: number | null } => {
@@ -89,24 +89,55 @@ export const useRunFiles = (run: Run | null): { files: ChangedFile[]; loading: b
   const [files, setFiles] = React.useState<ChangedFile[]>([]);
   const [loading, setLoading] = React.useState(false);
   const key = run?.key ?? null;
+  const directory = run?.worktreePath ?? run?.projectDirectory ?? null;
+  const summary = run?.changeSummary ?? null;
+  const summarySignature = summary
+    ? `${summary.capturedAt}\u0000${summary.files.map((file) => `${file.path}:${file.status}:${file.added}:${file.removed}`).join('|')}`
+    : '';
+  const summaryCache = React.useRef<{ signature: string; files: ChangedFile[] }>({ signature: '', files: [] });
+  if (summaryCache.current.signature !== summarySignature) {
+    summaryCache.current = {
+      signature: summarySignature,
+      files: summary ? summary.files.map((file) => ({
+        path: file.path,
+        status: file.status,
+        added: file.added,
+        removed: file.removed,
+        sessionId: null,
+      })).sort((a, b) => a.path.localeCompare(b.path)) : [],
+    };
+  }
+  const summaryFiles = summaryCache.current.files;
+  const sessions = run && !summary ? sessionTrailOf(run).map((session) => session.sessionId) : [];
+  const sessionsKey = sessions.join('\u0000');
+  const filesRunKey = React.useRef<string | null>(null);
 
   React.useEffect(() => {
-    if (!run) {
+    if (key === null) {
       setFiles([]);
       setLoading(false);
+      filesRunKey.current = null;
       return;
     }
-    const currentRun = run;
-    const directory = currentRun.worktreePath;
+    if (summarySignature) {
+      setFiles(summaryFiles);
+      setLoading(false);
+      filesRunKey.current = key;
+      return;
+    }
+    const sameRun = filesRunKey.current === key;
     let active = true;
-    setFiles([]);
+    if (!sameRun) {
+      setFiles([]);
+      filesRunKey.current = key;
+    }
     setLoading(true);
     const collected = new Map<string, ChangedFile>();
-    const sessions = sessionTrailOf(currentRun).map((session) => session.sessionId);
+    const runDirectory = directory;
     void (async () => {
-      for (const sessionId of sessions) {
+      for (const sessionId of sessionsKey.split('\u0000').filter(Boolean)) {
         try {
-          const page = await opencodeClient.getSessionMessages(sessionId, { limit: 100 }, directory);
+          const page = await opencodeClient.getSessionMessages(sessionId, { limit: 100 }, runDirectory ?? undefined);
           if (!active) return;
           for (const item of page.items) collectFiles(item.parts, sessionId, collected);
         } catch {
@@ -119,7 +150,7 @@ export const useRunFiles = (run: Run | null): { files: ChangedFile[]; loading: b
       }
     })();
     return () => { active = false; };
-  }, [key, run]);
+  }, [key, directory, summarySignature, summaryFiles, sessionsKey]);
 
   return { files, loading };
 };

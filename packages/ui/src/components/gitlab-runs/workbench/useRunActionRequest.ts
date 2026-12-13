@@ -14,7 +14,7 @@ import { useI18n } from '@/lib/i18n';
 import type { ProjectEntry } from '@/lib/api/types';
 
 import { requestRunAction } from '../runAction';
-import { runActionKind, type Run, type RunAction } from '../runModel';
+import { projectLabelOf, runActionKind, type Run, type RunAction } from '../runModel';
 import { ActionDialog, type PendingRunAction } from './ActionDialog';
 import type { AccountOption } from './AccountChoice';
 import { actionErrorKeyOf } from './runCopy';
@@ -57,9 +57,16 @@ export const useRunActionRequest = (options: {
   const request = React.useCallback((run: Run, action: RunAction) => {
     const available = options.accountsFor(run.origin);
     if (available.length === 0) return;
+    const project = options.projects.find((entry) => entry.id === run.projectEntryId)
+      ?? options.fallbackProject;
     const remembered = accountByHost.get(hostOf(run.origin));
     const chosen = available.find((account) => account.reference.accountId === remembered) ?? available[0];
-    setPending({ run, action, kind: runActionKind(action) });
+    setPending({
+      run,
+      action,
+      kind: runActionKind(action),
+      projectLabel: projectLabelOf(project),
+    });
     setAccountId(chosen.reference.accountId);
   }, [options]);
 
@@ -91,8 +98,12 @@ export const useRunActionRequest = (options: {
       toast.error(t(mapped ?? 'gitlabRuns.page.error.detail'), {
         description: mapped ? undefined : (failure instanceof Error ? failure.message : undefined),
       });
-      setPending(null);
-      options.onRefresh();
+      const keepOpen = mapped === 'gitlabRuns.workbench.error.insufficientAccess'
+        || mapped === 'gitlabRuns.workbench.error.accountUnbound';
+      if (!keepOpen) {
+        setPending(null);
+        options.onRefresh();
+      }
     } finally {
       setSubmitting(false);
     }

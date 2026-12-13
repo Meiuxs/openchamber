@@ -21,7 +21,8 @@ one run that belongs to the item it has open.
   to fix, and says the automation retries on its own.
 - `useGitlabRuns(directory, { pollWhileActive, includeDone })` reads
   `/api/gitlab-issues/runs`; a `null` directory asks for every project. A failed
-  read keeps the last list and sets `error`. A directory the server says is not
+  read keeps the last list and sets `error`; a first read that failed is drawn as
+  an error, never as the "no runs yet" guide. A directory the server says is not
   bound to GitLab sets `notBound` instead, because that is an answer, not a
   failure — a folder that is not a Git repository is answered that way too, so
   the board's tab says "not a GitLab project" rather than nothing. `error` is
@@ -31,7 +32,11 @@ one run that belongs to the item it has open.
   for the history tab. `dispatch` carries the response's dispatcher status:
   the workbench shows the last tick time in its header and a failed tick as a
   warning above the list, so a quiet queue and a stopped dispatcher look
-  different.
+  different. The project response also carries `automation`: whether the
+  settings entry is dispatching, and why not (`off`, `missing-bot`,
+  `invalid-prefix`, `invalid-timeout`). Each run carries the same answer as
+  `automationEnabled`, because the all-projects list now includes runs from a
+  project whose switch was turned off after the run started.
 - `requestRunAction` is the only write. It posts the action as the bound account
   the caller names; that account may be the project's bot account, because the
   dispatcher tags its own notes with a hidden `<!-- openchamber-automation -->`
@@ -43,7 +48,9 @@ one run that belongs to the item it has open.
 
 ## Polling
 
-The page polls every ten seconds while it is open. The board's per-item row asks
+The page polls every ten seconds while it is open, and stops after five
+consecutive failed reads or when the directory is not bound to GitLab; a manual
+refresh starts the cycle again. The board's per-item row asks
 for `pollWhileActive`, which polls only while a run is still moving
 (`polling.ts`, `shouldPollRuns`); an empty or finished answer waits for a manual
 refresh or for the tab to become visible again. Both read once when the tab
@@ -89,10 +96,25 @@ has no URL), the kind, the project, the merge request, and the branch
 right-aligned with its icon, clipped visually while `title` keeps the whole
 name. Below come the Now block with its buttons, the flow log, and the report
 sections: requirements and design, execution plan, changed files, review,
-impact, verification. `useRunFiles` reads the sessions' message histories and
-collects file-change tools by path, so the file list shows what the run produced
-before the audit trail explains how. One unreadable session leaves the other
-sessions' files in place.
+impact, verification. `useRunFiles` prefers the ledger's `changeSummary`
+(complete, already on the wire) and only falls back to the sessions' message
+histories when an older run has none. The fallback keys off the run key and its
+session list, so a poll that replaces the run object does not re-read or blank
+the file list. One unreadable session leaves the other sessions' files in place.
+
+The pane is keyed by `run.key`, so its scroll position, report fold and
+technical-detail disclosure belong to one run and cannot leak into the next.
+The all-projects view remembers the detail scroll per run for the trip through a
+phone's chat and back. A blocked run shows the mapped next step first and keeps
+the server's original `lastError` behind "Technical detail"; a known cause such
+as a branch checked out elsewhere gets its own sentence instead of the generic
+verification guide. A run from a project whose automation is off says so above
+the Now block and offers project settings.
+
+History owns its conclusion filter, but the empty state distinguishes "no
+finished runs" from "no runs match this filter" and offers the way back to all
+conclusions. A search that matches only the other tab still points at that tab,
+including when the history filter is what hid the match.
 
 `RunTimeline` is the flow log: one vertical line, one row per `railOf(run)`
 stop, each with its state (done, current, blocked, pending), the time it was
@@ -117,7 +139,12 @@ version for the board's per-item status.
 Which stops show is `railOf(run)`; a blocked run marks the stop it was blocked
 from instead of adding one, because `blocked` is a state of the run and not a
 place in its sequence. A run whose ledger has no events (one recorded before the
-trail existed) says so, and shows nothing invented.
+trail existed) says so, and shows nothing invented. The same derived finish the
+pane shows for a hand-closed not-an-issue run is passed into the flow log, so a
+finished run never draws a red blocked stop. A stop entered on an earlier day
+shows its date as well as its clock; the current stop carries
+`aria-current="step"`, and the done/current/pending states have screen-reader
+words in addition to their marker.
 
 `addressing` — a comment-driven fix round on an open merge request — is a loop
 off `mr-open`, not a stop of its own, so the rail keeps its fixed stops and

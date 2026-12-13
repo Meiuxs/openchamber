@@ -82,7 +82,7 @@ const useAvailableSidebarPages = (enabled: boolean): readonly SidebarPage[] => {
         // Lands on the last tab and run the person was reading, not on a reset
         // page: they often come back from a session they just opened.
         ? ui().openAutomationWorkbench()
-        : ui().closeAutomationWorkbench({ clearMemory: false }))),
+        : ui().closeAutomationWorkbench({ clearMemory: true }))),
       builtin('stats', t('usageStats.openAction'), isUsageOpen, (open) => ui().setUsageStatsPageOpen(open)),
     );
     if (!enterpriseMode) {

@@ -30,7 +30,13 @@ const PHASES = [
   'implementing', 'reviewing', 'rechecking', 'verifying', 'mr-open', 'addressing', 'done',
 ] as const;
 
+const KNOWN_PHASES: ReadonlySet<string> = new Set(PHASES);
+
 export type Phase = typeof PHASES[number] | 'blocked';
+
+export const isKnownPhase = (phase: string): phase is Phase => (
+  phase === 'blocked' || KNOWN_PHASES.has(phase)
+);
 
 export const phaseLabelKey = (phase: Phase): I18nKey => {
   // SAFETY: every phase has a `gitlabRuns.phase.*` entry in the i18n dictionaries.
@@ -195,6 +201,25 @@ const runSessionSchema = z.object({
 
 export type RunSession = z.infer<typeof runSessionSchema>;
 
+const changeSummarySchema = z.object({
+  baseRef: z.string(),
+  files: z.array(z.object({
+    path: z.string(),
+    status: z.enum(['added', 'modified', 'deleted', 'renamed']),
+    added: z.number().nullish().transform((value) => value ?? null),
+    removed: z.number().nullish().transform((value) => value ?? null),
+  })),
+  commits: z.array(z.object({ sha: z.string(), subject: z.string() })),
+  capturedAt: z.string(),
+});
+
+const automationStateSchema = z.object({
+  enabled: z.boolean(),
+  reason: z.enum(['off', 'missing-bot', 'invalid-prefix', 'invalid-timeout']).nullable(),
+});
+
+export type AutomationState = z.infer<typeof automationStateSchema>;
+
 const runSchema = z.object({
   key: z.string(),
   origin: z.string(),
@@ -243,8 +268,10 @@ const runSchema = z.object({
   triage: triageSchema.nullish().transform((value) => value ?? null),
   plan: planSchema.nullish().transform((value) => value ?? null),
   evidence: evidenceSchema.nullish().transform((value) => value ?? null),
+  changeSummary: changeSummarySchema.nullish().transform((value) => value ?? null),
   reviewFindings: z.array(findingSchema).nullish().transform((value) => value ?? []),
   reviewImpact: reviewImpactSchema.nullish().transform((value) => value ?? null),
+  automationEnabled: z.boolean().nullish().transform((value) => value ?? null),
   recordPath: z.string().nullish().transform((value) => value ?? null).optional(),
   projectDirectory: z.string().nullish().transform((value) => value ?? null).optional(),
 });
@@ -263,6 +290,7 @@ export const runsResponseSchema = z.object({
     status: z.enum(['valid', 'invalid', 'missing']),
     accountId: z.string().nullable(),
   }).optional(),
+  automation: automationStateSchema.optional(),
 });
 
 export type DispatchStatus = z.infer<typeof dispatchStatusSchema>;

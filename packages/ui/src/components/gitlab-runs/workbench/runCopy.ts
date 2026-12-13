@@ -36,6 +36,16 @@ export const intentLabelKey = (intent: RunIntent): I18nKey => {
   }
 };
 
+export const actionConsequenceKey = (action: RunAction): I18nKey => {
+  switch (action) {
+    case 'approve': return 'gitlabRuns.confirm.consequence.approve';
+    case 'reject': return 'gitlabRuns.confirm.consequence.reject';
+    case 'take': return 'gitlabRuns.confirm.consequence.take';
+    case 'reset': return 'gitlabRuns.confirm.consequence.reset';
+    case 'cancel': return 'gitlabRuns.confirm.consequence.cancel';
+  }
+};
+
 /** The list keeps its three-line rows readable at this width. */
 export const LIST_MIN_WIDTH = 440;
 /** Below this the 40% list would be narrower than `LIST_MIN_WIDTH`. */
@@ -217,16 +227,37 @@ export const nextStepOf = (run: Run): NextStep | null => {
   return { key: guideKey(run.blockedReason) };
 };
 
+type BlockedDetail = { hintKey: I18nKey | null; raw: string | null };
+
+export const blockedDetailOf = (run: Run): BlockedDetail | null => {
+  const raw = run.lastError?.trim() || null;
+  if (!raw) return null;
+  const lower = raw.toLowerCase();
+  if (lower.includes('already checked out')) {
+    return { hintKey: 'gitlabRuns.workbench.error.branchInUse', raw };
+  }
+  if (lower.includes('no diff against')) {
+    return { hintKey: 'gitlabRuns.workbench.error.noDiff', raw };
+  }
+  return { hintKey: null, raw };
+};
+
 /** The one error the server names that a person can fix by choosing again. */
 export const actionErrorKeyOf = (failure: unknown): I18nKey | null => {
   if (failure instanceof DOMException && (failure.name === 'TimeoutError' || failure.name === 'AbortError')) {
-    return 'gitlabRuns.workbench.error.timeout' as I18nKey;
+    return 'gitlabRuns.workbench.error.timeout';
   }
-  if (failure instanceof TypeError) return 'gitlabRuns.workbench.error.timeout' as I18nKey;
+  if (failure instanceof TypeError) {
+    const message = failure.message.toLowerCase();
+    if (message.includes('fetch') || message.includes('network') || message.includes('load failed')) {
+      return 'gitlabRuns.workbench.error.timeout';
+    }
+    return null;
+  }
   const code = failure instanceof Error ? failure.message : '';
-  if (code === 'insufficient-access') return 'gitlabRuns.workbench.error.insufficientAccess' as I18nKey;
-  if (code === 'account-unbound') return 'gitlabRuns.workbench.error.accountUnbound' as I18nKey;
-  if (code === 'phase-mismatch') return 'gitlabRuns.workbench.error.phaseMismatch' as I18nKey;
+  if (code === 'insufficient-access') return 'gitlabRuns.workbench.error.insufficientAccess';
+  if (code === 'account-unbound') return 'gitlabRuns.workbench.error.accountUnbound';
+  if (code === 'phase-mismatch') return 'gitlabRuns.workbench.error.phaseMismatch';
   return null;
 };
 
@@ -297,9 +328,9 @@ export const crossTabOf = (
   visible: readonly Run[],
   openRuns: readonly Run[],
 ): WorkbenchTab | null => {
-  if (!query.trim() || visible.length === 0) return null;
-  if (tab === 'workbench' && openRuns.length === 0) return 'history';
-  if (tab === 'history' && openRuns.length === visible.length) return 'workbench';
+  if (!query.trim()) return null;
+  if (tab === 'workbench') return openRuns.length === 0 && visible.length > 0 ? 'history' : null;
+  if (tab === 'history') return visible.length === 0 && openRuns.length > 0 ? 'workbench' : null;
   return null;
 };
 

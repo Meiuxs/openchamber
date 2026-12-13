@@ -15,7 +15,7 @@ import { cn } from '@/lib/utils';
 import type { ProjectEntry } from '@/lib/api/types';
 
 import { clockOf, phaseLabelKey, sessionTrailOf, type Phase, type Run } from '../runModel';
-import { isAutoRetrying } from './runCopy';
+import { isAutoRetrying, stateOf } from './runCopy';
 import { timelineOf, type TimelineStop, type TimelineStopState } from '../runTimeline';
 import { SessionDot } from '../SessionDot';
 import { SessionRenameDialog, type RenameTarget } from './SessionRenameDialog';
@@ -23,12 +23,32 @@ import { useRemoveAutomationSession } from './useRemoveAutomationSession';
 import { useSessionTitles } from './useSessionTitles';
 
 const markerClass = (state: TimelineStopState): string => cn(
-  'relative z-[1] flex size-5 shrink-0 items-center justify-center rounded-full text-[10px] font-medium tabular-nums',
+  'relative z-[1] flex size-5 shrink-0 items-center justify-center rounded-full typography-micro font-medium tabular-nums',
   state === 'done' && 'bg-[var(--surface-elevated)] text-muted-foreground',
   state === 'current' && 'bg-[var(--status-info)] text-[var(--primary-foreground)]',
   state === 'blocked' && 'bg-[var(--status-error-background)] text-[var(--status-error-text)]',
   state === 'pending' && 'border border-edge text-muted-foreground',
 );
+
+const timelineTimeOf = (iso: string | null): string => {
+  if (!iso) return '';
+  const at = Date.parse(iso);
+  if (!Number.isFinite(at)) return '';
+  const date = new Date(at);
+  const now = new Date();
+  const sameDay = date.getFullYear() === now.getFullYear()
+    && date.getMonth() === now.getMonth()
+    && date.getDate() === now.getDate();
+  const time = clockOf(iso);
+  if (sameDay) return time;
+  return `${date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} ${time}`;
+};
+
+const fullTimeOf = (iso: string | null): string | undefined => {
+  if (!iso) return undefined;
+  const at = Date.parse(iso);
+  return Number.isFinite(at) ? new Date(at).toLocaleString() : undefined;
+};
 
 export const RunTimeline: React.FC<{
   run: Run;
@@ -48,10 +68,14 @@ export const RunTimeline: React.FC<{
   });
   const [renaming, setRenaming] = React.useState<RenameTarget | null>(null);
 
-  const stops = React.useMemo(() => timelineOf(run), [run]);
+  const completed = stateOf(run) === 'done';
+  const stops = React.useMemo(() => timelineOf(run, { completed }), [run, completed]);
   const retrying = isAutoRetrying(run);
   const titleRequests = React.useMemo(
-    () => sessionTrailOf(run).map((session) => ({ sessionId: session.sessionId, directory: run.worktreePath })),
+    () => sessionTrailOf(run).map((session) => ({
+      sessionId: session.sessionId,
+      directory: run.worktreePath ?? run.projectDirectory ?? null,
+    })),
     [run],
   );
   const titles = useSessionTitles(titleRequests);
@@ -74,12 +98,17 @@ export const RunTimeline: React.FC<{
         ) : null}
       </div>
 
+      {run.events.length === 0 && titleRequests.length === 0 ? (
+        <p className="typography-meta text-muted-foreground">{t('gitlabRuns.workbench.noEvents')}</p>
+      ) : null}
+
       <ol>
         {stops.map((stop, position) => (
           <li
             key={stop.stage ?? `off-rail-${position}`}
             data-timeline-stop={stop.stage ?? 'unknown'}
             data-state={stop.state}
+            aria-current={stop.state === 'current' ? 'step' : undefined}
             className="relative grid grid-cols-[20px_minmax(0,1fr)] gap-3"
           >
             {position < stops.length - 1 ? (
@@ -112,6 +141,9 @@ export const RunTimeline: React.FC<{
                 >
                   {labelOf(stop)}
                 </span>
+                {stop.state === 'done' ? <span className="sr-only">{t('gitlabRuns.phase.done')}</span> : null}
+                {stop.state === 'current' ? <span className="sr-only">{t('gitlabRuns.caption.active')}</span> : null}
+                {stop.state === 'pending' ? <span className="sr-only">{t('gitlabRuns.workbench.timeline.pending')}</span> : null}
                 {stop.state === 'blocked' ? (
                   <span className={cn(
                     'typography-meta',
@@ -121,8 +153,11 @@ export const RunTimeline: React.FC<{
                     {t(retrying ? 'gitlabRuns.workbench.autoRetrying' : 'gitlabRuns.caption.blocked')}
                   </span>
                 ) : null}
-                <span className="ms-auto shrink-0 typography-meta tabular-nums text-muted-foreground">
-                  {clockOf(stop.at)}
+                <span
+                  className="ms-auto shrink-0 typography-meta tabular-nums text-muted-foreground"
+                  title={fullTimeOf(stop.at)}
+                >
+                  {timelineTimeOf(stop.at)}
                 </span>
               </div>
 
@@ -153,7 +188,7 @@ export const RunTimeline: React.FC<{
                           <Icon name="chat-3" className="size-3.5 text-muted-foreground" data-session-icon="" />
                         </span>
                         {round !== null ? (
-                          <span className="shrink-0 rounded-full bg-[var(--surface-subtle)] px-1.5 text-[10px] text-muted-foreground">
+                          <span className="shrink-0 rounded-full bg-[var(--surface-subtle)] px-1.5 typography-micro text-muted-foreground">
                             {t('gitlabRuns.archive.round')} {round}
                           </span>
                         ) : null}
@@ -162,10 +197,12 @@ export const RunTimeline: React.FC<{
                         ) : (
                           // Keeps the clock and the actions on the far edge
                           // when there is no name to take the space.
-                          <span className="min-w-0 flex-1" aria-hidden="true" />
+                          <span className="min-w-0 flex-1 truncate text-muted-foreground">{t('gitlabRuns.workbench.session')}</span>
                         )}
                         {session.at ? (
-                          <span className="shrink-0 tabular-nums text-muted-foreground">{clockOf(session.at)}</span>
+                          <span className="shrink-0 tabular-nums text-muted-foreground" title={fullTimeOf(session.at)}>
+                            {timelineTimeOf(session.at)}
+                          </span>
                         ) : null}
                         {session.sessionId === run.sessionId ? (
                           <SessionDot
@@ -179,14 +216,14 @@ export const RunTimeline: React.FC<{
                           <>
                             <button
                               type="button"
-                              className="inline-flex min-h-6 shrink-0 items-center rounded px-1.5 text-foreground hover:bg-[var(--surface-elevated)] hover:underline"
+                              className="inline-flex min-h-9 shrink-0 items-center rounded px-1.5 text-foreground hover:bg-[var(--surface-elevated)] hover:underline md:min-h-6"
                               onClick={() => onOpenSession(session.sessionId, title)}
                             >
                               {t('gitlabRuns.archive.openSession')}
                             </button>
                             <button
                               type="button"
-                              className="inline-flex min-h-6 shrink-0 items-center rounded px-1.5 text-muted-foreground hover:bg-[var(--surface-elevated)] hover:underline"
+                              className="inline-flex min-h-9 shrink-0 items-center rounded px-1.5 text-muted-foreground hover:bg-[var(--surface-elevated)] hover:underline md:min-h-6"
                               aria-label={t('gitlabRuns.session.rename.aria', { iid: run.iid })}
                               onClick={() => setRenaming({
                                 sessionId: session.sessionId,
@@ -201,7 +238,7 @@ export const RunTimeline: React.FC<{
                             {session.sessionId === run.sessionId ? null : (
                               <button
                                 type="button"
-                                className="inline-flex min-h-6 shrink-0 items-center rounded px-1.5 text-[var(--status-error-text)] hover:bg-[var(--surface-elevated)] hover:underline"
+                                className="inline-flex min-h-9 shrink-0 items-center rounded px-1.5 text-[var(--status-error-text)] hover:bg-[var(--surface-elevated)] hover:underline md:min-h-6"
                                 aria-label={t('gitlabRuns.archive.deleteSession', { iid: run.iid })}
                                 disabled={removing}
                                 onClick={() => { void remove(run, session.sessionId); }}

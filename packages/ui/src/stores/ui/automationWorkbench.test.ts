@@ -111,6 +111,17 @@ describe('automation workbench store', () => {
     expect(useUIStore.getState().gitlabRunsPageProjectId).toBe('p2');
   });
 
+  test('opening another project does not carry the previous project run', () => {
+    const store = useUIStore.getState();
+    store.openAutomationWorkbench({ scope: 'p1', selectedKey: 'run-1' });
+    store.closeAutomationWorkbench({ clearMemory: false });
+
+    store.openAutomationWorkbench({ scope: 'p2' });
+
+    expect(useUIStore.getState().gitlabRunsPageProjectId).toBe('p2');
+    expect(memory().selectedKey).toBeNull();
+  });
+
   test('opening the workbench closes the other full-page surfaces', () => {
     useUIStore.getState().setArchivePageOpen(true);
 

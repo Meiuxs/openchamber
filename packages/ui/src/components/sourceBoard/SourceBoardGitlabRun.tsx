@@ -13,7 +13,7 @@
 import * as React from 'react';
 
 import { Icon } from '@/components/icon/Icon';
-import { formatAge, isActiveRun, phaseLabelKey, type Phase } from '@/components/gitlab-runs/runModel';
+import { formatAge, isActiveRun, isKnownPhase, phaseLabelKey, type Phase } from '@/components/gitlab-runs/runModel';
 import { nextStepOf } from '@/components/gitlab-runs/workbench/runCopy';
 import { useGitlabRuns } from '@/components/gitlab-runs/useGitlabRuns';
 import { useI18n } from '@/lib/i18n';
@@ -43,6 +43,7 @@ export const SourceBoardGitlabRun: React.FC<{
   // SAFETY: the ledger only fills `phase` with a phase name (or `blocked`).
   const phase = run.phase as Phase;
   const blocked = phase === 'blocked';
+  const phaseLabel = isKnownPhase(phase) ? t(phaseLabelKey(phase)) : phase;
   const age = formatAge(run.since ?? run.updatedAt);
   const step = nextStepOf(run);
   const sessionId = run.sessionId;
@@ -58,7 +59,7 @@ export const SourceBoardGitlabRun: React.FC<{
             : phase === 'waiting-approval' ? { color: 'var(--status-warning-text)' } : undefined}
         >
           {blocked ? <Icon name="error-warning" className="size-3" /> : null}
-          {t(phaseLabelKey(phase))}
+          {phaseLabel}
         </span>
         {age ? <span className="text-muted-foreground">{age}</span> : null}
       </div>

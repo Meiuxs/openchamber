@@ -363,6 +363,41 @@ describe('GitLab run panel routes', () => {
     expect(res.body.runs[0].sessions).toEqual([]);
   });
 
+  it('reports whether the project is dispatching, and why not', async () => {
+    const { runsHandler } = createHarness({ runs: [runRecord()] });
+    const res = createResponse();
+
+    await runsHandler({ query: { directory: '/repo' } }, res);
+
+    expect(res.body.automation).toEqual({ enabled: false, reason: 'off' });
+    expect(res.body.runs[0].automationEnabled).toBe(false);
+  });
+
+  it('keeps a disabled project run in the all-projects list', async () => {
+    const { runsHandler } = createHarness({ runs: [runRecord()] });
+    const res = createResponse();
+
+    await runsHandler({ query: {} }, res);
+
+    expect(res.body.runs).toHaveLength(1);
+    expect(res.body.runs[0].automationEnabled).toBe(false);
+  });
+
+  it('carries the ledger change summary instead of making the panel re-read sessions', async () => {
+    const summary = {
+      baseRef: 'origin/main',
+      files: [{ path: 'src/app.ts', status: 'modified', added: 4, removed: 1 }],
+      commits: [{ sha: 'abc123', subject: 'fix login' }],
+      capturedAt: '2026-11-15T09:00:00.000Z',
+    };
+    const { runsHandler } = createHarness({ runs: [runRecord({ changeSummary: summary })] });
+    const res = createResponse();
+
+    await runsHandler({ query: { directory: '/repo' } }, res);
+
+    expect(res.body.runs[0].changeSummary).toEqual(summary);
+  });
+
   // GitLab 12.7, which the intranet deployment runs, serves the short form and
   // 404s on the `/-/` one, so a link the panel renders must not carry it.
   it('builds links in the form older GitLab serves', async () => {

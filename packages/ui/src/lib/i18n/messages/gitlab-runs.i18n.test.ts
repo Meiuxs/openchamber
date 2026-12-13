@@ -2,13 +2,17 @@ import { describe, expect, test } from 'bun:test';
 
 import { gitlabRunsI18n } from './gitlab-runs.i18n';
 
-const locales = ['en', 'de', 'fr', 'nl', 'es', 'ja', 'pt-BR', 'uk', 'ko', 'pl', 'zh-CN', 'zh-TW', 'tr', 'ar', 'he'] as const;
+const locales = ['en', 'de', 'fr', 'nl', 'es', 'ja', 'pt-BR', 'uk', 'ko', 'pl', 'zh-CN', 'zh-TW', 'tr', 'ar', 'he', 'it', 'gl'] as const;
 
 // A model reference is one technical string everywhere; everything else is translated.
 // The label-chip summaries are symbol strings, not prose, so they repeat too.
 const SHARED_VALUES = new Set([
   'gitlabRuns.confirm.add',
   'gitlabRuns.confirm.remove',
+  'gitlabRuns.action.issue',
+  'gitlabRuns.detail.impact.rollback',
+  'gitlabRuns.detail.summary.merge',
+  'gitlabRuns.kind.bug',
 ]);
 
 describe('GitLab runs translations', () => {

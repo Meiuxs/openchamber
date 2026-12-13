@@ -103,11 +103,13 @@ describe('GitLab issue branch names', () => {
 
   it('resolves disabled, incomplete, and default project configs', () => {
     expect(resolveProjectConfig({}).enabled).toBe(false);
+    expect(resolveProjectConfig({}).enabledReason).toBe('off');
     expect(resolveProjectConfig({ autoDispatchGitlabIssues: true, gitlabIssueBotAccountId: '' }).enabled).toBe(false);
+    expect(resolveProjectConfig({ autoDispatchGitlabIssues: true, gitlabIssueBotAccountId: '' }).enabledReason).toBe('missing-bot');
     expect(resolveProjectConfig({
       autoDispatchGitlabIssues: true, gitlabIssueBotAccountId: 'acc-1',
     })).toEqual({
-      enabled: true, botAccountId: 'acc-1', prefix: 'openchamber/', timeoutMinutes: 30,
+      enabled: true, enabledReason: null, botAccountId: 'acc-1', prefix: 'openchamber/', timeoutMinutes: 30,
       reviewModel: '', reviewVariant: '', reviewAgent: '',
       secondReview: true, autoCloseNotAnIssue: true, verifyCommand: '',
     });
@@ -126,8 +128,16 @@ describe('GitLab issue branch names', () => {
     }).enabled).toBe(false);
     expect(resolveProjectConfig({
       autoDispatchGitlabIssues: true, gitlabIssueBotAccountId: 'acc-1',
+      gitlabIssueBranchPrefix: 'bad prefix/',
+    }).enabledReason).toBe('invalid-prefix');
+    expect(resolveProjectConfig({
+      autoDispatchGitlabIssues: true, gitlabIssueBotAccountId: 'acc-1',
       gitlabIssueTimeoutMinutes: '30',
     }).enabled).toBe(false);
+    expect(resolveProjectConfig({
+      autoDispatchGitlabIssues: true, gitlabIssueBotAccountId: 'acc-1',
+      gitlabIssueTimeoutMinutes: '30',
+    }).enabledReason).toBe('invalid-timeout');
   });
 });
 
