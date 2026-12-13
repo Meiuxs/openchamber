@@ -5,16 +5,14 @@ import type { JsonObject } from '../shared/json-values.js';
 
 const normalizeDescription = (value: string): string => value.replace(/\r\n?/g, '\n').trim();
 
-const ACCEPTANCE_STATUS: Record<string, string> = {
-  met: '已满足',
-  unverified: '待人工确认',
-  'not-met': '未满足',
-};
+const acceptanceStatusOf = (status: string): string => (
+  status === 'met' ? '已满足' : status === 'unverified' ? '待人工确认' : status === 'not-met' ? '未满足' : status
+);
 
 export const buildMrDescription = (run: RunEntry) => {
   const impact = renderImpactAnalysis(run);
   const acceptance = (Array.isArray(run.acceptanceChecklist) ? run.acceptanceChecklist : [])
-    .map((entry) => `- [${ACCEPTANCE_STATUS[entry.status] ?? entry.status}] ${entry.criterion}${entry.evidence ? ` — ${entry.evidence}` : ''}`);
+    .map((entry) => `- [${acceptanceStatusOf(entry.status)}] ${entry.criterion}${entry.evidence ? ` — ${entry.evidence}` : ''}`);
   const manual = (Array.isArray(run.manualVerification) ? run.manualVerification : [])
     .map((entry) => `- [ ] ${entry.item}${entry.steps ? `：${entry.steps}` : ''}${entry.owner ? `（@${entry.owner}）` : ''}`);
   const extras = [

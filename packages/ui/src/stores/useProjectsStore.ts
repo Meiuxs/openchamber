@@ -8,6 +8,7 @@ import type { DesktopSettings } from '@/lib/desktop';
 import { type SettingsSyncedDetail, updateDesktopSettings } from '@/lib/persistence';
 import { createProjectIdFromPath } from '@/lib/projectId';
 import { parseFiniteNumber, parseNonEmptyTrimmedString } from '@/lib/settings/parsers';
+import { applyGitlabProjectMeta } from '@/lib/settings/gitlabProjectMeta';
 import { getDeferredSafeStorage } from './utils/safeStorage';
 import { useDirectoryStore } from './useDirectoryStore';
 import { streamDebugEnabled } from '@/stores/utils/streamDebug';
@@ -377,53 +378,11 @@ const sanitizeProjects = (value: unknown): ProjectEntry[] => {
     }
     // Invalid values are kept so the settings page shows the error and the
     // server keeps the project switched off; the form refuses to write them.
-    const gitlabPrefix = parseNonEmptyTrimmedString(candidate.gitlabIssueBranchPrefix, {});
-    if (gitlabPrefix) project.gitlabIssueBranchPrefix = gitlabPrefix;
-    const gitlabBotAccountId = parseNonEmptyTrimmedString(candidate.gitlabIssueBotAccountId, {});
-    if (gitlabBotAccountId) project.gitlabIssueBotAccountId = gitlabBotAccountId;
-    const gitlabTimeout = parseFiniteNumber(candidate.gitlabIssueTimeoutMinutes, {});
-    if (gitlabTimeout !== undefined) project.gitlabIssueTimeoutMinutes = gitlabTimeout;
-    const gitlabReviewModel = parseNonEmptyTrimmedString(candidate.gitlabIssueReviewModel, {});
-    if (gitlabReviewModel) project.gitlabIssueReviewModel = gitlabReviewModel;
-    const gitlabReviewVariant = parseNonEmptyTrimmedString(candidate.gitlabIssueReviewVariant, {});
-    if (gitlabReviewVariant) project.gitlabIssueReviewVariant = gitlabReviewVariant;
-    const gitlabReviewAgent = parseNonEmptyTrimmedString(candidate.gitlabIssueReviewAgent, {});
-    if (gitlabReviewAgent) project.gitlabIssueReviewAgent = gitlabReviewAgent;
-    // These gates default to on, so an explicit `false` is a real value and
-    // must survive the sanitizer instead of being read as "unset".
-    if (typeof candidate.gitlabIssueSecondReview === 'boolean') {
-      project.gitlabIssueSecondReview = candidate.gitlabIssueSecondReview;
-    }
-    if (typeof candidate.gitlabIssueAutoCloseNotAnIssue === 'boolean') {
-      project.gitlabIssueAutoCloseNotAnIssue = candidate.gitlabIssueAutoCloseNotAnIssue;
-    }
-    const gitlabVerifyCommand = parseNonEmptyTrimmedString(candidate.gitlabIssueVerifyCommand, {});
-    if (gitlabVerifyCommand) project.gitlabIssueVerifyCommand = gitlabVerifyCommand;
-    const gitlabReviewRules = parseNonEmptyTrimmedString(candidate.gitlabIssueReviewRules, {});
-    if (gitlabReviewRules) project.gitlabIssueReviewRules = gitlabReviewRules;
-    const gitlabSensitivePaths = parseNonEmptyTrimmedString(candidate.gitlabIssueSensitivePaths, {});
-    if (gitlabSensitivePaths) project.gitlabIssueSensitivePaths = gitlabSensitivePaths;
-    const readThreshold = (value: unknown): number | undefined => (
-      typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 1000 ? value : undefined
-    );
-    const simpleMaxFiles = readThreshold(candidate.gitlabIssueSimpleMaxFiles);
-    if (simpleMaxFiles !== undefined) project.gitlabIssueSimpleMaxFiles = simpleMaxFiles;
-    const simpleMaxLines = readThreshold(candidate.gitlabIssueSimpleMaxLines);
-    if (simpleMaxLines !== undefined) project.gitlabIssueSimpleMaxLines = simpleMaxLines;
-    const complexMinFiles = readThreshold(candidate.gitlabIssueComplexMinFiles);
-    if (complexMinFiles !== undefined) project.gitlabIssueComplexMinFiles = complexMinFiles;
-    const complexMinLines = readThreshold(candidate.gitlabIssueComplexMinLines);
-    if (complexMinLines !== undefined) project.gitlabIssueComplexMinLines = complexMinLines;
-    if (typeof candidate.gitlabIssueReviewParallel === 'boolean') {
-      project.gitlabIssueReviewParallel = candidate.gitlabIssueReviewParallel;
-    }
-    if (typeof candidate.gitlabIssueReviewLegacy === 'boolean') {
-      project.gitlabIssueReviewLegacy = candidate.gitlabIssueReviewLegacy;
-    }
-
     // The issue templates ride through the same sync, and this sanitizer is
     // their only gate: dropping them here would erase every project's
     // templates from disk on the next settings round-trip.
+    applyGitlabProjectMeta(candidate, project);
+
     if (candidate.gitlabIssueTemplates !== undefined) {
       // An entry without an id or a name is unusable and dropped instead of
       // repaired; the body may be empty, which is how a person clears a

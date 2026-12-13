@@ -10,7 +10,7 @@ import {
   normalizeTierHint,
   parseAcceptanceCriteria,
   parseRuleLines,
-  reviewShapeOf,
+  reviewPlanOf,
   reviewTierBudget,
   truncateRuleText,
 } from './review-policy.js';
@@ -109,9 +109,9 @@ describe('review policy', () => {
   });
 
   it('maps tiers to review shapes and budgets', () => {
-    expect(reviewShapeOf('simple')).toEqual({ mode: 'single', recheck: false, maxRevisions: 1 });
-    expect(reviewShapeOf('standard')).toEqual({ mode: 'dual', recheck: false, maxRevisions: 2 });
-    expect(reviewShapeOf('complex')).toEqual({ mode: 'dual', recheck: true, maxRevisions: 3 });
+    expect(reviewPlanOf('simple')).toEqual({ mode: 'single', recheck: false, maxRevisions: 1 });
+    expect(reviewPlanOf('standard')).toEqual({ mode: 'dual', recheck: false, maxRevisions: 2 });
+    expect(reviewPlanOf('complex')).toEqual({ mode: 'dual', recheck: true, maxRevisions: 3 });
     expect(reviewTierBudget('complex')).toBe(3);
   });
 

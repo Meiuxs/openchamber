@@ -12,7 +12,6 @@ import type { JsonObject, JsonValue } from '../shared/json-values.js';
 export { isValidBranchPrefix, isValidGitRefName };
 export { parseAcceptanceCriteria } from './review-policy.js';
 
-/** Stable fingerprint of an issue body, used to detect edits mid-run. */
 export const hashIssueBody = (description: string | null | undefined): string => (
   createHash('sha256').update(String(description ?? '')).digest('hex')
 );
@@ -90,7 +89,7 @@ export const buildIssueDescription = ({ kind, targetBranch, description }: {
   return body ? `${header}\n\n${body}` : header;
 };
 
-const readThreshold = (value: unknown, fallback: number): number => (
+const readThreshold = (value: JsonValue | undefined, fallback: number): number => (
   Number.isInteger(value) && Number(value) >= 1 && Number(value) <= 1000 ? Number(value) : fallback
 );
 

@@ -1,4 +1,4 @@
-import { asNonEmptyString, isNumber, isRecord, isString } from '../shared/object-guards.js';
+import { asNonEmptyString, isInteger, isNumber, isRecord, isString } from '../shared/object-guards.js';
 
 
 interface ForkProjectTarget {
@@ -62,11 +62,8 @@ interface ForkProjectFieldsInput {
   gitlabIssueTemplates?: unknown;
 }
 
-// Invalid thresholds are dropped, not clamped: an out-of-range number is a
-// form error the page should surface, and the runtime falls back to its
-// default when the field is absent.
-const readThreshold = (value: unknown): number | undefined => (
-  isNumber(value) && Number.isInteger(value) && value >= 1 && value <= 1000 ? value : undefined
+const readThreshold = (value: ForkProjectFieldsInput['gitlabIssueSimpleMaxFiles']): number | undefined => (
+  isInteger(value) && value >= 1 && value <= 1000 ? value : undefined
 );
 
 export const applyForkProjectFields = (

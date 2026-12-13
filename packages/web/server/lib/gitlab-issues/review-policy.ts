@@ -53,6 +53,7 @@ const isReviewTier = (value: unknown): value is ReviewTier => (
 );
 
 const isRiskSignal = (value: string): value is ReviewRiskSignal => (
+  // SAFETY: the readonly tuple is a list of strings; the includes check does the narrowing.
   (REVIEW_RISK_SIGNALS as readonly string[]).includes(value)
 );
 
@@ -73,7 +74,7 @@ export const normalizeTierHint = (input: NormalizeTierHintInput): ReviewTier => 
   return 'standard';
 };
 
-const rank: Record<ReviewTier, number> = { simple: 0, standard: 1, complex: 2 };
+const rank = { simple: 0, standard: 1, complex: 2 } as const;
 
 export const maxTier = (left: ReviewTier, right: ReviewTier): ReviewTier => (
   rank[left] >= rank[right] ? left : right
@@ -91,13 +92,13 @@ export const reviewTierBudget = (tier: ReviewTier): number => {
   return 3;
 };
 
-export interface ReviewShape {
+export interface ReviewPlan {
   mode: 'single' | 'dual';
   recheck: boolean;
   maxRevisions: number;
 }
 
-export const reviewShapeOf = (tier: ReviewTier): ReviewShape => {
+export const reviewPlanOf = (tier: ReviewTier): ReviewPlan => {
   if (tier === 'simple') return { mode: 'single', recheck: false, maxRevisions: 1 };
   if (tier === 'standard') return { mode: 'dual', recheck: false, maxRevisions: 2 };
   return { mode: 'dual', recheck: true, maxRevisions: 3 };
@@ -185,7 +186,7 @@ export const parseRuleLines = (text: string, prefix: 'project' | 'issue'): RuleL
   return rules;
 };
 
-export const truncateRuleText = (text: string, max: number): { text: string; truncated: boolean } => {
+export const truncateRuleText = (text: string, max: number) => {
   const value = String(text ?? '');
   const limit = Number.isFinite(max) ? Math.max(0, Math.floor(max)) : value.length;
   if (value.length <= limit) return { text: value, truncated: false };
@@ -265,11 +266,6 @@ const splitManualChecks = (text: string | null | undefined): string[] => String(
   .map((line) => line.replace(/^\s*(?:[-*]|\d+[.)])\s+/, '').trim())
   .filter(Boolean);
 
-/**
- * Manual checks come from two places: acceptance items the requirements axis
- * could not verify automatically, and the implementer's own hand-check list.
- * An item already confirmed keeps that status across rounds.
- */
 export const buildManualVerification = ({
   checklist, manualChecks = '', owner = '', existing = [],
 }: {

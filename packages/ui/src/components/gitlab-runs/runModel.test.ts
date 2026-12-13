@@ -41,6 +41,17 @@ const run = (overrides: Partial<Run> = {}): Run => ({
   automationEnabled: null,
   reviewFindings: [],
   reviewImpact: null,
+  attachmentsDirectory: null,
+  attachments: [],
+  reviewTier: null,
+  reviewTierHint: null,
+  reviewRiskSignals: [],
+  reviewFacts: null,
+  reviewAxes: null,
+  reviewEscalations: 0,
+  acceptanceChecklist: [],
+  manualVerification: [],
+  effectiveRules: null,
   ...overrides,
 });
 

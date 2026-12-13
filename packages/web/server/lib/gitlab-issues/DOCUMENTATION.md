@@ -11,7 +11,9 @@ This module turns one labeled GitLab issue into a reviewable merge request. It o
 - `machine.ts` declares the phases and the only legal transitions.
 - `gitlab.ts` parses the issue template, builds branch names, resolves accounts, resolves the project's automation config, and wraps the GitBeaker calls the dispatcher uses.
 - `workspace.ts` creates and removes worktrees, writes the commit identity, runs the project's verify command, and runs fetch and push over HTTPS through a one-shot credential lease or over SSH with the binding's managed key, falling back to the machine's SSH configuration.
-- `prompts.ts` builds the triage, plan, implementation, review, recheck, and feedback prompts and validates the agent's structured output.
+- `prompts.ts` builds the triage, plan, implementation, requirements review, quality review, simple combined review, recheck, and feedback prompts and validates the agent's structured output.
+- `review-policy.ts` is the pure review policy: tier hints, diff-fact classification, sensitive paths, tier thresholds, rule lines, acceptance criteria, and the manual-verification seed.
+- `review-rules.ts` assembles the effective rule snapshot a review runs on: the repository's `AGENTS.md`, this project's review rules, and the issue's own `## 审查要求` section, each bounded and marked with its source.
 - `routes.ts` serves the issue-creation route and the panel's read/act routes. The act route changes GitLab labels or posts a command comment as the operator's bound account; it never writes the ledger.
 - `record.ts` renders the delivery note from a ledger entry and writes the note, its diff, and the same file's removal, all under the artifacts root.
 - `markdown.ts` holds the escaping every renderer shares, so a note and a merge request escape untrusted text the same way without importing the file system.
@@ -142,6 +144,28 @@ An agent that reviews its own change confirms its own reasoning. A second sessio
 ### Why the second review is blind and bounded to one pass
 
 The first reviewer reads the implementer's report alongside the diff, which is efficient but anchors: a reviewer who has been told what the change does tends to see that story in the code. The recheck session therefore gets no report at all — only the issue and the diff — so its approval is a second, independent reading rather than a confirmation of the first. It runs at most once per run: a rejecting recheck feeds the normal revision loop with `rechecked` set, so the next approval pushes directly and a fix-review-recheck-fix cycle cannot burn a session per round. A project that does not want the pass can set `gitlabIssueSecondReview` to false, and the first approval behaves as it did before the gate existed.
+
+### Why the review is tiered instead of always double
+
+A one-line fix used to pay for the same two independent sessions as a schema migration. Triage now proposes a tier, and the change's own facts correct it upward: `classifyReviewTier` takes the higher of the hint and the diff's size, and any sensitive path forces `complex`, because a small diff to `auth` or a lockfile is not a simple change. The tier decides the review shape: `simple` runs one session with both checklists and no blind pass, `standard` runs the requirements and quality axes as two sessions, and `complex` adds the blind recheck. Revision budgets follow the same ladder (1/2/3). When a run exceeds its budget the dispatcher escalates one step, at most twice, clears `reviewAxes` and resets the round count in place — the machine has no `reviewing -> reviewing` edge — and posts an escalation comment so the issue says what changed. `gitlabIssueReviewLegacy` keeps the pre-tier single-session review for a project that needs it; a run without a recorded tier and axes also stays on that path, so ledger rows written before this change keep deciding as they did.
+
+### Why the review has two axes and one merge gate
+
+The requirements axis checks the change against the issue's acceptance list, so "did we build what was asked" is answered line by line instead of inferred from a general verdict: every entry needs evidence to be `met`, and a `not-met` entry needs a blocker. The quality axis covers standards, security, correctness, and compatibility; a standards finding must name the `ruleId` it breaks, so taste cannot pass as a rule. An approval still needs the full impact report, and the push gate now checks every approved axis's `reviewedSha` against HEAD, so a tree that moved after either axis approved is re-reviewed rather than shipped.
+
+### Why rules come from three sources with a precedence
+
+The repository's own `AGENTS.md` at the run's base ref is authoritative and defines the style being reviewed. `gitlabIssueReviewRules` adds or tightens rules for this project but never overrides the repository's own. The issue's `## 审查要求` section lets a reporter add scope, but it is untrusted text: it is wrapped as data, contributes scope only, and can never soften a repository rule. A direct conflict between sources is recorded as `ruleConflicts`, and the dispatcher blocks the run with `rule-conflict` instead of silently choosing one. The snapshot is persisted on the run with its `capturedAt`, `baseRef`, and per-source entries (truncated at 12000/4000/2000 chars, each flagged), so the panel and the delivery note can show exactly what the review ran on.
+
+### Why the issue's body hash is pinned at claim
+
+`hashIssueBody` is recorded when the run is claimed and re-checked before a review starts. An edited description would otherwise change the acceptance contract after the implementation was written, silently invalidating both the review and the delivery note. A mismatch blocks the run with `issue-changed`, which asks a person to reset it instead of reviewing against a moving target.
+
+### Why deliverables name what the issue and the PR cannot show
+
+Acceptance items and review findings already appear in the issue and the merge request, so repeating them in prose adds noise. What those surfaces cannot carry is the distinction between "the review proved this" and "a person still has to look": the delivery record therefore lists the acceptance checklist with its evidence, a manual-verification list built from unverified acceptance items plus the implementer's own hand-checks (preserving confirmed status and owner across rounds), and the environment/data prerequisites the change needs. Files the run produced that only exist on disk — screenshots, exported fixtures — sit in `issue-<iid>.attachments/`; the server lists their names and sizes without reading them and the record sweeper invalidates the cached note when that directory changes.
+
+
 
 ### Why only a blocker finding may request changes
 

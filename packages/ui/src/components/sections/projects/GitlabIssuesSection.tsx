@@ -236,6 +236,41 @@ export const GitlabIssuesSection: React.FC<{ project: ProjectEntry }> = ({ proje
     updateProjectMeta(project.id, { gitlabIssueVerifyCommand: trimmed });
   };
 
+  const storedReviewRules = project.gitlabIssueReviewRules ?? '';
+  const reviewRulesSyncKey = `${project.id}\u0000${storedReviewRules}`;
+  const [reviewRulesDraft, setReviewRulesDraft] = React.useState(storedReviewRules);
+  const [reviewRulesSyncedKey, setReviewRulesSyncedKey] = React.useState(reviewRulesSyncKey);
+  if (reviewRulesSyncedKey !== reviewRulesSyncKey) {
+    setReviewRulesSyncedKey(reviewRulesSyncKey);
+    setReviewRulesDraft(storedReviewRules);
+  }
+  const commitReviewRules = () => {
+    const trimmed = reviewRulesDraft.trim();
+    if (trimmed === storedReviewRules) return;
+    updateProjectMeta(project.id, { gitlabIssueReviewRules: trimmed });
+  };
+
+  const storedSensitivePaths = project.gitlabIssueSensitivePaths ?? '';
+  const sensitivePathsSyncKey = `${project.id}\u0000${storedSensitivePaths}`;
+  const [sensitivePathsDraft, setSensitivePathsDraft] = React.useState(storedSensitivePaths);
+  const [sensitivePathsSyncedKey, setSensitivePathsSyncedKey] = React.useState(sensitivePathsSyncKey);
+  if (sensitivePathsSyncedKey !== sensitivePathsSyncKey) {
+    setSensitivePathsSyncedKey(sensitivePathsSyncKey);
+    setSensitivePathsDraft(storedSensitivePaths);
+  }
+  const commitSensitivePaths = () => {
+    const trimmed = sensitivePathsDraft.trim();
+    if (trimmed === storedSensitivePaths) return;
+    updateProjectMeta(project.id, { gitlabIssueSensitivePaths: trimmed });
+  };
+
+  const thresholdOf = (value: number | undefined, fallback: number) => value ?? fallback;
+  const setThreshold = (key: 'gitlabIssueSimpleMaxFiles' | 'gitlabIssueSimpleMaxLines'
+    | 'gitlabIssueComplexMinFiles' | 'gitlabIssueComplexMinLines') => (value: number) => {
+    if (!Number.isInteger(value) || value < 1 || value > 1000) return;
+    updateProjectMeta(project.id, { [key]: value });
+  };
+
   const commitPrefix = () => {
     const trimmed = prefixDraft.trim();
     if (!isValidBranchPrefix(trimmed)) {
@@ -390,6 +425,115 @@ export const GitlabIssuesSection: React.FC<{ project: ProjectEntry }> = ({ proje
                 onChange={(checked) => updateProjectMeta(project.id, { gitlabIssueAutoCloseNotAnIssue: checked })}
                 label={t('settings.projects.page.field.gitlabAutoCloseNotAnIssue')}
                 info={t('settings.projects.page.field.gitlabAutoCloseNotAnIssueInfo')}
+              />
+            </div>
+          </div>
+          <div className="space-y-2 border-t border-edge pt-5">
+            <SettingsFieldRow
+              settingsItem="projects.gitlab-review-rules"
+              label={t('settings.projects.page.field.gitlabReviewRules')}
+              info={t('settings.projects.page.field.gitlabReviewRulesInfo')}
+              controlClassName={GITLAB_CONTROL_COLUMN_CLASS}
+            >
+              <Textarea
+                value={reviewRulesDraft}
+                onChange={(event) => setReviewRulesDraft(event.target.value)}
+                onBlur={commitReviewRules}
+                rows={3}
+                placeholder={t('settings.projects.page.field.gitlabReviewRulesPlaceholder')}
+                aria-label={t('settings.projects.page.field.gitlabReviewRules')}
+              />
+            </SettingsFieldRow>
+            <SettingsFieldRow
+              settingsItem="projects.gitlab-sensitive-paths"
+              label={t('settings.projects.page.field.gitlabSensitivePaths')}
+              info={t('settings.projects.page.field.gitlabSensitivePathsInfo')}
+              controlClassName={GITLAB_CONTROL_COLUMN_CLASS}
+            >
+              <Textarea
+                value={sensitivePathsDraft}
+                onChange={(event) => setSensitivePathsDraft(event.target.value)}
+                onBlur={commitSensitivePaths}
+                rows={2}
+                placeholder="**/auth/**&#10;**/migrations/**"
+                aria-label={t('settings.projects.page.field.gitlabSensitivePaths')}
+              />
+            </SettingsFieldRow>
+            <SettingsFieldRow
+              settingsItem="projects.gitlab-review-thresholds"
+              label={t('settings.projects.page.field.gitlabReviewThresholds')}
+              info={t('settings.projects.page.field.gitlabReviewThresholdsInfo')}
+              controlClassName={GITLAB_CONTROL_COLUMN_CLASS}
+            >
+              <div className="grid grid-cols-2 gap-2">
+                <label className="space-y-1">
+                  <span className={SETTINGS_HELPER_CLASS}>{t('settings.projects.page.field.gitlabTierSimpleFiles')}</span>
+                  <NumberInput
+                    value={thresholdOf(project.gitlabIssueSimpleMaxFiles, 3)}
+                    onValueChange={setThreshold('gitlabIssueSimpleMaxFiles')}
+                    min={1}
+                    max={1000}
+                    step={1}
+                    containerClassName="w-full"
+                    className={cn(SETTINGS_NUMBER_INPUT_CLASS, 'w-full')}
+                    aria-label={t('settings.projects.page.field.gitlabTierSimpleFiles')}
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className={SETTINGS_HELPER_CLASS}>{t('settings.projects.page.field.gitlabTierSimpleLines')}</span>
+                  <NumberInput
+                    value={thresholdOf(project.gitlabIssueSimpleMaxLines, 60)}
+                    onValueChange={setThreshold('gitlabIssueSimpleMaxLines')}
+                    min={1}
+                    max={1000}
+                    step={1}
+                    containerClassName="w-full"
+                    className={cn(SETTINGS_NUMBER_INPUT_CLASS, 'w-full')}
+                    aria-label={t('settings.projects.page.field.gitlabTierSimpleLines')}
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className={SETTINGS_HELPER_CLASS}>{t('settings.projects.page.field.gitlabTierComplexFiles')}</span>
+                  <NumberInput
+                    value={thresholdOf(project.gitlabIssueComplexMinFiles, 10)}
+                    onValueChange={setThreshold('gitlabIssueComplexMinFiles')}
+                    min={1}
+                    max={1000}
+                    step={1}
+                    containerClassName="w-full"
+                    className={cn(SETTINGS_NUMBER_INPUT_CLASS, 'w-full')}
+                    aria-label={t('settings.projects.page.field.gitlabTierComplexFiles')}
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className={SETTINGS_HELPER_CLASS}>{t('settings.projects.page.field.gitlabTierComplexLines')}</span>
+                  <NumberInput
+                    value={thresholdOf(project.gitlabIssueComplexMinLines, 300)}
+                    onValueChange={setThreshold('gitlabIssueComplexMinLines')}
+                    min={1}
+                    max={1000}
+                    step={1}
+                    containerClassName="w-full"
+                    className={cn(SETTINGS_NUMBER_INPUT_CLASS, 'w-full')}
+                    aria-label={t('settings.projects.page.field.gitlabTierComplexLines')}
+                  />
+                </label>
+              </div>
+            </SettingsFieldRow>
+            <div className="space-y-1.5 pt-1">
+              <SettingsCheckboxRow
+                settingsItem="projects.gitlab-review-parallel"
+                checked={project.gitlabIssueReviewParallel !== false}
+                onChange={(checked) => updateProjectMeta(project.id, { gitlabIssueReviewParallel: checked })}
+                label={t('settings.projects.page.field.gitlabReviewParallel')}
+                info={t('settings.projects.page.field.gitlabReviewParallelInfo')}
+              />
+              <SettingsCheckboxRow
+                settingsItem="projects.gitlab-review-legacy"
+                checked={project.gitlabIssueReviewLegacy === true}
+                onChange={(checked) => updateProjectMeta(project.id, { gitlabIssueReviewLegacy: checked })}
+                label={t('settings.projects.page.field.gitlabReviewLegacy')}
+                info={t('settings.projects.page.field.gitlabReviewLegacyInfo')}
               />
             </div>
           </div>

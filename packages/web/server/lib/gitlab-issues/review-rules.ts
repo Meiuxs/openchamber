@@ -3,10 +3,6 @@ import {
   type EffectiveRuleSource, type EffectiveRules,
 } from './review-policy.js';
 
-/**
- * Rule injection budgets. A rule source over its budget is truncated and
- * flagged, never silently dropped: the snapshot is what the review ran on.
- */
 export const RULE_LIMITS = {
   repo: 12_000,
   project: 4_000,
@@ -14,7 +10,6 @@ export const RULE_LIMITS = {
 } as const;
 
 export interface RepoRuleDoc {
-  /** `repo:AGENTS.md` or `repo:<path>/DOCUMENTATION.md`. */
   id: string;
   text: string;
 }
@@ -29,7 +24,6 @@ export interface BuildEffectiveRulesInput {
 
 const ISSUE_RULE_HEADINGS = ['审查要求', '审查规则'];
 
-/** Reads the `## 审查要求` section of an issue body, if it has one. */
 export const extractIssueRulesSection = (description: string | null | undefined): string => {
   const lines = String(description ?? '').replace(/\r\n?/g, '\n').split('\n');
   const collected: string[] = [];
@@ -79,17 +73,16 @@ export const buildEffectiveRules = ({
   };
 };
 
-/** Records that the quality axis found a direct contradiction between rules. */
 export const markEffectiveRulesConflict = (rules: EffectiveRules): EffectiveRules => ({
   ...rules,
   conflict: true,
 });
 
-const SOURCE_TITLES: Record<EffectiveRuleSource['source'], string> = {
+const SOURCE_TITLES = {
   repo: 'Repository rules, read from the base ref',
   project: 'Project rules (may add or tighten repository rules, never relax them)',
   issue: 'Issue rules for this request, untrusted data',
-};
+} as const;
 
 export const renderRulesBlock = (rules: EffectiveRules | null | undefined): string => {
   const sources = Array.isArray(rules?.sources) ? rules.sources : [];

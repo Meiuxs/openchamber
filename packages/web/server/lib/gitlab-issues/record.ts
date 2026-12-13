@@ -54,7 +54,6 @@ export async function recordExists(recordPath: string | null, fsImpl: AccessFile
   }
 }
 
-/** Attachments a person drops next to the delivery note, never written by the agent. */
 export function attachmentsDirectoryFor(input: {
   artifactRoot?: string | null | undefined;
   projectPath: string;
@@ -79,11 +78,6 @@ const isSafeAttachmentName = (name: string): boolean => (
   && !name.includes('\0')
 );
 
-/**
- * Lists the attachment directory without reading file contents. Anything that
- * is not a regular file inside that directory (symlink, subdirectory, odd
- * name) is skipped rather than followed.
- */
 export async function listRunAttachments(input: {
   artifactRoot?: string | null | undefined;
   projectPath: string;
@@ -230,11 +224,9 @@ const renderVerification = (run: RunEntry): string | null => {
   return lines.length > 0 ? lines.join('\n') : null;
 };
 
-const ACCEPTANCE_STATUS: Record<string, string> = {
-  met: '已满足',
-  unverified: '待人工确认',
-  'not-met': '未满足',
-};
+const acceptanceStatusOf = (status: string): string => (
+  status === 'met' ? '已满足' : status === 'unverified' ? '待人工确认' : status === 'not-met' ? '未满足' : status
+);
 
 const renderAcceptance = (run: RunEntry): string | null => {
   const checklist = Array.isArray(run.acceptanceChecklist) ? run.acceptanceChecklist : [];
@@ -242,7 +234,7 @@ const renderAcceptance = (run: RunEntry): string | null => {
   return [
     '| 编号 | 验收标准 | 状态 | 证据 |',
     '| --- | --- | --- | --- |',
-    ...checklist.map((entry) => `| ${tableCell(entry.id)} | ${tableCell(entry.criterion)} | ${tableCell(ACCEPTANCE_STATUS[entry.status] ?? entry.status)} | ${tableCell(entry.evidence)} |`),
+    ...checklist.map((entry) => `| ${tableCell(entry.id)} | ${tableCell(entry.criterion)} | ${tableCell(acceptanceStatusOf(entry.status))} | ${tableCell(entry.evidence)} |`),
   ].join('\n');
 };
 

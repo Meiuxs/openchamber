@@ -1,3 +1,4 @@
+import type { GitlabProjectIssueFields } from './gitlabProjectFields';
 import type { WorktreeMetadata } from '@/types/worktree';
 import type { NotificationPayload } from '@/lib/notifications/notificationShapes';
 import type { DesktopSettings } from '@/lib/settings/registry';
@@ -1266,7 +1267,7 @@ export type FileContentSearchOutcome =
   | { status: 'invalid-pattern'; message: string }
   | { status: 'unavailable' };
 
-export interface ProjectEntry {
+export interface ProjectEntry extends GitlabProjectIssueFields {
   id: string;
   path: string;
   label?: string;
@@ -1291,47 +1292,6 @@ export interface ProjectEntry {
   autoDispatchIssues?: boolean;
   /** GitLab issue automation runs for this project; absent means off. */
   autoDispatchGitlabIssues?: boolean;
-  /** Branch prefix for automated GitLab issue branches; defaults to openchamber/. */
-  gitlabIssueBranchPrefix?: string;
-  /** Credential id of the GitLab bot account used for comments and labels. */
-  gitlabIssueBotAccountId?: string;
-  /** Implementing-phase timeout in minutes; defaults to 30. */
-  gitlabIssueTimeoutMinutes?: number;
-  /** Model for the pre-push review session, `provider/model`; defaults to the project model. */
-  gitlabIssueReviewModel?: string;
-  /** Variant for the review model; defaults to the project variant. */
-  gitlabIssueReviewVariant?: string;
-  /** OpenCode agent id the review session runs as; defaults to the project default agent. */
-  gitlabIssueReviewAgent?: string;
-  /** A passing first review is checked again by an independent blind review; absent means on. */
-  gitlabIssueSecondReview?: boolean;
-  /** Issues judged "not an issue" are closed automatically; absent means on. */
-  gitlabIssueAutoCloseNotAnIssue?: boolean;
-  /** Command the server runs in the automation workspace before pushing; a non-zero exit pauses the run. */
-  gitlabIssueVerifyCommand?: string;
-  /** Extra review rules for this project, one rule per line; may add or tighten repository rules. */
-  gitlabIssueReviewRules?: string;
-  /** Glob patterns (one per line) whose changes always force the complex review tier. */
-  gitlabIssueSensitivePaths?: string;
-  /** A change at or below this many files may classify as simple; defaults to 3. */
-  gitlabIssueSimpleMaxFiles?: number;
-  /** A change at or below this many changed lines may classify as simple; defaults to 60. */
-  gitlabIssueSimpleMaxLines?: number;
-  /** A change at or above this many files classifies as complex; defaults to 10. */
-  gitlabIssueComplexMinFiles?: number;
-  /** A change at or above this many changed lines classifies as complex; defaults to 300. */
-  gitlabIssueComplexMinLines?: number;
-  /** Review axes run as parallel sessions when the tier allows it; absent means on. */
-  gitlabIssueReviewParallel?: boolean;
-  /** Runs the pre-dual-axis single review session; absent means off. */
-  gitlabIssueReviewLegacy?: boolean;
-  /** Description templates offered when filing a GitLab issue. */
-  gitlabIssueTemplates?: Array<{
-    id: string;
-    name: string;
-    kind: 'bug' | 'feature' | null;
-    body: string;
-  }>;
 }
 
 export type SettingsPayload = DesktopSettings;

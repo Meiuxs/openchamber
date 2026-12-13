@@ -63,7 +63,6 @@ export interface RecordSweeperInput {
   contextFor: (run: RunEntry) => RecordContext | undefined;
   writeRecordFor: WriteRecordFor;
   written: Map<string, string>;
-  /** Extra state, such as the attachment listing, that must invalidate the cached record. */
   stampExtra?: ((run: RunEntry, artifactRoot: string | null) => Promise<string>) | undefined;
   stopped: () => boolean;
   warn: <Cause>(message: string, error?: Cause) => void;

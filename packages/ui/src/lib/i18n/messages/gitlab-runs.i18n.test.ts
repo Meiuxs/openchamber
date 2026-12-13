@@ -13,6 +13,10 @@ const SHARED_VALUES = new Set([
   'gitlabRuns.detail.impact.rollback',
   'gitlabRuns.detail.summary.merge',
   'gitlabRuns.kind.bug',
+  // Tier names are single words that several languages spell the same way.
+  'gitlabRuns.detail.tierSimple',
+  'gitlabRuns.detail.tierStandard',
+  'gitlabRuns.detail.tierComplex',
 ]);
 
 describe('GitLab runs translations', () => {
