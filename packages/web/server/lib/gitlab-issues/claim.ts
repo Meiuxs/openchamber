@@ -89,6 +89,17 @@ export const claimIssue = async (
     lastFeedbackActor: null,
     feedbackItems: null,
     noteWatermarks: null,
+    reviewTier: null,
+    reviewTierHint: null,
+    reviewRiskSignals: [],
+    reviewFacts: null,
+    reviewAxes: null,
+    reviewEscalations: 0,
+    acceptanceChecklist: [],
+    manualVerification: [],
+    deliveryAttachments: [],
+    effectiveRules: null,
+    issueBodyHash: null,
   };
 
   let template: ReturnType<typeof parseIssueTemplate>;

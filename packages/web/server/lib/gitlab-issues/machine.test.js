@@ -4,6 +4,11 @@ import {
 } from './machine.js';
 
 describe('GitLab issue phase machine', () => {
+  it('declares the review policy block reasons', () => {
+    expect(BLOCKED_REASONS.RULE_CONFLICT).toBe('rule-conflict');
+    expect(BLOCKED_REASONS.ISSUE_CHANGED).toBe('issue-changed');
+  });
+
   it('allows every declared transition', () => {
     expect(canTransition(PHASES.CLAIMED, PHASES.PREPARING)).toBe(true);
     expect(canTransition(PHASES.PREPARING, PHASES.TRIAGING)).toBe(true);
@@ -76,9 +81,9 @@ describe('GitLab issue phase machine', () => {
   it('lists the blocked reasons the dispatcher may write', () => {
     expect(Object.values(BLOCKED_REASONS).sort()).toEqual([
       'branch-missing', 'cancelled', 'feedback-limit', 'insufficient-info', 'invalid-template',
-      'label-events-unavailable', 'missing-credential', 'mr-closed', 'not-an-issue', 'notes-limit',
-      'record-write-failed', 'rejected', 'repeated-error', 'review-rejected', 'session-failed', 'timeout',
-      'verification-failed', 'worktree-missing',
+      'issue-changed', 'label-events-unavailable', 'missing-credential', 'mr-closed', 'not-an-issue',
+      'notes-limit', 'record-write-failed', 'rejected', 'repeated-error', 'review-rejected',
+      'rule-conflict', 'session-failed', 'timeout', 'verification-failed', 'worktree-missing',
     ]);
   });
 });
