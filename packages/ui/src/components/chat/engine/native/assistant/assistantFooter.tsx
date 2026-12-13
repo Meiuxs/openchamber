@@ -1,60 +1,12 @@
-import { getFileTypeIconHref } from '@/lib/fileTypeIcons';
-import { hasTextSelectionInside } from '@/lib/textSelection';
-import { cn } from '@/lib/utils';
 import type { TurnChangedFile, TurnGroupingContext } from '../../../lib/turns/types';
 import { TURN_ACTION_GROUP_CLASS } from '../../../message/body/AssistantTurnFooter';
 import { MESSAGE_FOOTER_CONTAINER_STYLE } from '../../../message/body/messageBodyStyles';
-import {
-    getDisplayFileName, CHANGED_FILE_CHIP_BUTTON_CLASS_NAME,
-    CHANGED_FILE_CHIP_CLASS_NAME, CHANGED_FILE_CHIP_HOVER_CLASS_NAME, CHANGED_FILE_CHIP_LIMIT, CHANGED_FILE_CHIP_STYLE,
-} from '../../../message/body/changedFileChip';
 import { createAssistantFacts } from './assistantFacts';
 import { createChangedFileChips } from './fork/changedFileChips';
-import { el, iconElement, patchChildren, syncAttribute, syncChildren, syncText } from '../dom';
+import { el, patchChildren } from '../dom';
 import type { NativeContext } from '../types';
 
 const emptyFiles: TurnChangedFile[] = [];
-
-function fileChip(file: TurnChangedFile, interactive: boolean, context: NativeContext, open: (file: string) => void) {
-    const node = interactive
-        ? el('button', CHANGED_FILE_CHIP_BUTTON_CLASS_NAME, {
-            type: 'button', title: file.file, 'aria-label': context.i18n.t('chat.changedFiles.actions.openFileTitle', { path: file.file }),
-        })
-        : el('span', 'inline-flex h-8 max-w-full items-center', { title: file.file });
-    if (interactive) {
-        node.addEventListener('click', (event) => {
-            event.preventDefault();
-            event.stopPropagation();
-            if (!hasTextSelectionInside(node)) open(file.file);
-        });
-    }
-    const pill = el('span', cn(CHANGED_FILE_CHIP_CLASS_NAME, interactive && CHANGED_FILE_CHIP_HOVER_CLASS_NAME));
-    pill.style.lineHeight = CHANGED_FILE_CHIP_STYLE.lineHeight;
-    const icon = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-    icon.setAttribute('class', cn('block h-4 w-4 flex-shrink-0', 'h-3.5 w-3.5 flex-shrink-0'));
-    icon.setAttribute('aria-hidden', 'true');
-    icon.setAttribute('focusable', 'false');
-    const use = document.createElementNS(icon.namespaceURI, 'use');
-    const themeVariant = context.assistant?.theme?.metadata.variant === 'light' ? 'light' : 'dark';
-    const href = getFileTypeIconHref(file.file, { themeVariant });
-    use.setAttribute('href', href);
-    use.setAttributeNS('http://www.w3.org/1999/xlink', 'xlink:href', href);
-    icon.append(use);
-    const name = el('span', 'max-w-52 truncate text-foreground/80', { title: file.file });
-    name.textContent = getDisplayFileName(file.file);
-    pill.append(icon, name);
-    if (file.additions !== undefined && file.deletions !== undefined) {
-        const counts = el('span', 'inline-flex shrink-0 items-baseline gap-1 whitespace-nowrap tabular-nums typography-meta');
-        const added = el('span', 'text-[var(--status-success)]');
-        const removed = el('span', 'text-[var(--status-error)]');
-        added.textContent = `+${file.additions}`;
-        removed.textContent = `−${file.deletions}`;
-        counts.append(added, ' ', removed);
-        pill.append(counts);
-    }
-    node.append(pill);
-    return node;
-}
 
 export function createNativeAssistantFooter(touchActions: boolean) {
     const element = el('div', 'mt-2 mb-1 flex flex-col gap-y-1.5', { 'data-message-footer': '' });
@@ -67,51 +19,20 @@ export function createNativeAssistantFooter(touchActions: boolean) {
     header.append(factsNode);
     if (!touchActions) header.append(actions);
     element.append(header);
-    const overflow = el('button', CHANGED_FILE_CHIP_BUTTON_CLASS_NAME, { type: 'button', 'data-changed-files-more': '' });
-    const overflowPill = el('span', cn(CHANGED_FILE_CHIP_CLASS_NAME, CHANGED_FILE_CHIP_HOVER_CLASS_NAME));
-    overflowPill.style.lineHeight = CHANGED_FILE_CHIP_STYLE.lineHeight;
-    const overflowChevron = el('span', 'inline-flex h-[round(1.35em,1px)] items-center');
-    overflowChevron.append(iconElement('arrow-up-s', 'h-3.5 w-3.5'));
-    const overflowText = document.createTextNode('');
-    overflow.append(overflowPill);
     let files = emptyFiles;
     let context: NativeContext;
     let turnId: string | undefined;
     let latest = false;
-    let expanded = false;
     const changedFiles = createChangedFileChips({
         context: () => context,
         canOpen: () => Boolean(latest || turnId),
         inlineTurnId: () => latest ? undefined : turnId,
-        createChip: (file, open) => fileChip(file, true, context, open),
-        createStaticChip: (file) => fileChip(file, false, context, () => undefined),
         repaint: () => paint(),
     });
-    overflow.onclick = (event) => {
-        event.stopPropagation();
-        expanded = !expanded;
-        paint();
-        if (!expanded && overflow.ownerDocument.activeElement === overflow) {
-            overflow.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-        }
-    };
 
     function paint() {
-        const hiddenCount = files.length - CHANGED_FILE_CHIP_LIMIT;
-        const nodes = changedFiles.render(files, expanded);
-        if (hiddenCount > 0) {
-            const { t } = context.i18n;
-            const label = expanded ? t('chat.changedFiles.actions.showFewer') : t('chat.changedFiles.actions.otherFiles', { count: hiddenCount });
-            syncAttribute(overflow, 'aria-expanded', String(expanded));
-            syncAttribute(overflow, 'aria-label', label);
-            syncAttribute(overflow, 'data-row-tooltip', label);
-            if (!expanded) syncText(overflowText, `+${hiddenCount}`);
-            syncChildren(overflowPill, [expanded ? overflowChevron : overflowText]);
-            nodes.push(overflow);
-        } else {
-            overflow.remove();
-        }
-        patchChildren(changed, [...nodes, ...changedFiles.renderPanels(files)]);
+        const card = changedFiles.render(files);
+        patchChildren(changed, card ? [card] : []);
     }
 
     return {
@@ -129,17 +50,15 @@ export function createNativeAssistantFooter(touchActions: boolean) {
             turnId = nextTurnId;
             if (!showChangedFiles) {
                 changed.remove();
-                expanded = false;
                 changedFiles.clear();
             } else if (!changed.parentNode) element.append(changed);
             if (newPresentation) {
-                changedFiles.clearChips();
+                changedFiles.clearRows();
             }
             if (needsPaint) paint();
         },
         dispose() {
             facts.dispose();
-            overflow.onclick = null;
             changedFiles.dispose();
             element.remove();
         },

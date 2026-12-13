@@ -24,11 +24,9 @@ export const useOpenChangedFile = (effectiveDirectory: string | undefined) => {
 };
 
 export const useChangedFileExpansion = ({
-    files,
     isLatestTurn,
     turnId,
 }: {
-    files?: TurnChangedFile[];
     isLatestTurn: boolean;
     turnId?: string;
 }) => {
@@ -46,13 +44,14 @@ export const useChangedFileExpansion = ({
     }, []);
 
     const interactive = isLatestTurn || Boolean(turnId);
-    const panels = interactive
-        ? (files ?? []).filter((file) => expandedFiles.has(file.file) && canExpandChangedFile(file, effectiveDirectory)).map((file) => (
-            <div key={file.file} className="flex w-full basis-full flex-col">
+    const panelFor = React.useCallback((file: TurnChangedFile) => {
+        if (!interactive || !expandedFiles.has(file.file) || !canExpandChangedFile(file, effectiveDirectory)) return null;
+        return (
+            <div key={file.file} className="flex w-full flex-col">
                 <TurnFileInlineDiff file={file} turnId={inlineTurnId} />
             </div>
-        ))
-        : [];
+        );
+    }, [effectiveDirectory, expandedFiles, inlineTurnId, interactive]);
 
-    return { inlineTurnId, expandedFiles, toggleFile, panels };
+    return { inlineTurnId, expandedFiles, toggleFile, panelFor };
 };
