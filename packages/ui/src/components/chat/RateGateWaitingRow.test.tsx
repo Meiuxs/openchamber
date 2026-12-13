@@ -11,10 +11,11 @@ import { RateGateWaitingRow } from './RateGateWaitingRow';
 const NOW = 1_700_000_000_000;
 const realNow = Date.now;
 
-const statusWith = (waiting: Array<{ sessionId: string; until: number }>): RateGateStatus => ({
+const statusWith = (waiting: Array<{ sessionId: string; retryAt: number }>): RateGateStatus => ({
   enabled: true,
   requests: 100,
   windowMinutes: 10,
+  gateways: ['http://gw.corp'],
   caps: { requests: null, windowMinutes: null },
   accounts: [{
     key: 'credential:a',
@@ -84,18 +85,18 @@ describe('composer request throttle row', () => {
   });
 
   test('shows the time left for the session that waits', async () => {
-    served = statusWith([{ sessionId: 'ses_1', until: NOW + 95_000 }]);
+    served = statusWith([{ sessionId: 'ses_1', retryAt: NOW + 95_000 }]);
     await render('ses_1');
     expect(container.textContent).toContain('Waiting for quota');
     expect(container.textContent).toContain('1:35');
   });
 
   test('ignores another session and a moment that already passed', async () => {
-    served = statusWith([{ sessionId: 'ses_2', until: NOW + 95_000 }]);
+    served = statusWith([{ sessionId: 'ses_2', retryAt: NOW + 95_000 }]);
     await render('ses_1');
     expect(container.textContent).toBe('');
 
-    served = statusWith([{ sessionId: 'ses_1', until: NOW - 1_000 }]);
+    served = statusWith([{ sessionId: 'ses_1', retryAt: NOW - 1_000 }]);
     await render('ses_1');
     expect(container.textContent).toBe('');
   });

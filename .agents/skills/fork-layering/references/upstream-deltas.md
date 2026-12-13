@@ -42,6 +42,7 @@ fork-owned and needs no seam.
 | `packages/web/server/lib/server-frame/feature-routes-runtime.ts` | 30+/0- | `lib/fork/db-routes.ts`, `lib/fork/source-control-cache.ts`, `lib/fork/gitlab-issue-runtime.ts` |
 | `packages/web/server/lib/opencode/mcp.ts` | 22+/6- | `lib/fork/managed-mcp.ts` (five call points) |
 | `packages/web/server/lib/settings/settings-normalization-runtime.ts` | 17+/0- | `lib/fork/settings-normalization.ts` |
+| `packages/web/server/lib/settings/settings-reconciliation.ts` | 2+/1- | `lib/fork/managed-plugin-settings.ts` |
 | `packages/web/server/lib/npm/npm-registry-config.ts` | 13+/0- | `lib/fork/npm-registry-info.ts` |
 | `packages/web/server/lib/skills-catalog/source.ts` | 13+/12- | `lib/fork/skill-repo-transport.ts` |
 | `packages/web/server/lib/small-model/index.ts` | 5+/5- | `lib/fork/small-model-session.ts` |

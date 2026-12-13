@@ -30,6 +30,7 @@ const statusWith = (overrides: Partial<RateGateStatus> = {}): RateGateStatus => 
   enabled: true,
   requests: 100,
   windowMinutes: 10,
+  gateways: ['http://gw.corp'],
   caps: { requests: null, windowMinutes: null },
   accounts: [account()],
   ...overrides,
@@ -123,7 +124,7 @@ describe('work status request rate section', () => {
         resetAt: NOW + 600_000,
         limitedUntil: NOW + 600_000,
         authoritative: true,
-        waiting: [{ sessionId: 'ses_1', until: NOW + 30_000 }],
+        waiting: [{ sessionId: 'ses_1', retryAt: NOW + 30_000 }],
       })],
     });
     await render();
@@ -142,7 +143,7 @@ describe('work status request rate section', () => {
         remaining: 0,
         resetAt: NOW + 38_000,
         limitedUntil: NOW + 38_000,
-        waiting: [{ sessionId: 'ses_1', until: NOW + 30_000 }],
+        waiting: [{ sessionId: 'ses_1', retryAt: NOW + 30_000 }],
       })],
     });
     await render();

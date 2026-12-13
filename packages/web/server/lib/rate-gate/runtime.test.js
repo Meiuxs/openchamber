@@ -91,10 +91,10 @@ describe('rate gate window', () => {
     const { runtime, advance } = await setup({ requests: 1, windowMinutes: 10, gateways: ['http://gw.corp'] });
     await runtime.acquire(acquireBody());
     await runtime.acquire(acquireBody());
-    expect((await runtime.status()).accounts[0].waiting).toEqual([{ sessionId: 's1', until: 1_090_000 }]);
+    expect((await runtime.status()).accounts[0].waiting).toEqual([{ sessionId: 's1', retryAt: 1_600_000 }]);
     // The plugin sleeps up to 60 s before asking again; the row has to survive it.
     advance(60_000);
-    expect((await runtime.status()).accounts[0].waiting).toEqual([{ sessionId: 's1', until: 1_090_000 }]);
+    expect((await runtime.status()).accounts[0].waiting).toEqual([{ sessionId: 's1', retryAt: 1_600_000 }]);
     advance(31_000);
     expect((await runtime.status()).accounts[0].waiting).toEqual([]);
   });
@@ -161,6 +161,7 @@ describe('rate gate window', () => {
       enabled: true,
       requests: 100,
       windowMinutes: 10,
+      gateways: ['http://gw.corp'],
       caps: { requests: 100, windowMinutes: 10 },
     });
   });
@@ -379,7 +380,7 @@ describe('rate gate broadcast', () => {
     await runtime.acquire(acquireBody({ sessionID: 's2' }));
     await settle();
     expect(sent.at(-1).accounts[0].waiting).toEqual([
-      { sessionId: 's2', until: 1_091_000 },
+      { sessionId: 's2', retryAt: 1_600_000 },
     ]);
   });
 
@@ -420,6 +421,34 @@ describe('plugin support gate', () => {
       isPluginSupported: async () => { throw new Error('version probe failed'); },
     });
     await expect(runtime.isEnabled()).resolves.toBe(false);
+  });
+
+  it('reuses a supported probe for five minutes but retries a failed one after thirty seconds', async () => {
+    let supportedCalls = 0;
+    const supported = await setup(DEFAULT_CONFIG, {
+      isPluginSupported: async () => { supportedCalls += 1; return true; },
+    });
+    await supported.runtime.status();
+    expect(supportedCalls).toBe(1);
+    supported.advance(120_000);
+    await supported.runtime.status();
+    expect(supportedCalls).toBe(1);
+    supported.advance(180_000);
+    await supported.runtime.status();
+    expect(supportedCalls).toBe(2);
+
+    let failedCalls = 0;
+    const failed = await setup(DEFAULT_CONFIG, {
+      isPluginSupported: async () => { failedCalls += 1; return false; },
+    });
+    await failed.runtime.status();
+    expect(failedCalls).toBe(1);
+    failed.advance(29_000);
+    await failed.runtime.status();
+    expect(failedCalls).toBe(1);
+    failed.advance(1_000);
+    await failed.runtime.status();
+    expect(failedCalls).toBe(2);
   });
 });
 
@@ -516,6 +545,22 @@ describe('backoff on repeated 429 without a gateway time', () => {
     advance(30_000);
     await cool(runtime);
     expect((await runtime.status()).accounts[0].limitedUntil).toBe(until);
+  });
+
+  it('extends a running cooldown when a duplicate names a later gateway time', async () => {
+    const { runtime, advance, at } = await setup({ requests: 100, windowMinutes: 1, gateways: ['http://gw.corp'] });
+    await runtime.acquire(acquireBody());
+    await runtime.report({
+      providerID: 'intranet', sessionID: 's1', accountKey: 'credential:a',
+      status: 429, retryAfterMs: 60_000,
+    });
+    expect((await runtime.status()).accounts[0].limitedUntil).toBe(at() + 60_000);
+    advance(10_000);
+    await runtime.report({
+      providerID: 'intranet', sessionID: 's1', accountKey: 'credential:a',
+      status: 429, retryAfterMs: 120_000,
+    });
+    expect((await runtime.status()).accounts[0].limitedUntil).toBe(at() + 120_000);
   });
 
   it('does not shorten a gateway cooldown with a headerless duplicate', async () => {

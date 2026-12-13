@@ -1004,6 +1004,13 @@ describe('settings runtime', () => {
       await runtime.persistSettings({ fallbackModel: 'openai/gpt-5.6' });
       await runtime.persistSettings({ accountSwitchProviders: ['anthropic'] });
       expect(onManagedPluginSettingsChanged).toHaveBeenCalledTimes(3);
+
+      // The request throttle plugin loads only while a gateway is set, and its
+      // options change the budget it reads.
+      await runtime.persistSettings({ modelRateLimitGateways: 'http://gw.corp' });
+      await runtime.persistSettings({ modelRateLimitRequests: 50 });
+      await runtime.persistSettings({ modelRateLimitWindowMinutes: 5 });
+      expect(onManagedPluginSettingsChanged).toHaveBeenCalledTimes(6);
     } finally {
       await cleanup();
     }

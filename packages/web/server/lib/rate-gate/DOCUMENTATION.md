@@ -14,8 +14,11 @@ Configuration has two sources, both off by default:
   it (`../enterprise-mode.ts`, `readEnterprisePolicy`).
 - The user's own `modelRateLimitRequests`, `modelRateLimitWindowMinutes` and
   `modelRateLimitGateways`, set in Settings → Sessions → Request throttle. They
-  may only tighten the policy: the resolver clamps the numbers to the policy
-  maximum and falls back to the policy gateway list when the user typed none.
+  may only tighten the numbers: the resolver clamps them to the policy maximum.
+  A user gateway list replaces the policy list, so a user can point the gate at
+  their own gateways; the policy list applies when the field is empty. The
+  numbers and the three settings keys are in the fork's managed-plugin settings
+  list, so a settings write refreshes the managed config.
 
 The managed config layer lists this plugin only while `isRateGateConfigured`
 holds (`../opencode/managed-config-file.ts`), so the plugin loads without a
@@ -27,11 +30,12 @@ restart once a gateway is saved.
   gateway list, or a request the plugin reported without a URL, is passed
   through: the gate never blocks a request it cannot attribute to a gateway.
 - A report is filtered the same way: a response from a URL outside the
-  gateways changes no account state and creates no account row. The plugin
-  sends the request URL with each report, and a URL that arrives is always
-  checked, so removing a gateway takes effect on the next response. Only a
-  report with no URL whose account key already has a state is attributed
-  without the check, because that key exists only after acquire matched. A
+  gateways changes no account state and creates no account row. The response
+  report sends the URL of the request that produced it, and the retry report
+  sends the address remembered at acquire, so a URL that arrives is always
+  checked and removing a gateway takes effect on the next response. A report
+  with no URL and a known account key is still attributed for compatibility
+  with older plugins, because that key exists only after acquire matched. A
   report with no URL and no known key uses the provider's configured address,
   and is dropped when there is none.
 - The window is counted backwards from now, so a grant ages out of the budget
@@ -43,7 +47,10 @@ restart once a gateway is saved.
   authoritative: the smaller of the local remainder and the reported remainder
   is used, and a reported reset time wins as the end of the window. Each grant
   spends one from the reported remainder too, so a report of "3 left" admits
-  three requests, not every request until the reset.
+  three requests, not every request until the reset. The snapshot is per
+  account, not per gateway: every configured gateway is expected to share the
+  account's quota, so the most recent report wins. Gateways with independent
+  quotas are outside this model.
 - The plugin forwards the raw rate limit headers; the server parses them once.
   It reads the request dimension of the three naming styles gateways use
   (`x-ratelimit-remaining`, OpenAI's `x-ratelimit-remaining-requests`,
@@ -59,7 +66,9 @@ restart once a gateway is saved.
   used only when the gateway named no time at all, because that end is a guess
   about a quota the server does not see. A 429 also drops the reported
   remainder, so an earlier "0 left" report cannot keep the account closed past
-  the recovery time the gateway just named.
+  the recovery time the gateway just named. A duplicate 429 during a running
+  cooldown may extend its end when it names a later gateway time, and never
+  shortens it.
 - Waiting sessions wake in queue order: each `wait` answer pushes the wake-up
   back by its position in the waiting list, so the first waiter gets the freed
   slot instead of losing a race against every other session.
@@ -80,19 +89,24 @@ restart once a gateway is saved.
   and follows the event after, so a state change is visible without a poll.
 - `enabled` is true only when a gateway is configured and this runtime can load
   the plugin. A surface never shows throttling the app cannot perform. The
-  status holds the support answer for 30 s because the probe may spawn the
-  OpenCode CLI. The managed config asks it directly, because a cached failure
-  would leave the plugin out of the child's configuration.
+  status holds a supported answer for five minutes and a failed one for 30 s
+  because the probe may spawn the OpenCode CLI. The managed config asks it
+  directly, because a cached failure would leave the plugin out of the child's
+  configuration.
+- The status carries the effective gateway list, so the settings page can tell
+  a policy-provided list from an empty one without guessing.
 - A report whose account key the server does not know is attributed to the
   account resolved now. Creating an account for the forgotten key left a row
   that never received a grant again after a credential switch.
-- The plugin's waiting loop ends after ten minutes with the request passed.
-  The loop is not tied to the turn that started it, and a cancelled turn
-  otherwise keeps a queue slot and can spend a grant for a request nobody
-  sends. While the circuit breaker is open, the plugin sends no reports
-  either: the whole gate is off for those 30 s.
-- The plugin remembers the account key of the most recent 256 session and
-  provider pairs. It is a per-process map read by the next response only.
+- The plugin stops waiting when OpenCode reports the session idle, and the
+  loop also ends after 24 hours and five minutes with the request passed. The
+  fixed deadline covers the largest window a user can configure. Where the
+  event API is unavailable, the deadline stays at ten minutes so a cancelled
+  turn cannot hold a slot for a day. While the circuit breaker is open, the
+  plugin sends no reports either: the whole gate is off for those 30 s.
+- The plugin remembers the account key and the acquire address of the most
+  recent 256 session and provider pairs. It is a per-process map read by the
+  next response and retry only.
 
 ## Decisions
 
@@ -134,8 +148,47 @@ is only reachable behind the same auth as the rest of `/api`.
 The plugin sleeps up to 60 s between two `acquire` calls, so a shorter entry
 would drop out of the status while the request still waits and the row above the
 composer would blink off and back on. `WAITING_TTL_MS` is 90 s: long enough to
-cover one full sleep plus the round trip, short enough that a cancelled session
-disappears from the count within a minute and a half.
+cover one full sleep plus the round trip, short enough that a plugin that stops
+without an idle event disappears from the count within a minute and a half. The
+entry also carries the expected release time, so the composer row counts down
+to the next slot rather than to the entry's expiry.
+
+### Why the report URL comes from the response request
+
+`session.http.response` carries the `Request` that produced the response, not
+the base URL the model request resolved. Reading `event.request.url` is the
+only way the server can check the address that actually answered. The retry
+event carries no request at all, so the plugin keeps the acquire address beside
+the account key and reports that. The no-URL report path remains for older
+plugins and for a report whose key was remembered before an update.
+
+### Why the wait ends on the session's idle status
+
+The hook's fiber is interrupted when the turn is cancelled, but the plugin's
+own async loop keeps running after that. Watching `session.status` and
+resolving the sleep on `idle` stops the loop without waiting for the deadline,
+so a cancelled turn does not keep a queue slot or spend a grant on a request
+nobody sends. The deadline remains as the bound for a plugin that never sees an
+idle event; it covers the largest window a user can configure, 24 hours, plus
+five minutes so the last wake-up still finds the freed slot. Without the event
+API the loop falls back to ten minutes, the old bound against a cancelled turn
+holding a queue slot.
+
+### Why a duplicate 429 may extend but not shorten a cooldown
+
+One 429 produces two reports: the response report carries the gateway headers,
+and the retry report may arrive with only the error's retry delay. If the
+headerless report lands first, cutting its cooldown short at the second report
+would ignore the gateway's own recovery time. A later gateway time therefore
+extends the cooldown, while a report with no later time leaves it alone.
+
+### Why a supported probe is cached longer than a failed one
+
+The settings page and the work status read the status on the same 30-second
+cycle as the old cache, so a supported answer was recomputed nearly every poll
+and spawned the OpenCode CLI. A supported answer rarely changes during a run,
+while a failed one may be a transient probe failure, so the success stays for
+five minutes and the failure is retried after 30 s.
 
 ### Why every grant spends from the reported remainder
 
@@ -201,8 +254,9 @@ immediately.
 `enabled` used to mean "a gateway is configured". Where the plugin never loads,
 such as VS Code or an external OpenCode, the panel and the waiting row promised
 throttling that could not happen. The status now asks the same support probe the
-managed config uses, cached for 30 s because the probe may spawn the CLI and the
-status is recomputed on every announcement.
+managed config uses, cached for five minutes when it succeeds and 30 s when it
+fails, because the probe may spawn the CLI and the status is recomputed on every
+announcement.
 
 ### Why a 429 drops the reported remainder
 
@@ -217,7 +271,8 @@ next report restores it.
 
 The loop lives inside the hook handler, not inside the turn. When the turn is
 cancelled the promise is discarded but the loop keeps sleeping and asking, and
-when a slot frees it can spend a grant for a request nobody sends. Ten minutes
-is longer than the default window, so a real wait is not cut short, and past it
-the request passes. The gate already prefers availability over the limit when
-it cannot do its job.
+when a slot frees it can spend a grant for a request nobody sends. Without a
+deadline a gate that keeps answering wait would hold the request forever. The
+idle status ends the loop on cancellation, and the deadline is the fallback for
+a plugin that cannot watch it. Past the deadline the request passes, because
+the gate prefers availability over the limit when it cannot do its job.

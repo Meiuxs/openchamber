@@ -105,7 +105,7 @@ export const useRateGateStore = create<RateGateStore>((set, get) => ({
     for (const account of accounts) {
       for (const entry of account.waiting) {
         if (entry.sessionId !== sessionId) continue;
-        if (until === null || entry.until > until) until = entry.until;
+        if (until === null || entry.retryAt > until) until = entry.retryAt;
       }
     }
     return until;

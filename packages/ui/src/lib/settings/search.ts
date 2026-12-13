@@ -10,7 +10,7 @@ import type { ChangeRequestTerm, SourceControlProviderDescriptor } from '@/lib/s
 import type { SettingsPageSlug, SettingsRuntimeContext } from './metadata';
 import { getSettingsPageMeta } from './metadata';
 import { OPENCHAMBER_TOOLS_SEARCH_ITEMS } from './search-openchamber-tools';
-import { FORK_CHAT_SEARCH_ITEMS, FORK_GIT_INSECURE_ORIGINS_SEARCH_ITEMS, FORK_GIT_SCAN_DEPTH_SEARCH_ITEMS, FORK_PROJECT_SEARCH_ITEMS } from './forkSearchItems';
+import { FORK_CHAT_SEARCH_ITEMS, FORK_GIT_INSECURE_ORIGINS_SEARCH_ITEMS, FORK_GIT_SCAN_DEPTH_SEARCH_ITEMS, FORK_PROJECT_SEARCH_ITEMS, FORK_RATE_GATE_SEARCH_ITEMS } from './forkSearchItems';
 import { GENERAL_ENVIRONMENT_SEARCH_ITEMS } from './search-general-environment';
 import { CHAT_ACTIVITY_SEARCH_ITEMS } from './search-chat-activity';
 import { CHAT_SENDING_SEARCH_ITEMS } from './search-chat-sending';
@@ -539,7 +539,7 @@ const SETTINGS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     isAvailable: (ctx) => !ctx.isVSCode,
   },
   ...CHAT_SENDING_SEARCH_ITEMS,
-  ...SESSION_DEFAULTS_SEARCH_ITEMS,
+  ...SESSION_DEFAULTS_SEARCH_ITEMS, ...FORK_RATE_GATE_SEARCH_ITEMS,
   {
     id: 'sessions.deletion-dialog',
     page: 'sessions',

@@ -12,6 +12,7 @@ import {
   legacySettingsDocumentOf,
   serializePreferencesDocument,
 } from './settings-files.js';
+import { FORK_MANAGED_PLUGIN_SETTINGS_KEYS } from '../fork/managed-plugin-settings.js';
 
 const MANAGED_PLUGIN_SETTING = /^agent[A-Z]\w*ToolEnabled$/;
 const MANAGED_PLUGIN_SETTINGS_KEYS = new Set(['fallbackModel', 'accountSwitchProviders', 'codegraphEnabled']);
@@ -29,7 +30,9 @@ export const createRuntimeSettingsApplier = ({
   onManagedPluginSettingsChanged, onMessageSearchEnabledChanged,
   onPermissionDefaultModeChanged, onLastDirectoryChanged, onOutboundProxyChanged, onProjectsChanged,
 }: Required<SettingsChangeHandlers>) => async (previous: SettingsDocument, next: SettingsDocument, changedKeys: string[]) => {
-  if (changedKeys.some((key) => MANAGED_PLUGIN_SETTING.test(key) || MANAGED_PLUGIN_SETTINGS_KEYS.has(key))) {
+  if (changedKeys.some((key) => MANAGED_PLUGIN_SETTING.test(key)
+    || MANAGED_PLUGIN_SETTINGS_KEYS.has(key)
+    || FORK_MANAGED_PLUGIN_SETTINGS_KEYS.has(key))) {
     await Promise.resolve(onManagedPluginSettingsChanged(next)).catch((error) => {
       console.warn('Failed to refresh the managed OpenCode config:', error?.message ?? error);
     });
