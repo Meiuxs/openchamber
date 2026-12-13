@@ -788,7 +788,9 @@ a user who drags Context sources back to the bottom from being moved again.
 
 `WorkStatusPrimaryGroup` supplies Session and Project through a composition
 callback so the panel can place them independently while retaining one set of
-data subscriptions. Keyed fragments preserve mounted sections and DOM order;
+data subscriptions. The Project heading names the session's project and carries
+the full directory as the heading's native tooltip, so a long checkout path is
+readable without leaving the panel. Keyed fragments preserve mounted sections and DOM order;
 sections that render nothing leave no spacing wrappers. Secondary elements are
 created by the panel, so primary readout updates do not rerender them.
 

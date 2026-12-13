@@ -283,9 +283,10 @@ export const ForkCommitRow: React.FC<{
 };
 
 export const ForkRecentCommits: React.FC<{
+  directory: string | null;
   gitDirectory: string | null;
   branch: string | null;
-}> = ({ gitDirectory, branch }) => {
+}> = ({ directory, gitDirectory, branch }) => {
   const { t } = useI18n();
   const { git } = useRuntimeAPIs();
   const isVSCode = isVSCodeRuntime();
@@ -304,7 +305,7 @@ export const ForkRecentCommits: React.FC<{
       supported: true,
     }).then((result) => {
       if (!result.ok || isMobileSurfaceRuntime()) return;
-      requestCommitFocus(gitDirectory, entry.hash);
+      requestCommitFocus(directory ?? gitDirectory, entry.hash);
     });
   };
 
