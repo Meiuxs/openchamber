@@ -56,7 +56,8 @@ export const RunReviewPlan: React.FC<{ run: Run }> = ({ run }) => {
   const attachments = run.attachments;
   const attachmentsDirectory = run.attachmentsDirectory;
   const conflict = run.effectiveRules?.conflict ?? false;
-  if (!tier && acceptance.length === 0 && manual.length === 0 && attachments.length === 0 && !conflict) {
+  if (!tier && acceptance.length === 0 && manual.length === 0 && attachments.length === 0
+    && !conflict && !run.diffReportName && !run.diffReportError) {
     return null;
   }
 
@@ -81,6 +82,21 @@ export const RunReviewPlan: React.FC<{ run: Run }> = ({ run }) => {
 
       {conflict ? (
         <p className="mt-2 typography-meta text-[var(--status-error-text)]">{t('gitlabRuns.detail.ruleConflict')}</p>
+      ) : null}
+
+      {run.diffReportName ? (
+        <p className="mt-2 typography-meta">
+          <span className="text-muted-foreground">{t('gitlabRuns.detail.diffReport')}：</span>
+          {run.diffReportUrl ? (
+            <a href={run.diffReportUrl} target="_blank" rel="noreferrer" className="text-[var(--primary-text)] hover:underline">
+              {run.diffReportName}
+            </a>
+          ) : (
+            <span>{run.diffReportName}</span>
+          )}
+        </p>
+      ) : run.diffReportError ? (
+        <p className="mt-2 typography-meta text-[var(--status-warning-text)]">{run.diffReportError}</p>
       ) : null}
 
       {acceptance.length > 0 ? (

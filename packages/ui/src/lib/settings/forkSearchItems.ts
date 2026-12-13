@@ -96,6 +96,8 @@ export const FORK_PROJECT_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     descriptionKey: 'settings.projects.page.field.gitlabReviewParallelInfo', keywords: ['gitlab', 'review', 'parallel', 'axes', 'automation', 'project metadata'] },
   { id: 'projects.gitlab-review-legacy', page: 'projects', titleKey: 'settings.projects.page.field.gitlabReviewLegacy',
     descriptionKey: 'settings.projects.page.field.gitlabReviewLegacyInfo', keywords: ['gitlab', 'review', 'legacy', 'single', 'automation', 'project metadata'] },
+  { id: 'projects.gitlab-diff-report', page: 'projects', titleKey: 'settings.projects.page.field.gitlabDiffReport',
+    descriptionKey: 'settings.projects.page.field.gitlabDiffReportInfo', keywords: ['gitlab', 'diff', 'report', 'oil-diff', 'briefing', 'html', 'automation', 'project metadata'] },
   { id: 'projects.gitlab-verify-command', page: 'projects', titleKey: 'settings.projects.page.field.gitlabVerifyCommand',
     descriptionKey: 'settings.projects.page.field.gitlabVerifyCommandInfo', keywords: ['gitlab', 'verify', 'command', 'check', 'gate', 'automation', 'project metadata'] },
   {

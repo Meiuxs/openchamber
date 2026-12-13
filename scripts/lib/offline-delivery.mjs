@@ -8,6 +8,7 @@ export const DELIVERED_SKILLS = [
   'gitlab-issue-create',
   'intranet-system-access',
   'corp-index',
+  'oil-diff',
 ];
 
 // Documentation that ships inside the offline package under

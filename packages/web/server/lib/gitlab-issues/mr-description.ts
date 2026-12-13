@@ -11,6 +11,11 @@ const acceptanceStatusOf = (status: string): string => (
 
 export const buildMrDescription = (run: RunEntry) => {
   const impact = renderImpactAnalysis(run);
+  const report = run.diffReportName
+    ? (run.diffReportUrl
+      ? `[${run.diffReportName}](${run.diffReportUrl})`
+      : `${run.diffReportName}（本机交付附件）`)
+    : '';
   const acceptance = (Array.isArray(run.acceptanceChecklist) ? run.acceptanceChecklist : [])
     .map((entry) => `- [${acceptanceStatusOf(entry.status)}] ${entry.criterion}${entry.evidence ? ` — ${entry.evidence}` : ''}`);
   const manual = (Array.isArray(run.manualVerification) ? run.manualVerification : [])
@@ -38,6 +43,7 @@ export const buildMrDescription = (run: RunEntry) => {
     ...(acceptance.length ? ['## 验收对照', '', ...acceptance, ''] : []),
     ...(manual.length ? ['## 待人工确认', '', ...manual, ''] : []),
     ...(extras.length ? ['## 交付说明', '', ...extras.map((line) => line), ''] : []),
+    ...(report ? ['## 改动汇报页', '', report, '', '页面由改动自动生成，是阅读入口，不是验收依据。', ''] : []),
     '## 验证命令与结果',
     '',
     ...(run.evidence?.verification ?? []).map((entry) => `- \`${entry.command}\`：${entry.result}`),

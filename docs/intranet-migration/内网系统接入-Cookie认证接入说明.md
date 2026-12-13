@@ -29,11 +29,16 @@
 或者用命令行登录后取响应头：
 
 ```bash
+# 从密码库取出 svc_corpctl 的密码，粘贴到提示符；不进 shell 历史，也不出现在进程参数里
+read -rsp "svc_corpctl password: " PW; echo
 curl -i -s -X POST https://cmdb.corp.example/api/login \
   -H 'Content-Type: application/json' \
-  --data '{"username":"svc_corpctl","password":"<从密码管理器取>"}' \
+  --data "{\"username\":\"svc_corpctl\",\"password\":\"$PW\"}" \
   | grep -i '^set-cookie:'
+unset PW
 ```
+
+这里的密码只用于**这一次**登录换取 Cookie。`corpctl` 本身既不接收账号密码，也不对接密码管理器：它的凭据是登录后得到的 Cookie（见第四节），没有“配置密码”这一步。
 
 只保留业务必需的最小 Cookie 集合；不要把浏览器里全部 Cookie（含埋点、灰度标记）整段复制。
 

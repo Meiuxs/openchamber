@@ -139,6 +139,43 @@ export const buildImplementPrompt = ({
   'environment, operations, migration, limitations and manualChecks are optional; omit the ones that do not apply.',
 ].join('\n');
 
+export interface DiffReportPromptInput {
+  iid: number;
+  projectPath: string;
+  baseRef: string;
+  branch: string;
+  targetBranch: string;
+}
+
+export const buildDiffReportPrompt = ({
+  iid, projectPath, baseRef, branch, targetBranch,
+}: DiffReportPromptInput) => [
+  `You are writing a change briefing for GitLab issue #${iid} in ${projectPath}.`,
+  `The branch is ${branch} and the target branch is ${targetBranch}.`,
+  '',
+  'Read the diff first: run git diff over',
+  `${baseRef}...HEAD and the files it touches. Report on the committed range only.`,
+  '',
+  'Use the oil-diff skill when this session has it: it groups the diff by',
+  'business purpose and writes a self-contained HTML report. If the skill is',
+  'not available, write an equivalent report yourself.',
+  '',
+  'Write only inside the repository .oil-diff/ directory, including the',
+  'skill working files included; .oil-diff/index.html is the deliverable.',
+  'The page must open offline with no external request: no <script src>, no',
+  '<link href>, no remote images, fonts or styles. Inline every style.',
+  'It is read by the requester, so group the change into three to seven items;',
+  'for each item say what problem it solves and what changed. Mark the files a',
+  'reviewer must read closely, and keep the rest collapsed. Include a table of',
+  'the changed files with added and removed line counts.',
+  '',
+  'Do not modify, add, or remove any tracked file, and do not commit, amend,',
+  'rebase or push. Nothing outside .oil-diff/ may be created or changed.',
+  'When the report is written, reply with one line naming the file. If you',
+  'cannot write it, reply with the reason and do not create a partial page.',
+  'Never push, never open a merge request, and never read credential stores.',
+].join('\n');
+
 export interface FeedbackPromptInput {
   issue: IssueInput | null | undefined;
   iid: number;

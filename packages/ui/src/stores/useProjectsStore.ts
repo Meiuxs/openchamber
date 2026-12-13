@@ -7,7 +7,7 @@ import type { ProjectEntry } from '@/lib/api/types';
 import type { DesktopSettings } from '@/lib/desktop';
 import { type SettingsSyncedDetail, updateDesktopSettings } from '@/lib/persistence';
 import { createProjectIdFromPath } from '@/lib/projectId';
-import { parseFiniteNumber, parseNonEmptyTrimmedString } from '@/lib/settings/parsers';
+import { parseFiniteNumber, parseIntegerWithin, parseNonEmptyTrimmedString } from '@/lib/settings/parsers';
 import { applyGitlabProjectMeta } from '@/lib/settings/gitlabProjectMeta';
 import { getDeferredSafeStorage } from './utils/safeStorage';
 import { useDirectoryStore } from './useDirectoryStore';
@@ -93,6 +93,7 @@ interface ProjectsStore {
     gitlabIssueComplexMinLines?: number | null;
     gitlabIssueReviewParallel?: boolean;
     gitlabIssueReviewLegacy?: boolean;
+    gitlabIssueDiffReport?: boolean;
     gitlabIssueTemplates?: Array<{
       id: string;
       name: string;
@@ -945,32 +946,7 @@ export const useProjectsStore = create<ProjectsStore>()(
       persistProjects(nextProjects, activeProjectId, get().manualProjectOrder);
     },
 
-    updateProjectMeta: (id: string, meta: {
-      label?: string;
-      icon?: string | null;
-      color?: string | null;
-      iconBackground?: string | null;
-      defaultAgent?: string | null;
-      defaultModel?: string | null;
-      defaultVariant?: string | null;
-      autoDispatchIssues?: boolean;
-      autoDispatchGitlabIssues?: boolean;
-      gitlabIssueBranchPrefix?: string | null;
-      gitlabIssueBotAccountId?: string | null;
-      gitlabIssueTimeoutMinutes?: number | null;
-      gitlabIssueReviewModel?: string | null;
-      gitlabIssueReviewVariant?: string | null;
-      gitlabIssueReviewAgent?: string | null;
-      gitlabIssueSecondReview?: boolean;
-      gitlabIssueAutoCloseNotAnIssue?: boolean;
-      gitlabIssueVerifyCommand?: string | null;
-      gitlabIssueTemplates?: Array<{
-        id: string;
-        name: string;
-        kind: 'bug' | 'feature' | null;
-        body: string;
-      }> | null;
-    }) => {
+    updateProjectMeta: (id: string, meta: Parameters<ProjectsStore['updateProjectMeta']>[1]) => {
       if (isVSCodeProjectsRuntime) {
         return;
       }
@@ -1067,7 +1043,29 @@ export const useProjectsStore = create<ProjectsStore>()(
           if (reviewAgent) updated.gitlabIssueReviewAgent = reviewAgent;
           else delete updated.gitlabIssueReviewAgent;
         }
+        if (meta.gitlabIssueReviewRules !== undefined) {
+          updated.gitlabIssueReviewRules = parseNonEmptyTrimmedString(meta.gitlabIssueReviewRules, {}) || undefined;
+        }
+        if (meta.gitlabIssueSensitivePaths !== undefined) {
+          updated.gitlabIssueSensitivePaths = parseNonEmptyTrimmedString(meta.gitlabIssueSensitivePaths, {}) || undefined;
+        }
+        const applyThreshold = (
+          key: 'gitlabIssueSimpleMaxFiles' | 'gitlabIssueSimpleMaxLines' | 'gitlabIssueComplexMinFiles' | 'gitlabIssueComplexMinLines',
+          value: number | null | undefined,
+        ) => {
+          if (value === undefined) return;
+          const parsed = parseIntegerWithin(1, 1000)(value, {});
+          if (parsed === undefined) delete updated[key];
+          else updated[key] = parsed;
+        };
+        applyThreshold('gitlabIssueSimpleMaxFiles', meta.gitlabIssueSimpleMaxFiles);
+        applyThreshold('gitlabIssueSimpleMaxLines', meta.gitlabIssueSimpleMaxLines);
+        applyThreshold('gitlabIssueComplexMinFiles', meta.gitlabIssueComplexMinFiles);
+        applyThreshold('gitlabIssueComplexMinLines', meta.gitlabIssueComplexMinLines);
+        if (meta.gitlabIssueReviewParallel !== undefined) updated.gitlabIssueReviewParallel = meta.gitlabIssueReviewParallel;
+        if (meta.gitlabIssueReviewLegacy !== undefined) updated.gitlabIssueReviewLegacy = meta.gitlabIssueReviewLegacy;
         if (meta.gitlabIssueSecondReview !== undefined) updated.gitlabIssueSecondReview = meta.gitlabIssueSecondReview;
+        if (meta.gitlabIssueDiffReport !== undefined) updated.gitlabIssueDiffReport = meta.gitlabIssueDiffReport;
         if (meta.gitlabIssueAutoCloseNotAnIssue !== undefined) {
           updated.gitlabIssueAutoCloseNotAnIssue = meta.gitlabIssueAutoCloseNotAnIssue;
         }

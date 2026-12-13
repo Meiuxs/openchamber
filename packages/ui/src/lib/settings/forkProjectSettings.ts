@@ -21,6 +21,7 @@ type ForkProjectEntryData = {
   gitlabIssueComplexMinLines?: number | undefined;
   gitlabIssueReviewParallel?: boolean | undefined;
   gitlabIssueReviewLegacy?: boolean | undefined;
+  gitlabIssueDiffReport?: boolean | undefined;
   gitlabIssueTemplates?: Array<{ id: string; name: string; kind?: 'bug' | 'feature' | null | undefined; body: string }> | undefined;
 };
 
@@ -44,6 +45,7 @@ export const forkProjectEntryFields = (nonEmptyTrimmed: z.ZodType<string>) => ({
   gitlabIssueComplexMinLines: z.number().int().min(1).max(1000).optional().catch(undefined),
   gitlabIssueReviewParallel: z.boolean().optional().catch(undefined),
   gitlabIssueReviewLegacy: z.boolean().optional().catch(undefined),
+  gitlabIssueDiffReport: z.boolean().optional().catch(undefined),
   gitlabIssueTemplates: z.array(z.object({
     id: nonEmptyTrimmed,
     name: nonEmptyTrimmed,
@@ -87,6 +89,9 @@ export const applyForkProjectFields = (data: ForkProjectEntryData, project: Proj
   }
   if (data.gitlabIssueReviewLegacy !== undefined) {
     project.gitlabIssueReviewLegacy = data.gitlabIssueReviewLegacy;
+  }
+  if (data.gitlabIssueDiffReport !== undefined) {
+    project.gitlabIssueDiffReport = data.gitlabIssueDiffReport;
   }
   if (data.gitlabIssueTemplates?.length) {
     project.gitlabIssueTemplates = data.gitlabIssueTemplates.map((template) => ({

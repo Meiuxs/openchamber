@@ -77,4 +77,21 @@ describe('buildMrDescription', () => {
     expect(text).not.toContain('## PR 变更影响分析');
     expect(text).toContain('## 生成阶段');
   });
+
+  it('links the diff report page as a reading entry, not an acceptance criterion', () => {
+    const text = buildMrDescription(run({
+      diffReportName: 'diff-report.html',
+      diffReportUrl: 'https://gitlab.example.com/uploads/abc/diff-report.html',
+    }));
+    expect(text).toContain('## 改动汇报页');
+    expect(text).toContain('[diff-report.html](https://gitlab.example.com/uploads/abc/diff-report.html)');
+    expect(text).toContain('不是验收依据');
+  });
+
+  it('names the local copy when the page was not uploaded and stays silent without one', () => {
+    const local = buildMrDescription(run({ diffReportName: 'diff-report.html', diffReportUrl: null }));
+    expect(local).toContain('diff-report.html（本机交付附件）');
+    const absent = buildMrDescription(run());
+    expect(absent).not.toContain('## 改动汇报页');
+  });
 });

@@ -17,7 +17,7 @@ describe('session groups', () => {
     }));
 
     expect(groups.map((group) => group.stage)).toEqual(['implementing', 'reviewing', 'mr-open']);
-    expect(groups.map((group) => group.number)).toEqual([4, 5, 8]);
+    expect(groups.map((group) => group.number)).toEqual([4, 5, 9]);
   });
 
   test('numbers the rounds of a stop that opened more than one session', () => {
@@ -47,7 +47,7 @@ describe('session groups', () => {
 
     expect(groups).toHaveLength(1);
     expect(groups[0].stage).toBe('mr-open');
-    expect(groups[0].number).toBe(8);
+    expect(groups[0].number).toBe(9);
     expect(groups[0].sessions.map((entry) => entry.round)).toEqual([1, 2]);
   });
 

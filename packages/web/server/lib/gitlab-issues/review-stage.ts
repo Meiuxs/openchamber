@@ -120,6 +120,11 @@ export const createReviewStage = (deps: ReviewStageDeps) => {
       && (run.reviewTierHint === null || run.reviewTierHint === undefined)
   );
 
+  const reportsAfterApproval = (run: RunEntry, context: DispatchContext) => (
+    context.config.diffReport
+    && (run.reviewTier === 'standard' || run.reviewTier === 'complex')
+  );
+
   const startReviewAxes = async (run: RunEntry, context: DispatchContext): Promise<RunEntry> => {
     const tier = run.reviewTier ?? reviewTierOf(run, context);
     const plan = reviewPlanOf(tier);
@@ -389,7 +394,8 @@ export const createReviewStage = (deps: ReviewStageDeps) => {
           reviewHistory: history,
         });
       }
-      return transition(run, PHASES.VERIFYING, {
+      const approvedPhase = reportsAfterApproval(run, context) ? PHASES.REPORTING : PHASES.VERIFYING;
+      return transition(run, approvedPhase, {
         reviewNoteId: noteId,
         reviewVerdict: 'approve',
         reviewImpact: quality.impact ?? null,
@@ -398,6 +404,7 @@ export const createReviewStage = (deps: ReviewStageDeps) => {
         acceptanceChecklist,
         manualVerification,
         sessionId: null,
+        attempts: approvedPhase === PHASES.REPORTING ? 0 : run.attempts,
         feedbackItems: null,
         reviewHistory: history,
       });
@@ -625,12 +632,14 @@ export const createReviewStage = (deps: ReviewStageDeps) => {
     }
     const noteId = await context.api.postNote(run.projectId, run.iid ?? 0, formatRecheckComment(recheck));
     if (recheck.verdict === 'approve') {
-      return transition(run, PHASES.VERIFYING, {
+      const nextPhase = reportsAfterApproval(run, context) ? PHASES.REPORTING : PHASES.VERIFYING;
+      return transition(run, nextPhase, {
         recheckVerdict: 'approve',
         recheckNoteId: noteId,
         rechecked: true,
         reviewedSha: await headShaOf(run),
         sessionId: null,
+        attempts: nextPhase === PHASES.REPORTING ? 0 : run.attempts,
         reviewHistory: appendReviewHistory(run, {
           kind: 'recheck',
           round: run.reviewRounds ?? 0,
