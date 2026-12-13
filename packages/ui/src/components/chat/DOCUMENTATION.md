@@ -167,6 +167,18 @@ OpenCode access.
 - File paths retain left-to-right layout in every locale because their marquee
   and fade geometry use that direction. Extension results follow file results
   so an existing Enter choice remains stable.
+- The mention popup labels each non-empty group in one order: agents, files,
+  sessions, extensions. With no query, the files group shows the project root's
+  directories, then the open tabs, then that level's files, deduplicated by
+  path and capped at 20. Root rows appear only while the query is empty, so a
+  pending search never holds a stale browse list. An empty query with no rows
+  asks the person to type; only a query can report no matches.
+- A directory mention references that folder; selecting one neither descends
+  into it nor changes the send path, and the root listing leaves directories
+  selectable exactly as search results do.
+- The keyboard selection returns to the first row when a query begins or ends
+  and is clamped whenever rows disappear, so Enter never picks a row the person
+  cannot see highlighted.
 - Autocomplete height clamps apply only to fixed-bottom popups. Caret placement
   already supplies bounds, and downward-growing lists would feed their changed
   bottom back into measurement. Bounds include visual-viewport panning, with a
@@ -231,6 +243,15 @@ OpenCode access.
   presentation stays separate from the composer's own status bar.
 
 ## Decisions
+
+### Why the empty mention query lists the root level and not a whole-project search
+
+An empty query used to show only the tabs opened in the Files view, so a person
+who had opened nothing saw agents and nothing else. A whole-project search would
+walk up to the walker's file cap on every open; one `readdir` of the project
+root is cheaper and keeps the directory structure visible. Directories sort
+first, and the open tabs stay ahead of the remaining files because they are the
+paths the person used last.
 
 ### Why effort keeps its own menu beside the model and not only the picker chip
 

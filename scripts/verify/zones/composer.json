@@ -422,6 +422,22 @@
           ]
         },
         {
+          "id": "mention-root",
+          "kind": "path",
+          "title": "@ with no query lists the project root, and a query replaces those rows",
+          "steps": [
+            {"do": "session.create", "as": "s", "title": "Mention root"},
+            {"do": "open", "session": "s"},
+            {"do": "click", "on": "composer.editor"},
+            {"do": "type", "text": "@"},
+            {"do": "see", "on": "composer.mentionRow", "path": "src"},
+            {"do": "see", "on": "composer.mentionRow", "path": "README.md"},
+            {"do": "type", "text": "retry"},
+            {"do": "see", "on": "composer.mentionRow", "path": "src/api/retry.ts"},
+            {"do": "gone", "on": "composer.mentionRow", "path": "README.md"}
+          ]
+        },
+        {
           "id": "command",
           "kind": "path",
           "title": "Enter on a listed command writes it into the composer",

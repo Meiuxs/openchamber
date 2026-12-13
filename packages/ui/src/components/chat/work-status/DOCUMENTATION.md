@@ -385,9 +385,10 @@ its own read when requested.
 |---|---|---|
 | Context + cost | `contextUsage.ts` over `useSessionMessages`; cost via `useSubagentCostRollup` (own cost + every descendant subagent, recursively) | see below — the store getters cannot serve this |
 | Cache hit | `computeLastReplyCacheHit` over `useSessionMessages` | the reply the context reading comes from; see below |
-| Branch, ahead/behind, attention | `useGitStore` directory state | warmed via `runBackgroundNetworkTask(ensureStatus)` and refreshed from Git mutation hints |
-| Changed files | `useGitStore` status `files` + `diffStats` | working tree, not session-authored edits |
-| PR + checks | `useFreshestSourceControlVisualSummaryForBranch` | **read-only**; follows the freshest bound-identity entry for the branch |
+| Branch, ahead/behind, attention | `useGitStore` directory state; comparison through `fork/branchComparison.ts` (`/api/git/branch-comparison`) | warmed via `runBackgroundNetworkTask(ensureStatus)` and refreshed from Git mutation hints; the comparison names its base branch and prefers the saved base override, then the open PR base, then the server's recorded parent and default branch |
+| Changed files | `useGitStore` status `files` + `diffStats` | working tree, not session-authored edits; the row folds, keeps each file's line counts in the list, and opens one file's working diff per row |
+| PR + checks | `useFreshestSourceControlVisualSummaryForBranch` | **read-only**; follows the freshest bound-identity entry for the branch and shows only a request that is still open |
+| Recent commits | `fork/recentCommits.ts` (`getGitLog`, three entries) | the panel reads its own short list so it never shrinks the shared Git view's page; refreshed by Git mutation hints, branch changes and visibility |
 | Subagents | child sessions from `useAllLiveSessions` (`parentID`) + `useAllSessionStatuses`; per-row cost from `computeRollup`'s `perChildCost` (each child's own subtree total, so nested subagent-of-subagent cost rolls up under its immediate parent row); all of it in `useSubagentRows`, shared with the Subagents panel | |
 | Subagent activity and context | the child's own messages and parts in the directory store (`subagentActivity.ts`, `SubagentLive.tsx`), one leaf subscription per row | see *What a subagent is doing* below |
 | Subagent report | the newest subagent report (`<background-result kind="subagent">`) in the parent: a report message for a background run, the call's own result for a foreground one (`useSubagentReports`) | recomputed when the parent's message list changes (per message, never per streamed part), with each message's and each part array's reports cached; nothing is read while the session has no subagents |
@@ -705,7 +706,7 @@ revert, so `state.session_diff` is not an aggregate either.
 That leaves two honest options: aggregate per-message `summary.diffs` across
 every turn, or read git status. The panel reads git status — it is
 authoritative, already cached per directory, costs nothing extra, and sits
-directly under the branch row where working-tree state is what a reader
+directly under the branch rows where working-tree state is what a reader
 expects.
 
 The consequence is a real semantic difference: this counts the working tree,
@@ -719,6 +720,18 @@ bootstrap files that the initial git reset is about to remove. Those are not
 changes on the branch, so the panel neither fetches status nor renders the
 changed-files row until the bootstrap settles, then forces one status fetch so
 the row reflects the reset tree rather than a mid-creation snapshot.
+
+### Why the project rows compare with the base and fold their details
+
+Upstream's branch counts follow the branch's upstream, which says nothing about how far the
+branch has drifted from the base it was created from. The branch row therefore asks the
+server for that comparison and prints `↑ahead ↓behind` in the same place; the worktree row
+appears only while the session's directory is really inside a known or attached worktree,
+so a worktree shown for the project root cannot mislead. The changed row keeps its count
+visible and folds the file list, because the count is the decision and the list is the
+evidence; Recent
+commits use their own three-entry read instead of the Git view's shared log, because that
+view owns the log's page size and a panel read must not shrink it.
 
 ### Workflow rows
 
@@ -750,7 +763,8 @@ saved order, so it comes back where the user put it.
 The default order is by durability:
 
 1. **Session** (goal, context, cost), **Project** (attention, branch,
-   changes, PR, checks), **Usage**, **Context sources**, and **Turn stats**
+   worktree, changes, PR, checks, recent commits), **Usage**, **Context
+   sources**, and **Turn stats**
    (session telemetry: throughput, duration, TTFT, cache hit rate) — true for as
    long as the session is open. Usage sits here rather than lower down because a
    spent quota stops the work outright, and Context sources because it holds the
@@ -1096,8 +1110,10 @@ Rows that name something the app can already show are buttons:
 | Row | Opens |
 |---|---|
 | Context | the context overview (`openContextOverview`), same destination as the rail's Context surface |
-| Changes | working-tree diff (`openContextPanelTab`, `diffScope: 'working'`, no target path) |
+| Changes | folds and unfolds the changed-file list (`setWorkStatusSectionExpanded`); each file row opens its working-tree diff (`openContextPanelTab`, `diffScope: 'working'`, `targetPath`) |
 | Branch | git surface (`openContextSurface(dir, 'git')`) |
+| Worktree | the same git surface, when the checkout is usable; a missing or invalid worktree stays a readout |
+| Recent commit | that commit's diff (`openGuestCommit`) |
 | Pull request, Checks | The Tracker's branch tab (`openContextPanelTab(dir, { mode: 'pr' })`) |
 | Subagent | that child session's chat tab, read-only |
 | Subagents heading button | the Subagents panel (`openSubagentsPanel`) |

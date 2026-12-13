@@ -39,6 +39,9 @@ import { useGuestsStore } from '@/lib/guests/store';
 import { guestPackageIconSrc, resolveGuestIconName } from '@/lib/guests/icon';
 import { getRuntimeUrlResolver } from '@/lib/runtime-url';
 import { GuestIcon } from '@/components/layout/GuestRailIcon';
+import { MentionEmptyState, MentionSectionLabel } from './fork/mentionPopupFork';
+import { mergeMentionFileRows } from './fork/mentionPopupModel';
+import { useMentionRootFiles } from '@/hooks/useMentionRootFiles';
 
 const AGENTS_SHOWN_WITHOUT_QUERY = 6;
 
@@ -163,6 +166,12 @@ export const FileMentionAutocomplete = React.forwardRef<FileMentionHandle, FileM
   const isMobile = useUIStore((state) => state.isMobile);
   const mobileMaxHeight = useMobileAutocompleteMaxHeight(containerRef, style?.maxHeight === undefined);
   const normalizedSearchQuery = (searchQuery ?? '').trim();
+  const rootFiles = useMentionRootFiles({
+    projectRoot,
+    query: normalizedSearchQuery,
+    showHidden,
+    showGitignored,
+  });
 
   React.useEffect(() => {
     setStaleRecentPaths(new Set());
@@ -324,8 +333,13 @@ export const FileMentionAutocomplete = React.forwardRef<FileMentionHandle, FileM
     const extensions = keepGuestItemsInScope(shownView.extensions, guests, mentionScope);
     return extensions === shownView.extensions ? shownView : { ...shownView, extensions };
   }, [guests, mentionScope, shownView]);
-  const rowCount = view.agents.length + view.recentFiles.length + view.results.length + view.sessions.length + view.extensions.length;
-  const listState = mentionListState(rowCount, searchPending);
+  const fileRows = React.useMemo(() => mergeMentionFileRows({
+    recentFiles: view.recentFiles,
+    results: view.results,
+    rootRows: rootFiles.rows,
+  }), [rootFiles.rows, view.recentFiles, view.results]);
+  const rowCount = view.agents.length + fileRows.length + view.sessions.length + view.extensions.length;
+  const listState = mentionListState(rowCount, searchPending || rootFiles.pending);
 
   React.useEffect(() => {
     const handlePointerDown = (event: MouseEvent | TouchEvent) => {
@@ -389,6 +403,16 @@ export const FileMentionAutocomplete = React.forwardRef<FileMentionHandle, FileM
     setSelectedIndex(selected === undefined ? 0 : Math.max(mentionRowIds(view).indexOf(selected), 0));
     setSelectedOverflow(null);
   }, [view]);
+
+  const searchHasQuery = normalizedSearchQuery.length > 0;
+  const [lastSearchHasQuery, setLastSearchHasQuery] = React.useState(searchHasQuery);
+  if (lastSearchHasQuery !== searchHasQuery) {
+    setLastSearchHasQuery(searchHasQuery);
+    setSelectedIndex(0);
+    setSelectedOverflow(null);
+  } else if (selectedIndex > Math.max(rowCount - 1, 0)) {
+    setSelectedIndex(Math.max(rowCount - 1, 0));
+  }
 
   React.useLayoutEffect(() => {
     selectedIndexRef.current = selectedIndex;
@@ -499,27 +523,25 @@ export const FileMentionAutocomplete = React.forwardRef<FileMentionHandle, FileM
           }
           return;
         }
-        const recentIndex = safeIndex - view.agents.length;
-        const fileCount = view.recentFiles.length + view.results.length;
-        if (recentIndex >= fileCount + view.sessions.length) {
-          const mention = view.extensions[recentIndex - fileCount - view.sessions.length];
-          if (mention) onExtensionMentionSelect?.(mention);
+        const fileIndex = safeIndex - view.agents.length;
+        if (fileIndex < fileRows.length) {
+          const selectedFile = fileRows[fileIndex];
+          if (selectedFile) {
+            handleFileSelect(selectedFile);
+          }
           return;
         }
-        if (recentIndex >= fileCount) {
-          const session = view.sessions[recentIndex - fileCount];
+        const sessionIndex = fileIndex - fileRows.length;
+        if (sessionIndex < view.sessions.length) {
+          const session = view.sessions[sessionIndex];
           if (session) onSessionSelect?.(session);
           return;
         }
-        const selectedFile = recentIndex < view.recentFiles.length
-          ? view.recentFiles[recentIndex]
-          : view.results[recentIndex - view.recentFiles.length];
-        if (selectedFile) {
-          handleFileSelect(selectedFile);
-        }
+        const mention = view.extensions[sessionIndex - view.sessions.length];
+        if (mention) onExtensionMentionSelect?.(mention);
       }
     }
-  }), [view, rowCount, onClose, handleFileSelect, handleAgentPick, onSessionSelect, onExtensionMentionSelect, onKeyboardNavigate]);
+  }), [view, fileRows, rowCount, onClose, handleFileSelect, handleAgentPick, onSessionSelect, onExtensionMentionSelect, onKeyboardNavigate]);
 
   const getFileIcon = (file: FileInfo) => {
     const ext = file.extension?.toLowerCase();
@@ -555,15 +577,14 @@ export const FileMentionAutocomplete = React.forwardRef<FileMentionHandle, FileM
         {listState === 'loading' ? (
           <AutocompleteLoadingRow />
         ) : listState === 'empty' ? (
-          <div className="px-2 py-1.5 typography-ui-label text-muted-foreground">
-            {t('chat.fileMentionAutocomplete.empty')}
-          </div>
+          <MentionEmptyState query={normalizedSearchQuery} />
         ) : (
           <div
             data-mention-list=""
             aria-busy={searchPending || undefined}
             className={cn('transition-opacity duration-150', searchPending && 'opacity-60 delay-150')}
           >
+            {view.agents.length > 0 && <MentionSectionLabel section="agents" />}
             {view.agents.map((agent, index) => {
               const isSelected = selectedIndex === index;
               return (
@@ -587,10 +608,8 @@ export const FileMentionAutocomplete = React.forwardRef<FileMentionHandle, FileM
                 {t('chat.fileMentionAutocomplete.searchMoreAgents')}
               </div>
             )}
-            {view.agents.length > 0 && (view.recentFiles.length > 0 || view.results.length > 0 || view.sessions.length > 0) && (
-              <div className="my-1 border-t border-edge" />
-            )}
-            {view.recentFiles.map((file, index) => {
+            {fileRows.length > 0 && <MentionSectionLabel section="files" />}
+            {fileRows.map((file, index) => {
               const rowIndex = view.agents.length + index;
               const relativePath = file.relativePath || file.name;
               const displayPath = truncatePathMiddle(relativePath, { maxLength: 60 });
@@ -600,63 +619,11 @@ export const FileMentionAutocomplete = React.forwardRef<FileMentionHandle, FileM
 
               return (
                 <div
-                  key={`recent-${file.path}`}
+                  key={`${file.kind}-${file.path}`}
                   ref={(el) => { itemRefs.current[rowIndex] = el; }}
                   className={cn(
                     "flex items-center gap-2 px-2 py-1.5 cursor-pointer typography-ui-label rounded-lg",
                     isSelected && "bg-interactive-selection"
-                  )}
-                  onClick={() => handleFileSelect(file)}
-                  onMouseMove={() => { setSelectedIndex(rowIndex); }}
-                >
-                  {getFileIcon(file)}
-                  <span
-                    ref={(el) => { labelRefs.current[rowIndex] = el; }}
-                    dir="ltr"
-                    className="relative flex-1 min-w-0 overflow-hidden file-mention-marquee-container"
-                    style={isSelected ? {
-                      ['--file-mention-marquee-width' as string]: `${marqueeWidth}px`,
-                      ['--file-mention-marquee-duration' as string]: `${marqueeDuration}s`
-                    } : undefined}
-                    aria-label={relativePath}
-                  >
-                    <span
-                      ref={(el) => { measureRefs.current[rowIndex] = el; }}
-                      className="absolute invisible whitespace-nowrap pointer-events-none"
-                      aria-hidden
-                    >
-                      {relativePath}
-                    </span>
-                    {isOverflowing && isSelected ? (
-                      <span className="inline-block whitespace-nowrap file-mention-marquee">
-                        {relativePath}
-                      </span>
-                    ) : (
-                      <span className="block truncate">
-                        {displayPath}
-                      </span>
-                    )}
-                  </span>
-                </div>
-              );
-            })}
-            {view.recentFiles.length > 0 && view.results.length > 0 && (
-              <div className="my-1 border-t border-edge" />
-            )}
-            {view.results.map((file, index) => {
-              const rowIndex = view.agents.length + view.recentFiles.length + index;
-              const relativePath = file.relativePath || file.name;
-              const displayPath = truncatePathMiddle(relativePath, { maxLength: 60 });
-              const isSelected = selectedIndex === rowIndex;
-              const isOverflowing = selectedOverflow?.index === rowIndex;
-              const marqueeDuration = selectedOverflow?.index === rowIndex ? selectedOverflow.duration : 2.6;
-
-              const item = (
-                <div
-                  ref={(el) => { itemRefs.current[rowIndex] = el; }}
-                    className={cn(
-                      "flex items-center gap-2 px-2 py-1.5 cursor-pointer typography-ui-label rounded-lg",
-                      isSelected && "bg-interactive-selection"
                   )}
                   onClick={() => handleFileSelect(file)}
                   onMouseMove={() => { setSelectedIndex(rowIndex); }}
@@ -693,18 +660,10 @@ export const FileMentionAutocomplete = React.forwardRef<FileMentionHandle, FileM
                   </span>
                 </div>
               );
-
-              return (
-                <React.Fragment key={`${file.kind}-${file.path}`}>
-                  {item}
-                </React.Fragment>
-              );
             })}
-            {view.sessions.length > 0 && (view.recentFiles.length > 0 || view.results.length > 0) && (
-              <div className="my-1 border-t border-edge" />
-            )}
+            {view.sessions.length > 0 && <MentionSectionLabel section="sessions" />}
             {view.sessions.map((session, index) => {
-              const rowIndex = view.agents.length + view.recentFiles.length + view.results.length + index;
+              const rowIndex = view.agents.length + fileRows.length + index;
               const directory = resolveGlobalSessionDirectory(session);
               const project = directory ? directory.split('/').filter(Boolean).pop() : null;
               const detail = [project, session.time.archived ? t('chat.fileMentionAutocomplete.sessionArchived') : null].filter(Boolean).join(' · ');
@@ -725,11 +684,9 @@ export const FileMentionAutocomplete = React.forwardRef<FileMentionHandle, FileM
                 </div>
               );
             })}
-            {view.extensions.length > 0 && (view.agents.length > 0 || view.recentFiles.length > 0 || view.results.length > 0 || view.sessions.length > 0) && (
-              <div className="my-1 border-t border-edge" />
-            )}
+            {view.extensions.length > 0 && <MentionSectionLabel section="extensions" />}
             {view.extensions.map((mention, index) => {
-              const rowIndex = view.agents.length + view.recentFiles.length + view.results.length + view.sessions.length + index;
+              const rowIndex = view.agents.length + fileRows.length + view.sessions.length + index;
               return (
                 <div
                   key={`extension-${mention.guestId}-${mention.id}`}
