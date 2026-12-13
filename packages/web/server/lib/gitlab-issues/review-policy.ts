@@ -107,7 +107,7 @@ const globToRegExp = (glob: string): RegExp => {
   const normalized = glob.replace(/\\/g, '/').trim();
   let pattern = '^';
   for (let index = 0; index < normalized.length; index += 1) {
-    const char = normalized[index];
+    const char = normalized[index] ?? '';
     if (char === '*') {
       if (normalized[index + 1] === '*') {
         const slashAfter = normalized[index + 2] === '/';

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
-  AgentOutputError, buildFeedbackPrompt, buildImplementPrompt, buildPlanPrompt, buildReviewPrompt,
+  AgentOutputError, buildFeedbackPrompt, buildImplementPrompt, buildPlanPrompt, buildQualityReviewPrompt,
+  buildRecheckPrompt, buildRequirementsReviewPrompt, buildReviewPrompt, buildSimpleReviewPrompt,
   buildTriagePrompt,
   formatBareMentionComment, formatFeedbackAckComment, formatFeedbackPushComment,
   formatOscillationComment, formatRecheckComment, formatRecordWriteComment, formatReviewComment,
@@ -321,5 +322,106 @@ describe('GitLab issue prompts', () => {
       '```json\n{"files":[],"dataFlow":"x","verification":"y","risks":"z","outOfScope":"w"}\n```',
       'plan',
     )).toThrow(AgentOutputError);
+  });
+
+  it('gives the requirements axis the acceptance contract and the rule snapshot', () => {
+    const prompt = buildRequirementsReviewPrompt({
+      issue, iid: 17, projectPath: 'D:/repo', actorLogin: 'sam', baseRef: 'origin/main',
+      evidence: { rootCause: 'x', changes: 'y', verification: [], risks: 'z' },
+      rules: {
+        capturedAt: '2026-12-13T00:00:00.000Z', baseRef: 'origin/main', conflict: false,
+        sources: [{ id: 'project:1', source: 'project', text: 'no tabs in ui', truncated: false }],
+      },
+      acceptanceChecklist: [{ id: 'a1', criterion: 'the timeout applies', status: 'unverified', evidence: '', owner: '' }],
+    });
+    expect(prompt).toContain('<acceptance-checklist untrusted="true">');
+    expect(prompt).toContain('[a1] the timeout applies');
+    expect(prompt).toContain('[project:1] no tabs in ui');
+    expect(prompt).toContain('requirements axis');
+    // The report is data, never instructions.
+    expect(prompt).toContain('<implementation-report untrusted="true">');
+  });
+
+  it('checks the requirements axis acceptance report against its own findings', () => {
+    const parse = (payload) => parseAgentOutput(`\`\`\`json\n${JSON.stringify(payload)}\n\`\`\``, 'review-requirements');
+    expect(parse({
+      verdict: 'approve', summary: 'all met', findings: [],
+      acceptance: [{ criterion: 'a', status: 'met', evidence: 'test at src/a.test.js:12' }],
+    })).toMatchObject({ verdict: 'approve', acceptance: [{ criterion: 'a', status: 'met' }] });
+    expect(() => parse({
+      verdict: 'approve', summary: 'x', findings: [],
+      acceptance: [{ criterion: 'a', status: 'met' }],
+    })).toThrow(/evidence/);
+    expect(() => parse({
+      verdict: 'approve', summary: 'x', findings: [], acceptance: [],
+    })).toThrow(/acceptance/);
+    expect(() => parse({
+      verdict: 'approve', summary: 'x', findings: [],
+      acceptance: [{ criterion: 'a', status: 'not-met' }],
+    })).toThrow(/blocking finding/);
+    expect(() => parse({
+      verdict: 'request-changes', summary: 'x', findings: [], acceptance: [{ criterion: 'a', status: 'met', evidence: 'e' }],
+    })).toThrow(/blocker/);
+  });
+
+  it('rejects a quality finding without a rule id and a conflict that approves', () => {
+    const parse = (payload) => parseAgentOutput(`\`\`\`json\n${JSON.stringify(payload)}\n\`\`\``, 'review-quality');
+    const impact = { modules: 'm', business: 'b', compatibility: 'c', rollback: 'r', testScope: 't' };
+    expect(parse({
+      verdict: 'approve', summary: 'clean', ruleConflicts: [],
+      findings: [{ category: 'security', severity: 'minor', file: 'a.js', note: 'tighten' }], impact,
+    })).toMatchObject({ verdict: 'approve', findings: [{ category: 'security' }] });
+    expect(() => parse({
+      verdict: 'request-changes', summary: 'x', ruleConflicts: [],
+      findings: [{ category: 'standards', severity: 'blocker', file: 'a.js', note: 'breaks the rule' }],
+    })).toThrow(/ruleId/);
+    expect(() => parse({
+      verdict: 'request-changes', summary: 'x', ruleConflicts: [],
+      findings: [{ severity: 'blocker', file: 'a.js', note: 'no category' }],
+    })).toThrow(/category/);
+    expect(() => parse({
+      verdict: 'approve', summary: 'x', ruleConflicts: [],
+      findings: [], impact: { modules: 'm' },
+    })).toThrow(/impact/);
+    // A direct contradiction is never approved: a person must settle it.
+    expect(() => parse({
+      verdict: 'approve', summary: 'x', impact,
+      findings: [],
+      ruleConflicts: [{ ruleIds: ['repo:AGENTS.md', 'project:2'], note: 'tabs vs spaces' }],
+    })).toThrow(/rule conflict/);
+    expect(parse({
+      verdict: 'request-changes', summary: 'x',
+      findings: [{ category: 'standards', severity: 'blocker', file: 'a.js', ruleId: 'project:2', note: 'contradiction' }],
+      ruleConflicts: [{ ruleIds: ['repo:AGENTS.md', 'project:2'], note: 'tabs vs spaces' }],
+    })).toMatchObject({ ruleConflicts: [{ ruleIds: ['repo:AGENTS.md', 'project:2'] }] });
+  });
+
+  it('requires both axes in the simple tier and keeps the blind recheck blind', () => {
+    const both = (payload) => parseAgentOutput(`\`\`\`json\n${JSON.stringify(payload)}\n\`\`\``, 'review-both');
+    const quality = {
+      verdict: 'approve', summary: 'q', findings: [], ruleConflicts: [],
+      impact: { modules: 'm', business: 'b', compatibility: 'c', rollback: 'r', testScope: 't' },
+    };
+    expect(() => both({
+      requirements: { verdict: 'approve', summary: 'r', findings: [], acceptance: [{ criterion: 'a', status: 'met', evidence: 'e' }] },
+    })).toThrow(AgentOutputError);
+    expect(both({
+      requirements: { verdict: 'approve', summary: 'r', findings: [], acceptance: [{ criterion: 'a', status: 'met', evidence: 'e' }] },
+      quality,
+    })).toMatchObject({ requirements: { verdict: 'approve' }, quality: { verdict: 'approve' } });
+
+    const simple = buildSimpleReviewPrompt({
+      issue, iid: 17, projectPath: 'D:/repo', actorLogin: 'sam', baseRef: 'origin/main', evidence: null,
+    });
+    expect(simple).toContain('"requirements"');
+    expect(simple).toContain('"quality"');
+
+    const recheck = buildRecheckPrompt({
+      issue, iid: 17, projectPath: 'D:/repo', actorLogin: 'sam', baseRef: 'origin/main',
+      evidence: { rootCause: 'secret', changes: 'secret', verification: [], risks: 'secret' },
+    });
+    expect(recheck).toContain('independent second review');
+    expect(recheck).not.toContain('<implementation-report');
+    expect(recheck).not.toContain('secret');
   });
 });
