@@ -45,7 +45,13 @@ import { prChecksTooltip } from './prChecks';
 import { resolvePrRowTarget } from './prRowTarget';
 import { isVSCodeRuntime } from '@/lib/desktop';
 import { openExternalUrl } from '@/lib/url';
-import { DiffCount } from '@/components/ui/diff-count';
+import {
+  ForkBranchRow,
+  ForkChangesBlock,
+  ForkRecentCommits,
+  ForkWorktreeRow,
+  openOnlyPullRequest,
+} from './fork';
 
 type Props = {
   sessionId: string | null;
@@ -137,6 +143,7 @@ export const WorkStatusPrimaryGroup: React.FC<Props> = ({ sessionId, directory, 
   const projectLabel = useSessionProjectLabel(sessionId, directory);
 
   const prSummary = useFreshestSourceControlVisualSummaryForBranch(gitDirectory, branch);
+  const displayPrSummary = openOnlyPullRequest(prSummary);
   const prUrl = prSummary?.url ?? null;
   const prDescriptor = useSourceControlProvider(prSummary?.provider);
   const prTerm = prDescriptor.terminology.changeRequest;
@@ -181,12 +188,6 @@ export const WorkStatusPrimaryGroup: React.FC<Props> = ({ sessionId, directory, 
     if (directory) openContextOverview(directory);
   }, [directory, openContextOverview]);
 
-  const openChanges = React.useCallback(() => {
-    if (!directory) return;
-    if (mobile) mobile.openChanges();
-    else openContextPanelTab(directory, { mode: 'diff', diffScope: 'working' });
-  }, [directory, mobile, openContextPanelTab]);
-
   const changed = React.useMemo(() => {
     if (worktreeCreationPending || awaitingPostBootstrapStatus) return null;
     const files = gitStatus?.files ?? [];
@@ -227,7 +228,7 @@ export const WorkStatusPrimaryGroup: React.FC<Props> = ({ sessionId, directory, 
     : null;
   const showCostBreakdown = cost !== null && subagentCount > 0 && subagentCost > 0;
   const hasSession = showSession && (contextUsage !== null || cost !== null || Boolean(goalRow));
-  const hasRepository = showRepository && Boolean(spaceName || machineName || branch || changed || prSummary || attentionLabel);
+  const hasRepository = showRepository && Boolean(spaceName || machineName || branch || changed || displayPrSummary || attentionLabel);
 
   useReportWorkStatusPresence('session-repository', hasSession || hasRepository);
 
@@ -293,23 +294,14 @@ export const WorkStatusPrimaryGroup: React.FC<Props> = ({ sessionId, directory, 
           {spaceName ? <WorkStatusRow icon="instance" label={spaceName} labelDir="auto" tooltip={t('sessions.sidebar.group.space')} /> : null}
           {machineName ? <WorkStatusRow icon="server" label={machineName} labelDir="auto" tooltip={t('sessions.sidebar.group.machine')} /> : null}
 
-          {branch ? (
-            <WorkStatusRow
-              icon="git-branch"
-              onClick={directory && !isVSCode ? () => openSurface('git') : undefined}
-              ariaLabel={t('chat.workStatus.action.openGit')}
-              label={branch}
-              labelDir="ltr"
-              value={(gitStatus?.ahead ?? 0) > 0 || (gitStatus?.behind ?? 0) > 0 ? (
-                <>
-                  {(gitStatus?.ahead ?? 0) > 0
-                    ? <WorkStatusValue tone="muted">{`↑${gitStatus?.ahead}`}</WorkStatusValue> : null}
-                  {(gitStatus?.behind ?? 0) > 0
-                    ? <WorkStatusValue tone="muted">{`↓${gitStatus?.behind}`}</WorkStatusValue> : null}
-                </>
-              ) : undefined}
-            />
-          ) : null}
+          <ForkBranchRow
+            directory={directory}
+            gitDirectory={gitDirectory}
+            branch={branch}
+            prBase={displayPrSummary?.base ?? null}
+          />
+
+          <ForkWorktreeRow sessionId={sessionId} directory={directory} />
 
           {nestedRepoLabel ? (
             <WorkStatusRow
@@ -322,51 +314,46 @@ export const WorkStatusPrimaryGroup: React.FC<Props> = ({ sessionId, directory, 
             />
           ) : null}
 
-          {changed ? (
-            <WorkStatusRow
-              icon="file-edit"
-              onClick={directory && !isVSCode ? openChanges : undefined}
-              ariaLabel={t('chat.workStatus.action.openChanges')}
-              label={changed.files === 1
-                ? t('chat.workStatus.git.changedFileSingle', { count: changed.files })
-                : t('chat.workStatus.git.changedFilePlural', { count: changed.files })}
-              value={changed.hasStats && (changed.additions > 0 || changed.deletions > 0) ? (
-                <DiffCount added={changed.additions} removed={changed.deletions} />
-              ) : undefined}
-            />
-          ) : null}
+          <ForkChangesBlock
+            directory={directory}
+            changed={changed}
+            files={gitStatus?.files ?? []}
+            diffStats={gitStatus?.diffStats}
+          />
 
-          {prSummary ? (
+          {displayPrSummary ? (
             <>
               <WorkStatusRow
                 icon="git-pull-request"
                 onClick={openPr}
                 ariaLabel={t(changeRequestCopy('chat.workStatus.action.openPr', prTerm))}
-                iconColor={`var(--pr-${prSummary.visualState})`}
-                label={prSummary.title ?? t(changeRequestCopy('chat.workStatus.pr.untitled', prTerm))}
-                labelDir={prSummary.title ? 'auto' : undefined}
+                iconColor={`var(--pr-${displayPrSummary.visualState})`}
+                label={displayPrSummary.title ?? t(changeRequestCopy('chat.workStatus.pr.untitled', prTerm))}
+                labelDir={displayPrSummary.title ? 'auto' : undefined}
                 value={(
                   <WorkStatusPill
-                    color={`var(--pr-${prSummary.visualState})`}
-                    background={`color-mix(in srgb, var(--pr-${prSummary.visualState}) 18%, transparent)`}
+                    color={`var(--pr-${displayPrSummary.visualState})`}
+                    background={`color-mix(in srgb, var(--pr-${displayPrSummary.visualState}) 18%, transparent)`}
                   >
-                    {prSummary.draft ? t('chat.workStatus.pr.draft') : formatChangeRequestReference(prDescriptor, prSummary.number)}
+                    {displayPrSummary.draft ? t('chat.workStatus.pr.draft') : formatChangeRequestReference(prDescriptor, displayPrSummary.number)}
                   </WorkStatusPill>
                 )}
               />
-              {prSummary.checks && prSummary.checks.total > 0 ? (
+              {displayPrSummary.checks && displayPrSummary.checks.total > 0 ? (
                 <WorkStatusRow
                   icon="checkbox-circle"
                   onClick={openPr}
                   ariaLabel={t(changeRequestCopy('chat.workStatus.action.openPr', prTerm))}
                   label={t('chat.workStatus.pr.checks')}
                   muted
-                  tooltip={prChecksTooltip(prSummary.checks, t)}
-                  value={<PrChecksValue checks={prSummary.checks} />}
+                  tooltip={prChecksTooltip(displayPrSummary.checks, t)}
+                  value={<PrChecksValue checks={displayPrSummary.checks} />}
                 />
               ) : null}
             </>
           ) : null}
+
+          <ForkRecentCommits gitDirectory={gitDirectory} branch={branch} />
         </WorkStatusSection>
       ) : null,
   });
