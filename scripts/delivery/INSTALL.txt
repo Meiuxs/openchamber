@@ -1,4 +1,4 @@
-﻿OpenChamber 离线交付包
+OpenChamber 离线交付包
 =======================
 
 版本号以 tarball 文件名为准（openchamber-*-<version>.tgz）。安装脚本从随包的
@@ -73,6 +73,12 @@ skills/ 下未列入清单的目录一律跳过，安装脚本不扫描目录。
                           默认只建 issue，由人确认后手动加 ai-ready；加 --ai-ready
                           时由调用者账号打标签，该账号成为触发者，需要是项目
                           Developer 且在 OpenChamber 中绑定同实例账号。
+
+    intranet-system-access
+                          用 corpctl 接入内网系统：登记系统、发现资源、选 CLI 或 MCP、
+                          执行读操作，以及 401/403 和非零退出码的排查。
+
+    corp-index            按系统名找到对应的单系统 skill，或查看 corpctl 当前能访问哪些系统。
 
 随包 commands
 =============
