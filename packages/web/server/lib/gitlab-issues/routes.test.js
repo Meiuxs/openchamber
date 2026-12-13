@@ -468,6 +468,9 @@ describe('GitLab run panel routes', () => {
     const recordPath = path.join(root, 'gitlab-issues', 'group', 'repo', 'issue-17.md');
     await fs.mkdir(path.dirname(recordPath), { recursive: true });
     await fs.writeFile(recordPath, '# Fix login (#17)\n', 'utf8');
+    const attachments = path.join(root, 'gitlab-issues', 'group', 'repo', 'issue-17.attachments');
+    await fs.mkdir(attachments, { recursive: true });
+    await fs.writeFile(path.join(attachments, 'login.png'), 'png', 'utf8');
     const { runsHandler } = createHarness({
       runs: [runRecord()],
       projects: [{ id: 'p1', path: checkout, gitlabIssueBotAccountId: 'acc-1', autoDispatchGitlabIssues: true }],
@@ -479,6 +482,39 @@ describe('GitLab run panel routes', () => {
 
     expect(res.statusCode).toBe(200);
     expect(res.body.runs[0].recordPath).toBe(recordPath);
+    expect(res.body.runs[0].attachmentsDirectory).toBe(attachments);
+    expect(res.body.runs[0].attachments).toEqual([
+      expect.objectContaining({ name: 'login.png', size: 3 }),
+    ]);
+  });
+
+  it('reports the review tier, axes and acceptance state on the run view', async () => {
+    const checkout = await fs.mkdtemp(path.join(os.tmpdir(), 'routes-record-'));
+    tempDirs.push(checkout);
+    const { runsHandler } = createHarness({
+      runs: [runRecord({
+        reviewTier: 'standard',
+        reviewTierHint: 'standard',
+        reviewEscalations: 1,
+        reviewAxes: { requirements: { startedAt: '2026-12-13T00:00:00.000Z', verdict: 'approve' } },
+        acceptanceChecklist: [{ id: 'a1', criterion: '登录成功', status: 'met', evidence: 'test', owner: 'sam' }],
+        manualVerification: [{ item: '登出', steps: '', status: 'pending', owner: 'sam' }],
+      })],
+      projects: [{ id: 'p1', path: checkout, gitlabIssueBotAccountId: 'acc-1', autoDispatchGitlabIssues: true }],
+    });
+    const res = createResponse();
+
+    await runsHandler({ query: {} }, res);
+
+    expect(res.body.runs[0]).toMatchObject({
+      reviewTier: 'standard',
+      reviewEscalations: 1,
+      acceptanceChecklist: [{ criterion: '登录成功', status: 'met' }],
+      manualVerification: [{ item: '登出', status: 'pending' }],
+    });
+    expect(res.body.runs[0].reviewAxes.requirements.verdict).toBe('approve');
+    expect(res.body.runs[0].attachments).toEqual([]);
+    expect(res.body.runs[0].attachmentsDirectory).toBeNull();
   });
 
   it('reports null for a run whose record was never written', async () => {
