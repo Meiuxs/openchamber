@@ -2,6 +2,8 @@ export { ForkChangeRequestRows } from './ChangeRequestRows';
 export {
   ForkBranchRow,
   ForkChangesBlock,
+  ForkProjectFreshness,
+  ForkProjectSubject,
   ForkRecentCommits,
   ForkWorktreeRow,
 } from './ProjectSummaryFork';

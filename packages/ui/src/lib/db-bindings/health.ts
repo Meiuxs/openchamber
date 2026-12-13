@@ -42,7 +42,7 @@ export const isHealthFresh = (
   return age >= 0 && age < ttl;
 };
 
-export const isDbHealthKind = (value: unknown): value is DbHealthKind =>
+const isDbHealthKind = (value: unknown): value is DbHealthKind =>
   value === 'config' || value === 'connection' || value === 'startup' || value === 'timeout';
 
 export const parseHealthResponse = (

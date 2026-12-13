@@ -12,12 +12,12 @@ import { guideKey, sessionTrailOf, type Run, type RunAction } from '../runModel'
 
 export type RunState = 'waiting' | 'blocked' | 'active' | 'done';
 export type WorkbenchTab = 'workbench' | 'history';
-export type WorkbenchLayout = 'split' | 'stacked';
+type WorkbenchLayout = 'split' | 'stacked';
 /** A button either writes to GitLab or opens a page there. */
 export type RunIntent = RunAction | 'open-issue' | 'view-comments';
 export type RunConclusion = 'not-an-issue' | 'issue-closed' | 'mr-opened' | 'no-mr';
-export type RunActionPlan = { primary: RunIntent | null; secondary: RunIntent | null; more: readonly RunIntent[] };
-export type NextStep = { key: I18nKey };
+type RunActionPlan = { primary: RunIntent | null; secondary: RunIntent | null; more: readonly RunIntent[] };
+type NextStep = { key: I18nKey };
 
 const RUN_ACTIONS: readonly RunIntent[] = ['cancel', 'reset', 'approve', 'reject', 'take'];
 
@@ -46,10 +46,8 @@ export const actionConsequenceKey = (action: RunAction): I18nKey => {
   }
 };
 
-/** The list keeps its three-line rows readable at this width. */
-export const LIST_MIN_WIDTH = 440;
 /** Below this the 40% list would be narrower than `LIST_MIN_WIDTH`. */
-export const SPLIT_MIN_WIDTH = 1100;
+const SPLIT_MIN_WIDTH = 1100;
 
 /**
  * The one blocked reason the dispatcher retries by itself every tick. It is

@@ -19,7 +19,7 @@ import { useSessionUIStore } from '@/sync/session-ui-store';
 import { removeAutomationSession } from '../automationSessionRemoval';
 import type { Run } from '../runModel';
 
-export type RemoveAutomationSession = {
+type RemoveAutomationSession = {
   /** Sessions whose delete request is in flight. */
   removingSessionIds: ReadonlySet<string>;
   remove: (run: Run, sessionId: string) => Promise<void>;

@@ -385,10 +385,11 @@ its own read when requested.
 |---|---|---|
 | Context + cost | `contextUsage.ts` over `useSessionMessages`; cost via `useSubagentCostRollup` (own cost + every descendant subagent, recursively) | see below — the store getters cannot serve this |
 | Cache hit | `computeLastReplyCacheHit` over `useSessionMessages` | the reply the context reading comes from; see below |
-| Branch, ahead/behind, attention | `useGitStore` directory state; comparison through `fork/branchComparison.ts` (`/api/git/branch-comparison`) | warmed via `runBackgroundNetworkTask(ensureStatus)` and refreshed from Git mutation hints; the comparison names its base branch and prefers the saved base override, then the open PR base, then the server's recorded parent and default branch |
-| Changed files | `useGitStore` status `files` + `diffStats` | working tree, not session-authored edits; the row folds, keeps each file's line counts in the list, and opens one file's working diff per row |
-| PR + checks | fork `ForkChangeRequestRows` over `useFreshestSourceControlVisualSummaryForBranch` | **read-only**; resolves the Git directory's repository binding and requests that branch's status itself, so the row is there for the session's own project or a non-Git project's nested repository without another view having loaded it first; with no bound GitHub/GitLab identity nothing is requested and the row stays absent; only a request that is still open is shown |
-| Recent commits | `fork/recentCommits.ts` (`getGitLog`, three entries) | the panel reads its own short list so it never shrinks the shared Git view's page; refreshed by Git mutation hints, branch changes and visibility |
+| Branch, ahead/behind, attention | `useGitStore` directory state; comparison through `fork/branchComparison.ts` (`/api/git/branch-comparison`) | warmed via `runBackgroundNetworkTask(ensureStatus)` and refreshed from Git mutation hints; the comparison names its base branch and prefers the saved base override, then the open PR base, then the server's recorded parent and default branch. The base is the row's second line, not only tooltip text, and the branch name can be copied; a failed read replaces the arrows with Retry |
+| Changed files | `useGitStore` status `files` + `diffStats` | working tree, not session-authored edits; the row folds, keeps each file's line counts in the list, and opens one file's working diff per row; a footer row opens every change at once |
+| PR + checks | fork `ForkChangeRequestRows` over `useFreshestSourceControlVisualSummaryForBranch` | **read-only**; resolves the Git directory's repository binding and requests that branch's status itself, so the row is there for the session's own project or a non-Git project's nested repository without another view having loaded it first; with no bound GitHub/GitLab identity nothing is requested and the row stays absent; only a request that is still open is shown. A branch whose request was merged or closed keeps a muted row naming that state, and a failed request read shows a failure row with Retry instead of disappearing |
+| Recent commits | `fork/recentCommits.ts` (`getGitLog`, three entries) | the panel reads its own short list so it never shrinks the shared Git view's page; refreshed by Git mutation hints, branch changes and visibility; each row shows the short hash with a menu (copy SHA, open on remote when the provider knows the URL) and its date relatively, the exact timestamp in the tooltip; a footer opens the full commit list (hidden in VS Code, where that list is not reachable) |
+| Project heading actions | `ForkProjectSubject`: copy path, refresh | refresh bumps the directory's token in `lib/work-status/fork/projectRefresh.ts`, which re-reads the comparison and the commits past their cache, refetches Git status, and asks the change request again. It is hidden for a project without a Git directory, where there is nothing to refresh |
 | Subagents | child sessions from `useAllLiveSessions` (`parentID`) + `useAllSessionStatuses`; per-row cost from `computeRollup`'s `perChildCost` (each child's own subtree total, so nested subagent-of-subagent cost rolls up under its immediate parent row); all of it in `useSubagentRows`, shared with the Subagents panel | |
 | Subagent activity and context | the child's own messages and parts in the directory store (`subagentActivity.ts`, `SubagentLive.tsx`), one leaf subscription per row | see *What a subagent is doing* below |
 | Subagent report | the newest subagent report (`<background-result kind="subagent">`) in the parent: a report message for a background run, the call's own result for a foreground one (`useSubagentReports`) | recomputed when the parent's message list changes (per message, never per streamed part), with each message's and each part array's reports cached; nothing is read while the session has no subagents |
@@ -403,6 +404,20 @@ its own read when requested.
 | MCP | `useMcpStore` | the switch reuses `useMcpStore.setEnabled`; a failed toggle shows its error in a toast and leaves the switch usable |
 | Pinned messages | `getContextObligatoryMessages` + `state.part`, else one `getSessionMessage` read | see below |
 | Tasks | `useSessionTodosStore`: the server's list for the session (`packages/web/server/lib/session-todos`), read once by `useLoadSessionTodos` in `WorkStatusPanel` and in the mobile Status pane (outside the section list, which the pane unmounts while an `off` Tasks leaves every section hidden) while the panel is visible and Tasks is enabled in its section layout, or while the Panel sections dialog is open (so a hidden Tasks section can still be discovered and turned back on), then kept current by `openchamber:session-todos` events | listed only once the server says OpenCode's experimental `todowrite` tool is on in the session's directory; while it is off nothing is read or shown. VS Code has no such route, so the loader never reads there and Tasks stays unlisted |
+
+### Failure states and freshness
+
+Nothing remote fails quietly into an empty success. The branch row swaps its
+ahead/behind for Retry, the recent-commits block keeps its title with a failure
+row, and the change request row says the request could not be read (the error
+itself stays in the tooltip). Every Retry goes through the same
+`refreshProjectStatus` token, so it re-reads all three sources, not only the one
+that failed.
+
+The last note of the section says when the figures were last refreshed: the
+oldest of the Git status fetch and the remote reads that have reported, so a
+recent Git status never makes a stale commit list look current. The note ticks
+every 30 seconds without re-rendering the rows.
 
 ### Subagent rows
 
@@ -1113,10 +1128,14 @@ Rows that name something the app can already show are buttons:
 |---|---|
 | Context | the context overview (`openContextOverview`), same destination as the rail's Context surface |
 | Changes | folds and unfolds the changed-file list (`setWorkStatusSectionExpanded`); each file row opens its working-tree diff (`openContextPanelTab`, `diffScope: 'working'`, `targetPath`) |
-| Branch | git surface (`openContextSurface(dir, 'git')`) |
-| Worktree | the same git surface, when the checkout is usable; a missing or invalid worktree stays a readout |
+| Branch | git surface (`openContextSurface(dir, 'git')`); the copy button next to it copies the branch name |
+| Worktree | the same git surface, when the checkout is usable; a missing or invalid worktree stays a readout, and its copy button copies the checkout path |
+| Project heading | copy button copies the project path; refresh button reloads every project source (see *Failure states and freshness*) |
+| Changes footer | the working-tree diff with no file selected (`diffScope: 'working'`), every change at once |
+| Commit menu | copy the full SHA; open the commit on the provider's remote when the branch summary knows the repository |
 | Recent commit | that commit's diff (`openGuestCommit`); on the web surface the press also files a focus request (`lib/work-status/fork/commitFocus.ts`) that the Git panel's commit list consumes (`lib/work-status/fork/useCommitFocus.ts`) and drills into, so every press moves the highlighted commit, not only the one that opened the panel. The request is keyed by the normalized directory: the project row and the Git panel can name the same Windows checkout with either separator, and an unnormalized key would leave the request pending while the panel kept the first commit's diff |
-| Pull request, Checks | The Tracker's branch tab (`openContextPanelTab(dir, { mode: 'pr' })`) |
+| Recent commits footer | the commit list in the diff panel (`diffScope: 'commit'`) |
+| Pull request, Checks, merged/closed request | The Tracker's branch tab (`openContextPanelTab(dir, { mode: 'pr' })`) |
 | Subagent | that child session's chat tab, read-only |
 | Subagents heading button | the Subagents panel (`openSubagentsPanel`) |
 | Goal (row) | the composer's own `SessionGoalDialog` |

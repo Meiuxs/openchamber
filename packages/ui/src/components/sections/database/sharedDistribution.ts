@@ -1,12 +1,12 @@
 import { buildSharedPointerDraft, sharedSlugOfServer, type SharedDbDefinition } from '@/lib/db-bindings/dsn';
 import type { McpDraft, McpServerWithScope } from '@/stores/useMcpConfigStore';
 
-export interface SharedDistributionTarget {
+interface SharedDistributionTarget {
   label: string;
   directory: string;
 }
 
-export interface SharedDistributionOutcome {
+interface SharedDistributionOutcome {
   enabled: string[];
   already: string[];
   conflict: string[];
@@ -14,7 +14,7 @@ export interface SharedDistributionOutcome {
   failed: Array<{ project: string; error: string }>;
 }
 
-export interface SharedDistributionDeps {
+interface SharedDistributionDeps {
   /** Loads the project's MCP config so an existing entry can be recognised. */
   loadProject: (directory: string) => Promise<boolean>;
   existingServerOf: (directory: string) => McpServerWithScope | undefined;

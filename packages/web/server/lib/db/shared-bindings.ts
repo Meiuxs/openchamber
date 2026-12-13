@@ -211,13 +211,13 @@ export const createSharedBindingStore = (directory: string = sharedDirectoryOf()
       return { ok: false, code: 'exists', error: 'A shared database with this name already exists' };
     }
     const now = new Date().toISOString();
-    const record = {
+    const record: Omit<SharedBindingRecord, 'readonlyConfigPath' | 'readwriteConfigPath'> = {
       ...connectionOf(normalized),
-      ...(normalized.projectIds ? { projectIds: normalized.projectIds } : {}),
       version: 1 as const,
       createdAt: now,
       updatedAt: now,
     };
+    if (normalized.projectIds) record.projectIds = normalized.projectIds;
     try {
       return { ok: true, definition: await writeFiles(normalized, record) };
     } catch (error) {
@@ -235,13 +235,13 @@ export const createSharedBindingStore = (directory: string = sharedDirectoryOf()
     };
     const invalid = validateInput(normalized);
     if (invalid) return invalid;
-    const record = {
+    const record: Omit<SharedBindingRecord, 'readonlyConfigPath' | 'readwriteConfigPath'> = {
       ...connectionOf(normalized),
-      ...(normalized.projectIds ? { projectIds: normalized.projectIds } : {}),
       version: 1 as const,
       createdAt: existing.createdAt,
       updatedAt: new Date().toISOString(),
     };
+    if (normalized.projectIds) record.projectIds = normalized.projectIds;
     try {
       return { ok: true, definition: await writeFiles(normalized, record) };
     } catch (error) {

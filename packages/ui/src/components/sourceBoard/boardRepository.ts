@@ -18,8 +18,8 @@ import { normalizeContextPanelDirectoryKey } from '@/stores/useUIStore';
 
 import { repositoryUrlOfItemLink } from './openTrackerItem';
 
-export { repositoryLabel, resolveRepositoryScope as resolveBoardRepository, useRepositoryScope as useBoardRepository } from '@/lib/source-control/repositoryScope';
-export type { RepositoryChoice, RepositoryScope as BoardRepository } from '@/lib/source-control/repositoryScope';
+export { resolveRepositoryScope as resolveBoardRepository, useRepositoryScope as useBoardRepository } from '@/lib/source-control/repositoryScope';
+export type { RepositoryChoice } from '@/lib/source-control/repositoryScope';
 
 const NO_FOLDERS: string[] = [];
 

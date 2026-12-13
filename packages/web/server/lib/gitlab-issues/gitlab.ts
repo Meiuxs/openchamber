@@ -406,3 +406,7 @@ export function createGitlabIssueApi({ client }: { client: Client }) {
 }
 
 export type GitlabIssueApi = ReturnType<typeof createGitlabIssueApi>;
+
+export type InjectableGitlabIssueApi = Omit<GitlabIssueApi, 'listBranchMergeRequests'> & {
+  listBranchMergeRequests?: GitlabIssueApi['listBranchMergeRequests'];
+};

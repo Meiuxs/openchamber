@@ -3,7 +3,7 @@ import path from 'node:path';
 import express from 'express';
 import { z } from 'zod';
 
-import { probeDbhubConfigPath, probeDbhubConnection, type DbProbeFields } from './dbhub-probe.js';
+import { dbProbeFieldsSchema, probeDbhubConfigPath, probeDbhubConnection } from './dbhub-probe.js';
 import { dbConfigPathOf, executeDbSql, parseDbExecuteRequest } from './db-execute.js';
 import {
   readPrimaryBinding,
@@ -27,28 +27,27 @@ const probeRequestSchema = z.object({
   dbhubVersion: z.string().optional(),
 });
 
+const bindingRequestSchema = z.object({
+  alias: z.string(),
+  toml: z.string(),
+});
+
+const primaryRequestSchema = z.object({
+  alias: z.string().nullable().optional(),
+});
+
 const PROBE_ALIAS_SLUG = /^[a-z0-9][a-z0-9-]*$/;
 
-/**
- * Database binding routes.
- *
- * POST /api/db/test     — one-shot dbhub probe against the candidate TOML.
- * POST /api/db/probe    — one-shot dbhub probe against an entry that already
- *                         exists in the project, so it tests exactly the
- *                         `--config` the MCP process will load.
- * POST /api/db/binding  — writes the TOML the binding's command will load and
- *                         answers with its absolute path.
- * DELETE /api/db/binding — removes it again (binding deleted or renamed).
- *
- * Nothing here is a general file-write API: the path is fixed to
- * `<project>/.opencode/dbhub/<slug>.toml` and the slug is validated.
- */
 export const registerDbTestRoutes = (app: Application): void => {
   app.post('/api/db/test', express.json({ limit: '16kb' }), (req: Request, res: Response) => {
     void (async () => {
       try {
-        const body = (req.body ?? {}) as DbProbeFields;
-        const result = await probeDbhubConnection(body);
+        const body = dbProbeFieldsSchema.safeParse(req.body ?? {});
+        if (!body.success) {
+          res.status(400).json({ ok: false, kind: 'config', error: 'A dbhub.toml payload is required' });
+          return;
+        }
+        const result = await probeDbhubConnection(body.data);
         if (result.ok) {
           res.json({ ok: true, detail: result.detail });
         } else {
@@ -145,10 +144,13 @@ export const registerDbTestRoutes = (app: Application): void => {
   app.post('/api/db/binding', express.json({ limit: '16kb' }), (req: Request, res: Response) => {
     void (async () => {
       try {
-        const body = (req.body ?? {}) as { alias?: unknown; toml?: unknown };
-        const alias = typeof body.alias === 'string' ? body.alias.trim().toLowerCase() : '';
-        const toml = typeof body.toml === 'string' ? body.toml : '';
-        const result = await writeBindingConfig(directoryOf(req), alias, toml);
+        const body = bindingRequestSchema.safeParse(req.body ?? {});
+        if (!body.success) {
+          res.status(400).json({ ok: false, error: 'A valid binding name and dbhub.toml are required' });
+          return;
+        }
+        const alias = body.data.alias.trim().toLowerCase();
+        const result = await writeBindingConfig(directoryOf(req), alias, body.data.toml);
         if (!result.ok) {
           res.status(400).json(result);
           return;
@@ -163,10 +165,10 @@ export const registerDbTestRoutes = (app: Application): void => {
   app.delete('/api/db/binding', (req: Request, res: Response) => {
     void (async () => {
       try {
-        const alias = typeof req.query.alias === 'string' ? req.query.alias.trim().toLowerCase() : '';
+        const aliasQuery = z.string().safeParse(req.query.alias);
+        const alias = aliasQuery.success ? aliasQuery.data.trim().toLowerCase() : '';
         const directory = directoryOf(req);
         const removed = await removeBindingConfig(directory, alias);
-        // A deleted binding cannot stay the project default.
         if (removed && (await readPrimaryBinding(directory)) === alias) {
           await writePrimaryBinding(directory, null);
         }
@@ -190,11 +192,13 @@ export const registerDbTestRoutes = (app: Application): void => {
   app.put('/api/db/primary', express.json({ limit: '4kb' }), (req: Request, res: Response) => {
     void (async () => {
       try {
-        const body = (req.body ?? {}) as { alias?: unknown };
-        const alias = typeof body.alias === 'string' && body.alias.trim() !== ''
-          ? body.alias.trim().toLowerCase()
-          : null;
-        const result = await writePrimaryBinding(directoryOf(req), alias);
+        const body = primaryRequestSchema.safeParse(req.body ?? {});
+        if (!body.success) {
+          res.status(400).json({ ok: false, error: 'A valid binding name is required' });
+          return;
+        }
+        const requested = body.data.alias?.trim().toLowerCase() ?? '';
+        const result = await writePrimaryBinding(directoryOf(req), requested === '' ? null : requested);
         if (!result.ok) {
           res.status(400).json(result);
           return;

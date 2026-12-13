@@ -14,8 +14,10 @@ import {
   ForkBranchComparisonValue,
   ForkChangesBlock,
   ForkCommitRow,
+  ForkProjectFreshness,
   ForkWorktreeRow,
 } from './ProjectSummaryFork';
+import { markProjectSourceUpdated } from '@/lib/work-status/fork/projectRefresh';
 import { openOnlyPullRequest } from './pullRequest';
 
 type Dom = {
@@ -126,6 +128,19 @@ describe('branch comparison readout', () => {
   });
 });
 
+describe('project freshness note', () => {
+  test('stays away until a source reports', async () => {
+    const container = await mount(<ForkProjectFreshness gitDirectory="/repo/freshness-a" />);
+    expect(container.textContent).toBe('');
+  });
+
+  test('names the last time the sources agreed', async () => {
+    await act(async () => markProjectSourceUpdated('/repo/freshness-b', 'commits'));
+    const container = await mount(<ForkProjectFreshness gitDirectory="/repo/freshness-b" />);
+    expect(container.textContent).toContain('Updated');
+  });
+});
+
 describe('worktree row', () => {
   const worktree = (status: WorktreeMetadata['worktreeStatus']): WorktreeMetadata => ({
     path: '/repo/worktrees/feature',
@@ -154,14 +169,16 @@ describe('worktree row', () => {
     }
   });
 
-  test('keeps a missing worktree visible but unclickable', async () => {
+  test('keeps a missing worktree visible without the Git shortcut', async () => {
     const previous = await withWorktree(worktree('missing'));
     try {
       const container = await mount(
         <ForkWorktreeRow sessionId="session-1" directory="/repo/worktrees/feature" />,
       );
       expect(container.textContent).toContain('feature-x');
-      expect(container.querySelector('button')).toBeNull();
+      expect(container.textContent).toContain('/repo/worktrees/feature');
+      expect(container.querySelector('button[aria-label="Open Git panel"]')).toBeNull();
+      expect(container.querySelector('button[aria-label="Copy path"]')).not.toBeNull();
     } finally {
       await act(async () => useSessionUIStore.setState({ worktreeMetadata: previous }));
     }
@@ -241,6 +258,30 @@ describe('folded changed files', () => {
     }
   });
 
+  test('opens the working diff for every change from the footer', async () => {
+    const previousOpen = useUIStore.getState().openContextPanelTab;
+    const opened: Array<{ directory: string; descriptor: ContextPanelTabDescriptor }> = [];
+    await act(async () => useUIStore.setState({
+      openContextPanelTab: (directory: string, descriptor: ContextPanelTabDescriptor) => {
+        opened.push({ directory, descriptor });
+      },
+    }));
+    try {
+      const container = await mount(
+        <ForkChangesBlock directory="/repo/changes-d" changed={changed} files={files} diffStats={diffStats} />,
+      );
+      const openAll = container.querySelector<HTMLButtonElement>('button[aria-label="Open all changes"]');
+      if (!openAll) throw new Error('Open-all footer did not render');
+      await act(async () => openAll.click());
+      expect(opened).toEqual([{
+        directory: '/repo/changes-d',
+        descriptor: { mode: 'diff', diffScope: 'working' },
+      }]);
+    } finally {
+      await act(async () => useUIStore.setState({ openContextPanelTab: previousOpen }));
+    }
+  });
+
   test('renders nothing for a clean tree', async () => {
     const container = await mount(
       <ForkChangesBlock directory="/repo/changes-c" changed={null} files={[]} diffStats={undefined} />,
@@ -279,8 +320,9 @@ describe('recent commit row', () => {
     expect(opened).toEqual([entry.hash]);
   });
 
-  test('has no button where commits cannot open', async () => {
+  test('keeps the row actions where commits cannot open', async () => {
     const container = await mount(<ForkCommitRow entry={entry} timeFormat="24h" />);
-    expect(container.querySelector('button')).toBeNull();
+    expect(container.querySelector('button[aria-label="Open commit abc1234"]')).toBeNull();
+    expect(container.querySelector('button[aria-label="More actions"]')).not.toBeNull();
   });
 });

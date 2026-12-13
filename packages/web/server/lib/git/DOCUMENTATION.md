@@ -204,6 +204,8 @@ This module provides Git repository operations for the web server runtime, inclu
   both reject exactly as they reject a missing body.
 - `StatusBatchDirectoryResult` distinguishes the non-repository status the
   batch route returns from a repository's full status.
+- `status-cache.ts` holds a keyed cache whose entries expire after `ttlMs`.
+  Its clock is injectable so tests advance time instead of sleeping.
 
 ### Network execution and recovery
 

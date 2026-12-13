@@ -58,7 +58,7 @@ fork-owned and needs no seam.
 | `packages/ui/src/components/chat/engine/native/assistant/assistantFacts.tsx` | 7+/2- | `fork/turn-usage/nativeTurnUsage.ts` (factory, sync, dispose) |
 | `packages/ui/src/components/chat/engine/native/assistant/assistantMessage.tsx` | 1+/1- | Integration point: passes the turn into `facts.update`; the fork call lives in `assistantFacts.tsx` |
 | `packages/ui/src/components/chat/work-status/WorkStatusContextSection.tsx` | 6+/5- | `lib/trackers/fork/linkedTrackerLook.ts` |
-| `packages/ui/src/components/chat/work-status/WorkStatusPrimaryGroup.tsx` | 83+/48- | `components/chat/work-status/fork/` (branch comparison, worktree binding, changed-file list, recent commits, change-request row and its own binding-backed status load) |
+| `packages/ui/src/components/chat/work-status/WorkStatusPrimaryGroup.tsx` | 31+/78- | `components/chat/work-status/fork/` (branch comparison, worktree binding, changed-file list, recent commits, change-request row and its own binding-backed status load, project heading actions and the freshness note) |
 | `packages/ui/src/components/views/git/UnifiedReviewScopeView.tsx` | 4+/0- | `lib/work-status/fork/useCommitFocus.ts`, `lib/work-status/fork/commitFocus.ts` (a recent-commit click focuses that commit in the panel) |
 | `packages/ui/src/components/chat/composer/submit/slashCommands.ts` | 5+/0- | `submit/fork/slashCommandsFork.ts` |
 | `packages/ui/src/lib/settings/registry.ts` | 11+/128- | `settings/forkRegistry.ts`, `settings/field.ts` |

@@ -6,7 +6,10 @@ const hiddenRecordSchema = z.union([
   z.object({ metadata: z.object({ openchamber: z.object({ kind: z.literal('ephemeral-generation') }) }) }),
 ]);
 
-export const isHiddenSessionRecord = (record: unknown) => hiddenRecordSchema.safeParse(record).success;
+type HiddenSessionRecord = z.infer<typeof hiddenRecordSchema>;
+
+export const isHiddenSessionRecord = (record: unknown): record is HiddenSessionRecord =>
+  hiddenRecordSchema.safeParse(record).success;
 
 const wireSessionSchema = z.object({
   type: z.string().catch(''),

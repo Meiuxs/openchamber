@@ -15,7 +15,7 @@ import { DEFAULT_DBHUB_VERSION, type SharedDbDefinition } from '@/lib/db-binding
 
 export type SharedBindingMode = 'readonly' | 'readwrite';
 
-export interface EnableSharedBindingDialogProps {
+interface EnableSharedBindingDialogProps {
   definition: SharedDbDefinition | null;
   onClose: () => void;
   onConfirm: (mode: SharedBindingMode, version: string) => Promise<boolean>;

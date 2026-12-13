@@ -2,7 +2,7 @@ import * as React from 'react';
 
 import { opencodeClient } from '@/lib/opencode/client';
 
-export type SessionTitleRequest = {
+type SessionTitleRequest = {
   sessionId: string;
   directory: string | null;
 };
@@ -97,11 +97,3 @@ export const useSessionTitles = (requests: readonly SessionTitleRequest[]): Read
   return known;
 };
 
-/** Tests only: forget every read title so one case cannot answer another. */
-export const resetSessionTitleCacheForTests = (): void => {
-  titles.clear();
-  failedAt.clear();
-  inFlight.clear();
-  queue.length = 0;
-  active = 0;
-};

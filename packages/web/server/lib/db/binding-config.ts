@@ -1,20 +1,16 @@
 import { mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
-/**
- * Writes the dbhub.toml a database binding runs with. dbhub 2.x dropped the
- * `--readonly` flag in favour of per-tool configuration, so the file is part of
- * the binding — one per binding, keyed by its MCP entry name.
- */
+import { z } from 'zod';
 
 const MAX_TOML_BYTES = 8 * 1024;
 const ALIAS_SLUG = /^[a-z0-9][a-z0-9-]*$/;
+const primaryFileSchema = z.object({ alias: z.string().optional() });
 
 export const bindingFileNameOf = (alias: string): string => `dbhub-${alias}.toml`;
 
 const bindingDirectoryOf = (directory: string): string => path.join(directory, '.opencode', 'dbhub');
 
-/** Absolute path of a binding's TOML, or null when the inputs are unusable. */
 export const bindingConfigPathOf = (directory: string, alias: string): string | null => {
   if (!path.isAbsolute(directory)) return null;
   if (!ALIAS_SLUG.test(alias)) return null;
@@ -46,11 +42,6 @@ export const removeBindingConfig = async (directory: string, alias: string): Pro
   }
 };
 
-/**
- * The project's default binding lives next to the TOMLs instead of inside the
- * MCP entry: changing it must not rewrite any entry, because every entry change
- * restarts the project's opencode instance.
- */
 const PRIMARY_FILE_NAME = 'primary.json';
 
 export const primaryConfigPathOf = (directory: string): string | null => {
@@ -62,8 +53,8 @@ export const readPrimaryBinding = async (directory: string): Promise<string | nu
   const target = primaryConfigPathOf(directory);
   if (!target) return null;
   try {
-    const parsed = JSON.parse(await readFile(target, 'utf8')) as { alias?: unknown };
-    const alias = typeof parsed.alias === 'string' ? parsed.alias.trim().toLowerCase() : '';
+    const parsed = primaryFileSchema.safeParse(JSON.parse(await readFile(target, 'utf8')));
+    const alias = parsed.success ? (parsed.data.alias ?? '').trim().toLowerCase() : '';
     return ALIAS_SLUG.test(alias) ? alias : null;
   } catch {
     return null;

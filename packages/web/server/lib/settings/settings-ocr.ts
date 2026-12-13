@@ -8,7 +8,7 @@ const OCR_API_KEY_MAX_LENGTH = 4096;
 const OCR_LANGUAGE_MAX_LENGTH = 32;
 const OCR_LANGUAGES_MAX = 8;
 
-const integerInRange = (value: unknown, min: number, max: number): number | undefined => {
+const integerInRange = (value: SettingsDocument[string], min: number, max: number): number | undefined => {
   const parsed = z.number().int().min(min).max(max).safeParse(value);
   return parsed.success ? parsed.data : undefined;
 };

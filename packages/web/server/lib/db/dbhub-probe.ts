@@ -6,17 +6,13 @@ import { z } from 'zod';
 
 import { packageSpecFor, runDbhubSession, type DbhubRpc } from './dbhub-session.js';
 
-/** Body of POST /api/db/test: the exact TOML the binding would save. */
-export interface DbProbeFields {
-  toml?: unknown;
-  dbhubVersion?: unknown;
-}
+export const dbProbeFieldsSchema = z.object({
+  toml: z.string().optional(),
+  dbhubVersion: z.string().optional(),
+});
 
-/**
- * Why a probe failed. Callers show this verbatim-adjacent: a `config` failure
- * means there was nothing to run, `startup` that dbhub never came up, and
- * `connection`/`timeout` that the database itself did not answer.
- */
+export type DbProbeFields = z.infer<typeof dbProbeFieldsSchema>;
+
 export type DbProbeFailureKind = 'config' | 'connection' | 'startup' | 'timeout';
 
 export interface DbProbeOk {
@@ -41,10 +37,6 @@ const CONNECTION_PATTERN = /ECONNREFUSED|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|ENOT
 const STARTUP_PATTERN = /could not start npx|could not locate npx|npm (?:error|ERR!)|\bENOENT\b|\bEACCES\b/i;
 const TIMEOUT_PATTERN = /timed out|did not answer in time/i;
 
-/**
- * Sort a dbhub failure into the three things a user can act on: the database
- * refused us, dbhub never started, or the probe ran out of time.
- */
 export const classifyDbhubFailure = (
   error: string,
   timeoutMessage: string = PROBE_TIMEOUT_MESSAGE,
@@ -54,8 +46,6 @@ export const classifyDbhubFailure = (
   if (CONNECTION_PATTERN.test(text)) return 'connection';
   if (TIMEOUT_PATTERN.test(text)) return 'timeout';
   if (STARTUP_PATTERN.test(text)) return 'startup';
-  // An exit we cannot explain is more likely dbhub failing to come up than a
-  // database that answered.
   return 'startup';
 };
 
@@ -78,17 +68,11 @@ const handshakeOf = async (rpc: DbhubRpc): Promise<string> => {
 };
 
 export interface DbProbeConfigInput {
-  /** Absolute path to the config the MCP entry itself will load. */
   configPath: string;
   dbhubVersion: string;
   timeoutMs?: number;
 }
 
-/**
- * Boot a one-shot dbhub stdio process against an existing config file and run
- * the MCP initialize + tools/list handshake. dbhub opens its database when it
- * starts, so a completed handshake proves the database answered too.
- */
 export const probeDbhubConfigPath = async (input: DbProbeConfigInput): Promise<DbProbeResult> => {
   const version = packageSpecFor(input.dbhubVersion);
   if (!version.ok) return { ok: false, kind: 'config', error: version.error };
@@ -109,18 +93,14 @@ export const probeDbhubConfigPath = async (input: DbProbeConfigInput): Promise<D
   return { ok: false, kind: classifyDbhubFailure(session.error), error: session.error };
 };
 
-/**
- * Probe a candidate TOML before it is saved. Nothing is persisted: the TOML
- * goes to a temp directory that is removed on every exit path.
- */
-export const probeDbhubConnection = async (body: DbProbeFields): Promise<DbProbeResult> => {
-  const toml = typeof body.toml === 'string' ? body.toml : '';
+export const probeDbhubConnection = async (fields: DbProbeFields): Promise<DbProbeResult> => {
+  const toml = fields.toml ?? '';
   if (!toml.trim()) return { ok: false, kind: 'config', error: 'A dbhub.toml payload is required' };
   if (Buffer.byteLength(toml, 'utf8') > MAX_TOML_BYTES) {
     return { ok: false, kind: 'config', error: 'dbhub.toml payload is too large' };
   }
 
-  const requestedVersion = typeof body.dbhubVersion === 'string' ? body.dbhubVersion : '';
+  const requestedVersion = fields.dbhubVersion ?? '';
   const version = packageSpecFor(requestedVersion);
   if (!version.ok) return { ok: false, kind: 'config', error: version.error };
 

@@ -41,8 +41,8 @@ describe('primary binding', () => {
     await withDir(async (dir) => {
       await seedToml(dir);
       const target = primaryConfigPathOf(dir);
-      expect(target).not.toBeNull();
-      await writeFile(target as string, 'not json', 'utf8');
+      if (target === null) throw new Error('expected a primary config path for an absolute directory');
+      await writeFile(target, 'not json', 'utf8');
       expect(await readPrimaryBinding(dir)).toBeNull();
       expect(await writePrimaryBinding(dir, null)).toEqual({ ok: true, alias: null });
       expect(await readPrimaryBinding(dir)).toBeNull();

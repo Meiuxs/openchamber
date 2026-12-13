@@ -343,7 +343,7 @@ const runSchema = z.object({
   diffReportError: z.string().nullish().transform((value) => value ?? null),
 });
 
-export const dispatchStatusSchema = z.object({
+const dispatchStatusSchema = z.object({
   lastTickAt: z.string().nullable(),
   lastTickDurationMs: z.number().nullable(),
   lastTickError: z.string().nullable(),

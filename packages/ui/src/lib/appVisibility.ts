@@ -11,7 +11,7 @@ export type NativeAppStateApi = {
   ) => Promise<{ remove: () => void | Promise<void> }>;
 };
 
-export type NativeAppVisibilityOptions = {
+type NativeAppVisibilityOptions = {
   isNativeApp: () => boolean;
   loadAppState: () => Promise<NativeAppStateApi>;
 };

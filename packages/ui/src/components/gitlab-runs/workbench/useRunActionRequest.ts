@@ -20,7 +20,7 @@ import type { AccountOption } from './AccountChoice';
 import { actionErrorKeyOf } from './runCopy';
 
 /** The part of a bound account the workbench needs; no identity types leak in. */
-export type RunAccount = { reference: { accountId: string }; username: string };
+type RunAccount = { reference: { accountId: string }; username: string };
 
 /** Which account was last used against one instance, by host. */
 const accountByHost = new Map<string, string>();

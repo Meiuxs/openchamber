@@ -7,10 +7,6 @@ export type KeyedTtlCache<T> = {
 
 type Entry<T> = { value: T; at: number };
 
-/**
- * Small keyed cache whose entries expire after `ttlMs`. `now` is injectable so
- * tests can drive the clock without sleeping.
- */
 export const createKeyedTtlCache = <T>({
   ttlMs,
   now = Date.now,

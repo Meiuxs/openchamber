@@ -16,7 +16,7 @@ import {
 
 export type SharedScopeMode = 'projects' | 'all';
 
-export interface SharedScopeFieldProps {
+interface SharedScopeFieldProps {
   mode: SharedScopeMode;
   onModeChange: (mode: SharedScopeMode) => void;
   selected: readonly string[];
