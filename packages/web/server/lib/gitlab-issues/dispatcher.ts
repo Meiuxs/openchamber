@@ -17,9 +17,10 @@ import {
   BLOCKED_REASONS, FEEDBACK_MAX_ROUNDS, FEEDBACK_MIN_ACCESS_LEVEL, PHASES, canTransition, isActivePhase,
 } from './machine.js';
 import {
-  findAccountForUser, isBotNoteBody, labelNamesOf,
+  findAccountForUser, hashIssueBody, isBotNoteBody, labelNamesOf,
   matchReusableBranch, resolveAccount, resolveProjectConfig,
 } from './gitlab.js';
+import { buildAcceptanceChecklist, parseAcceptanceCriteria } from './review-policy.js';
 import type { GitlabIssueApi } from './gitlab.js';
 import { withBotNoteMarker } from './bot-notes.js';
 import { createGitlabIssueLedger, ledgerKey } from './ledger.js';
@@ -968,10 +969,17 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
     if (triage.verdict === 'not-an-issue') {
       return closeAsNotAnIssue(run, context, triage, noteId);
     }
+    // The issue's own acceptance section is a second source: a reporter who
+    // wrote one should not depend on the agent restating it.
+    const issue = await context.api.getIssue(run.projectId, run.iid ?? 0).catch(() => null);
+    const fromBody = parseAcceptanceCriteria(String(issue?.description ?? ''));
     return transition(run, run.kind === 'feature' ? PHASES.PLANNING : PHASES.IMPLEMENTING, {
       triageVerdict: triage.verdict,
       triageNoteId: noteId,
       triage,
+      reviewTierHint: triage.reviewTierHint ?? null,
+      reviewRiskSignals: triage.reviewRiskSignals ?? [],
+      acceptanceChecklist: buildAcceptanceChecklist([...(triage.acceptance ?? []), ...fromBody]),
       sessionId: null,
       attempts: 0,
     });
@@ -1221,8 +1229,33 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
     ).catch((error) => warn(`[gitlab-issues] oscillation note failed for #${run.iid}:`, error));
   };
 
+  // The acceptance contract was drawn from the issue body the run started
+  // with. If someone rewrote that body while the run was working, reviewing
+  // the old contract would approve the wrong thing, so the run stops and
+  // asks for a fresh start instead.
+  const blockIfIssueChanged = async (run: RunEntry, context: DispatchContext): Promise<RunEntry | null> => {
+    if (!run.issueBodyHash) return null;
+    let description: JsonValue | undefined;
+    try {
+      const issue = await context.api.getIssue(run.projectId, run.iid ?? 0);
+      description = issue.description;
+    } catch (error) {
+      warn(`[gitlab-issues] issue re-read failed for #${run.iid}:`, error);
+      return null;
+    }
+    if (hashIssueBody(isString(description) ? description : '') === run.issueBodyHash) return null;
+    return blockWithComment(
+      run,
+      context,
+      BLOCKED_REASONS.ISSUE_CHANGED,
+      'issue 描述在本次运行开始后被修改，验收标准可能已变化。请确认新描述后重新添加 `ai-ready` 重跑。',
+    );
+  };
+
   const handleReviewing = async (run: RunEntry, context: DispatchContext): Promise<RunEntry | void> => {
     if (!run.sessionId) {
+      const changed = await blockIfIssueChanged(run, context);
+      if (changed) return changed;
       const prepared = run.worktreePath ? run : await ensureWorktree(run, context);
       if (prepared.phase === PHASES.BLOCKED) return prepared;
       return startSession(prepared, context, 'review');

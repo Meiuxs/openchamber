@@ -18,7 +18,7 @@ const dirs = [];
 const paged = (data) => async () => ({ data, paginationInfo: { next: null } });
 
 const evidenceJson = '```json\n{"rootCause":"missing timeout","changes":"added timeout","verification":[{"command":"bun test","result":"pass"}],"risks":"none"}\n```';
-const triageValidJson = '```json\n{"verdict":"valid","summary":"the timeout is unbounded"}\n```';
+const triageValidJson = '```json\n{"verdict":"valid","summary":"the timeout is unbounded","acceptance":["the request times out"]}\n```';
 const triageNotAnIssueJson = '```json\n{"verdict":"not-an-issue","summary":"by design","evidence":"src/login.js:40 returns early"}\n```';
 const reviewApproveJson = '```json\n{"verdict":"approve","summary":"fix matches the report","findings":[],"impact":{"modules":"login","business":"login works","compatibility":"none","rollback":"revert the branch","testScope":"login flow"}}\n```';
 const recheckApproveJson = '```json\n{"verdict":"approve","summary":"the fix stands on its own","findings":[]}\n```';

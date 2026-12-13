@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createGitlabIssueDispatcher } from './dispatcher.js';
-import { isBotNoteBody } from './gitlab.js';
+import { hashIssueBody, isBotNoteBody } from './gitlab.js';
 import { createGitlabIssueLedger, ledgerKey } from './ledger.js';
 import { buildMrDescription } from './mr-description.js';
 
@@ -57,7 +57,7 @@ const message = (text, completed = NOW + 1000) => ({
 });
 
 const evidenceJson = '```json\n{"rootCause":"timeout missing","changes":"added timeout","verification":[{"command":"bun test","result":"pass"}],"risks":"none"}\n```';
-const triageValidJson = '```json\n{"verdict":"valid","summary":"the timeout is unbounded"}\n```';
+const triageValidJson = '```json\n{"verdict":"valid","summary":"the timeout is unbounded","acceptance":["the request times out"]}\n```';
 const triageNotAnIssueJson = '```json\n{"verdict":"not-an-issue","summary":"by design","evidence":"src/login.js:40 returns early"}\n```';
 const triageInsufficientJson = '```json\n{"verdict":"insufficient-info","summary":"nothing to check","missing":"reproduction steps"}\n```';
 const planJson = '```json\n{"files":["src/login.js"],"dataFlow":"add timeout","verification":"bun test","risks":"none","outOfScope":"no ui"}\n```';
@@ -711,7 +711,12 @@ describe('GitLab issue dispatcher triage gate', () => {
     const run = (await ledger.list())[0];
     expect(run).toMatchObject({
       phase: 'implementing', triageVerdict: 'valid', sessionId: null, attempts: 0,
+      reviewTierHint: 'standard', reviewRiskSignals: [],
     });
+    // The acceptance contract travels with the run so the review has a yardstick.
+    expect(run.acceptanceChecklist).toEqual([
+      expect.objectContaining({ criterion: 'the request times out', status: 'unverified' }),
+    ]);
     // Triage is a gate, not a retry: it must not consume the retry budget the
     // fix session needs.
     expect(run.events.some((event) => event.kind === 'phase' && event.to === 'implementing')).toBe(true);
@@ -904,6 +909,22 @@ describe('GitLab issue dispatcher recheck and gates', () => {
 
     await dispatcher.tick();
     expect((await ledger.list())[0]).toMatchObject({ phase: 'verifying', reviewVerdict: 'approve' });
+  });
+
+  it('blocks the review when the issue body changed after the run started', async () => {
+    const { dispatcher, ledger, state } = await harness({
+      issueOverrides: { description: '类型: bug\n目标分支: ``\n\nand also redesign the login page' },
+    });
+    state.issue.labels = ['ai-ready', 'ai-working'];
+    await ledger.put(runEntry({
+      phase: 'reviewing', sessionId: null, worktreePath: 'D:/wt/17', attempts: 0,
+      issueBodyHash: hashIssueBody('类型: bug\n目标分支: ``'),
+    }));
+
+    await dispatcher.tick();
+    const run = (await ledger.list())[0];
+    expect(run).toMatchObject({ phase: 'blocked', blockedReason: 'issue-changed' });
+    expect(state.calls.sessionCreates).toBe(0);
   });
 
   it('starts the recheck from a clean retry budget after a review retry', async () => {

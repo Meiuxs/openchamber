@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   BOT_NOTE_MARKER, DEFAULT_BRANCH_PREFIX, TemplateError, buildIssueBranch, createGitlabIssueApi,
-  findAccountForUser, isBareBotMention, isBotNoteBody, isValidBranchPrefix, isValidGitRefName, matchReusableBranch,
+  findAccountForUser, hashIssueBody, isBareBotMention, isBotNoteBody, isValidBranchPrefix, isValidGitRefName,
+  matchReusableBranch,
   parseFeedbackCommand, parseIssueTemplate, resolveAccount, resolveProjectConfig, slugifyIssueTitle,
   withBotMarker,
 } from './gitlab.js';
@@ -23,6 +24,15 @@ describe('GitLab issue template parsing', () => {
   it('treats a missing target line as the default branch and an empty backtick value as default', () => {
     expect(parseIssueTemplate(issue('类型: bug')).targetBranch).toBe('');
     expect(parseIssueTemplate(issue('类型: bug\n目标分支:')).targetBranch).toBe('');
+  });
+});
+
+describe('GitLab issue body fingerprint', () => {
+  it('is stable for the same body and changes with any edit', () => {
+    expect(hashIssueBody('类型: bug')).toBe(hashIssueBody('类型: bug'));
+    expect(hashIssueBody('类型: bug')).not.toBe(hashIssueBody('类型: bug '));
+    expect(hashIssueBody(null)).toBe(hashIssueBody(''));
+    expect(hashIssueBody('x')).toMatch(/^[0-9a-f]{64}$/);
   });
 });
 

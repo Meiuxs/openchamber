@@ -52,9 +52,11 @@ describe('GitLab issue prompts', () => {
   });
 
   it('reads a triage verdict and requires evidence only where it closes an issue', () => {
-    const valid = '```json\n{"verdict":"valid","summary":"the timeout is unbounded"}\n```';
+    const valid = '```json\n{"verdict":"valid","summary":"the timeout is unbounded","acceptance":["the request times out after 30s"]}\n```';
     expect(parseAgentOutput(valid, 'triage')).toEqual({
       verdict: 'valid', summary: 'the timeout is unbounded',
+      acceptance: ['the request times out after 30s'],
+      reviewTierHint: 'standard', reviewRiskSignals: [],
     });
     const notAnIssue = '```json\n{"verdict":"not-an-issue","summary":"by design","evidence":"src/login.js:40 returns early"}\n```';
     expect(parseAgentOutput(notAnIssue, 'triage')).toEqual({
@@ -71,6 +73,36 @@ describe('GitLab issue prompts', () => {
     expect(() => parseAgentOutput('```json\n{"verdict":"insufficient-info","summary":"x"}\n```', 'triage')).toThrow(AgentOutputError);
     expect(() => parseAgentOutput('```json\n{"verdict":"maybe","summary":"x"}\n```', 'triage')).toThrow(AgentOutputError);
     expect(() => parseAgentOutput('```json\n{"verdict":"valid"}\n```', 'triage')).toThrow(AgentOutputError);
+    // A valid verdict without an acceptance contract leaves the requirements
+    // axis nothing to check, so it is rejected like a missing field.
+    expect(() => parseAgentOutput('```json\n{"verdict":"valid","summary":"x"}\n```', 'triage')).toThrow(/acceptance/);
+    expect(() => parseAgentOutput('```json\n{"verdict":"valid","summary":"x","acceptance":["  "]}\n```', 'triage')).toThrow(/acceptance/);
+  });
+
+  it('normalizes the triage tier hint against its supporting facts', () => {
+    const parse = (payload) => parseAgentOutput(`\`\`\`json\n${JSON.stringify(payload)}\n\`\`\``, 'triage');
+    expect(parse({
+      verdict: 'valid', summary: 'x', acceptance: ['a'],
+      reviewTierHint: 'simple', simpleReason: 'one CSS value',
+    }).reviewTierHint).toBe('simple');
+    // A simple hint without a reason is not a decision, just a preference.
+    expect(parse({
+      verdict: 'valid', summary: 'x', acceptance: ['a'], reviewTierHint: 'simple',
+    }).reviewTierHint).toBe('standard');
+    // A complex hint needs at least one risk signal behind it.
+    expect(parse({
+      verdict: 'valid', summary: 'x', acceptance: ['a'], reviewTierHint: 'complex',
+    }).reviewTierHint).toBe('standard');
+    const complex = parse({
+      verdict: 'valid', summary: 'x', acceptance: ['a'],
+      reviewTierHint: 'complex', riskSignals: ['security', 'bogus'],
+    });
+    expect(complex.reviewTierHint).toBe('complex');
+    expect(complex.reviewRiskSignals).toEqual(['security']);
+    // An unknown hint falls back to the safe middle.
+    expect(parse({
+      verdict: 'valid', summary: 'x', acceptance: ['a'], reviewTierHint: 'huge',
+    }).reviewTierHint).toBe('standard');
   });
 
   it('states the verdict and its evidence in the triage comment', () => {

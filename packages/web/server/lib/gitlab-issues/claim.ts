@@ -2,7 +2,8 @@ import { isString } from '../shared/guards.js';
 import type { JsonObject, JsonValue } from '../shared/json-values.js';
 import { BLOCKED_REASONS, PHASES } from './machine.js';
 import {
-  TemplateError, buildIssueBranch, findAccountForUser, labelNamesOf, matchReusableBranch, parseIssueTemplate,
+  TemplateError, buildIssueBranch, findAccountForUser, hashIssueBody, labelNamesOf, matchReusableBranch,
+  parseIssueTemplate,
 } from './gitlab.js';
 import { ledgerKey } from './ledger.js';
 import type { GitlabIssueLedger, RunEntry } from './ledger.js';
@@ -99,7 +100,7 @@ export const claimIssue = async (
     manualVerification: [],
     deliveryAttachments: [],
     effectiveRules: null,
-    issueBodyHash: null,
+    issueBodyHash: hashIssueBody(asText(fresh.description)),
   };
 
   let template: ReturnType<typeof parseIssueTemplate>;

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { createGitLabClient } from '../gitlab/client.js';
 import { isValidBranchPrefix, isValidGitRefName } from '../shared/git-ref.js';
 import { isPlainObject, isString } from '../shared/guards.js';
@@ -9,6 +10,12 @@ import type { SettingsProject } from '../settings/settings-normalization-runtime
 import type { JsonObject, JsonValue } from '../shared/json-values.js';
 
 export { isValidBranchPrefix, isValidGitRefName };
+export { parseAcceptanceCriteria } from './review-policy.js';
+
+/** Stable fingerprint of an issue body, used to detect edits mid-run. */
+export const hashIssueBody = (description: string | null | undefined): string => (
+  createHash('sha256').update(String(description ?? '')).digest('hex')
+);
 
 export const DEFAULT_BRANCH_PREFIX = 'openchamber/';
 const DEFAULT_TIMEOUT_MINUTES = 30;

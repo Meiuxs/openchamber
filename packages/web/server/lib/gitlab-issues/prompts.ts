@@ -1,4 +1,8 @@
 import { isPlainObject, isString } from '../shared/guards.js';
+import {
+  normalizeRiskSignals, normalizeTierHint,
+  type ReviewRiskSignal, type ReviewTier,
+} from './review-policy.js';
 import type { JsonObject, JsonValue } from '../shared/json-values.js';
 
 export class AgentOutputError extends Error {
@@ -36,6 +40,10 @@ export interface TriageResult {
   summary: string;
   evidence?: string | undefined;
   missing?: string | undefined;
+  reviewTierHint?: ReviewTier | undefined;
+  reviewRiskSignals?: ReviewRiskSignal[] | undefined;
+  simpleReason?: string | undefined;
+  acceptance?: string[] | undefined;
 }
 
 export interface PlanResult {
@@ -154,13 +162,29 @@ export const buildTriagePrompt = ({ issue, iid, projectPath, actorLogin, kind = 
   ...(kind === 'feature'
     ? ['', 'For a feature request, "not-an-issue" means the capability already exists or the repository rules exclude it. A request you merely disagree with is "valid".']
     : []),
+  '',
+  'For a "valid" verdict also produce the acceptance contract:',
+  '',
+  '- acceptance: 1-5 observable outcomes that show this issue is fixed, each',
+  '  checkable on its own. Derive them from what the issue asks for and from the',
+  '  code you read; do not invent requirements the issue does not carry. A line',
+  '  someone cannot verify is not acceptance.',
+  '- reviewTierHint: how much review this change needs. "simple" only for a',
+  '  mechanical, local, low-risk change, and then simpleReason says why it is',
+  '  simple. "complex" only when at least one riskSignals entry applies. Anything',
+  '  else is "standard".',
+  '- riskSignals: the entries that apply from "security", "migration",',
+  '  "api-contract", "cross-module", "performance", "dependency"; empty otherwise.',
+  '  A change under a sensitive path (auth, migrations, dependency lockfile, CI',
+  '  config) always qualifies.',
+  '',
   outputRules,
   '',
   'Required json schema:',
   '```json',
-  '{"verdict":"valid","summary":"one sentence on what the code shows","evidence":"file, symbol, test, or doc line behind a not-an-issue verdict","missing":"what the report would need for insufficient-info"}',
+  '{"verdict":"valid","summary":"one sentence on what the code shows","acceptance":["observable outcome"],"reviewTierHint":"simple|standard|complex","simpleReason":"why a simple change","riskSignals":["security"],"evidence":"file, symbol, test, or doc line behind a not-an-issue verdict","missing":"what the report would need for insufficient-info"}',
   '```',
-  'verdict is "valid", "not-an-issue", or "insufficient-info". Leave evidence empty unless the verdict is not-an-issue, and missing empty unless it is insufficient-info.',
+  'verdict is "valid", "not-an-issue", or "insufficient-info". Leave evidence empty unless the verdict is not-an-issue, missing empty unless it is insufficient-info, and acceptance, reviewTierHint, simpleReason and riskSignals empty unless the verdict is valid.',
 ].join('\n');
 
 export interface PlanPromptInput {
@@ -382,6 +406,25 @@ export function parseAgentOutput(text: string, stage: string): ParsedAgentOutput
     const triage: TriageResult = { verdict, summary: textField(parsed.summary, 'summary') };
     if (verdict === 'not-an-issue') triage.evidence = textField(parsed.evidence, 'evidence');
     if (verdict === 'insufficient-info') triage.missing = textField(parsed.missing, 'missing');
+    if (verdict === 'valid') {
+      const acceptance = Array.isArray(parsed.acceptance)
+        ? parsed.acceptance.filter((entry): entry is string => isString(entry)).map((entry) => entry.trim()).filter(Boolean)
+        : [];
+      // The acceptance list is the requirements axis's yardstick; a valid
+      // verdict without it would leave nothing to review against.
+      if (acceptance.length === 0) throw new AgentOutputError('acceptance must be a non-empty array for a valid verdict');
+      triage.acceptance = Array.from(new Set(acceptance)).slice(0, 8);
+      triage.reviewRiskSignals = normalizeRiskSignals(
+        Array.isArray(parsed.riskSignals) ? parsed.riskSignals.filter((entry): entry is string => isString(entry)) : [],
+      );
+      const simpleReason = isString(parsed.simpleReason) ? parsed.simpleReason.trim() : '';
+      if (simpleReason) triage.simpleReason = simpleReason;
+      triage.reviewTierHint = normalizeTierHint({
+        hint: isString(parsed.reviewTierHint) ? parsed.reviewTierHint : '',
+        riskSignals: triage.reviewRiskSignals,
+        simpleReason,
+      });
+    }
     return triage;
   }
   if (stage === 'plan') {
