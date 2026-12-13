@@ -26,8 +26,6 @@ const failureStatus = (code: 'invalid' | 'exists' | 'not-found' | 'io'): number 
   code === 'exists' ? 409 : code === 'not-found' ? 404 : code === 'invalid' ? 400 : 500;
 
 export const registerDbSharedRoutes = (app: Application): void => {
-  // `projectIds` is a visibility rule enforced by the client: the shared
-  // library itself needs every definition, so this endpoint returns them all.
   app.get('/api/db/shared', (_req: Request, res: Response) => {
     void (async () => {
       try {

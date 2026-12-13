@@ -33,7 +33,7 @@ import { initialSharedScope, sharedScopePayload } from './databaseSharedLogic';
 import { ENGINE_LABELS } from './bindingSpec';
 import { removeBindingToml, runTestConnection, writeBindingToml, type TestState } from './bindingFiles';
 
-export interface BindingDialogProps {
+interface BindingDialogProps {
   open: boolean;
   spec: DbBindingSpec;
   existingName: string | null;

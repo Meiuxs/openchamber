@@ -35,14 +35,17 @@ afterAll(async () => {
   await rm(dir, { recursive: true, force: true });
 });
 
-const post = (url: string, body: unknown, directory: string | null) => fetch(`${base}${url}`, {
-  method: 'POST',
-  headers: {
-    'Content-Type': 'application/json',
-    ...(directory ? { 'x-opencode-directory': directory } : {}),
-  },
-  body: JSON.stringify(body),
-});
+type ProbeRequestBody = { alias?: string; dbhubVersion?: string };
+
+const post = (url: string, body: ProbeRequestBody, directory: string | null) => {
+  const headers = new Headers({ 'Content-Type': 'application/json' });
+  if (directory) headers.set('x-opencode-directory', directory);
+  return fetch(`${base}${url}`, {
+    method: 'POST',
+    headers,
+    body: JSON.stringify(body),
+  });
+};
 
 test('a probe without a project directory is a config failure', async () => {
   const response = await post('/api/db/probe', { alias: 'orders' }, null);

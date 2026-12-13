@@ -26,7 +26,7 @@ import {
 import {
   buildAcceptanceChecklist, parseAcceptanceCriteria,
 } from './review-policy.js';
-import type { GitlabIssueApi } from './gitlab.js';
+import type { InjectableGitlabIssueApi } from './gitlab.js';
 import { withBotNoteMarker } from './bot-notes.js';
 import { createGitlabIssueLedger, ledgerKey } from './ledger.js';
 import type {
@@ -103,7 +103,7 @@ export interface DispatcherDependencies {
   listProjects: () => Promise<SettingsProject[]>;
   authStore: AuthStore;
   bindingService: BindingService;
-  apiFactory: (input: { origin: string; account: AuthCredential }) => GitlabIssueApi;
+  apiFactory: (input: { origin: string; account: AuthCredential }) => InjectableGitlabIssueApi;
   workspace: CreateGitlabIssueWorkspaceLike;
   clientFactory: (input: { directory: string }) => OpencodeClient;
   credentialResolver: CredentialResolver;
@@ -187,7 +187,7 @@ export interface DispatchContext {
   botAccount: AuthCredential;
   botUsername: string;
   botEmail: string;
-  api: GitlabIssueApi;
+  api: InjectableGitlabIssueApi;
 }
 
 const isJsonRecord = (value: unknown): value is JsonObject => isRecord(value);
@@ -1436,10 +1436,10 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
     let mr: JsonObject;
     try {
       issue = await context.api.getIssue(run.projectId, run.iid ?? 0);
-      const branchMrs = typeof actor.api.listBranchMergeRequests === 'function'
-        ? await actor.api.listBranchMergeRequests(run.projectId, run.branch ?? '')
-        : (await actor.api.listOpenMergeRequests(run.projectId, run.branch ?? ''))
-          .map((entry) => ({ ...entry, state: 'opened' }));
+      const branchListing = actor.api.listBranchMergeRequests;
+      const branchMrs = branchListing
+        ? await branchListing(run.projectId, run.branch ?? '')
+        : (await actor.api.listOpenMergeRequests(run.projectId, run.branch ?? '')).map((entry) => ({ ...entry, state: 'opened' }));
       const existing = branchMrs.find((entry) => entry?.state === 'opened') ?? null;
       const ended = branchMrs.find((entry) => entry?.state === 'closed' || entry?.state === 'merged') ?? null;
       if (!existing && ended) {

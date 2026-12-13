@@ -36,9 +36,9 @@ export interface DbBindingSpec extends DbConnectionFields {
   shared?: boolean;
 }
 
-export const DBHUB_PACKAGE = '@bytebase/dbhub';
+const DBHUB_PACKAGE = '@bytebase/dbhub';
 export const DEFAULT_DBHUB_VERSION = 'latest';
-export const DSN_ENV = 'DSN';
+const DSN_ENV = 'DSN';
 /** Marker the binding writes so the form can round-trip the read-only switch. */
 export const READONLY_ENV = 'OPENCHAMBER_DB_READONLY';
 /** Marks a project entry as a pointer at `<data-dir>/dbhub-shared/<slug>.json`. */
@@ -444,9 +444,6 @@ export const suggestBindingAlias = (source: string, taken: readonly string[]): s
 export const isBindingComplete = (spec: DbBindingSpec): boolean =>
   isValidBindingAlias(spec.alias) && spec.host.trim() !== '' && spec.database.trim() !== '';
 
-/** Where the project's default binding is recorded (see the server's binding-config). */
-export const PRIMARY_CONFIG_RELATIVE_PATH = '.opencode/dbhub/primary.json';
-
 export interface DbBindingChoice {
   entryName: string;
   spec: DbBindingSpec;
@@ -497,7 +494,7 @@ export const resolveEffectiveBinding = (
 };
 
 /** Default wording for {@link buildDbBindingPrompt}; callers pass the localized template. */
-export const DB_BINDING_PROMPT_TEMPLATE =
+const DB_BINDING_PROMPT_TEMPLATE =
   '本会话数据库：{name}（{entry}，{target}，{mode}）。未明确指定其它库时请使用它；查库优先调用 {entry}_execute_sql / {entry}_search_objects。';
 
 /**

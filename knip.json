@@ -16,7 +16,6 @@
         "scripts/**/*.{js,cjs,mjs,ts}"
       ],
       "project": [
-        "*.{js,cjs,mjs,ts}",
         "scripts/**/*.{js,cjs,mjs,ts}"
       ]
     },
@@ -38,7 +37,6 @@
         "src/apps/renderVSCodeApp.tsx",
         "src/share-document/entry.tsx",
         "src/share-document/shims/*.{ts,tsx}",
-        "src/test/preload.ts",
         "src/**/*.bench.{ts,tsx}",
         "src/**/*.{test,spec}.{js,cjs,mjs,jsx,ts,tsx}",
         "src/**/__tests__/**/*.{js,cjs,mjs,jsx,ts,tsx}"
@@ -52,12 +50,10 @@
         "@openchamber/account-core": ["../account-core/src/index.ts"]
       },
       "entry": [
-        "bin/cli.js",
         "server/lib/git/credential-helper.js",
         "server/lib/git/ssh-wrapper.js",
         "server/lib/opencode/login-shell-env.ts",
         "server/lib/routing/iuliia/worker-process.js",
-        "server/index.js",
         "scripts/build-server.mjs",
         "scripts/check-server-types.mjs",
         "scripts/register-server-sources.mjs",
@@ -130,7 +126,6 @@
         "scripts/**/*.{js,cjs,mjs,ts}"
       ],
       "project": [
-        "*.{js,cjs,mjs,ts}",
         "scripts/**/*.{js,cjs,mjs,ts}"
       ]
     }

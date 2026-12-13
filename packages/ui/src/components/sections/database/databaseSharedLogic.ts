@@ -36,7 +36,7 @@ export const sharedScopePayload = (
 export const newDefinitionProjectIds = (projectId: string | null): string[] | undefined =>
   projectId ? [projectId] : undefined;
 
-export interface SharedScopeSelection {
+interface SharedScopeSelection {
   mode: 'projects' | 'all';
   selected: string[];
 }

@@ -4,7 +4,7 @@ import { combineVisibility, createNativeAppVisibility, type VisibilitySignal } f
 
 export type { VisibilitySignal } from '@/lib/appVisibility';
 
-export type VisibilityIntervalOptions = {
+type VisibilityIntervalOptions = {
   enabled?: boolean;
   immediate?: boolean;
   runWhenHidden?: boolean;

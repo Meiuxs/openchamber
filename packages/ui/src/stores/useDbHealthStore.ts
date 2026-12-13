@@ -14,7 +14,7 @@ import {
 import type { SharedDbDefinition } from '@/lib/db-bindings/dsn';
 import { runtimeFetch } from '@/lib/runtime-fetch';
 
-export interface DbHealthProbeInput {
+interface DbHealthProbeInput {
   directory: string;
   /** MCP entry name, used as the cache key. */
   name: string;
@@ -24,12 +24,12 @@ export interface DbHealthProbeInput {
   force?: boolean;
 }
 
-export interface DbHealthProbeDeps {
+interface DbHealthProbeDeps {
   probeBinding: (input: DbHealthProbeInput) => Promise<DbHealthEntry>;
   probeShared: (definition: SharedDbDefinition) => Promise<DbHealthEntry>;
 }
 
-export interface DbHealthStoreOptions {
+interface DbHealthStoreOptions {
   now?: () => number;
   ttlMs?: number;
 }

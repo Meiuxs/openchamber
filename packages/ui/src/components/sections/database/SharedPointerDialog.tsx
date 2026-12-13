@@ -13,7 +13,7 @@ import { useI18n } from '@/lib/i18n';
 import type { SharedDbDefinition } from '@/lib/db-bindings/dsn';
 import type { McpServerWithScope } from '@/stores/useMcpConfigStore';
 
-export interface SharedPointerDialogProps {
+interface SharedPointerDialogProps {
   server: McpServerWithScope;
   definition: SharedDbDefinition;
   stale: boolean;

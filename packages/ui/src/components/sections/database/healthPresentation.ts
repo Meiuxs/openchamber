@@ -12,7 +12,7 @@ const KIND_KEY: Record<DbHealthKind, I18nKey> = {
   timeout: 'settings.db.health.kind.timeout',
 };
 
-export interface DbHealthBadge {
+interface DbHealthBadge {
   tone: SettingsCardTone;
   label: string;
   /** Full error for hover; the description is clamped on the card. */

@@ -26,7 +26,7 @@ import {
 
 import { ENGINE_LABELS, SSL_DEFAULT } from './bindingSpec';
 
-export interface DbConnectionFieldsProps {
+interface DbConnectionFieldsProps {
   draft: DbBindingSpec;
   patch: (changes: Partial<DbBindingSpec>) => void;
   dsnText: string;

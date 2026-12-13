@@ -7,6 +7,8 @@ export interface CommonRequestDependencies {
   skipBodyParsing?: (req: Request) => boolean;
 }
 
+const isLogPredicate = (value: boolean | (() => boolean)): value is () => boolean => typeof value === 'function';
+
 export const registerCommonRequestMiddleware = (app: Application, dependencies: CommonRequestDependencies) => {
   const { express, verboseRequestLogs = false, skipBodyParsing = () => false } = dependencies;
 
@@ -80,7 +82,7 @@ export const registerCommonRequestMiddleware = (app: Application, dependencies: 
   });
 
   app.use((req, _res, next) => {
-    const shouldLog = typeof verboseRequestLogs === 'function' ? verboseRequestLogs() : verboseRequestLogs;
+    const shouldLog = isLogPredicate(verboseRequestLogs) ? verboseRequestLogs() : verboseRequestLogs;
     if (shouldLog) {
       console.log(`${new Date().toISOString()} - ${req.method} ${req.path}`);
     }

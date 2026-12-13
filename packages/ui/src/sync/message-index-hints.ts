@@ -1,4 +1,4 @@
-export type MessageIndexHints = {
+type MessageIndexHints = {
   find(messages: readonly { id: string }[], messageID: string): number;
   forget(messageID: string): void;
   clear(): void;

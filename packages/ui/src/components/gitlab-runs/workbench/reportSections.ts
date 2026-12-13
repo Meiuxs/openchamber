@@ -8,7 +8,7 @@
 import type { Run } from '../runModel';
 import type { ChangedFile } from '../useRunFiles';
 
-export type ReportSections = {
+type ReportSections = {
   triage: boolean;
   implementation: boolean;
   review: boolean;

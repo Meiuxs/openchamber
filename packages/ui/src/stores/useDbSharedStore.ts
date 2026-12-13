@@ -3,8 +3,6 @@ import { create } from 'zustand';
 import type { SharedDbDefinition, SharedDbInput } from '@/lib/db-bindings/dsn';
 import { runtimeFetch } from '@/lib/runtime-fetch';
 
-export type { SharedDbDefinition, SharedDbInput } from '@/lib/db-bindings/dsn';
-
 type MutationResult = { ok: true } | { ok: false; error: string };
 
 interface DbSharedState {

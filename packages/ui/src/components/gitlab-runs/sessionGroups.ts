@@ -14,7 +14,7 @@ export type SessionGroupEntry = {
   round: number | null;
 };
 
-export type SessionGroup = {
+type SessionGroup = {
   /** The rail stop these sessions served; null when the ledger names none. */
   stage: string | null;
   /** The 1-based rail number, so a group can point back at the rail. */
