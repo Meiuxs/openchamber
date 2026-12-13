@@ -38,6 +38,19 @@ describe('reading a branch comparison', () => {
     expect(reads).toBe(1);
   });
 
+  test('re-reads a cached comparison when the read is forced', async () => {
+    let reads = 0;
+    const reader = async () => {
+      reads += 1;
+      return comparison('main', reads, 0);
+    };
+    const input = { directory: '/repo/reader-d', branch: 'feature/x', base: null };
+    await readBranchComparison(input, reader);
+    const refreshed = await readBranchComparison(input, reader, true);
+    expect(refreshed).toEqual(comparison('main', 2, 0));
+    expect(reads).toBe(2);
+  });
+
   test('does not cache a failed read', async () => {
     let reads = 0;
     const failing = async () => {

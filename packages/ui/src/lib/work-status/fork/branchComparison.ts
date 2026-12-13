@@ -43,9 +43,10 @@ const readFromServer: BranchComparisonReader = async ({ directory, branch, base 
 export const readBranchComparison = async (
   input: BranchComparisonInput,
   reader: BranchComparisonReader = readFromServer,
+  force = false,
 ): Promise<BranchComparison> => {
   const key = comparisonKey(input);
-  const cached = cache.get(key);
+  const cached = force ? undefined : cache.get(key);
   if (cached && Date.now() - cached.at < CACHE_TTL_MS) return cached.value;
 
   const pending = inFlight.get(key);

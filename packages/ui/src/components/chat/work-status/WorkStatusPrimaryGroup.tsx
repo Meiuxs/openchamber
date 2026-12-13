@@ -43,6 +43,8 @@ import {
   ForkBranchRow,
   ForkChangeRequestRows,
   ForkChangesBlock,
+  ForkProjectFreshness,
+  ForkProjectSubject,
   ForkRecentCommits,
   ForkWorktreeRow,
   openOnlyPullRequest,
@@ -280,7 +282,7 @@ export const WorkStatusPrimaryGroup: React.FC<Props> = ({ sessionId, directory, 
         <WorkStatusSection
           title={t('chat.workStatus.section.project')}
           icon="folder"
-          subject={directory ? <span title={directory}>{projectLabel}</span> : projectLabel}
+          subject={<ForkProjectSubject directory={directory} gitDirectory={gitDirectory} label={projectLabel} />}
         >
           {attentionLabel ? <WorkStatusCallout>{attentionLabel}</WorkStatusCallout> : null}
 
@@ -316,6 +318,8 @@ export const WorkStatusPrimaryGroup: React.FC<Props> = ({ sessionId, directory, 
           <ForkChangeRequestRows gitDirectory={gitDirectory} branch={branch} openPr={openPr} />
 
           <ForkRecentCommits directory={directory} gitDirectory={gitDirectory} branch={branch} />
+
+          <ForkProjectFreshness gitDirectory={gitDirectory} />
         </WorkStatusSection>
       ) : null,
   });
