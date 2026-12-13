@@ -64,6 +64,7 @@ describe("useProjectsStore settings synchronization", () => {
           gitlabIssueSimpleMaxFiles: 5, gitlabIssueSimpleMaxLines: 80,
           gitlabIssueComplexMinFiles: 12, gitlabIssueComplexMinLines: 400,
           gitlabIssueReviewParallel: false, gitlabIssueReviewLegacy: true,
+          gitlabIssueDiffReport: false,
         },
         {
           id: "junk", path: "/junk", label: "Junk",
@@ -72,7 +73,7 @@ describe("useProjectsStore settings synchronization", () => {
           gitlabIssueReviewRules: "   ", gitlabIssueSensitivePaths: " ",
           gitlabIssueSimpleMaxFiles: 0, gitlabIssueSimpleMaxLines: "80",
           gitlabIssueComplexMinFiles: -1, gitlabIssueComplexMinLines: 5000,
-          gitlabIssueReviewParallel: "yes", gitlabIssueReviewLegacy: 0,
+          gitlabIssueReviewParallel: "yes", gitlabIssueReviewLegacy: 0, gitlabIssueDiffReport: "no",
         },
       ] } as DesktopSettings
       useProjectsStore.getState().synchronizeFromSettings(settings)
@@ -89,6 +90,7 @@ describe("useProjectsStore settings synchronization", () => {
       expect(repo?.gitlabIssueComplexMinLines).toBe(400)
       expect(repo?.gitlabIssueReviewParallel).toBe(false)
       expect(repo?.gitlabIssueReviewLegacy).toBe(true)
+      expect(repo?.gitlabIssueDiffReport).toBe(false)
       const junk = useProjectsStore.getState().projects.find((entry) => entry.path === "/junk")
       expect(junk).not.toHaveProperty("gitlabIssueReviewAgent")
       expect(junk).not.toHaveProperty("gitlabIssueSecondReview")
@@ -102,6 +104,7 @@ describe("useProjectsStore settings synchronization", () => {
       expect(junk).not.toHaveProperty("gitlabIssueComplexMinLines")
       expect(junk).not.toHaveProperty("gitlabIssueReviewParallel")
       expect(junk).not.toHaveProperty("gitlabIssueReviewLegacy")
+      expect(junk).not.toHaveProperty("gitlabIssueDiffReport")
     } finally {
       useProjectsStore.setState(previous, true)
     }
@@ -258,6 +261,37 @@ describe("useProjectsStore default model and thinking level", () => {
 
     useProjectsStore.getState().updateProjectMeta("project-a", { defaultAgent: "   " })
     expect(useProjectsStore.getState().projects[0]?.defaultAgent).toBe(undefined)
+  })
+
+  test("persists the review policy fields edited on the project page", () => {
+    // SAFETY: updateProjectMeta reads only the id and settings fields it applies.
+    seed({ id: "project-a", path: "/repo" } as ProjectEntry)
+
+    useProjectsStore.getState().updateProjectMeta("project-a", {
+      gitlabIssueReviewRules: "  must not log tokens  ",
+      gitlabIssueSensitivePaths: "**/auth/**",
+      gitlabIssueSimpleMaxFiles: 5,
+      gitlabIssueComplexMinLines: 400,
+      gitlabIssueReviewParallel: false,
+      gitlabIssueDiffReport: false,
+    })
+
+    const project = useProjectsStore.getState().projects[0]
+    expect(project?.gitlabIssueReviewRules).toBe("must not log tokens")
+    expect(project?.gitlabIssueSensitivePaths).toBe("**/auth/**")
+    expect(project?.gitlabIssueSimpleMaxFiles).toBe(5)
+    expect(project?.gitlabIssueComplexMinLines).toBe(400)
+    expect(project?.gitlabIssueReviewParallel).toBe(false)
+    expect(project?.gitlabIssueDiffReport).toBe(false)
+
+    useProjectsStore.getState().updateProjectMeta("project-a", {
+      gitlabIssueReviewRules: "   ",
+      gitlabIssueSimpleMaxFiles: 0,
+    })
+
+    const cleared = useProjectsStore.getState().projects[0]
+    expect(cleared?.gitlabIssueReviewRules).toBe(undefined)
+    expect(cleared?.gitlabIssueSimpleMaxFiles).toBe(undefined)
   })
 
   test("sanitizes a project default agent from settings", () => {

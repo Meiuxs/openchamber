@@ -20,6 +20,7 @@ interface GitlabProjectMetaCandidate {
   gitlabIssueComplexMinLines?: unknown;
   gitlabIssueReviewParallel?: unknown;
   gitlabIssueReviewLegacy?: unknown;
+  gitlabIssueDiffReport?: unknown;
 }
 
 interface GitlabProjectMetaTarget {
@@ -40,6 +41,7 @@ interface GitlabProjectMetaTarget {
   gitlabIssueComplexMinLines?: number;
   gitlabIssueReviewParallel?: boolean;
   gitlabIssueReviewLegacy?: boolean;
+  gitlabIssueDiffReport?: boolean;
 }
 
 export const applyGitlabProjectMeta = (
@@ -85,4 +87,6 @@ export const applyGitlabProjectMeta = (
   if (reviewParallel !== undefined) project.gitlabIssueReviewParallel = reviewParallel;
   const reviewLegacy = parseBoolean(candidate.gitlabIssueReviewLegacy, {});
   if (reviewLegacy !== undefined) project.gitlabIssueReviewLegacy = reviewLegacy;
+  const diffReport = parseBoolean(candidate.gitlabIssueDiffReport, {});
+  if (diffReport !== undefined) project.gitlabIssueDiffReport = diffReport;
 };

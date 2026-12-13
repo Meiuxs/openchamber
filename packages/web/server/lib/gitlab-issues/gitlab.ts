@@ -128,6 +128,7 @@ export const resolveProjectConfig = (project: JsonObject | SettingsProject | nul
   };
   const reviewParallel = project?.gitlabIssueReviewParallel !== false;
   const reviewLegacy = project?.gitlabIssueReviewLegacy === true;
+  const diffReport = project?.gitlabIssueDiffReport !== false;
   const enabledReason = project?.autoDispatchGitlabIssues !== true
     ? 'off' as const
     : !botAccountId
@@ -143,7 +144,7 @@ export const resolveProjectConfig = (project: JsonObject | SettingsProject | nul
   return {
     enabled, enabledReason, botAccountId, prefix, timeoutMinutes, reviewModel, reviewVariant, reviewAgent,
     secondReview, autoCloseNotAnIssue, verifyCommand, reviewRules, sensitivePaths, thresholds,
-    reviewParallel, reviewLegacy,
+    reviewParallel, reviewLegacy, diffReport,
   };
 };
 
@@ -247,6 +248,9 @@ export function createGitlabIssueApi({ client }: { client: Client }) {
     MergeRequests: Client['MergeRequests'] & {
       edit(projectId: string | number, iid: number, options: { description?: string; title?: string }): Promise<Reply>;
     };
+    Projects: Client['Projects'] & {
+      uploadForReference(projectId: string | number, file: { content: Blob; filename: string }): Promise<Reply>;
+    };
   };
   const editLabels = async (projectId: string | number, iid: number, change: (current: string[]) => string[]) => {
     const current = labelNamesOf(readRecord(await client.Issues.show(iid, { projectId })));
@@ -316,6 +320,16 @@ export function createGitlabIssueApi({ client }: { client: Client }) {
       const note = readRecord(await client.IssueNotes.create(projectId, iid, body));
       if (!isInteger(note?.id)) throw new Error('GitLab did not return a note id');
       return note.id;
+    },
+    uploadProjectFile: async (projectId: string | number, filename: string, content: Buffer) => {
+      const uploaded = readRecord(await extended.Projects.uploadForReference(projectId, {
+        content: new Blob([new Uint8Array(content)], { type: 'text/html' }),
+        filename,
+      }));
+      const url = isString(uploaded.full_path) ? uploaded.full_path : '';
+      const markdown = isString(uploaded.markdown) ? uploaded.markdown : '';
+      if (!url) throw new Error('GitLab did not return an upload url');
+      return { url, markdown, alt: isString(uploaded.alt) ? uploaded.alt : filename };
     },
     listMergeRequestNotes: (projectId: string | number, iid: number) => readAll((page) => client.MergeRequestNotes.all(projectId, iid, {
       perPage: page.perPage,

@@ -17,7 +17,7 @@ import type { createGitCredentialResolver, createHttpsCredentialReference } from
 import type { createOpenCodeClient } from '../openchamber-sessions/opencode-client.js';
 import type { BootstrapStore } from '../git/service-contracts.js';
 import {
-  BLOCKED_REASONS, FEEDBACK_MAX_ROUNDS, FEEDBACK_MIN_ACCESS_LEVEL, PHASES, canTransition, isActivePhase,
+  BLOCKED_REASONS, FEEDBACK_MAX_ROUNDS, FEEDBACK_MIN_ACCESS_LEVEL, PHASES, canTransition, isActivePhase, phaseForStage, reopensSessionOnRecovery,
 } from './machine.js';
 import {
   findAccountForUser, hashIssueBody, isBotNoteBody, labelNamesOf,
@@ -43,7 +43,7 @@ import {
   parseAgentOutput, sessionStageLabel,
 } from './prompts.js';
 import type { EvidenceResult, FeedbackLine } from './prompts.js';
-import { listRunAttachments, recordPathFor, writeRunRecord } from './record.js';
+import { attachmentsDirectoryFor, listRunAttachments, recordPathFor, writeRunRecord } from './record.js';
 import { resolveArtifactsRoot } from './artifacts.js';
 import { captureChangeSummary, createRecordSweeper, createRecordWriter, pruneRunArtifacts } from './record-writer.js';
 import { createFeedbackFlow } from './feedback-flow.js';
@@ -51,6 +51,7 @@ import { buildMrDescription, updateMrDescription } from './mr-description.js';
 import type { IssueCredential } from './workspace.js';
 import { claimIssue } from './claim.js';
 import { createReviewStage } from './review-stage.js';
+import { buildReportPrompt, createReportStage } from './report-stage.js';
 import {
   readSessionResult, sessionFailed, sessionFinished, withTimeout,
 } from './session-read.js';
@@ -71,7 +72,7 @@ const VERIFY_COMMAND_TIMEOUT_MS = 10 * 60 * 1000;
 const SLOT_PHASES: readonly string[] = Object.freeze([
   PHASES.CLAIMED, PHASES.TRIAGING, PHASES.PLANNING, PHASES.WAITING_APPROVAL,
   PHASES.PREPARING, PHASES.IMPLEMENTING, PHASES.REVIEWING, PHASES.RECHECKING,
-  PHASES.VERIFYING, PHASES.ADDRESSING,
+  PHASES.REPORTING, PHASES.VERIFYING, PHASES.ADDRESSING,
 ]);
 const GLOBAL_SLOT_PHASES: readonly string[] = Object.freeze(
   SLOT_PHASES.filter((phase) => phase !== PHASES.WAITING_APPROVAL),
@@ -767,11 +768,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
     const sessionData = isJsonRecord(session) ? session : null;
     const sessionID = asText(isJsonRecord(sessionData?.data) ? sessionData.data.id : sessionData?.id);
     if (!sessionID) throw new Error('failed to create session');
-    const nextPhase = stage === 'triage' ? PHASES.TRIAGING
-      : stage === 'plan' ? PHASES.PLANNING
-        : isReviewStage(stage) && stage !== 'recheck' ? PHASES.REVIEWING
-          : stage === 'recheck' ? PHASES.RECHECKING
-            : stage === 'feedback' ? PHASES.ADDRESSING : PHASES.IMPLEMENTING;
+    const nextPhase = phaseForStage(stage) ?? (isReviewStage(stage) ? PHASES.REVIEWING : PHASES.IMPLEMENTING);
     const axesPatch = options.axis
       ? { reviewAxes: withAxisSession(run, options.axis, sessionID) }
       : {
@@ -845,7 +842,8 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
               ? buildQualityReviewPrompt(input)
               : buildSimpleReviewPrompt(input);
         })()
-        : stage === 'feedback'
+        : stage === 'report' ? buildReportPrompt(run, context)
+          : stage === 'feedback'
           ? buildFeedbackPrompt({
             issue,
             iid: run.iid,
@@ -1250,6 +1248,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
     blockIfIssueChanged, actorLoginOf, appendReviewHistory, workspace, withEvent,
   });
   const { handleReviewing, handleRechecking } = reviewStage;
+  const reportStage = createReportStage({ warn, transition, ensureWorktree, startSession, sessionClient, artifactRootFor, attachmentsDirectoryFor });
 
   const handleAddressing = async (run: RunEntry, context: DispatchContext): Promise<RunEntry | false> => {
     if (!run.sessionId) {
@@ -1565,7 +1564,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
     if (isActivePhase(run.phase) && hasLabel(issue, 'ai-blocked')) return true;
     const watchers: string[] = [
       PHASES.TRIAGING, PHASES.PLANNING, PHASES.PREPARING, PHASES.IMPLEMENTING,
-      PHASES.REVIEWING, PHASES.RECHECKING, PHASES.VERIFYING, PHASES.MR_OPEN, PHASES.ADDRESSING,
+      PHASES.REVIEWING, PHASES.RECHECKING, PHASES.REPORTING, PHASES.VERIFYING, PHASES.MR_OPEN, PHASES.ADDRESSING,
     ];
     if (!watchers.includes(run.phase)) return false;
     const expected = run.phase === PHASES.MR_OPEN ? 'ai-review' : 'ai-working';
@@ -1604,7 +1603,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
 
   const TIMED_PHASES: string[] = [
     PHASES.PREPARING, PHASES.TRIAGING, PHASES.PLANNING, PHASES.IMPLEMENTING,
-    PHASES.REVIEWING, PHASES.RECHECKING, PHASES.ADDRESSING,
+    PHASES.REVIEWING, PHASES.RECHECKING, PHASES.REPORTING, PHASES.ADDRESSING,
   ];
 
   const handleTimeout = async (run: RunEntry, context: DispatchContext) => {
@@ -1638,6 +1637,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
     if (run.phase === PHASES.IMPLEMENTING) return handleImplementing(run, context);
     if (run.phase === PHASES.REVIEWING) return handleReviewing(run, context);
     if (run.phase === PHASES.RECHECKING) return handleRechecking(run, context);
+    if (run.phase === PHASES.REPORTING) return reportStage.handleReporting(run, context);
     if (run.phase === PHASES.VERIFYING) return handleVerifying(run, context);
     if (run.phase === PHASES.ADDRESSING) return handleAddressing(run, context);
   };
@@ -1696,8 +1696,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
         await touch(run);
         continue;
       }
-      if (run.phase === PHASES.TRIAGING || run.phase === PHASES.REVIEWING
-        || run.phase === PHASES.RECHECKING || run.phase === PHASES.ADDRESSING) {
+      if (reopensSessionOnRecovery(run.phase)) {
         await ledger.update(keyOf(run), { sessionId: null, since: isoNow(), leaseUntil: null });
         continue;
       }

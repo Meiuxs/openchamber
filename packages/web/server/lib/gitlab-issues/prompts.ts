@@ -504,6 +504,7 @@ export const sessionStageLabel = (stage: string, round?: number | null | undefin
   if (stage === 'review-quality') return '质量审核';
   if (stage === 'review-both') return '审核';
   if (stage === 'recheck') return '复核';
+  if (stage === 'report') return '改动汇报';
   if (stage === 'feedback') return round ? `反馈修复第 ${round} 轮` : '反馈修复';
   return '修复';
 };

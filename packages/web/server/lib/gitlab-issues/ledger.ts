@@ -194,6 +194,9 @@ export interface RunEntry {
   acceptanceChecklist?: AcceptanceChecklistEntry[] | null | undefined;
   manualVerification?: ManualVerificationEntry[] | null | undefined;
   deliveryAttachments?: DeliveryAttachment[] | null | undefined;
+  diffReportName?: string | null | undefined;
+  diffReportUrl?: string | null | undefined;
+  diffReportError?: string | null | undefined;
   effectiveRules?: EffectiveRules | null | undefined;
   issueBodyHash?: string | null | undefined;
 }

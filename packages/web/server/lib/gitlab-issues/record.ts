@@ -259,10 +259,18 @@ const renderEvidenceExtras = (run: RunEntry): string | null => {
 
 const renderAttachments = (run: RunEntry): string | null => {
   const items = Array.isArray(run.deliveryAttachments) ? run.deliveryAttachments : [];
-  if (items.length === 0) return null;
+  const report = run.diffReportName
+    ? (run.diffReportUrl
+      ? `- 改动汇报页：[${run.diffReportName}](${run.diffReportUrl})`
+      : `- 改动汇报页：\`${run.diffReportName}\`（本机交付附件）`)
+    : null;
+  const reportError = !report && run.diffReportError ? `- 改动汇报页未生成：${run.diffReportError}` : null;
+  if (items.length === 0 && !report && !reportError) return null;
   return [
     `附件目录：\`issue-${run.iid}.attachments/\``,
     '',
+    ...(report ? [report] : []),
+    ...(reportError ? [reportError] : []),
     ...items.map((entry) => {
       const href = `issue-${run.iid}.attachments/${entry.name}`.split('/').map(encodeURIComponent).join('/');
       return `- [${escapeMarkdownText(entry.name)}](<${href}>)（${entry.size} 字节，${escapeMarkdownText(entry.addedAt)}）`;

@@ -535,6 +535,13 @@ export const GitlabIssuesSection: React.FC<{ project: ProjectEntry }> = ({ proje
                 label={t('settings.projects.page.field.gitlabReviewLegacy')}
                 info={t('settings.projects.page.field.gitlabReviewLegacyInfo')}
               />
+              <SettingsCheckboxRow
+                settingsItem="projects.gitlab-diff-report"
+                checked={project.gitlabIssueDiffReport !== false}
+                onChange={(checked) => updateProjectMeta(project.id, { gitlabIssueDiffReport: checked })}
+                label={t('settings.projects.page.field.gitlabDiffReport')}
+                info={t('settings.projects.page.field.gitlabDiffReportInfo')}
+              />
             </div>
           </div>
           <div className="space-y-2 border-t border-edge pt-5">

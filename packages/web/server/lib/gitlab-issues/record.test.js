@@ -299,6 +299,21 @@ describe('delivery record verification sections', () => {
     expect(text).not.toContain('## 人工验证');
     expect(text).not.toContain('## 交付附件');
   });
+
+  it('lists the diff report page and its failure reason in the attachments section', () => {
+    const uploaded = renderRunRecord(run({
+      diffReportName: 'diff-report.html',
+      diffReportUrl: 'https://gitlab.example.com/uploads/abc/diff-report.html',
+    }));
+    expect(uploaded).toContain('## 交付附件');
+    expect(uploaded).toContain('- 改动汇报页：[diff-report.html](https://gitlab.example.com/uploads/abc/diff-report.html)');
+
+    const local = renderRunRecord(run({ diffReportName: 'diff-report.html', diffReportUrl: null }));
+    expect(local).toContain('diff-report.html`（本机交付附件）');
+
+    const failed = renderRunRecord(run({ diffReportError: '改动汇报页收集失败：boom' }));
+    expect(failed).toContain('- 改动汇报页未生成：改动汇报页收集失败：boom');
+  });
 });
 
 describe('attachment directory', () => {

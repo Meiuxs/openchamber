@@ -53,6 +53,9 @@ const run = (overrides: Partial<Run> = {}): Run => ({
   acceptanceChecklist: [],
   manualVerification: [],
   effectiveRules: null,
+  diffReportName: null,
+  diffReportUrl: null,
+  diffReportError: null,
   ...overrides,
 });
 

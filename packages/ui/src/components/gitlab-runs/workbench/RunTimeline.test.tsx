@@ -125,9 +125,9 @@ describe('the run timeline', () => {
     const stops = [...container.querySelectorAll('[data-timeline-stop]')];
 
     expect(stops.map((stop) => stop.getAttribute('data-timeline-stop')))
-      .toEqual(['claimed', 'preparing', 'triaging', 'implementing', 'reviewing', 'rechecking', 'verifying', 'mr-open']);
+      .toEqual(['claimed', 'preparing', 'triaging', 'implementing', 'reviewing', 'rechecking', 'reporting', 'verifying', 'mr-open']);
     expect(stops[stops.length - 1].getAttribute('data-state')).toBe('current');
-    expect(stops.filter((stop) => stop.getAttribute('data-state') === 'done')).toHaveLength(7);
+    expect(stops.filter((stop) => stop.getAttribute('data-state') === 'done')).toHaveLength(8);
   });
 
   test('puts each session under the stop it served, numbering the rounds', async () => {

@@ -129,13 +129,15 @@ async function harness({
     unauthorized: false,
     labelEventsFail: false,
     closeFails: false,
+    uploadFails: false,
     messages: [],
     commits: 1,
     hasDiff: true,
     worktreeDirty: false,
     changeSummary: null,
     calls: {
-      labels: [], prompts: [], interrupts: [], pushes: [], sessionCreates: 0, sessionCreate: null, createMr: null,
+      labels: [], prompts: [], interrupts: [], pushes: [], uploads: [], sessionCreates: 0,
+      sessionCreate: null, createMr: null,
       closes: 0, mrUpdates: 0,
     },
   };
@@ -224,6 +226,11 @@ async function harness({
         return mr;
       },
       getMergeRequest: async () => state.mrs[0],
+      uploadProjectFile: async (_projectId, filename, content) => {
+        if (state.uploadFails) throw new Error('uploads are disabled');
+        state.calls.uploads.push({ filename, size: content.length });
+        return { url: `/team/repo/uploads/abc/${filename}`, markdown: `[${filename}](/team/repo/uploads/abc/${filename})`, alt: filename };
+      },
     };
   };
 
@@ -299,6 +306,9 @@ async function harness({
       path: dir,
       autoDispatchGitlabIssues: true,
       gitlabIssueBotAccountId: 'bot-acc',
+      // Most flows here are about phase routing; the diff report stage has its
+      // own block below and these tests opt in where it matters.
+      gitlabIssueDiffReport: false,
       ...projectOverrides,
     }],
     authStore,
@@ -825,6 +835,172 @@ describe('GitLab issue dispatcher review tiers', () => {
     expect((await ledger.list())[0]).toMatchObject({
       phase: 'blocked', blockedReason: 'verification-failed',
     });
+  });
+});
+
+describe('GitLab issue dispatcher diff report', () => {
+  const NOW_ISO = new Date(NOW).toISOString();
+  const reportRun = (overrides = {}) => runEntry({
+    phase: 'reviewing',
+    worktreePath: 'D:/wt/17',
+    attempts: 0,
+    reviewTier: 'standard',
+    reviewTierHint: 'standard',
+    ...overrides,
+  });
+  const repoWithReport = async (body = '<!doctype html><title>diff</title>') => {
+    const worktree = await fs.mkdtemp(path.join(os.tmpdir(), 'gitlab-report-wt-'));
+    dirs.push(worktree);
+    await fs.mkdir(path.join(worktree, '.oil-diff'), { recursive: true });
+    await fs.writeFile(path.join(worktree, '.oil-diff', 'index.html'), body);
+    return worktree;
+  };
+
+  it('runs a report session after a standard approval and links the uploaded page', async () => {
+    const { dispatcher, ledger, state, dir } = await harness({
+      projectOverrides: { gitlabIssueDiffReport: true },
+    });
+    state.issue.labels = ['ai-ready', 'ai-working'];
+    const body = '<!doctype html><title>diff</title>';
+    const worktree = await repoWithReport(body);
+    await ledger.put(reportRun({ worktreePath: worktree }));
+    state.messages = [message(axisApproveJson)];
+
+    await dispatcher.tick();
+    await dispatcher.tick();
+    let run = (await ledger.list())[0];
+    expect(run.phase).toBe('reporting');
+    expect(run.reviewVerdict).toBe('approve');
+
+    await dispatcher.tick();
+    run = (await ledger.list())[0];
+    expect(run.phase).toBe('reporting');
+    expect(state.calls.prompts.at(-1)).toContain('.oil-diff/index.html');
+    expect(state.calls.sessionCreates).toBe(3);
+    // The session's own output: the page written after the start cleared the
+    // previous round's copy.
+    await fs.writeFile(path.join(worktree, '.oil-diff', 'index.html'), body);
+
+    await dispatcher.tick();
+    run = (await ledger.list())[0];
+    expect(run.phase, `${run.blockedReason}: ${run.lastError}`).toBe('verifying');
+    expect(run.sessionId).toBeNull();
+    expect(run.diffReportName).toBe('diff-report.html');
+    expect(run.diffReportUrl).toBe(`${INSTANCE}/team/repo/uploads/abc/diff-report.html`);
+    expect(run.diffReportError).toBeNull();
+    expect(state.calls.uploads).toEqual([{ filename: 'diff-report.html', size: Buffer.byteLength(body) }]);
+    const attachments = path.join(dir, 'artifacts', 'gitlab-issues', 'issue-17.attachments', 'diff-report.html');
+    expect(await fs.readFile(attachments, 'utf8')).toBe(body);
+  });
+
+  it('degrades to the push gate when the run wrote no report', async () => {
+    const { dispatcher, ledger, state } = await harness({
+      projectOverrides: { gitlabIssueDiffReport: true },
+    });
+    state.issue.labels = ['ai-ready', 'ai-working'];
+    state.messages = [message(axisApproveJson)];
+    await ledger.put(reportRun({
+      reviewVerdict: 'approve',
+      reviewAxes: {
+        requirements: { startedAt: NOW_ISO, verdict: 'approve', summary: 'ok', findings: [], reviewedSha: 'abc123' },
+        quality: { startedAt: NOW_ISO, verdict: 'approve', summary: 'ok', findings: [], ruleConflicts: [], reviewedSha: 'abc123' },
+      },
+    }));
+
+    await dispatcher.tick();
+    await dispatcher.tick();
+    await dispatcher.tick();
+    const run = (await ledger.list())[0];
+    expect(run.phase).toBe('verifying');
+    expect(run.diffReportName).toBeNull();
+    expect(run.diffReportError).toContain('.oil-diff/index.html');
+    expect(state.calls.uploads).toEqual([]);
+  });
+
+  it('keeps the local copy when the GitLab upload fails', async () => {
+    const { dispatcher, ledger, state } = await harness({
+      projectOverrides: { gitlabIssueDiffReport: true },
+    });
+    state.issue.labels = ['ai-ready', 'ai-working'];
+    state.uploadFails = true;
+    state.messages = [message(axisApproveJson)];
+    const worktree = await repoWithReport();
+    await ledger.put(reportRun({
+      worktreePath: worktree,
+      reviewVerdict: 'approve',
+      reviewAxes: {
+        requirements: { startedAt: NOW_ISO, verdict: 'approve', summary: 'ok', findings: [], reviewedSha: 'abc123' },
+        quality: { startedAt: NOW_ISO, verdict: 'approve', summary: 'ok', findings: [], ruleConflicts: [], reviewedSha: 'abc123' },
+      },
+    }));
+
+    await dispatcher.tick();
+    await dispatcher.tick();
+    await fs.writeFile(path.join(worktree, '.oil-diff', 'index.html'), '<!doctype html>');
+    await dispatcher.tick();
+    const run = (await ledger.list())[0];
+    expect(run.phase).toBe('verifying');
+    expect(run.diffReportName).toBe('diff-report.html');
+    expect(run.diffReportUrl).toBeNull();
+    expect(run.diffReportError).toContain('上传 GitLab 失败');
+  });
+
+  it('reopens a lost report session instead of blocking the run', async () => {
+    const { dispatcher, ledger, state } = await harness({
+      projectOverrides: { gitlabIssueDiffReport: true },
+    });
+    state.issue.labels = ['ai-ready', 'ai-working'];
+    state.sessionGone = true;
+    await ledger.put(reportRun({
+      phase: 'reporting', sessionId: 'ses_lost', reviewVerdict: 'approve',
+      leaseUntil: new Date(NOW - 60_000).toISOString(),
+    }));
+
+    await dispatcher.tick();
+    const run = (await ledger.list())[0];
+    expect(run.phase).toBe('reporting');
+    expect(state.calls.sessionCreates).toBe(1);
+    expect(run.sessionId).toBe('ses_1');
+  });
+
+  it('starts the report session on a fresh retry budget after a recheck retry', async () => {
+    const { dispatcher, ledger, state } = await harness({
+      projectOverrides: { gitlabIssueDiffReport: true, gitlabIssueSecondReview: false },
+    });
+    state.issue.labels = ['ai-ready', 'ai-working'];
+    state.messages = [message(recheckApproveJson)];
+    await ledger.put(reportRun({
+      phase: 'rechecking', sessionId: 'ses_recheck', attempts: 2,
+      reviewVerdict: 'approve',
+    }));
+
+    await dispatcher.tick();
+    let run = (await ledger.list())[0];
+    expect(run.phase).toBe('reporting');
+    await dispatcher.tick();
+    run = (await ledger.list())[0];
+    expect(run.phase, `${run.blockedReason}: ${run.lastError}`).toBe('reporting');
+    expect(run.sessionId).not.toBeNull();
+    expect(state.calls.sessionCreates).toBe(1);
+  });
+
+  it('skips the report stage for a simple tier and when the project disabled it', async () => {
+    for (const [tier, overrides] of [
+      ['simple', { gitlabIssueDiffReport: true }],
+      ['standard', { gitlabIssueDiffReport: false }],
+    ]) {
+      const { dispatcher, ledger, state } = await harness({ projectOverrides: overrides });
+      state.issue.labels = ['ai-ready', 'ai-working'];
+      state.messages = [message(tier === 'simple' ? bothApproveJson : axisApproveJson)];
+      await ledger.put(reportRun({ reviewTier: tier, reviewTierHint: tier }));
+
+      await dispatcher.tick();
+      await dispatcher.tick();
+      const run = (await ledger.list())[0];
+      expect(run.phase, tier).toBe('verifying');
+      expect(run.diffReportName).toBeFalsy();
+      expect(run.diffReportError).toBeFalsy();
+    }
   });
 });
 

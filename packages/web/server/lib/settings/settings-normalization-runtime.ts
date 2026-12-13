@@ -57,6 +57,7 @@ export interface SettingsProject {
   gitlabIssueComplexMinLines?: number;
   gitlabIssueReviewParallel?: boolean;
   gitlabIssueReviewLegacy?: boolean;
+  gitlabIssueDiffReport?: boolean;
   gitlabIssueTemplates?: { id: string; name: string; kind: 'bug' | 'feature' | null; body: string }[];
 }
 

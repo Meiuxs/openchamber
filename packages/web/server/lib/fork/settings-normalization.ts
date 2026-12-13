@@ -22,6 +22,7 @@ interface ForkProjectTarget {
   gitlabIssueComplexMinLines?: number;
   gitlabIssueReviewParallel?: boolean;
   gitlabIssueReviewLegacy?: boolean;
+  gitlabIssueDiffReport?: boolean;
   gitlabIssueTemplates?: { id: string; name: string; kind: 'bug' | 'feature' | null; body: string }[];
 }
 
@@ -59,6 +60,7 @@ interface ForkProjectFieldsInput {
   gitlabIssueComplexMinLines?: unknown;
   gitlabIssueReviewParallel?: unknown;
   gitlabIssueReviewLegacy?: unknown;
+  gitlabIssueDiffReport?: unknown;
   gitlabIssueTemplates?: unknown;
 }
 
@@ -138,6 +140,9 @@ export const applyForkProjectFields = (
   }
   if (candidate.gitlabIssueReviewLegacy === true || candidate.gitlabIssueReviewLegacy === false) {
     project.gitlabIssueReviewLegacy = candidate.gitlabIssueReviewLegacy;
+  }
+  if (candidate.gitlabIssueDiffReport === true || candidate.gitlabIssueDiffReport === false) {
+    project.gitlabIssueDiffReport = candidate.gitlabIssueDiffReport;
   }
   if (Array.isArray(candidate.gitlabIssueTemplates)) {
     const templates = candidate.gitlabIssueTemplates.slice(0, 50).flatMap((entry: GitlabIssueTemplateInput) => {

@@ -25,6 +25,7 @@ export interface GitlabProjectIssueFields {
   gitlabIssueComplexMinLines?: number;
   gitlabIssueReviewParallel?: boolean;
   gitlabIssueReviewLegacy?: boolean;
+  gitlabIssueDiffReport?: boolean;
   /** Description templates offered when filing a GitLab issue. */
   gitlabIssueTemplates?: Array<{
     id: string;

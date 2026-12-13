@@ -85,6 +85,7 @@ test('delivery tarball names and delivered skills are fixed', () => {
     'gitlab-issue-create',
     'intranet-system-access',
     'corp-index',
+    'oil-diff',
   ]);
   // The integrator guide and the per-auth guides travel with the package.
   assert.ok(DELIVERED_DOCS.includes('内网系统接入-接入者指南.md'));

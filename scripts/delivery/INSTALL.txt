@@ -62,6 +62,8 @@ Linux / macOS（bash）：
 安装脚本只安装 skills/manifest.json 列出的 skill：把对应目录复制到
 ~/.agents/skills/<name>/，同名目录按新版本覆盖，用户自己新增的 skill 不受影响。
 skills/ 下未列入清单的目录一律跳过，安装脚本不扫描目录。安装后在新的 OpenCode
+会话中生效。oil-diff 生成改动汇报页需要系统 git 与 Python 3.10+（仅标准库）；
+缺少 Python 时该技能不可用，issue 自动化的汇报阶段会自行降级，不阻塞推送。
 会话中可用。
 
 当前随包：

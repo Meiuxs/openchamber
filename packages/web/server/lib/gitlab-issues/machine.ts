@@ -7,6 +7,7 @@ export const PHASES = Object.freeze({
   IMPLEMENTING: 'implementing',
   REVIEWING: 'reviewing',
   RECHECKING: 'rechecking',
+  REPORTING: 'reporting',
   VERIFYING: 'verifying',
   MR_OPEN: 'mr-open',
   ADDRESSING: 'addressing',
@@ -49,8 +50,9 @@ const TRANSITIONS = Object.freeze({
   [PHASES.WAITING_APPROVAL]: [PHASES.IMPLEMENTING, PHASES.BLOCKED],
   [PHASES.PREPARING]: [PHASES.TRIAGING, PHASES.BLOCKED],
   [PHASES.IMPLEMENTING]: [PHASES.REVIEWING, PHASES.BLOCKED],
-  [PHASES.REVIEWING]: [PHASES.IMPLEMENTING, PHASES.RECHECKING, PHASES.VERIFYING, PHASES.BLOCKED],
-  [PHASES.RECHECKING]: [PHASES.VERIFYING, PHASES.IMPLEMENTING, PHASES.BLOCKED],
+  [PHASES.REVIEWING]: [PHASES.IMPLEMENTING, PHASES.RECHECKING, PHASES.REPORTING, PHASES.VERIFYING, PHASES.BLOCKED],
+  [PHASES.RECHECKING]: [PHASES.REPORTING, PHASES.VERIFYING, PHASES.IMPLEMENTING, PHASES.BLOCKED],
+  [PHASES.REPORTING]: [PHASES.VERIFYING, PHASES.BLOCKED],
   [PHASES.VERIFYING]: [PHASES.MR_OPEN, PHASES.BLOCKED],
   [PHASES.MR_OPEN]: [PHASES.ADDRESSING, PHASES.DONE, PHASES.BLOCKED],
   [PHASES.ADDRESSING]: [PHASES.REVIEWING, PHASES.BLOCKED],
@@ -85,3 +87,17 @@ export const assertTransition = (from: string, to: string): string => {
 };
 
 export const isActivePhase = (phase: string): boolean => ACTIVE_PHASES.includes(phase);
+
+export const phaseForStage = (stage: string): string | null => {
+  if (stage === 'triage') return PHASES.TRIAGING;
+  if (stage === 'plan') return PHASES.PLANNING;
+  if (stage === 'recheck') return PHASES.RECHECKING;
+  if (stage === 'report') return PHASES.REPORTING;
+  if (stage === 'feedback') return PHASES.ADDRESSING;
+  return null;
+};
+
+export const reopensSessionOnRecovery = (phase: string): boolean => (
+  phase === PHASES.TRIAGING || phase === PHASES.REVIEWING || phase === PHASES.RECHECKING
+  || phase === PHASES.REPORTING || phase === PHASES.ADDRESSING
+);

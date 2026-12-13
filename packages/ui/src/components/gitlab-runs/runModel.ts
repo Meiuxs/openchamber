@@ -27,7 +27,7 @@ export const projectLabelOf = (project: { label?: string | null; path: string } 
 // The order is the ledger's phase order; `blocked` stands outside it.
 const PHASES = [
   'claimed', 'triaging', 'planning', 'waiting-approval', 'preparing',
-  'implementing', 'reviewing', 'rechecking', 'verifying', 'mr-open', 'addressing', 'done',
+  'implementing', 'reviewing', 'rechecking', 'reporting', 'verifying', 'mr-open', 'addressing', 'done',
 ] as const;
 
 const KNOWN_PHASES: ReadonlySet<string> = new Set(PHASES);
@@ -338,6 +338,9 @@ const runSchema = z.object({
   acceptanceChecklist: z.array(acceptanceEntrySchema).nullish().transform((value) => value ?? []),
   manualVerification: z.array(manualVerificationSchema).nullish().transform((value) => value ?? []),
   effectiveRules: effectiveRulesSchema.nullish().transform((value) => value ?? null),
+  diffReportName: z.string().nullish().transform((value) => value ?? null),
+  diffReportUrl: z.string().nullish().transform((value) => value ?? null),
+  diffReportError: z.string().nullish().transform((value) => value ?? null),
 });
 
 export const dispatchStatusSchema = z.object({
@@ -363,8 +366,8 @@ export type Run = z.infer<typeof runSchema>;
 
 /** The stops a run passes through, per issue kind. */
 export const railOf = (run: Run): Phase[] => (run.kind === 'feature'
-  ? ['claimed', 'preparing', 'triaging', 'planning', 'waiting-approval', 'implementing', 'reviewing', 'rechecking', 'verifying', 'mr-open']
-  : ['claimed', 'preparing', 'triaging', 'implementing', 'reviewing', 'rechecking', 'verifying', 'mr-open']);
+  ? ['claimed', 'preparing', 'triaging', 'planning', 'waiting-approval', 'implementing', 'reviewing', 'rechecking', 'reporting', 'verifying', 'mr-open']
+  : ['claimed', 'preparing', 'triaging', 'implementing', 'reviewing', 'rechecking', 'reporting', 'verifying', 'mr-open']);
 
 export const formatAge = (iso: string | null): string | null => {
   if (!iso) return null;

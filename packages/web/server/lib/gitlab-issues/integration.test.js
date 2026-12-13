@@ -265,8 +265,16 @@ describe('GitLab issue automation integration', () => {
       time: { completed: NOW + 2000 },
     }];
     await dispatcher.tick();
-    // Both axes approved, so a standard tier goes to the push gate.
-    expect((await ledger.list())[0].phase).toBe('verifying');
+    // Both axes approved, so a standard tier opens the diff report stage; this
+    // worktree has no report file, so the stage degrades instead of blocking.
+    expect((await ledger.list())[0].phase).toBe('reporting');
+
+    // One tick opens the report session, the next one reads its outcome.
+    await dispatcher.tick();
+    await dispatcher.tick();
+    const reported = (await ledger.list())[0];
+    expect(reported.phase).toBe('verifying');
+    expect(reported.diffReportError).toBeTruthy();
 
     await dispatcher.tick();
 
@@ -339,6 +347,9 @@ describe('GitLab issue automation integration', () => {
       content: [{ type: 'text', text: axisApproveJson }],
       time: { completed: NOW + 4000 },
     }];
+    await dispatcher.tick();
+    expect((await ledger.list())[0].phase).toBe('reporting');
+    await dispatcher.tick();
     await dispatcher.tick();
     expect((await ledger.list())[0].phase).toBe('verifying');
 

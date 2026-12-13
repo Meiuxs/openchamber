@@ -129,8 +129,13 @@ describe('GitLab issue branch names', () => {
         '**/.github/**', '**/.gitlab-ci.yml', '**/Dockerfile',
       ],
       thresholds: { simpleMaxFiles: 3, simpleMaxLines: 60, complexMinFiles: 10, complexMinLines: 300 },
-      reviewParallel: true, reviewLegacy: false,
+      reviewParallel: true, reviewLegacy: false, diffReport: true,
     });
+    // The diff report page is opt-out: only an explicit false turns it off.
+    expect(resolveProjectConfig({
+      autoDispatchGitlabIssues: true, gitlabIssueBotAccountId: 'acc-1',
+      gitlabIssueDiffReport: false,
+    }).diffReport).toBe(false);
     // Both gates are opt-out: only an explicit false turns them off.
     expect(resolveProjectConfig({
       autoDispatchGitlabIssues: true, gitlabIssueBotAccountId: 'acc-1',
@@ -210,6 +215,31 @@ describe('GitLab issue API service', () => {
       [42, 17, { labels: 'ai-ready,ai-working' }],
       [42, 17, { labels: '' }],
     ]);
+  });
+
+  it('uploads the diff report through the project upload endpoint and returns its project path', async () => {
+    const { client, api } = apiFixture();
+    const calls = [];
+    client.Projects.uploadForReference = async (...args) => {
+      calls.push(args);
+      return {
+        alt: 'diff-report.html',
+        url: '/uploads/abc/diff-report.html',
+        full_path: '/team/repo/uploads/abc/diff-report.html',
+        markdown: '[diff-report.html](/team/repo/uploads/abc/diff-report.html)',
+      };
+    };
+
+    await expect(api.uploadProjectFile(42, 'diff-report.html', Buffer.from('<html></html>'))).resolves.toEqual({
+      url: '/team/repo/uploads/abc/diff-report.html',
+      markdown: '[diff-report.html](/team/repo/uploads/abc/diff-report.html)',
+      alt: 'diff-report.html',
+    });
+    // uploadForReference belongs to Projects, not to ProjectMarkdownUploads.
+    expect(calls).toHaveLength(1);
+    expect(calls[0][0]).toBe(42);
+    expect(calls[0][1]).toMatchObject({ filename: 'diff-report.html' });
+    expect(calls[0][1].content).toBeInstanceOf(Blob);
   });
 
   it('reads the newest ai-ready add event whoever added it, and the triggerer access level', async () => {
