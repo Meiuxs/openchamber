@@ -21,9 +21,9 @@ import { useI18n, type I18nKey } from '@/lib/i18n';
 
 import { runActionCommand, type Run, type RunAction } from '../runModel';
 import { AccountChoice, type AccountOption } from './AccountChoice';
-import { labelChangeOf } from './runCopy';
+import { actionConsequenceKey, labelChangeOf } from './runCopy';
 
-export type PendingRunAction = { run: Run; action: RunAction; kind: 'comment' | 'labels' };
+export type PendingRunAction = { run: Run; action: RunAction; kind: 'comment' | 'labels'; projectLabel: string };
 
 const actionLabelKey = (action: RunAction): I18nKey => ({
   cancel: 'gitlabRuns.action.cancelRun',
@@ -54,12 +54,20 @@ export const ActionDialog: React.FC<{
             <DialogHeader>
               <DialogTitle>{t(actionLabelKey(pending.action))}</DialogTitle>
               <DialogDescription>
-                {t(
-                  pending.kind === 'comment' ? 'gitlabRuns.confirm.comment' : 'gitlabRuns.confirm.labels',
-                  { iid: pending.run.iid, account: account ? `@${account.username}` : '' },
-                )}
+                {t(actionConsequenceKey(pending.action), {
+                  iid: pending.run.iid,
+                  account: account ? `@${account.username}` : '',
+                  project: pending.projectLabel || t('gitlabRuns.workbench.projectUnknown'),
+                })}
               </DialogDescription>
             </DialogHeader>
+
+            <p className="typography-meta text-muted-foreground">
+              {t(
+                pending.kind === 'comment' ? 'gitlabRuns.confirm.comment' : 'gitlabRuns.confirm.labels',
+                { iid: pending.run.iid, account: account ? `@${account.username}` : '' },
+              )}
+            </p>
 
             {accounts.length > 1 ? (
               <AccountChoice
@@ -89,10 +97,10 @@ export const ActionDialog: React.FC<{
             </details>
 
             <DialogFooter>
-              <Button variant="outline" onClick={onCancel} disabled={submitting}>
+              <Button variant="outline" className="h-9" onClick={onCancel} disabled={submitting}>
                 {t('gitlabRuns.confirm.cancel')}
               </Button>
-              <Button onClick={onConfirm} disabled={submitting}>
+              <Button className="h-9" onClick={onConfirm} disabled={submitting}>
                 {t(actionLabelKey(pending.action))}
               </Button>
             </DialogFooter>

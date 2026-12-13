@@ -83,11 +83,11 @@ const pressEnter = (target: Element) => act(async () => {
 });
 
 describe('history row keys', () => {
-  test('selects the run from the row itself', async () => {
-    const row = host.querySelector<HTMLElement>('[role="button"]');
+  test('selects the run from the row button', async () => {
+    const row = host.querySelector<HTMLButtonElement>('button[aria-label="opened a merge request"]');
     expect(row).toBeTruthy();
 
-    await pressEnter(row as HTMLElement);
+    await act(async () => { (row as HTMLButtonElement).click(); });
 
     expect(selected).toEqual(['r']);
   });

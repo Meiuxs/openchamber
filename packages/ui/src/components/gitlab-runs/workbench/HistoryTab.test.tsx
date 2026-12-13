@@ -78,7 +78,7 @@ describe('history', () => {
   });
 
   test('shows when a run finished', () => {
-    expect(rowOf(render(all), 'closed issue')).toContain('Finished');
+    expect(rowOf(render(all), 'closed issue')).toContain('title="2026');
   });
 
   test('narrows the list to one conclusion at a time', () => {
@@ -93,6 +93,13 @@ describe('history', () => {
     expect(html).toContain('No finished runs yet');
     expect(html).not.toContain('Bind an account');
     expect(html).not.toContain('ai-ready');
+  });
+
+  test('says when a filter hid every finished run, and offers all of them back', () => {
+    const html = render([noMr], { filter: 'has-mr', historyVisible: [] });
+
+    expect(html).toContain('No runs match');
+    expect(html).toContain('Show all');
   });
 
   test('offers the delivery note when the run kept one', () => {

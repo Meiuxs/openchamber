@@ -43,15 +43,16 @@ const stopIndex = (run: Run, stops: readonly Phase[]): number => {
   return stage ? stops.indexOf(stage as Phase) : -1;
 };
 
-export const timelineOf = (run: Run): TimelineStop[] => {
+export const timelineOf = (run: Run, options?: { completed?: boolean }): TimelineStop[] => {
   const stops = railOf(run);
   const groups = sessionGroupsOf(run);
   const groupOf = new Map(groups.map((group) => [group.stage, group] as const));
   const currentIndex = stopIndex(run, stops);
   const blockedIndex = run.phase === 'blocked' ? currentIndex : -1;
+  const completed = options?.completed ?? run.phase === 'done';
 
   const stateOf = (index: number): TimelineStopState => {
-    if (run.phase === 'done') return 'done';
+    if (completed) return 'done';
     if (index === blockedIndex) return 'blocked';
     if (index < currentIndex) return 'done';
     if (index === currentIndex) return 'current';

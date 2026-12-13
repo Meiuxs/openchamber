@@ -15,6 +15,7 @@ type RunsResult = {
   runs: Run[] | null;
   bot: 'valid' | 'invalid' | 'missing' | null;
   dispatch: DispatchStatus | null;
+  automation: { enabled: boolean; reason: 'off' | 'missing-bot' | 'invalid-prefix' | 'invalid-timeout' | null } | null;
   error: boolean;
   loading: boolean;
   notBound: boolean;
@@ -41,6 +42,7 @@ const emptyRuns = (overrides: Partial<RunsResult> = {}): RunsResult => ({
   runs: [],
   bot: null,
   dispatch: null,
+  automation: null,
   error: false,
   loading: false,
   notBound: false,
@@ -172,6 +174,31 @@ describe('the workbench shell', () => {
     }
   });
 
+  test('shows a failed first read as an error, not as a ledger with no runs', async () => {
+    useUIStore.setState({ gitlabRunsPageProjectId: 'p1' });
+    runsState = emptyRuns({ runs: null, error: true });
+    const view = await mount();
+    try {
+      expect(view.text()).toContain('Runs could not be loaded');
+      expect(view.text()).not.toContain('No runs yet');
+      expect(view.text()).not.toContain('Add the ai-ready');
+    } finally {
+      await view.unmount();
+    }
+  });
+
+  test('does not tell a project with automation off to add ai-ready', async () => {
+    useUIStore.setState({ gitlabRunsPageProjectId: 'p1' });
+    runsState = emptyRuns({ automation: { enabled: false, reason: 'off' } });
+    const view = await mount();
+    try {
+      expect(view.text()).toContain('Automation is off for this project');
+      expect(view.text()).not.toContain('Add the ai-ready');
+    } finally {
+      await view.unmount();
+    }
+  });
+
   test('surfaces a failed dispatcher tick instead of a quiet queue', async () => {
     useUIStore.setState({ gitlabRunsPageProjectId: 'p1' });
     runsState = emptyRuns({
@@ -186,7 +213,7 @@ describe('the workbench shell', () => {
     try {
       expect(view.text()).toContain('The dispatcher’s last tick failed.');
       expect(view.text()).toContain('gitlab request failed');
-      expect(view.text()).toContain('Dispatcher last ticked');
+      expect(view.text()).toContain('Queue checked');
     } finally {
       await view.unmount();
     }
@@ -221,7 +248,7 @@ describe('the workbench shell', () => {
     runsState = emptyRuns({ runs: [makeRun()] });
     const view = await mount();
     try {
-      expect(view.text()).toContain('This project is not connected to GitLab.');
+      expect(view.text()).toContain('This project no longer exists.');
     } finally {
       await view.unmount();
     }
@@ -237,14 +264,13 @@ describe('the workbench shell', () => {
       expect(row).toBeTruthy();
       await act(async () => { (row as HTMLElement).click(); });
 
-      expect(view.text()).toContain('Back to runs');
+      expect(view.container.querySelector('button[aria-label="Back to runs"]')).toBeTruthy();
       // The list is hidden, not unmounted: its scroll position survives the trip.
       expect(view.container.contains(row as HTMLElement)).toBe(true);
 
-      const backButton = [...view.container.querySelectorAll('button')]
-        .find((button) => button.textContent === 'Back to runs');
+      const backButton = view.container.querySelector<HTMLButtonElement>('button[aria-label="Back to runs"]');
       await act(async () => { backButton?.click(); });
-      expect(view.text()).not.toContain('Back to runs');
+      expect(view.container.querySelector('button[aria-label="Back to runs"]')).toBeNull();
       expect(view.container.contains(row as HTMLElement)).toBe(true);
     } finally {
       await view.unmount();

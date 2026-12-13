@@ -101,12 +101,20 @@ export const resolveProjectConfig = (project: JsonObject | SettingsProject | nul
   const reviewAgent = isString(rawReviewAgent) ? rawReviewAgent.trim() : '';
   const rawVerifyCommand = project?.gitlabIssueVerifyCommand;
   const verifyCommand = isString(rawVerifyCommand) ? rawVerifyCommand.trim().slice(0, 500) : '';
-  const enabled = project?.autoDispatchGitlabIssues === true
-    && Boolean(botAccountId) && prefixValid && timeoutValid;
+  const enabledReason = project?.autoDispatchGitlabIssues !== true
+    ? 'off' as const
+    : !botAccountId
+      ? 'missing-bot' as const
+      : !prefixValid
+        ? 'invalid-prefix' as const
+        : !timeoutValid
+          ? 'invalid-timeout' as const
+          : null;
+  const enabled = enabledReason === null;
   const secondReview = project?.gitlabIssueSecondReview !== false;
   const autoCloseNotAnIssue = project?.gitlabIssueAutoCloseNotAnIssue !== false;
   return {
-    enabled, botAccountId, prefix, timeoutMinutes, reviewModel, reviewVariant, reviewAgent,
+    enabled, enabledReason, botAccountId, prefix, timeoutMinutes, reviewModel, reviewVariant, reviewAgent,
     secondReview, autoCloseNotAnIssue, verifyCommand,
   };
 };

@@ -40,8 +40,11 @@ const render = (run: Run, overrides: Partial<PaneProps> = {}) => renderToStaticM
       tab="workbench"
       onSelectTab={() => undefined}
       accountCount={1}
+      automationEnabled={null}
       now={NOW}
       stacked={false}
+      initialScrollTop={0}
+      onScroll={() => undefined}
       onBack={() => undefined}
       onIntent={() => undefined}
       onBindAccount={() => undefined}
@@ -75,7 +78,7 @@ describe('the run detail pane', () => {
 
   test('names the issue once, in the identity row, not in the title', () => {
     const html = render(target);
-    const header = html.slice(0, html.indexOf('<details'));
+    const header = html.slice(0, html.indexOf('>Now</h3>'));
 
     expect(header.match(/Issue #1/g)).toHaveLength(1);
     // The title line holds the name alone; the number belongs to the row below.
@@ -97,6 +100,21 @@ describe('the run detail pane', () => {
     expect(html).toContain('Implementing');
   });
 
+  test('maps a known blocked cause and keeps the raw error behind a disclosure', () => {
+    const html = render(makeRun({
+      phase: 'blocked',
+      blockedReason: 'verification-failed',
+      blockedFrom: 'verifying',
+      lastError: 'Branch is already checked out in C:/Users/someone/worktree/run',
+    }));
+
+    expect(html).toContain('The branch is still checked out in another worktree');
+    expect(html).toContain('Technical detail');
+    const hintAt = html.indexOf('The branch is still checked out in another worktree');
+    const rawAt = html.indexOf('C:/Users/someone/worktree/run');
+    expect(rawAt).toBeGreaterThan(hintAt);
+  });
+
   test('reads a closed not-an-issue run as finished', () => {
     const html = render(makeRun({
       phase: 'blocked',
@@ -106,6 +124,19 @@ describe('the run detail pane', () => {
 
     expect(html).toContain('Done');
     expect(html).toContain('Not an issue');
+  });
+
+  test('draws the same derived finish in the flow log', () => {
+    const html = render(makeRun({
+      phase: 'blocked',
+      blockedReason: 'not-an-issue',
+      blockedFrom: 'verifying',
+      issueState: { state: 'closed', labels: [] },
+    }));
+
+    expect(html).toContain('Done');
+    expect(html).not.toContain('data-state="blocked"');
+    expect(html).toContain('data-state="done"');
   });
 
   test('offers the decision a waiting run needs, and says what it means', () => {
@@ -142,7 +173,7 @@ describe('the run detail pane', () => {
   test('opens the delivery report of a finished run, even when it is empty', () => {
     const html = render(target);
 
-    expect(html).toContain('<details open=""');
+    expect(html).toContain('aria-expanded="true"');
     expect(html).toContain('This run left no delivery report.');
   });
 });

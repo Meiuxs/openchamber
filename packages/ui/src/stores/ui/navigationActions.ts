@@ -234,8 +234,10 @@ export const createNavigationActions: UIStoreSlice<
   openAutomationWorkbench: (options) => {
     const memory = get().automationWorkbenchMemory;
     const scope = options?.scope ?? memory.lastScope ?? '__all__';
-    // An explicit selection wins; `null` means "open with nothing selected".
-    const selectedKey = options?.selectedKey !== undefined ? options.selectedKey : memory.selectedKey;
+    const scopeChanged = options?.scope !== undefined && options.scope !== memory.lastScope;
+    const selectedKey = options?.selectedKey !== undefined
+      ? options.selectedKey
+      : (scopeChanged ? null : memory.selectedKey);
     const tab = options?.tab ?? memory.tab;
     set({
       gitlabRunsPageProjectId: scope,

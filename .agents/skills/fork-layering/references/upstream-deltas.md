@@ -147,6 +147,9 @@ Server, private features with self-contained blocks:
 
 UI, fork features with self-contained blocks:
 
+- `components/session/sidebar/pages/useSidebarPages.ts` (8) — the fork's
+  automation-runs sidebar entry and its one toggle call into the existing store
+  action. Integration point: the entry has no upstream equivalent to extend.
 - `components/sourceBoard/*` (324+170+118+89) — fork board features inside upstream files.
 - `stores/useProjectsStore.ts` (193), `stores/ui/navigationActions.ts` (90) — state
   additions. `navigationActions` is upstream modification: every surface that opens also

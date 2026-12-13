@@ -328,7 +328,13 @@ export const registerGitlabIssueRoutes = (app: Application, dependencies: Gitlab
     return recordExists(recordPath).catch(() => null);
   };
 
-  const toRunView = async (run: RunEntry, issueState: IssueState | null, projectDirectory: string | null, artifactRoot: string | null) => {
+  const toRunView = async (
+    run: RunEntry,
+    issueState: IssueState | null,
+    projectDirectory: string | null,
+    artifactRoot: string | null,
+    automationEnabled: boolean,
+  ) => {
     const holdsSession = ACTIVE_PHASE_SET.has(run.phase) && isString(run.sessionId);
     const recordPath = await recordPathOf(run, artifactRoot);
     return {
@@ -360,6 +366,7 @@ export const registerGitlabIssueRoutes = (app: Application, dependencies: Gitlab
       triage: run.triage ?? null,
       plan: run.plan ?? null,
       evidence: run.evidence ?? null,
+      changeSummary: run.changeSummary ?? null,
       outcome: run.outcome ?? null,
       since: run.since ?? null,
       updatedAt: run.updatedAt ?? null,
@@ -376,6 +383,7 @@ export const registerGitlabIssueRoutes = (app: Application, dependencies: Gitlab
         : [],
       events: Array.isArray(run.events) ? run.events : [],
       issueState: issueState ?? null,
+      automationEnabled,
     };
   };
 
@@ -408,12 +416,20 @@ export const registerGitlabIssueRoutes = (app: Application, dependencies: Gitlab
             status: !config.botAccountId ? 'missing' : account ? 'valid' : 'invalid',
             accountId: config.botAccountId || null,
           },
+          automation: { enabled: config.enabled, reason: config.enabledReason },
           status: dispatcher.status?.() ?? null,
-          runs: await Promise.all(scoped.map((run) => toRunView(run, states.get(runViewKey(run)) ?? null, project.path, artifactRoot))),
+          runs: await Promise.all(scoped.map((run) => toRunView(
+            run,
+            states.get(runViewKey(run)) ?? null,
+            project.path,
+            artifactRoot,
+            config.enabled,
+          ))),
         });
       }
-      const enabled = (await readProjects()).filter((project) => resolveProjectConfig(project).enabled);
-      const byEntryId = new Map(enabled.map((project) => [String(project.id), project]));
+      const projects = await readProjects();
+      const byEntryId = new Map(projects.map((project) => [String(project.id), project]));
+      const enabledById = new Map(projects.map((project) => [String(project.id), resolveProjectConfig(project).enabled]));
       const scoped = runs.filter((run) => (includeDone || run.phase !== 'done') && byEntryId.has(String(run.projectEntryId)));
       const states = await issueStatesOf(scoped);
       const artifactRoot = await artifactRootOf();
@@ -421,11 +437,12 @@ export const registerGitlabIssueRoutes = (app: Application, dependencies: Gitlab
         status: dispatcher.status?.() ?? null,
         runs: await Promise.all(scoped.map((run) => toRunView(
           run,
-          states.get(runViewKey(run)) ?? null,
-          byEntryId.get(String(run.projectEntryId))?.path ?? null,
-          artifactRoot,
-        ))),
-      });
+            states.get(runViewKey(run)) ?? null,
+            byEntryId.get(String(run.projectEntryId))?.path ?? null,
+            artifactRoot,
+            enabledById.get(String(run.projectEntryId)) ?? false,
+          ))),
+        });
     } catch (error) {
       logger.warn?.('[gitlab-issues] runs read failed:', errorMessage(error));
       return res.status(500).json({ error: 'runs-unavailable' });

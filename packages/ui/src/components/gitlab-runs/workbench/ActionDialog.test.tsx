@@ -29,7 +29,7 @@ const accounts = [
 const render = (overrides: Partial<Props> = {}) => renderToStaticMarkup(
   <I18nProvider>
     <ActionDialog
-      pending={{ run: makeRun({ iid: 1 }), action: 'approve', kind: 'comment' }}
+      pending={{ run: makeRun({ iid: 1 }), action: 'approve', kind: 'comment', projectLabel: 'openchamber' }}
       accounts={accounts}
       accountId="a"
       submitting={false}
@@ -45,16 +45,15 @@ describe('the action confirmation', () => {
   test('lets the person choose which account acts when more than one can', () => {
     const html = render();
 
-    expect(html).toContain('<select');
+    expect(html).toContain('data-slot="select-trigger"');
     expect(html).toContain('aria-label="Act as"');
-    expect(html).toContain('>@a</option>');
-    expect(html).toContain('>@b</option>');
+    expect(html).toContain('>a</span>');
   });
 
   test('does not ask when there is only one account', () => {
     const html = render({ accounts: [accounts[0]] });
 
-    expect(html).not.toContain('<select');
+    expect(html).not.toContain('data-slot="select-trigger"');
   });
 
   test('shows the exact comment that will be posted', () => {
@@ -62,14 +61,14 @@ describe('the action confirmation', () => {
   });
 
   test('shows the labels a reset adds and removes', () => {
-    const html = render({ pending: { run: makeRun({ iid: 1 }), action: 'reset', kind: 'labels' } });
+    const html = render({ pending: { run: makeRun({ iid: 1 }), action: 'reset', kind: 'labels', projectLabel: 'openchamber' } });
 
     expect(html).toContain('+ ai-ready');
     expect(html).toContain('− ai-blocked');
   });
 
   test('shows the labels a cancel adds and removes', () => {
-    const html = render({ pending: { run: makeRun({ iid: 1 }), action: 'cancel', kind: 'labels' } });
+    const html = render({ pending: { run: makeRun({ iid: 1 }), action: 'cancel', kind: 'labels', projectLabel: 'openchamber' } });
 
     expect(html).toContain('+ ai-blocked');
     expect(html).toContain('− ai-working');

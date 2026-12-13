@@ -31,7 +31,7 @@ const Section: React.FC<{
 );
 
 const Row: React.FC<{ label: string; children: React.ReactNode }> = ({ label, children }) => (
-  <div className="grid grid-cols-[92px_1fr] gap-2 py-1 typography-meta">
+  <div className="grid grid-cols-1 gap-0.5 py-1 typography-meta sm:grid-cols-[minmax(5.5rem,auto)_1fr] sm:gap-2">
     <dt className="text-muted-foreground">{label}</dt>
     <dd className="m-0 min-w-0 break-words text-foreground">{children}</dd>
   </div>
@@ -42,6 +42,15 @@ const triageVerdictKey = (verdict: Run['triageVerdict'] | NonNullable<Run['triag
     case 'valid': return 'gitlabRuns.detail.summary.valid' as I18nKey;
     case 'not-an-issue': return 'gitlabRuns.outcome.not-an-issue' as I18nKey;
     default: return 'gitlabRuns.detail.summary.insufficient' as I18nKey;
+  }
+};
+
+const fileStatusKey = (status: ChangedFile['status']): I18nKey => {
+  switch (status) {
+    case 'added': return 'gitlabRuns.detail.added' as I18nKey;
+    case 'deleted': return 'gitlabRuns.detail.deleted' as I18nKey;
+    case 'renamed': return 'gitlabRuns.detail.renamed' as I18nKey;
+    default: return 'gitlabRuns.detail.modified' as I18nKey;
   }
 };
 
@@ -127,7 +136,7 @@ export const RunReport: React.FC<{
             <dl className="m-0">
               {plan && plan.files.length > 0 ? (
                 <Row label={t('gitlabRuns.detail.plan.files')}>
-                  {plan.files.map((file) => <code key={file} className="me-1.5 text-[11px]">{file}</code>)}
+                  {plan.files.map((file) => <code key={file} className="me-1.5 typography-micro">{file}</code>)}
                 </Row>
               ) : null}
               {plan?.risks ? <Row label={t('gitlabRuns.detail.plan.risks')}>{plan.risks}</Row> : null}
@@ -138,27 +147,39 @@ export const RunReport: React.FC<{
             </dl>
           ) : null}
           {filesLoading ? (
-            <p className="typography-meta text-muted-foreground">{t('gitlabRuns.page.loading')}</p>
+            <p className="typography-meta text-muted-foreground">{t('gitlabRuns.workbench.report.loadingFiles')}</p>
           ) : files.length === 0 ? (
             <p className="typography-meta text-muted-foreground">{t('gitlabRuns.detail.noFiles')}</p>
           ) : (
             <div className="mt-1 overflow-hidden rounded-md bg-[var(--surface-elevated)]">
-              {files.map((file) => (
-                <button
-                  key={file.path}
-                  type="button"
-                  onClick={() => onOpenSession(file.sessionId)}
-                  title={t('gitlabRuns.detail.openDiff')}
-                  className="flex w-full items-center gap-2 px-3 py-1.5 text-start typography-meta hover:bg-[var(--surface-subtle)]"
-                >
-                  <span className="shrink-0 rounded bg-[var(--surface-subtle)] px-1.5 text-[10px] text-muted-foreground">
-                    {t(file.status === 'added' ? 'gitlabRuns.detail.added' : 'gitlabRuns.detail.modified')}
-                  </span>
-                  <span className="min-w-0 flex-1 truncate font-mono text-[11px]">{file.path}</span>
-                  {file.added !== null ? <span className="shrink-0 tabular-nums text-[var(--status-success)]">+{file.added}</span> : null}
-                  {file.removed !== null ? <span className="shrink-0 tabular-nums text-[var(--status-error-text)]">−{file.removed}</span> : null}
-                </button>
-              ))}
+              {files.map((file) => {
+                const sessionId = file.sessionId;
+                const content = (
+                  <>
+                    <span className="shrink-0 rounded bg-[var(--surface-subtle)] px-1.5 typography-micro text-muted-foreground">
+                      {t(fileStatusKey(file.status))}
+                    </span>
+                    <span className="min-w-0 flex-1 truncate font-mono typography-micro" title={file.path}>{file.path}</span>
+                    {file.added !== null ? <span className="shrink-0 tabular-nums typography-micro text-[var(--status-success)]">+{file.added}</span> : null}
+                    {file.removed !== null ? <span className="shrink-0 tabular-nums typography-micro text-[var(--status-error-text)]">−{file.removed}</span> : null}
+                  </>
+                );
+                return sessionId ? (
+                  <button
+                    key={file.path}
+                    type="button"
+                    onClick={() => onOpenSession(sessionId)}
+                    title={t('gitlabRuns.action.openSession')}
+                    className="flex min-h-9 w-full items-center gap-2 px-3 py-1.5 text-start typography-meta hover:bg-[var(--surface-subtle)] md:min-h-0"
+                  >
+                    {content}
+                  </button>
+                ) : (
+                  <div key={file.path} className="flex min-h-9 w-full items-center gap-2 px-3 py-1.5 text-start typography-meta md:min-h-0">
+                    {content}
+                  </div>
+                );
+              })}
             </div>
           )}
         </Section>
@@ -184,7 +205,7 @@ export const RunReport: React.FC<{
               {run.reviewFindings.map((finding, index) => (
                 <div key={`${finding.file}-${finding.line ?? 0}-${index}`} className="flex gap-2 py-1.5 typography-meta">
                   <span className={cn(
-                    'h-fit shrink-0 rounded px-1.5 text-[10px]',
+                    'h-fit shrink-0 rounded px-1.5 typography-micro',
                     finding.severity === 'blocker'
                       ? 'bg-[var(--status-error-background)] text-[var(--status-error-text)]'
                       : 'bg-[var(--surface-elevated)] text-muted-foreground',
@@ -193,7 +214,7 @@ export const RunReport: React.FC<{
                     {t(finding.severity === 'blocker' ? 'gitlabRuns.detail.review.blocker' : 'gitlabRuns.detail.review.minor')}
                   </span>
                   <div className="min-w-0 flex-1">
-                    <code className="text-[11px] text-muted-foreground">
+                    <code className="typography-micro text-muted-foreground">
                       {finding.file}{finding.line ? `:${finding.line}` : ''}
                     </code>
                     <p className="m-0 mt-0.5 break-words text-foreground">{finding.note}</p>
@@ -229,7 +250,7 @@ export const RunReport: React.FC<{
               <div className="mb-1 typography-meta text-muted-foreground">{t('gitlabRuns.detail.tests.commands')}</div>
               {evidence.verification.map((entry, index) => (
                 <div key={`${entry.command}-${index}`} className="flex items-center gap-2 rounded bg-[var(--surface-elevated)] px-2.5 py-1.5 typography-meta">
-                  <code className="min-w-0 flex-1 truncate text-[11px]">{entry.command}</code>
+                  <code className="min-w-0 flex-1 truncate typography-micro">{entry.command}</code>
                   <span className="shrink-0 text-[var(--status-success)]">{entry.result}</span>
                 </div>
               ))}

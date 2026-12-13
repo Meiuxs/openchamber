@@ -10,14 +10,16 @@ import * as React from 'react';
 
 import { toast } from '@/components/ui';
 import { Button } from '@/components/ui/button';
-import { useDurationTickerNow } from '@/hooks/useDurationTicker';
+import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { useMinuteTickerNow } from '@/hooks/useDurationTicker';
 import { useI18n } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
 import { useProjectsStore } from '@/stores/useProjectsStore';
 import { useUIStore } from '@/stores/useUIStore';
 import type { ProjectEntry } from '@/lib/api/types';
 
-import { clockOf, projectLabelOf, sessionTrailOf, type Run } from '../runModel';
+import { POLL_INTERVAL_MS, clockOf, formatAge, projectLabelOf, sessionTrailOf, type Run } from '../runModel';
 import { useGitlabRuns } from '../useGitlabRuns';
 import { useRunAccounts } from '../useRunAccounts';
 import { HistoryTab } from './HistoryTab';
@@ -28,15 +30,19 @@ import { useSessionTitles } from './useSessionTitles';
 import {
   commentUrlOf,
   crossTabOf,
+  filterHistory,
   filterRuns,
   layoutOf,
   matchedSessionTitle,
   stateOf,
   type RunIntent,
+  type HistoryFilter,
   type WorkbenchTab,
 } from './runCopy';
 import { useRunActionRequest } from './useRunActionRequest';
 import { WorkbenchHeader } from './WorkbenchHeader';
+
+const detailScrollByRun = new Map<string, number>();
 
 const WorkbenchBody: React.FC<{
   scope: string;
@@ -46,9 +52,9 @@ const WorkbenchBody: React.FC<{
   const { t } = useI18n();
   const scopeGlobal = scope === '__all__';
   const directory = scopeGlobal ? null : (project?.path ?? null);
-  const { runs, bot, dispatch, error, loading, notBound, refresh } = useGitlabRuns(directory, { includeDone: scopeGlobal });
+  const { runs, bot, dispatch, automation, error, loading, notBound, refresh } = useGitlabRuns(directory, { includeDone: scopeGlobal });
   const accountsFor = useRunAccounts();
-  const now = useDurationTickerNow(true);
+  const now = useMinuteTickerNow(true);
   const lastProjectId = useUIStore((state) => state.automationWorkbenchMemory.lastProjectId);
   const removedSessionIdsList = useUIStore((state) => state.automationWorkbenchMemory.removedSessionIds);
 
@@ -61,10 +67,12 @@ const WorkbenchBody: React.FC<{
   const initialScrollTop = React.useRef(useUIStore.getState().automationWorkbenchMemory.scrollTop);
   const [query, setQuery] = React.useState('');
   const [projectFilter, setProjectFilter] = React.useState('__all__');
-  const [lastUpdated, setLastUpdated] = React.useState(() => Date.now());
+  const [historyFilter, setHistoryFilter] = React.useState<HistoryFilter>('all');
+  const [lastUpdated, setLastUpdated] = React.useState<number | null>(null);
   const [width, setWidth] = React.useState<number | null>(null);
   const containerRef = React.useRef<HTMLDivElement | null>(null);
   const scrollRef = React.useRef<HTMLDivElement | null>(null);
+  const searchWrapRef = React.useRef<HTMLDivElement | null>(null);
   const restoredScroll = React.useRef(false);
 
   const { request, dialog } = useRunActionRequest({
@@ -95,11 +103,13 @@ const WorkbenchBody: React.FC<{
   const sessionTitleRequests = React.useMemo(() => (
     titlesQuery.length < 2
       ? []
-      : allRuns.flatMap((run) => sessionTrailOf(run).map(({ sessionId }) => ({
-        sessionId,
-        directory: run.worktreePath,
-      })))
-  ), [allRuns, titlesQuery]);
+      : allRuns
+        .filter((run) => projectFilter === '__all__' || run.projectEntryId === projectFilter)
+        .flatMap((run) => sessionTrailOf(run).map(({ sessionId }) => ({
+          sessionId,
+          directory: run.worktreePath ?? run.projectDirectory ?? null,
+        })))
+  ), [allRuns, projectFilter, titlesQuery]);
   const sessionTitles = useSessionTitles(sessionTitleRequests);
   const visible = React.useMemo(
     () => filterRuns(allRuns, { query, projectFilter, projectLabelOf: labelOf, sessionTitles }),
@@ -126,7 +136,7 @@ const WorkbenchBody: React.FC<{
     if (runs !== null) setLastUpdated(Date.now());
   }, [runs]);
 
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     const element = containerRef.current;
     if (!element || typeof ResizeObserver === 'undefined') return undefined;
     const observer = new ResizeObserver((entries) => {
@@ -170,7 +180,20 @@ const WorkbenchBody: React.FC<{
     useUIStore.getState().setAutomationWorkbenchMemory({ removedSessionIds: next });
   };
 
-  const close = () => useUIStore.getState().closeAutomationWorkbench({ clearMemory: true });
+  const close = () => {
+    detailScrollByRun.clear();
+    useUIStore.getState().closeAutomationWorkbench({ clearMemory: true });
+  };
+  const onPageKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.key !== '/' || event.metaKey || event.ctrlKey || event.altKey) return;
+    const target = event.target;
+    if (target instanceof HTMLElement) {
+      const tag = target.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || target.isContentEditable) return;
+    }
+    event.preventDefault();
+    searchWrapRef.current?.querySelector('input')?.focus();
+  };
   const openSettings = (projectId: string | null) => {
     const ui = useUIStore.getState();
     ui.closeAutomationWorkbench({ clearMemory: false });
@@ -185,7 +208,10 @@ const WorkbenchBody: React.FC<{
     ui.setSettingsDialogOpen(true);
   };
   const openSession = (run: Run, sessionId: string, title: string | null | undefined) => {
-    openRunSession(run, sessionId, title ?? null, { isMobile });
+    openRunSession(run, sessionId, title ?? null, {
+      isMobile,
+      panelUnavailableMessage: t('gitlabRuns.workbench.panelUnavailable'),
+    });
   };
   const onIntent = (run: Run, intent: RunIntent) => {
     if (intent === 'open-issue') {
@@ -210,50 +236,82 @@ const WorkbenchBody: React.FC<{
   }, [allRuns, projects]);
 
   const workbenchRuns = visible.filter((run) => stateOf(run) !== 'done');
+  const historyVisible = React.useMemo(
+    () => filterHistory(visible, historyFilter),
+    [historyFilter, visible],
+  );
   const filteredOut = visible.length === 0 && (query.trim().length > 0 || projectFilter !== '__all__');
   // A search that matches only the other tab is not "nothing found": the person
   // typed a real name, and the answer is one tab away.
-  const crossTab: WorkbenchTab | null = crossTabOf(tab, query, visible, workbenchRuns);
+  const crossTab: WorkbenchTab | null = crossTabOf(tab, query, tab === 'history' ? historyVisible : visible, workbenchRuns);
   const needsAccountBanner = !scopeGlobal && allRuns.length > 0
     && accountsFor(allRuns[0].origin).length === 0;
+  const updatedLabel = lastUpdated === null
+    ? ''
+    : (formatAge(new Date(lastUpdated).toISOString()) ?? clockOf(new Date(lastUpdated).toISOString()));
+  const stale = lastUpdated !== null && now - lastUpdated > 3 * POLL_INTERVAL_MS;
+  const dispatchStale = Boolean(dispatch?.lastTickAt)
+    && now - Date.parse(dispatch?.lastTickAt ?? '') > 3 * POLL_INTERVAL_MS;
+  const dispatchLabel = dispatch?.lastTickAt
+    ? t('gitlabRuns.workbench.lastCheck', {
+      time: formatAge(dispatch.lastTickAt) ?? clockOf(dispatch.lastTickAt),
+    })
+    : null;
 
-  const banners = (
-    <>
-      {error ? (
-        <div className="mx-3 mb-2 flex items-center justify-between rounded-lg bg-[var(--status-error-background)] px-3 py-2">
-          <span className="typography-meta text-[var(--status-error-text)]">
-            {t('gitlabRuns.page.error.title')} · {t('gitlabRuns.page.error.detail')}
-          </span>
-          <Button size="sm" variant="outline" onClick={refresh}>{t('gitlabRuns.page.error.retry')}</Button>
-        </div>
-      ) : null}
-      {!scopeGlobal && (bot === 'invalid' || bot === 'missing') ? (
-        <div className="mx-3 mb-2 rounded-lg bg-[var(--status-error-background)] px-4 py-3">
-          <p className="typography-ui-label font-medium text-[var(--status-error-text)]">
-            {t('gitlabRuns.page.botInvalid.title')}
-          </p>
-          <p className="mt-1 typography-meta text-muted-foreground">{t('gitlabRuns.page.botInvalid.detail')}</p>
-          <Button size="sm" variant="outline" className="mt-2" onClick={() => openSettings(project?.id ?? null)}>
-            {t('gitlabRuns.page.botInvalid.openSettings')}
-          </Button>
-        </div>
-      ) : null}
-      {dispatch?.lastTickError ? (
-        <div className="mx-3 mb-2 rounded-lg bg-[var(--status-warning-background)] px-4 py-3">
-          <p className="typography-ui-label font-medium text-[var(--status-warning-text)]">
-            {t('gitlabRuns.page.dispatchError')}
-          </p>
-          <p className="mt-1 typography-meta text-muted-foreground">{dispatch.lastTickError}</p>
-        </div>
-      ) : null}
-      {needsAccountBanner ? (
-        <div className="mx-3 mb-2 flex items-center justify-between rounded-lg bg-[var(--status-warning-background)] px-3 py-2">
-          <span className="typography-meta text-[var(--status-warning-text)]">{t('gitlabRuns.action.settings')}</span>
-          <Button size="sm" variant="outline" onClick={bindAccount}>{t('gitlabRuns.workbench.bindAccount')}</Button>
-        </div>
-      ) : null}
-    </>
-  );
+  const bannerNodes: React.ReactNode[] = [];
+  if (error) {
+    bannerNodes.push(
+      <div key="error" className="mx-3 mb-2 flex items-center justify-between rounded-lg bg-[var(--status-error-background)] px-3 py-2">
+        <span className="typography-meta text-[var(--status-error-text)]">
+          {t('gitlabRuns.page.error.title')} · {t('gitlabRuns.page.error.detail')}
+        </span>
+        <Button size="sm" variant="outline" className="h-9 md:h-7" onClick={refresh}>{t('gitlabRuns.page.error.retry')}</Button>
+      </div>,
+    );
+  }
+  if (!scopeGlobal && automation?.enabled === false) {
+    bannerNodes.push(
+      <div key="automation-off" className="mx-3 mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--status-warning-background)] px-3 py-2">
+        <span className="typography-meta text-[var(--status-warning-text)]">
+          {t('gitlabRuns.workbench.automationOff')}
+        </span>
+        <Button size="sm" variant="outline" className="h-9 md:h-7" onClick={() => openSettings(project?.id ?? null)}>
+          {t('gitlabRuns.workbench.openSettings')}
+        </Button>
+      </div>,
+    );
+  } else if (!scopeGlobal && (bot === 'invalid' || bot === 'missing')) {
+    bannerNodes.push(
+      <div key="bot" className="mx-3 mb-2 rounded-lg bg-[var(--status-error-background)] px-4 py-3">
+        <p className="typography-ui-label font-medium text-[var(--status-error-text)]">
+          {t(bot === 'missing' ? 'gitlabRuns.page.botMissing.title' : 'gitlabRuns.page.botInvalid.title')}
+        </p>
+        <p className="mt-1 typography-meta text-muted-foreground">{t('gitlabRuns.page.botInvalid.detail')}</p>
+        <Button size="sm" variant="outline" className="mt-2 h-9 md:h-7" onClick={() => openSettings(project?.id ?? null)}>
+          {t('gitlabRuns.page.botInvalid.openSettings')}
+        </Button>
+      </div>,
+    );
+  }
+  if (dispatch?.lastTickError) {
+    bannerNodes.push(
+      <div key="dispatch" className="mx-3 mb-2 rounded-lg bg-[var(--status-warning-background)] px-4 py-3">
+        <p className="typography-ui-label font-medium text-[var(--status-warning-text)]">
+          {t('gitlabRuns.page.dispatchError')}
+        </p>
+        <p className="mt-1 break-words typography-meta text-muted-foreground">{dispatch.lastTickError}</p>
+      </div>,
+    );
+  }
+  if (needsAccountBanner) {
+    bannerNodes.push(
+      <div key="account" className="mx-3 mb-2 flex flex-wrap items-center justify-between gap-2 rounded-lg bg-[var(--status-warning-background)] px-3 py-2">
+        <span className="typography-meta text-[var(--status-warning-text)]">{t('gitlabRuns.workbench.accountMissing')}</span>
+        <Button size="sm" variant="outline" className="h-9 md:h-7" onClick={bindAccount}>{t('gitlabRuns.workbench.bindAccount')}</Button>
+      </div>,
+    );
+  }
+  const banners = <>{bannerNodes.slice(0, 2)}</>;
 
   const listColumn = (
     <div
@@ -271,8 +329,8 @@ const WorkbenchBody: React.FC<{
           aria-pressed={tab === 'workbench'}
           onClick={() => selectTab('workbench')}
           className={cn(
-            'rounded-md px-2.5 py-1 typography-meta',
-            tab === 'workbench' ? 'bg-[var(--surface-elevated)] font-medium text-foreground' : 'text-muted-foreground hover:text-foreground',
+            'min-h-9 rounded-md px-2.5 py-1 typography-meta md:min-h-0',
+            tab === 'workbench' ? 'oc-raised bg-[var(--surface-elevated)] font-medium text-foreground' : 'text-muted-foreground hover:text-foreground',
           )}
         >
           {t('gitlabRuns.workbench.tab.workbench')}
@@ -282,33 +340,39 @@ const WorkbenchBody: React.FC<{
           aria-pressed={tab === 'history'}
           onClick={() => selectTab('history')}
           className={cn(
-            'rounded-md px-2.5 py-1 typography-meta',
-            tab === 'history' ? 'bg-[var(--surface-elevated)] font-medium text-foreground' : 'text-muted-foreground hover:text-foreground',
+            'min-h-9 rounded-md px-2.5 py-1 typography-meta md:min-h-0',
+            tab === 'history' ? 'oc-raised bg-[var(--surface-elevated)] font-medium text-foreground' : 'text-muted-foreground hover:text-foreground',
           )}
         >
           {t('gitlabRuns.workbench.tab.history')}
         </button>
       </div>
       <div className="flex flex-wrap items-center gap-2 px-3 py-2">
-        <input
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder={t('gitlabRuns.filter.search')}
-          aria-label={t('gitlabRuns.filter.search')}
-          className="min-w-0 flex-1 rounded-md bg-[var(--surface-subtle)] px-2.5 py-1 typography-meta text-foreground placeholder:text-muted-foreground"
-        />
+        <div ref={searchWrapRef} className="min-w-0 flex-1">
+          <Input
+            inputSize="compact"
+            value={query}
+            onChange={(event) => setQuery(event.target.value)}
+            placeholder={t('gitlabRuns.filter.search')}
+            aria-label={t('gitlabRuns.filter.search')}
+            className="min-w-0 flex-1 max-md:h-9"
+          />
+        </div>
         {scopeGlobal ? (
-          <select
-            aria-label={t('gitlabRuns.page.scope.global')}
+          <Select
             value={projectFilter}
-            onChange={(event) => setProjectFilter(event.target.value)}
-            className="rounded-md bg-[var(--surface-subtle)] px-2 py-1 typography-meta text-foreground"
+            onValueChange={setProjectFilter}
           >
-            <option value="__all__">{t('gitlabRuns.filter.all')}</option>
-            {projectOptions.map((option) => (
-              <option key={option.id} value={option.id}>{option.label}</option>
-            ))}
-          </select>
+            <SelectTrigger className="h-9 w-fit max-w-56 md:h-7" aria-label={t('gitlabRuns.filter.project')}>
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="__all__">{t('gitlabRuns.filter.all')}</SelectItem>
+              {projectOptions.map((option) => (
+                <SelectItem key={option.id} value={option.id}>{option.label}</SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
         ) : null}
       </div>
       <div
@@ -319,12 +383,17 @@ const WorkbenchBody: React.FC<{
         {notBound ? (
           <div className="mx-4 mt-8 rounded-lg px-4 py-6">
             <p className="typography-ui-label font-medium">{t('gitlabIssue.error.notGitlab')}</p>
-            <Button size="sm" variant="outline" className="mt-3" onClick={() => openSettings(project?.id ?? null)}>
+            <Button size="sm" variant="outline" className="mt-3 h-9 md:h-7" onClick={() => openSettings(project?.id ?? null)}>
               {t('gitlabRuns.page.botInvalid.openSettings')}
             </Button>
           </div>
         ) : loading && runs === null ? (
           <p className="mx-4 mt-8 typography-meta text-muted-foreground">{t('gitlabRuns.page.loading')}</p>
+        ) : error && runs === null ? (
+          <div className="mx-4 mt-8 rounded-lg px-4 py-6">
+            <p className="typography-ui-label font-medium">{t('gitlabRuns.page.error.title')}</p>
+            <p className="mt-1 typography-meta text-muted-foreground">{t('gitlabRuns.page.error.detail')}</p>
+          </div>
         ) : filteredOut ? (
           <p className="px-3 py-6 typography-meta text-muted-foreground">{t('gitlabRuns.filter.empty')}</p>
         ) : crossTab ? (
@@ -342,6 +411,9 @@ const WorkbenchBody: React.FC<{
         ) : tab === 'history' ? (
           <HistoryTab
             runs={visible}
+            historyVisible={historyVisible}
+            filter={historyFilter}
+            onFilterChange={setHistoryFilter}
             showProject={scopeGlobal}
             selectedKey={selectedKey}
             projects={projects}
@@ -350,14 +422,27 @@ const WorkbenchBody: React.FC<{
           />
         ) : allRuns.length === 0 ? (
           <div className="mx-4 mt-8 rounded-lg px-4 py-6">
-            <p className="typography-ui-label font-medium">{t('gitlabRuns.page.empty.title')}</p>
-            <p className="mt-1 typography-meta text-muted-foreground">{t('gitlabRuns.page.empty.description')}</p>
-            <div className="mt-3 flex flex-wrap items-center gap-2">
-              <Button size="sm" onClick={bindAccount}>{t('gitlabRuns.workbench.bindAccount')}</Button>
-              <Button size="sm" variant="outline" onClick={() => openSettings(project?.id ?? null)}>
-                {t('gitlabRuns.workbench.openSettings')}
-              </Button>
-            </div>
+            {automation?.enabled === false ? (
+              <>
+                <p className="typography-ui-label font-medium">{t('gitlabRuns.workbench.automationOff')}</p>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <Button size="sm" className="h-9 md:h-7" onClick={() => openSettings(project?.id ?? null)}>
+                    {t('gitlabRuns.workbench.openSettings')}
+                  </Button>
+                </div>
+              </>
+            ) : (
+              <>
+                <p className="typography-ui-label font-medium">{t('gitlabRuns.page.empty.title')}</p>
+                <p className="mt-1 typography-meta text-muted-foreground">{t('gitlabRuns.page.empty.description')}</p>
+                <div className="mt-3 flex flex-wrap items-center gap-2">
+                  <Button size="sm" className="h-9 md:h-7" onClick={bindAccount}>{t('gitlabRuns.workbench.bindAccount')}</Button>
+                  <Button size="sm" variant="outline" className="h-9 md:h-7" onClick={() => openSettings(project?.id ?? null)}>
+                    {t('gitlabRuns.workbench.openSettings')}
+                  </Button>
+                </div>
+              </>
+            )}
           </div>
         ) : (
           <RunList
@@ -376,6 +461,7 @@ const WorkbenchBody: React.FC<{
 
   const detail = selected ? (
     <RunDetailPane
+      key={selected.key}
       run={selected}
       projectLabel={labelOf(selected)}
       runs={allRuns}
@@ -383,8 +469,11 @@ const WorkbenchBody: React.FC<{
       tab={tab}
       onSelectTab={selectTab}
       accountCount={accountsFor(selected.origin).length}
+      automationEnabled={scopeGlobal ? selected.automationEnabled : null}
       now={now}
       stacked={stacked}
+      initialScrollTop={detailScrollByRun.get(selected.key) ?? 0}
+      onScroll={(top) => detailScrollByRun.set(selected.key, top)}
       onBack={back}
       onIntent={onIntent}
       onBindAccount={bindAccount}
@@ -400,15 +489,17 @@ const WorkbenchBody: React.FC<{
   );
 
   return (
-    <div ref={containerRef} className="flex h-full min-h-0 w-full flex-col overflow-hidden">
+    <div ref={containerRef} onKeyDown={onPageKeyDown} className="flex h-full min-h-0 w-full flex-col overflow-hidden">
       <WorkbenchHeader
         scope={scopeGlobal ? 'global' : 'project'}
         projectLabel={scopeGlobal ? '' : projectLabelOf(project)}
         canUseProject={Boolean(project ?? lastProjectId)}
         projectScopeId={project?.id ?? lastProjectId}
         onScopeChange={(next) => useUIStore.getState().setAutomationWorkbenchScope(next)}
-        updatedLabel={clockOf(new Date(lastUpdated).toISOString())}
-        dispatchLabel={dispatch?.lastTickAt ? t('gitlabRuns.workbench.dispatch', { time: clockOf(dispatch.lastTickAt) }) : null}
+        updatedLabel={updatedLabel}
+        dispatchLabel={dispatchLabel}
+        stale={stale}
+        dispatchStale={dispatchStale}
         onRefresh={refresh}
         onClose={close}
         showGlobalHint={scopeGlobal}
@@ -444,15 +535,15 @@ export const AutomationWorkbench: React.FC = () => {
     return (
       <div className="flex h-full min-h-0 w-full flex-col overflow-hidden">
         <header className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-edge-muted px-4 pb-2 pt-4">
-          <span className="typography-ui-label font-medium">{t('gitlabRuns.page.title')}</span>
+          <h1 className="typography-ui-label font-medium">{t('gitlabRuns.page.title')}</h1>
           <div className="ms-auto">
-            <Button size="sm" variant="ghost" onClick={close} aria-label={t('gitlabRuns.page.close')}>
+            <Button size="sm" variant="ghost" className="h-9 md:h-7" onClick={close} aria-label={t('gitlabRuns.page.close')}>
               {t('gitlabRuns.page.close')}
             </Button>
           </div>
         </header>
         <div className="px-4 py-8">
-          <p className="typography-ui-label font-medium">{t('gitlabIssue.error.notGitlab')}</p>
+            <p className="typography-ui-label font-medium">{t('gitlabRuns.workbench.projectGone')}</p>
         </div>
       </div>
     );

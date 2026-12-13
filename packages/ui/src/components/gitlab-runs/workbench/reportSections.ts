@@ -22,7 +22,7 @@ export const reportSectionsOf = (
   filesLoading: boolean,
 ): ReportSections => ({
   triage: Boolean(run.triage || run.triageVerdict || run.plan?.dataFlow),
-  implementation: Boolean(run.plan || run.evidence || filesLoading || files.length > 0),
+  implementation: Boolean(run.plan || run.evidence || run.changeSummary || filesLoading || files.length > 0),
   review: Boolean(run.reviewVerdict || run.reviewFindings.length > 0),
   impact: Boolean(run.reviewImpact),
   tests: Boolean(run.plan?.verification || run.evidence),

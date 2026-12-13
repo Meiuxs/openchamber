@@ -106,10 +106,10 @@ export const SessionRenameDialog: React.FC<{
               </p>
             ) : null}
             <DialogFooter>
-              <Button type="button" variant="outline" onClick={onClose} disabled={saving}>
+              <Button type="button" variant="outline" className="h-9" onClick={onClose} disabled={saving}>
                 {t('gitlabRuns.session.rename.cancel')}
               </Button>
-              <Button type="submit" disabled={!canSave}>
+              <Button type="submit" className="h-9" disabled={!canSave}>
                 {t('gitlabRuns.session.rename.save')}
               </Button>
             </DialogFooter>

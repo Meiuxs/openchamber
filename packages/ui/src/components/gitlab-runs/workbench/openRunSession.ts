@@ -7,6 +7,7 @@
  * side panel, so there the session still takes the main view.
  */
 import { openSessionInSidePanel } from '@/components/session/sessionSidePanel';
+import { toast } from '@/components/ui';
 import { isVSCodeRuntime } from '@/lib/desktop';
 import { admitSession } from '@/sync/session-admission';
 import { useSessionUIStore } from '@/sync/session-ui-store';
@@ -18,12 +19,15 @@ export const openRunSession = (
   run: Run,
   sessionId: string,
   title: string | null,
-  options: { isMobile: boolean },
+  options: { isMobile: boolean; panelUnavailableMessage?: string },
 ): void => {
   const directory = run.worktreePath ?? run.projectDirectory ?? null;
   // The fallback is the navigation this page used to do: it is also the only
   // path on a surface without a side panel.
-  const openInMain = () => {
+  const openInMain = (fallbackFromPanel = false) => {
+    if (fallbackFromPanel && options.panelUnavailableMessage) {
+      toast.info(options.panelUnavailableMessage);
+    }
     useUIStore.getState().closeAutomationWorkbench({ clearMemory: false });
     void useSessionUIStore.getState().setCurrentSession(sessionId, run.worktreePath ?? undefined);
   };
@@ -39,9 +43,9 @@ export const openRunSession = (
   // still the safer surface to leave.
   void admitSession(sessionId, directory, true).then((admitted) => {
     if (!admitted) {
-      openInMain();
+      openInMain(true);
       return;
     }
     openSessionInSidePanel(sessionId, admitted, title ?? run.title ?? `#${run.iid}`, { readOnly: true });
-  }, openInMain);
+  }, () => openInMain(true));
 };

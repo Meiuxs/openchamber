@@ -11,12 +11,21 @@ import * as React from 'react';
 import { runtimeFetch } from '@/lib/runtime-fetch';
 
 import { shouldPollRuns } from './polling';
-import { POLL_INTERVAL_MS, runsResponseSchema, type DispatchStatus, type Run } from './runModel';
+import {
+  POLL_INTERVAL_MS,
+  runsResponseSchema,
+  type AutomationState,
+  type DispatchStatus,
+  type Run,
+} from './runModel';
+
+const MAX_CONSECUTIVE_FAILURES = 5;
 
 type RunsState = {
   runs: Run[] | null;
   bot: 'valid' | 'invalid' | 'missing' | null;
   dispatch: DispatchStatus | null;
+  automation: AutomationState | null;
   error: boolean;
   loading: boolean;
   // The directory is not bound to GitLab at all. That is not a ledger failure,
@@ -33,8 +42,10 @@ export const useGitlabRuns = (
   const pollWhileActive = options?.pollWhileActive === true;
   const includeDone = options?.includeDone === true;
   const [state, setState] = React.useState<RunsState>({
-    runs: null, bot: null, dispatch: null, error: false, loading: true, notBound: false,
+    runs: null, bot: null, dispatch: null, automation: null, error: false, loading: true, notBound: false,
   });
+  const [failures, setFailures] = React.useState(0);
+  const failuresRef = React.useRef(0);
   const revision = React.useRef(0);
 
   const load = React.useCallback(async () => {
@@ -54,7 +65,7 @@ export const useGitlabRuns = (
         const unbound = body?.error === 'not-gitlab-project' || body?.error === 'project-not-found';
         if (unbound) {
           if (current !== revision.current) return;
-          setState({ runs: [], bot: null, dispatch: null, error: false, loading: false, notBound: true });
+          setState({ runs: [], bot: null, dispatch: null, automation: null, error: false, loading: false, notBound: true });
           return;
         }
         throw new Error(`gitlab-runs ${response.status}`);
@@ -62,10 +73,13 @@ export const useGitlabRuns = (
       const parsed = runsResponseSchema.safeParse(await response.json());
       if (!parsed.success) throw new Error('invalid gitlab-runs payload');
       if (current !== revision.current) return;
+      failuresRef.current = 0;
+      setFailures(0);
       setState({
         runs: parsed.data.runs,
         bot: parsed.data.bot?.status ?? null,
         dispatch: parsed.data.status,
+        automation: parsed.data.automation ?? null,
         error: false,
         loading: false,
         notBound: false,
@@ -73,11 +87,15 @@ export const useGitlabRuns = (
     } catch {
       if (current !== revision.current) return;
       // A failed read keeps the last list visible and says so.
+      failuresRef.current += 1;
+      setFailures(failuresRef.current);
       setState((previous) => ({ ...previous, error: true, loading: false }));
     }
   }, [directory, includeDone]);
 
   React.useEffect(() => {
+    failuresRef.current = 0;
+    setFailures(0);
     setState((previous) => ({ ...previous, loading: previous.runs === null }));
     void load();
   }, [load]);
@@ -85,7 +103,9 @@ export const useGitlabRuns = (
   const runs = state.runs;
   // Without an active run there is nothing a poll could change; a person who
   // just labeled the issue refreshes, or comes back to the page.
-  const polling = shouldPollRuns(runs, pollWhileActive);
+  const polling = !state.notBound
+    && failures < MAX_CONSECUTIVE_FAILURES
+    && shouldPollRuns(runs, pollWhileActive);
 
   React.useEffect(() => {
     if (!polling) return undefined;
@@ -106,5 +126,12 @@ export const useGitlabRuns = (
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [load]);
 
-  return { ...state, refresh: () => { void load(); } };
+  return {
+    ...state,
+    refresh: () => {
+      failuresRef.current = 0;
+      setFailures(0);
+      void load();
+    },
+  };
 };
