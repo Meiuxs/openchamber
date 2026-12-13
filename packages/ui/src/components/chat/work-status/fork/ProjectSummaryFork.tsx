@@ -96,6 +96,7 @@ export const ForkBranchRow: React.FC<{
       label={branch}
       labelDir="ltr"
       tooltip={tooltip}
+      className="mt-1.5"
       value={<ForkBranchComparisonValue comparison={comparison} />}
     />
   );
@@ -135,7 +136,7 @@ export const ForkWorktreeRow: React.FC<{
       ariaLabel={onClick ? t('chat.workStatus.action.openGit') : undefined}
       label={worktreeLabel(worktree)}
       labelDir="ltr"
-      muted={!usable}
+      muted
       tooltip={(
         <span>
           {t('chat.workStatus.fork.worktree.tooltip', { path: worktree.path })}
@@ -189,10 +190,6 @@ export const ForkChangesBlock: React.FC<{
     () => files.slice().sort((left, right) => left.path.localeCompare(right.path)),
     [files],
   );
-  const untrackedCount = React.useMemo(
-    () => files.filter(isUntracked).length,
-    [files],
-  );
 
   const openFile = React.useCallback((file: ChangedFile) => {
     if (!directory || isVSCode) return;
@@ -205,12 +202,8 @@ export const ForkChangesBlock: React.FC<{
 
   if (!changed) return null;
 
-  const untrackedNote = untrackedCount === 1
-    ? t('chat.workStatus.fork.changes.untrackedSingle', { count: untrackedCount })
-    : t('chat.workStatus.fork.changes.untrackedPlural', { count: untrackedCount });
-
   return (
-    <>
+    <div className="mt-1.5 mb-1">
       <WorkStatusRow
         icon="file-edit"
         onClick={() => setSectionExpanded(CHANGES_SECTION_ID, !expanded)}
@@ -223,17 +216,21 @@ export const ForkChangesBlock: React.FC<{
           <DiffCount added={changed.additions} removed={changed.deletions} />
         ) : undefined}
       />
-      {untrackedCount > 0 ? <WorkStatusNote>{untrackedNote}</WorkStatusNote> : null}
       {expanded ? (
         <div id={controlsId} className="max-h-56 overflow-y-auto overscroll-contain">
           {orderedFiles.map((file) => {
             const untracked = isUntracked(file);
             const stats = untracked ? null : fileLineStats(diffStats, file);
             const canOpen = Boolean(directory) && !isVSCode;
+            const statusLetter = (file.index.trim() || file.working_dir.trim() || '?').charAt(0);
             return (
               <WorkStatusRow
                 key={file.path}
-                icon="file-edit"
+                leading={(
+                  <span className="w-[0.8125rem] shrink-0 text-center text-[0.6875rem] font-medium text-muted-foreground">
+                    {statusLetter}
+                  </span>
+                )}
                 muted={untracked}
                 label={file.path}
                 labelDir="ltr"
@@ -247,7 +244,7 @@ export const ForkChangesBlock: React.FC<{
           })}
         </div>
       ) : null}
-    </>
+    </div>
   );
 };
 
@@ -291,7 +288,7 @@ export const ForkRecentCommits: React.FC<{
   const { git } = useRuntimeAPIs();
   const isVSCode = isVSCodeRuntime();
   const timeFormat = useUIStore((state) => state.timeFormatPreference);
-  const commits = useRecentCommits(gitDirectory, branch, 5);
+  const commits = useRecentCommits(gitDirectory, branch, 3);
 
   if (!gitDirectory || !branch || commits.length === 0) return null;
 
@@ -307,7 +304,7 @@ export const ForkRecentCommits: React.FC<{
   };
 
   return (
-    <>
+    <div className="mt-3">
       <WorkStatusNote>{t('chat.workStatus.fork.commits.title')}</WorkStatusNote>
       {commits.map((entry) => (
         <ForkCommitRow
@@ -317,6 +314,6 @@ export const ForkRecentCommits: React.FC<{
           onOpen={isVSCode ? undefined : () => openCommit(entry)}
         />
       ))}
-    </>
+    </div>
   );
 };

@@ -198,7 +198,7 @@ describe('folded changed files', () => {
     expect(container.textContent).toContain('2 files changed');
     expect(container.textContent).toContain('+5');
     expect(container.textContent).toContain('−3');
-    expect(container.textContent).toContain('1 untracked file is not counted by line');
+    expect(container.textContent).not.toContain('untracked');
     expect(container.textContent).not.toContain('b.ts');
     expect(container.textContent).not.toContain('new file.txt');
     expect(container.querySelector('button[aria-expanded]')?.getAttribute('aria-expanded')).toBe('false');

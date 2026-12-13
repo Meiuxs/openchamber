@@ -386,9 +386,9 @@ its own read when requested.
 | Context + cost | `contextUsage.ts` over `useSessionMessages`; cost via `useSubagentCostRollup` (own cost + every descendant subagent, recursively) | see below — the store getters cannot serve this |
 | Cache hit | `computeLastReplyCacheHit` over `useSessionMessages` | the reply the context reading comes from; see below |
 | Branch, ahead/behind, attention | `useGitStore` directory state; comparison through `fork/branchComparison.ts` (`/api/git/branch-comparison`) | warmed via `runBackgroundNetworkTask(ensureStatus)` and refreshed from Git mutation hints; the comparison names its base branch and prefers the saved base override, then the open PR base, then the server's recorded parent and default branch |
-| Changed files | `useGitStore` status `files` + `diffStats` | working tree, not session-authored edits; the row folds, names the untracked files it cannot count by line, and opens one file's working diff per row |
+| Changed files | `useGitStore` status `files` + `diffStats` | working tree, not session-authored edits; the row folds, keeps each file's line counts in the list, and opens one file's working diff per row |
 | PR + checks | `useFreshestSourceControlVisualSummaryForBranch` | **read-only**; follows the freshest bound-identity entry for the branch and shows only a request that is still open |
-| Recent commits | `fork/recentCommits.ts` (`getGitLog`, five entries) | the panel reads its own short list so it never shrinks the shared Git view's page; refreshed by Git mutation hints, branch changes and visibility |
+| Recent commits | `fork/recentCommits.ts` (`getGitLog`, three entries) | the panel reads its own short list so it never shrinks the shared Git view's page; refreshed by Git mutation hints, branch changes and visibility |
 | Subagents | child sessions from `useAllLiveSessions` (`parentID`) + `useAllSessionStatuses`; per-row cost from `computeRollup`'s `perChildCost` (each child's own subtree total, so nested subagent-of-subagent cost rolls up under its immediate parent row); all of it in `useSubagentRows`, shared with the Subagents panel | |
 | Subagent activity and context | the child's own messages and parts in the directory store (`subagentActivity.ts`, `SubagentLive.tsx`), one leaf subscription per row | see *What a subagent is doing* below |
 | Subagent report | the newest subagent report (`<background-result kind="subagent">`) in the parent: a report message for a background run, the call's own result for a foreground one (`useSubagentReports`) | recomputed when the parent's message list changes (per message, never per streamed part), with each message's and each part array's reports cached; nothing is read while the session has no subagents |
@@ -729,8 +729,8 @@ server for that comparison and prints `↑ahead ↓behind` in the same place; th
 appears only while the session's directory is really inside a known or attached worktree,
 so a worktree shown for the project root cannot mislead. The changed row keeps its count
 visible and folds the file list, because the count is the decision and the list is the
-evidence; an untracked file has no line count to fold into, so the note says so. Recent
-commits use their own five-entry read instead of the Git view's shared log, because that
+evidence; Recent
+commits use their own three-entry read instead of the Git view's shared log, because that
 view owns the log's page size and a panel read must not shrink it.
 
 ### Workflow rows
