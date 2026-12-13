@@ -130,6 +130,25 @@ test('drills again when the same commit is requested a second time', async () =>
   }
 });
 
+test('matches the panel directory written with the other separator', async () => {
+  installDom();
+  const events: string[] = [];
+  const harness = await mountHarness({
+    directory: 'D:\\Code\\repo-focus',
+    commits: [commitOf(first), commitOf(second)],
+    events,
+  });
+
+  try {
+    await act(async () => { requestCommitFocus('D:/Code/repo-focus/', second); });
+    await harness.render();
+    expect(events).toEqual(appliedEvents(second));
+    expect(useCommitFocusStore.getState().requests.size).toBe(0);
+  } finally {
+    await harness.unmount();
+  }
+});
+
 test('ignores a request filed for another project', async () => {
   installDom();
   const events: string[] = [];

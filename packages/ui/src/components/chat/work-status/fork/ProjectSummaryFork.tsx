@@ -307,7 +307,7 @@ export const ForkRecentCommits: React.FC<{
       supported: true,
     }).then((result) => {
       if (!result.ok || isMobileSurfaceRuntime()) return;
-      requestCommitFocus(directory ?? gitDirectory, entry.hash);
+      requestCommitFocus(directory || gitDirectory, entry.hash);
     });
   };
 

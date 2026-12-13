@@ -1115,7 +1115,7 @@ Rows that name something the app can already show are buttons:
 | Changes | folds and unfolds the changed-file list (`setWorkStatusSectionExpanded`); each file row opens its working-tree diff (`openContextPanelTab`, `diffScope: 'working'`, `targetPath`) |
 | Branch | git surface (`openContextSurface(dir, 'git')`) |
 | Worktree | the same git surface, when the checkout is usable; a missing or invalid worktree stays a readout |
-| Recent commit | that commit's diff (`openGuestCommit`); on the web surface the press also files a focus request (`lib/work-status/fork/commitFocus.ts`) that the Git panel's commit list consumes (`lib/work-status/fork/useCommitFocus.ts`) and drills into, so every press moves the highlighted commit, not only the one that opened the panel |
+| Recent commit | that commit's diff (`openGuestCommit`); on the web surface the press also files a focus request (`lib/work-status/fork/commitFocus.ts`) that the Git panel's commit list consumes (`lib/work-status/fork/useCommitFocus.ts`) and drills into, so every press moves the highlighted commit, not only the one that opened the panel. The request is keyed by the normalized directory: the project row and the Git panel can name the same Windows checkout with either separator, and an unnormalized key would leave the request pending while the panel kept the first commit's diff |
 | Pull request, Checks | The Tracker's branch tab (`openContextPanelTab(dir, { mode: 'pr' })`) |
 | Subagent | that child session's chat tab, read-only |
 | Subagents heading button | the Subagents panel (`openSubagentsPanel`) |

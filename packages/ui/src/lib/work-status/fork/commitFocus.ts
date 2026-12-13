@@ -1,9 +1,10 @@
 import { create } from 'zustand';
 
+import { normalizePath } from '@/lib/pathNormalization';
 import { useGitStore } from '@/stores/useGitStore';
 
 export const commitFocusKey = (directory: string, runtimeKey: string): string =>
-  JSON.stringify([runtimeKey, directory]);
+  JSON.stringify([runtimeKey, normalizePath(directory) ?? directory]);
 
 interface CommitFocusState {
   requests: Map<string, string>;
