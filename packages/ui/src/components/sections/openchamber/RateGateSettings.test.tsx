@@ -4,9 +4,12 @@ import { createRoot, type Root } from 'react-dom/client';
 import { Window } from 'happy-dom';
 
 import { I18nProvider } from '@/lib/i18n';
+import { formatMessage, useI18nStore } from '@/lib/i18n/store';
+import type { RateGateStatus } from '@/lib/rate-gate/status';
 import type { ProviderWithModelList } from '@/stores/config/types';
 import { useConfigStore } from '@/stores/useConfigStore';
 import { useUIStore } from '@/stores/useUIStore';
+import { useRateGateStore } from '@/stores/useRateGateStore';
 import { RateGateSettings } from './RateGateSettings';
 
 const provider = (id: string, name: string, baseURL?: string): ProviderWithModelList => ({
@@ -20,6 +23,16 @@ const provider = (id: string, name: string, baseURL?: string): ProviderWithModel
 
 const anchors = () => Array.from(document.querySelectorAll('[data-settings-item]'))
   .map((element) => element.getAttribute('data-settings-item'));
+
+const servedStatus = (overrides: Partial<RateGateStatus> = {}): RateGateStatus => ({
+  enabled: true,
+  requests: 100,
+  windowMinutes: 10,
+  gateways: ['http://gw.corp'],
+  caps: { requests: null, windowMinutes: null },
+  accounts: [],
+  ...overrides,
+});
 
 describe('RateGateSettings', () => {
   let windowInstance: Window;
@@ -49,6 +62,7 @@ describe('RateGateSettings', () => {
       modelRateLimitWindowMinutes: 10,
       modelRateLimitGateways: '',
     });
+    useRateGateStore.setState({ status: null });
     useConfigStore.setState({ providers: [] });
     host = document.createElement('div');
     document.body.appendChild(host);
@@ -57,6 +71,7 @@ describe('RateGateSettings', () => {
 
   afterEach(async () => {
     await act(async () => root.unmount());
+    useRateGateStore.setState({ status: null });
     useConfigStore.setState({ providers: [] });
     windowInstance.close();
   });
@@ -75,7 +90,7 @@ describe('RateGateSettings', () => {
       'sessions.rate-gate-window',
       'sessions.rate-gate-gateways',
     ]);
-    expect(host.textContent).toContain('Request throttle');
+    expect(host.textContent).toContain(useI18nStore.getState().dictionary['settings.openchamber.rateGate.title']);
     expect(host.querySelectorAll('input').length).toBe(2);
     expect(host.querySelector('textarea')).not.toBeNull();
     expect(host.querySelector('[aria-label="Add from a provider"]')).toBeNull();
@@ -91,6 +106,33 @@ describe('RateGateSettings', () => {
 
     await render();
 
-    expect(host.querySelector('[aria-label="Add from a provider"]')).not.toBeNull();
+    const addLabel = useI18nStore.getState().dictionary['settings.openchamber.rateGate.fromProvider'];
+    expect(host.querySelector(`[aria-label="${addLabel}"]`)).not.toBeNull();
+  });
+
+  test('shows the effective values when the machine policy clamps them', async () => {
+    await render();
+    await act(async () => {
+      useRateGateStore.setState({ status: servedStatus({ requests: 50, windowMinutes: 5 }) });
+    });
+
+    const dictionary = useI18nStore.getState().dictionary;
+    expect(host.textContent).toContain(formatMessage(dictionary, 'settings.openchamber.rateGate.clampedRequests', { value: 50 }));
+    expect(host.textContent).toContain(formatMessage(dictionary, 'settings.openchamber.rateGate.clampedWindow', { value: 5 }));
+  });
+
+  test('shows a policy gateway list and the unsupported runtime state', async () => {
+    await render();
+    await act(async () => {
+      useRateGateStore.setState({ status: servedStatus() });
+    });
+    const dictionary = useI18nStore.getState().dictionary;
+    expect(host.textContent).toContain(dictionary['settings.openchamber.rateGate.policyGateways']);
+    expect(host.textContent).not.toContain(dictionary['settings.openchamber.rateGate.disabled']);
+
+    await act(async () => {
+      useRateGateStore.setState({ status: servedStatus({ enabled: false }) });
+    });
+    expect(host.textContent).toContain(dictionary['settings.openchamber.rateGate.unsupported']);
   });
 });

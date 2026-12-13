@@ -1,4 +1,5 @@
 import * as React from 'react';
+import { z } from 'zod';
 
 import { NumberInput } from '@/components/ui/number-input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
@@ -20,11 +21,12 @@ import { selectProvidersForDirectory, useConfigStore } from '@/stores/useConfigS
 import { useRateGateStatus } from '@/stores/useRateGateStore';
 import { useUIStore } from '@/stores/useUIStore';
 
-const toGatewayUrl = (value: unknown): string | null => {
-  if (typeof value !== 'string' || value.trim() === '') return null;
+const gatewayUrlInput = z.string().trim().min(1);
+
+const toGatewayUrl = (value: string): string | null => {
   let url: URL;
   try {
-    url = new URL(value.trim());
+    url = new URL(value);
   } catch {
     return null;
   }
@@ -35,7 +37,8 @@ const toGatewayUrl = (value: unknown): string | null => {
 const gatewayUrlOf = (provider: Provider): string | null => {
   const settings = provider.settings;
   if (!isRecord(settings)) return null;
-  return toGatewayUrl(settings.baseURL);
+  const parsed = gatewayUrlInput.safeParse(settings.baseURL);
+  return parsed.success ? toGatewayUrl(parsed.data) : null;
 };
 
 const gatewayLines = (value: string): string[] => value
@@ -82,7 +85,13 @@ export const RateGateSettings: React.FC = () => {
   const windowHint = caps?.windowMinutes != null
     ? t('settings.openchamber.rateGate.cap', { value: caps.windowMinutes })
     : t('settings.openchamber.rateGate.windowInfo');
-  const gateOff = gateways.trim() === '';
+  const typedGateways = gatewayLines(gateways);
+  const effectiveGateways = status?.gateways ?? typedGateways;
+  const gateOff = effectiveGateways.length === 0;
+  const policyGateways = status !== null && status.gateways.length > 0 && typedGateways.length === 0;
+  const unsupported = status !== null && status.gateways.length > 0 && !status.enabled;
+  const clampedRequests = status !== null && status.requests !== requests;
+  const clampedWindow = status !== null && status.windowMinutes !== windowMinutes;
 
   return (
     <SettingsSection
@@ -130,6 +139,20 @@ export const RateGateSettings: React.FC = () => {
           <span className={SETTINGS_NUMBER_UNIT_CLASS}>{t('settings.openchamber.rateGate.windowUnit')}</span>
         </div>
       </SettingsFieldRow>
+      {clampedRequests || clampedWindow ? (
+        <div className="space-y-1">
+          {clampedRequests && status ? (
+            <p className="text-xs text-muted-foreground">
+              {t('settings.openchamber.rateGate.clampedRequests', { value: status.requests })}
+            </p>
+          ) : null}
+          {clampedWindow && status ? (
+            <p className="text-xs text-muted-foreground">
+              {t('settings.openchamber.rateGate.clampedWindow', { value: status.windowMinutes })}
+            </p>
+          ) : null}
+        </div>
+      ) : null}
       <SettingsStackedField
         settingsItem="sessions.rate-gate-gateways"
         label={t('settings.openchamber.rateGate.gateways')}
@@ -164,8 +187,16 @@ export const RateGateSettings: React.FC = () => {
           </div>
         ) : null}
       </SettingsStackedField>
+      {policyGateways ? (
+        <p className="text-xs text-muted-foreground">{t('settings.openchamber.rateGate.policyGateways')}</p>
+      ) : null}
       {gateOff ? (
         <p className="text-xs text-muted-foreground">{t('settings.openchamber.rateGate.disabled')}</p>
+      ) : null}
+      {unsupported ? (
+        <p role="status" className="text-xs text-[var(--status-warning)]">
+          {t('settings.openchamber.rateGate.unsupported')}
+        </p>
       ) : null}
     </SettingsSection>
   );

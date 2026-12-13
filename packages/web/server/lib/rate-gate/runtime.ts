@@ -16,7 +16,8 @@ export const WAIT_STAGGER_MS = 250;
 const FALLBACK_COOLDOWN_MS = 1_000;
 const MAX_BACKOFF_MS = 5 * 60_000;
 const MAX_STAGGER_POSITIONS = 8;
-const SUPPORT_TTL_MS = 30_000;
+const SUPPORT_FAILURE_TTL_MS = 30_000;
+const SUPPORT_SUCCESS_TTL_MS = 5 * 60_000;
 export type RateGateLogDetails = Record<string, string | number | boolean | null | undefined>;
 
 export type RateGateAcquireInput = {
@@ -44,15 +45,21 @@ export type RateGateAccount = {
   resetAt: number;
   limitedUntil: number | null;
   authoritative: boolean;
-  waiting: Array<{ sessionId: string; until: number }>;
+  waiting: Array<{ sessionId: string; retryAt: number }>;
 };
 
 export type RateGateStatus = {
   enabled: boolean;
   requests: number;
   windowMinutes: number;
+  gateways: string[];
   caps: { requests: number | null; windowMinutes: number | null };
   accounts: RateGateAccount[];
+};
+
+type WaitingEntry = {
+  until: number;
+  retryAt: number;
 };
 
 type AccountState = {
@@ -62,7 +69,7 @@ type AccountState = {
   authoritative: { remaining: number; resetAt: number } | null;
   limitedUntil: number | null;
   consecutive429: number;
-  waiting: Map<string, number>;
+  waiting: Map<string, WaitingEntry>;
 };
 
 export type RateGateRuntimeDependencies = {
@@ -145,7 +152,8 @@ export const createRateGateRuntime = (deps: RateGateRuntimeDependencies): RateGa
 
   const pluginSupported = async (): Promise<boolean> => {
     const at = now();
-    if (supportCache && at - supportCache.at < SUPPORT_TTL_MS) return supportCache.supported;
+    const ttl = supportCache?.supported ? SUPPORT_SUCCESS_TTL_MS : SUPPORT_FAILURE_TTL_MS;
+    if (supportCache && at - supportCache.at < ttl) return supportCache.supported;
     const supported = await deps.isPluginSupported().catch(() => false);
     supportCache = { at, supported };
     return supported;
@@ -175,8 +183,8 @@ export const createRateGateRuntime = (deps: RateGateRuntimeDependencies): RateGa
     state.grants = state.grants.filter((grantedAt) => grantedAt > at - windowMs);
     if (state.limitedUntil !== null && state.limitedUntil <= at) state.limitedUntil = null;
     if (state.authoritative && state.authoritative.resetAt <= at) state.authoritative = null;
-    for (const [sessionId, until] of state.waiting) {
-      if (until <= at) state.waiting.delete(sessionId);
+    for (const [sessionId, entry] of state.waiting) {
+      if (entry.until <= at) state.waiting.delete(sessionId);
     }
   };
 
@@ -227,13 +235,16 @@ export const createRateGateRuntime = (deps: RateGateRuntimeDependencies): RateGa
     if (input.status === 429) {
       prune(state, at, windowMs);
       state.authoritative = null;
-      // OpenCode retries one failed request into several 429 reports. Once a
-      // cooldown is running, a duplicate neither escalates nor moves its end:
-      // recomputing here could shorten a gateway time or a running backoff.
-      const wasLimited = state.limitedUntil !== null && state.limitedUntil > at;
-      if (wasLimited) return;
-      const localNext = state.grants[0] ? state.grants[0] + windowMs : at + FALLBACK_COOLDOWN_MS;
       const gatewayNext = Math.max(at + (limits.retryAfterMs ?? 0), reportedReset);
+      const wasLimited = state.limitedUntil !== null && state.limitedUntil > at;
+      if (wasLimited) {
+        if (state.limitedUntil !== null && gatewayNext > state.limitedUntil) {
+          state.limitedUntil = gatewayNext;
+          state.consecutive429 = 0;
+        }
+        return;
+      }
+      const localNext = state.grants[0] ? state.grants[0] + windowMs : at + FALLBACK_COOLDOWN_MS;
       if (gatewayNext > at) {
         state.consecutive429 = 0;
         state.limitedUntil = gatewayNext;
@@ -272,13 +283,14 @@ export const createRateGateRuntime = (deps: RateGateRuntimeDependencies): RateGa
         resetAt,
         limitedUntil: state.limitedUntil,
         authoritative: Boolean(state.authoritative),
-        waiting: [...state.waiting].map(([sessionId, until]) => ({ sessionId, until })),
+        waiting: [...state.waiting].map(([sessionId, entry]) => ({ sessionId, retryAt: entry.retryAt })),
       };
     });
     return {
       enabled,
       requests: config.requests,
       windowMinutes: config.windowMinutes,
+      gateways: config.gateways,
       caps,
       accounts,
     };
@@ -354,9 +366,10 @@ export const createRateGateRuntime = (deps: RateGateRuntimeDependencies): RateGa
       return answer;
     }
 
-    state.waiting.set(input.sessionID, at + WAITING_TTL_MS);
-    const queuePosition = Math.max(0, [...state.waiting.keys()].indexOf(input.sessionID));
+    const existingPosition = [...state.waiting.keys()].indexOf(input.sessionID);
+    const queuePosition = existingPosition >= 0 ? existingPosition : state.waiting.size;
     const retryAt = retryAtFor(state, at, windowMs) + Math.min(queuePosition, MAX_STAGGER_POSITIONS) * WAIT_STAGGER_MS;
+    state.waiting.set(input.sessionID, { until: at + WAITING_TTL_MS, retryAt });
     log({
       event: 'wait',
       accountKey: account.key,

@@ -96,3 +96,30 @@ export const FORK_PROJECT_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     keywords: ['gitlab', 'issue', 'template', 'description', 'project metadata'],
   },
 ];
+
+export const FORK_RATE_GATE_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
+  {
+    id: 'sessions.rate-gate-requests',
+    page: 'sessions',
+    titleKey: 'settings.openchamber.rateGate.requests',
+    descriptionKey: 'settings.openchamber.rateGate.requestsInfo',
+    keywords: ['rate', 'limit', 'throttle', 'requests', 'budget', 'quota'],
+    isAvailable: (ctx) => !ctx.isVSCode,
+  },
+  {
+    id: 'sessions.rate-gate-window',
+    page: 'sessions',
+    titleKey: 'settings.openchamber.rateGate.window',
+    descriptionKey: 'settings.openchamber.rateGate.windowInfo',
+    keywords: ['rate', 'limit', 'throttle', 'window', 'minutes', 'quota'],
+    isAvailable: (ctx) => !ctx.isVSCode,
+  },
+  {
+    id: 'sessions.rate-gate-gateways',
+    page: 'sessions',
+    titleKey: 'settings.openchamber.rateGate.gateways',
+    descriptionKey: 'settings.openchamber.rateGate.gatewaysSyntax',
+    keywords: ['rate', 'limit', 'throttle', 'gateway', 'url', 'account'],
+    isAvailable: (ctx) => !ctx.isVSCode,
+  },
+];

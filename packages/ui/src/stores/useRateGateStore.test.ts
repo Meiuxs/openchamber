@@ -3,10 +3,11 @@ import { describe, expect, test } from 'bun:test';
 import { useRateGateStore } from './useRateGateStore';
 import type { RateGateStatus } from '@/lib/rate-gate/status';
 
-const status = (waiting: Array<{ sessionId: string; until: number }>): RateGateStatus => ({
+const status = (waiting: Array<{ sessionId: string; retryAt: number }>): RateGateStatus => ({
   enabled: true,
   requests: 100,
   windowMinutes: 10,
+  gateways: ['http://gw.corp'],
   caps: { requests: null, windowMinutes: null },
   accounts: [{
     key: 'credential:a',
@@ -24,7 +25,7 @@ const status = (waiting: Array<{ sessionId: string; until: number }>): RateGateS
 
 describe('rate gate store', () => {
   test('waitingUntil finds the session and ignores the rest', () => {
-    useRateGateStore.setState({ status: status([{ sessionId: 'ses_1', until: 1_700_000_030_000 }]) });
+    useRateGateStore.setState({ status: status([{ sessionId: 'ses_1', retryAt: 1_700_000_030_000 }]) });
     expect(useRateGateStore.getState().waitingUntil('ses_1')).toBe(1_700_000_030_000);
     expect(useRateGateStore.getState().waitingUntil('ses_2')).toBeNull();
   });
@@ -33,8 +34,8 @@ describe('rate gate store', () => {
     const twoAccounts: RateGateStatus = {
       ...status([]),
       accounts: [
-        { ...status([]).accounts[0]!, key: 'credential:a', waiting: [{ sessionId: 'ses_1', until: 1_700_000_030_000 }] },
-        { ...status([]).accounts[0]!, key: 'credential:b', waiting: [{ sessionId: 'ses_1', until: 1_700_000_045_000 }] },
+        { ...status([]).accounts[0]!, key: 'credential:a', waiting: [{ sessionId: 'ses_1', retryAt: 1_700_000_030_000 }] },
+        { ...status([]).accounts[0]!, key: 'credential:b', waiting: [{ sessionId: 'ses_1', retryAt: 1_700_000_045_000 }] },
       ],
     };
     useRateGateStore.setState({ status: twoAccounts });
@@ -87,7 +88,7 @@ describe('rate gate store read failures', () => {
 
   test('a good answer replaces the reading', async () => {
     useRateGateStore.setState({ status: null });
-    const payload = status([{ sessionId: 'ses_1', until: 1_700_000_030_000 }]);
+    const payload = status([{ sessionId: 'ses_1', retryAt: 1_700_000_030_000 }]);
     await withFetch(async () => Response.json(payload), async () => {
       await useRateGateStore.getState().fetchStatus();
     });

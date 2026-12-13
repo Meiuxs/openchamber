@@ -1,4 +1,4 @@
-export const MANAGED_PLUGIN_SETTINGS_KEYS = new Set([
+export const FORK_MANAGED_PLUGIN_SETTINGS_KEYS = new Set([
   'agentControlToolEnabled',
   'agentScheduleToolEnabled',
   'agentWebToolEnabled',
@@ -13,6 +13,7 @@ export const MANAGED_PLUGIN_SETTINGS_KEYS = new Set([
   'agentWorkflowToolEnabled',
   'fallbackModel',
   'accountSwitchProviders',
+  'codegraphEnabled',
   'modelRateLimitRequests',
   'modelRateLimitWindowMinutes',
   'modelRateLimitGateways',

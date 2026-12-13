@@ -12,13 +12,14 @@ const account = {
   resetAt: 1_700_000_600_000,
   limitedUntil: null,
   authoritative: false,
-  waiting: [{ sessionId: 'ses_1', until: 1_700_000_030_000 }],
+  waiting: [{ sessionId: 'ses_1', retryAt: 1_700_000_030_000 }],
 };
 
 const status = {
   enabled: true,
   requests: 100,
   windowMinutes: 10,
+  gateways: ['http://gw.corp'],
   caps: { requests: null, windowMinutes: null },
   accounts: [account],
 };
@@ -34,7 +35,7 @@ describe('rate gate status payload', () => {
     // composer, so it must not reach the store as one.
     expect(rateGateStatusSchema.safeParse({
       ...status,
-      accounts: [{ ...account, waiting: [{ until: 1 }] }],
+      accounts: [{ ...account, waiting: [{ retryAt: 1 }] }],
     }).success).toBe(false);
   });
 

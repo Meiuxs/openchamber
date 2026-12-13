@@ -3,13 +3,20 @@ export const RATE_GATE_PLUGIN_ROUTE = '/api/rate-gate';
 const PLUGIN_BODY = `
 const JITTER_MS = 50
 const MAX_SLEEP_MS = 60000
-const MAX_WAIT_MS = 600000
+// The longest window a user can configure is 24 hours. Waiting a little past
+// it keeps a request from being released early, while the session's idle
+// status stops the loop as soon as the turn ends.
+const MAX_WAIT_MS = (24 * 60 + 5) * 60000
+const MAX_WAIT_WITHOUT_IDLE_MS = 600000
 const ADMITTED_LIMIT = 256
 let gateOffUntil = 0
 let gateFailureLogged = false
 let waitDeadlineLogged = false
 let reportFailureLogged = false
+let idleWatchAvailable = false
 const admitted = new Map()
+const idleSessions = new Set()
+const stopWaiters = new Map()
 
 const callback = () => {
   const base = process.env.OPENCHAMBER_AGENT_TOOL_URL
@@ -18,19 +25,64 @@ const callback = () => {
   return { url: new URL(ROUTE, base).href, token }
 }
 
-const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 const keyOf = (sessionID, providerID) => sessionID + "\\n" + providerID
 
 // A long-lived process answers for many sessions over days; the map only
-// carries the account key from an acquire to the response that follows it.
-const remember = (key, accountKey) => {
+// carries the account key and the request address from an acquire to the
+// response that follows it.
+const remember = (key, accountKey, url) => {
   admitted.delete(key)
-  admitted.set(key, accountKey)
+  admitted.set(key, { accountKey, url })
   while (admitted.size > ADMITTED_LIMIT) {
     const oldest = admitted.keys().next().value
     if (oldest === undefined) break
     admitted.delete(oldest)
   }
+}
+
+const stopSession = (sessionID) => {
+  idleSessions.add(sessionID)
+  const waiters = stopWaiters.get(sessionID)
+  if (!waiters) return
+  stopWaiters.delete(sessionID)
+  for (const done of [...waiters]) done()
+}
+
+const resumeSession = (sessionID) => {
+  idleSessions.delete(sessionID)
+}
+
+// The wait sleeps in one-minute steps so a session that goes idle ends the
+// loop immediately instead of holding a queue slot for the whole deadline.
+const sleep = (ms, sessionID) => new Promise((resolve) => {
+  let timer
+  const waiters = stopWaiters.get(sessionID) ?? new Set()
+  stopWaiters.set(sessionID, waiters)
+  const done = () => {
+    clearTimeout(timer)
+    waiters.delete(done)
+    if (waiters.size === 0) stopWaiters.delete(sessionID)
+    resolve()
+  }
+  timer = setTimeout(done, ms)
+  waiters.add(done)
+})
+
+const watchIdleSessions = (ctx) => {
+  if (!ctx.event || typeof ctx.event.subscribe !== "function") return
+  idleWatchAvailable = true
+  void (async () => {
+    try {
+      for await (const event of ctx.event.subscribe({ types: ["session.status"] })) {
+        const data = event && event.data
+        if (!data || typeof data.sessionID !== "string") continue
+        if (data.status && data.status.type === "idle") stopSession(data.sessionID)
+        else resumeSession(data.sessionID)
+      }
+    } catch {
+      idleWatchAvailable = false
+    }
+  })()
 }
 
 const send = async (target, path, body) => {
@@ -71,9 +123,43 @@ const reportFailed = (error) => {
   }
 }
 
+const waitForSlot = async (target, body) => {
+  const maxWait = idleWatchAvailable ? MAX_WAIT_MS : MAX_WAIT_WITHOUT_IDLE_MS
+  const deadline = Date.now() + maxWait
+  for (;;) {
+    const answer = await send(target, "/acquire", body)
+    if (answer.action !== "wait") {
+      const key = keyOf(body.sessionID, body.providerID)
+      if (answer.gated !== false && typeof answer.accountKey === "string") {
+        remember(key, answer.accountKey, body.url)
+      } else {
+        admitted.delete(key)
+      }
+      return
+    }
+    if (idleSessions.has(body.sessionID)) return
+    const remaining = deadline - Date.now()
+    if (remaining <= 0) {
+      // The turn this was waiting for may already be cancelled, and a loop
+      // with no end keeps a queue slot and can spend a grant for a request
+      // nobody sends. Passing is the failure behavior the gate declares.
+      if (!waitDeadlineLogged) {
+        waitDeadlineLogged = true
+        console.warn("[openchamber-rate-gate] no slot within " + maxWait / 60000 + " minutes; sending the request instead")
+      }
+      return
+    }
+    const wait = Math.max(0, Number(answer.retryAt) - Date.now())
+    await sleep(Math.min(wait + Math.floor(Math.random() * JITTER_MS), MAX_SLEEP_MS, remaining), body.sessionID)
+    if (idleSessions.has(body.sessionID)) return
+  }
+}
+
 export default {
   id: "openchamber-rate-gate",
   setup: async (ctx) => {
+    watchIdleSessions(ctx)
+
     await ctx.session.hook("model.request", async (event) => {
       if (Date.now() < gateOffUntil) return
       const target = callback()
@@ -88,30 +174,7 @@ export default {
         sessionID: event.sessionID,
       }
       try {
-        const deadline = Date.now() + MAX_WAIT_MS
-        for (;;) {
-          const answer = await send(target, "/acquire", body)
-          if (answer.action !== "wait") {
-            if (answer.gated !== false && typeof answer.accountKey === "string") {
-              remember(keyOf(event.sessionID, event.model.providerID), answer.accountKey)
-            }
-            return
-          }
-          const remaining = deadline - Date.now()
-          if (remaining <= 0) {
-            // The turn this was waiting for may already be cancelled, and a
-            // loop with no end keeps a queue slot and can spend a grant for a
-            // request nobody sends. Passing is the failure behavior the gate
-            // already declares for itself.
-            if (!waitDeadlineLogged) {
-              waitDeadlineLogged = true
-              console.warn("[openchamber-rate-gate] no slot within " + MAX_WAIT_MS / 1000 + "s; sending the request instead")
-            }
-            return
-          }
-          const wait = Math.max(0, Number(answer.retryAt) - Date.now())
-          await sleep(Math.min(wait + Math.floor(Math.random() * JITTER_MS), MAX_SLEEP_MS, remaining))
-        }
+        await waitForSlot(target, body)
       } catch (error) {
         gateFailed(error)
       }
@@ -124,11 +187,16 @@ export default {
         const model = event.model
         const headers = event.response && event.response.headers
         if (!model || !headers) return
+        const key = keyOf(event.sessionID, model.providerID)
+        const remembered = admitted.get(key)
+        const requestUrl = event.request && typeof event.request.url === "string"
+          ? event.request.url
+          : remembered && remembered.url
         send(target, "/report", {
           providerID: model.providerID,
           sessionID: event.sessionID,
-          accountKey: admitted.get(keyOf(event.sessionID, model.providerID)),
-          url: event.baseURL,
+          accountKey: remembered && remembered.accountKey,
+          url: requestUrl,
           status: event.response.status,
           headers: rateLimitHeaders(headers),
         }).catch(() => {})
@@ -144,11 +212,12 @@ export default {
         if (event.error?.status !== 429 && event.error?.type !== "provider.rate-limit") return
         const model = event.model
         if (!model) return
+        const remembered = admitted.get(keyOf(event.sessionID, model.providerID))
         send(target, "/report", {
           providerID: model.providerID,
           sessionID: event.sessionID,
-          accountKey: admitted.get(keyOf(event.sessionID, model.providerID)),
-          url: event.baseURL,
+          accountKey: remembered && remembered.accountKey,
+          url: remembered && remembered.url,
           status: 429,
           retryAfterMs: event.error?.retryAfterMs,
         }).catch(() => {})
