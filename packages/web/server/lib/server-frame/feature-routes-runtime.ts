@@ -136,7 +136,7 @@ import type { createWorktreeBootstrapStore } from '../git/worktree-bootstrap-sto
 import type { HydrationRequirement, ProviderAccount, TransportAuthority } from '../git/network-plan-contracts.js';
 import { isString } from '../shared/object-guards.js';
 import type { createMergeFollowRuntime } from '../github/merge-follow.js';
-import { registerForkDbRoutes } from '../fork/db-routes.js';
+import { registerForkRoutes } from '../fork/routes.js';
 import { invalidateSourceControlStatus } from '../fork/source-control-cache.js';
 import { startGitlabIssueRuntime } from '../fork/gitlab-issue-runtime.js';
 
@@ -511,7 +511,7 @@ export const createFeatureRoutesRuntime = (dependencies: FeatureRuntimeDependenc
       previewSnippet,
     });
 
-    registerForkDbRoutes(app);
+    registerForkRoutes(app);
 
     registerPluginRoutes(app, {
       resolveOptionalProjectDirectory,

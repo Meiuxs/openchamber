@@ -16,7 +16,9 @@ the behavior itself.
 | File | Owns |
 |---|---|
 | `runtime.ts` | The wiring constructed at server start (rate gate, code-graph, managed config) and the restart scheduler |
+| `routes.ts` | The one fork route registration the upstream frame calls: database routes and the branch comparison route |
 | `db-routes.ts` | Registering the DB test and shared-binding routes |
+| `git-branch-comparison.ts` | Comparing a branch with its base (requested base, recorded parent, then the default branch) and serving it at `/api/git/branch-comparison` |
 | `gitlab-issue-runtime.ts` | Constructing and starting the GitLab issue dispatcher, its routes, and shutting both down |
 | `managed-mcp.ts` | The managed MCP config file: filtering it out of the source layers, merging its servers into the list, refusing edits to them, and the scope of a folder source |
 | `npm-registry-info.ts` | Resolving the registry the settings page shows and which source won (policy, env, profile, npmrc, default) |
@@ -43,6 +45,17 @@ the behavior itself.
   code-graph wiring, then managed config construction.
 
 ## Decisions
+
+### Why the branch comparison is a server route
+
+`GitStatus.ahead`/`behind` are relative to the branch's upstream, and `behind` is forced to
+zero when the branch has no tracking ref, so they cannot answer "how far is this branch from
+the base it was created from". The panel's base precedence (saved override, open change
+request base, recorded branch parent, default branch) and the `rev-list --left-right` count
+run in one request here, over the existing Git command boundary. The client sends only the
+directory, the branch and an optional requested base; every ref is validated as a plain ref
+before it reaches Git, so neither a branch name nor a base can arrive as a Git option.
+`routes.ts` keeps the upstream frame to one import and one call as fork routes are added.
 
 ### Why one module instead of inline wiring in `runtime.ts`
 
