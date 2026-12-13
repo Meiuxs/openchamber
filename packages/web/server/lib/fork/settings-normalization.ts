@@ -14,6 +14,14 @@ interface ForkProjectTarget {
   gitlabIssueSecondReview?: boolean;
   gitlabIssueAutoCloseNotAnIssue?: boolean;
   gitlabIssueVerifyCommand?: string;
+  gitlabIssueReviewRules?: string;
+  gitlabIssueSensitivePaths?: string;
+  gitlabIssueSimpleMaxFiles?: number;
+  gitlabIssueSimpleMaxLines?: number;
+  gitlabIssueComplexMinFiles?: number;
+  gitlabIssueComplexMinLines?: number;
+  gitlabIssueReviewParallel?: boolean;
+  gitlabIssueReviewLegacy?: boolean;
   gitlabIssueTemplates?: { id: string; name: string; kind: 'bug' | 'feature' | null; body: string }[];
 }
 
@@ -43,8 +51,23 @@ interface ForkProjectFieldsInput {
   gitlabIssueSecondReview?: unknown;
   gitlabIssueAutoCloseNotAnIssue?: unknown;
   gitlabIssueVerifyCommand?: unknown;
+  gitlabIssueReviewRules?: unknown;
+  gitlabIssueSensitivePaths?: unknown;
+  gitlabIssueSimpleMaxFiles?: unknown;
+  gitlabIssueSimpleMaxLines?: unknown;
+  gitlabIssueComplexMinFiles?: unknown;
+  gitlabIssueComplexMinLines?: unknown;
+  gitlabIssueReviewParallel?: unknown;
+  gitlabIssueReviewLegacy?: unknown;
   gitlabIssueTemplates?: unknown;
 }
+
+// Invalid thresholds are dropped, not clamped: an out-of-range number is a
+// form error the page should surface, and the runtime falls back to its
+// default when the field is absent.
+const readThreshold = (value: unknown): number | undefined => (
+  isNumber(value) && Number.isInteger(value) && value >= 1 && value <= 1000 ? value : undefined
+);
 
 export const applyForkProjectFields = (
   candidate: ForkProjectFieldsInput,
@@ -96,6 +119,28 @@ export const applyForkProjectFields = (
   if (isString(candidate.gitlabIssueVerifyCommand)) {
     const verifyCommand = candidate.gitlabIssueVerifyCommand.trim().slice(0, 500);
     if (verifyCommand) project.gitlabIssueVerifyCommand = verifyCommand;
+  }
+  if (isString(candidate.gitlabIssueReviewRules)) {
+    const rules = candidate.gitlabIssueReviewRules.trim().slice(0, 4000);
+    if (rules) project.gitlabIssueReviewRules = rules;
+  }
+  if (isString(candidate.gitlabIssueSensitivePaths)) {
+    const sensitivePaths = candidate.gitlabIssueSensitivePaths.trim().slice(0, 8000);
+    if (sensitivePaths) project.gitlabIssueSensitivePaths = sensitivePaths;
+  }
+  const simpleMaxFiles = readThreshold(candidate.gitlabIssueSimpleMaxFiles);
+  if (simpleMaxFiles !== undefined) project.gitlabIssueSimpleMaxFiles = simpleMaxFiles;
+  const simpleMaxLines = readThreshold(candidate.gitlabIssueSimpleMaxLines);
+  if (simpleMaxLines !== undefined) project.gitlabIssueSimpleMaxLines = simpleMaxLines;
+  const complexMinFiles = readThreshold(candidate.gitlabIssueComplexMinFiles);
+  if (complexMinFiles !== undefined) project.gitlabIssueComplexMinFiles = complexMinFiles;
+  const complexMinLines = readThreshold(candidate.gitlabIssueComplexMinLines);
+  if (complexMinLines !== undefined) project.gitlabIssueComplexMinLines = complexMinLines;
+  if (candidate.gitlabIssueReviewParallel === true || candidate.gitlabIssueReviewParallel === false) {
+    project.gitlabIssueReviewParallel = candidate.gitlabIssueReviewParallel;
+  }
+  if (candidate.gitlabIssueReviewLegacy === true || candidate.gitlabIssueReviewLegacy === false) {
+    project.gitlabIssueReviewLegacy = candidate.gitlabIssueReviewLegacy;
   }
   if (Array.isArray(candidate.gitlabIssueTemplates)) {
     const templates = candidate.gitlabIssueTemplates.slice(0, 50).flatMap((entry: GitlabIssueTemplateInput) => {

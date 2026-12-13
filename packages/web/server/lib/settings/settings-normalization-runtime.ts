@@ -49,6 +49,14 @@ export interface SettingsProject {
   gitlabIssueSecondReview?: boolean;
   gitlabIssueAutoCloseNotAnIssue?: boolean;
   gitlabIssueVerifyCommand?: string;
+  gitlabIssueReviewRules?: string;
+  gitlabIssueSensitivePaths?: string;
+  gitlabIssueSimpleMaxFiles?: number;
+  gitlabIssueSimpleMaxLines?: number;
+  gitlabIssueComplexMinFiles?: number;
+  gitlabIssueComplexMinLines?: number;
+  gitlabIssueReviewParallel?: boolean;
+  gitlabIssueReviewLegacy?: boolean;
   gitlabIssueTemplates?: { id: string; name: string; kind: 'bug' | 'feature' | null; body: string }[];
 }
 

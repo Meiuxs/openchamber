@@ -13,6 +13,14 @@ type ForkProjectEntryData = {
   gitlabIssueSecondReview?: boolean | undefined;
   gitlabIssueAutoCloseNotAnIssue?: boolean | undefined;
   gitlabIssueVerifyCommand?: string | undefined;
+  gitlabIssueReviewRules?: string | undefined;
+  gitlabIssueSensitivePaths?: string | undefined;
+  gitlabIssueSimpleMaxFiles?: number | undefined;
+  gitlabIssueSimpleMaxLines?: number | undefined;
+  gitlabIssueComplexMinFiles?: number | undefined;
+  gitlabIssueComplexMinLines?: number | undefined;
+  gitlabIssueReviewParallel?: boolean | undefined;
+  gitlabIssueReviewLegacy?: boolean | undefined;
   gitlabIssueTemplates?: Array<{ id: string; name: string; kind?: 'bug' | 'feature' | null | undefined; body: string }> | undefined;
 };
 
@@ -28,6 +36,14 @@ export const forkProjectEntryFields = (nonEmptyTrimmed: z.ZodType<string>) => ({
   gitlabIssueSecondReview: z.boolean().optional().catch(undefined),
   gitlabIssueAutoCloseNotAnIssue: z.boolean().optional().catch(undefined),
   gitlabIssueVerifyCommand: nonEmptyTrimmed.optional().catch(undefined),
+  gitlabIssueReviewRules: nonEmptyTrimmed.optional().catch(undefined),
+  gitlabIssueSensitivePaths: nonEmptyTrimmed.optional().catch(undefined),
+  gitlabIssueSimpleMaxFiles: z.number().int().min(1).max(1000).optional().catch(undefined),
+  gitlabIssueSimpleMaxLines: z.number().int().min(1).max(1000).optional().catch(undefined),
+  gitlabIssueComplexMinFiles: z.number().int().min(1).max(1000).optional().catch(undefined),
+  gitlabIssueComplexMinLines: z.number().int().min(1).max(1000).optional().catch(undefined),
+  gitlabIssueReviewParallel: z.boolean().optional().catch(undefined),
+  gitlabIssueReviewLegacy: z.boolean().optional().catch(undefined),
   gitlabIssueTemplates: z.array(z.object({
     id: nonEmptyTrimmed,
     name: nonEmptyTrimmed,
@@ -52,6 +68,26 @@ export const applyForkProjectFields = (data: ForkProjectEntryData, project: Proj
     project.gitlabIssueAutoCloseNotAnIssue = data.gitlabIssueAutoCloseNotAnIssue;
   }
   if (data.gitlabIssueVerifyCommand) project.gitlabIssueVerifyCommand = data.gitlabIssueVerifyCommand;
+  if (data.gitlabIssueReviewRules) project.gitlabIssueReviewRules = data.gitlabIssueReviewRules;
+  if (data.gitlabIssueSensitivePaths) project.gitlabIssueSensitivePaths = data.gitlabIssueSensitivePaths;
+  if (data.gitlabIssueSimpleMaxFiles !== undefined) {
+    project.gitlabIssueSimpleMaxFiles = data.gitlabIssueSimpleMaxFiles;
+  }
+  if (data.gitlabIssueSimpleMaxLines !== undefined) {
+    project.gitlabIssueSimpleMaxLines = data.gitlabIssueSimpleMaxLines;
+  }
+  if (data.gitlabIssueComplexMinFiles !== undefined) {
+    project.gitlabIssueComplexMinFiles = data.gitlabIssueComplexMinFiles;
+  }
+  if (data.gitlabIssueComplexMinLines !== undefined) {
+    project.gitlabIssueComplexMinLines = data.gitlabIssueComplexMinLines;
+  }
+  if (data.gitlabIssueReviewParallel !== undefined) {
+    project.gitlabIssueReviewParallel = data.gitlabIssueReviewParallel;
+  }
+  if (data.gitlabIssueReviewLegacy !== undefined) {
+    project.gitlabIssueReviewLegacy = data.gitlabIssueReviewLegacy;
+  }
   if (data.gitlabIssueTemplates?.length) {
     project.gitlabIssueTemplates = data.gitlabIssueTemplates.map((template) => ({
       id: template.id,

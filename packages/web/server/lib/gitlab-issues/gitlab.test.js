@@ -112,6 +112,14 @@ describe('GitLab issue branch names', () => {
       enabled: true, enabledReason: null, botAccountId: 'acc-1', prefix: 'openchamber/', timeoutMinutes: 30,
       reviewModel: '', reviewVariant: '', reviewAgent: '',
       secondReview: true, autoCloseNotAnIssue: true, verifyCommand: '',
+      reviewRules: '',
+      sensitivePaths: [
+        '**/auth/**', '**/security/**', '**/migrations/**', '**/package.json',
+        '**/bun.lock', '**/pnpm-lock.yaml', '**/package-lock.json',
+        '**/.github/**', '**/.gitlab-ci.yml', '**/Dockerfile',
+      ],
+      thresholds: { simpleMaxFiles: 3, simpleMaxLines: 60, complexMinFiles: 10, complexMinLines: 300 },
+      reviewParallel: true, reviewLegacy: false,
     });
     // Both gates are opt-out: only an explicit false turns them off.
     expect(resolveProjectConfig({

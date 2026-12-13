@@ -84,6 +84,14 @@ interface ProjectsStore {
     gitlabIssueSecondReview?: boolean;
     gitlabIssueAutoCloseNotAnIssue?: boolean;
     gitlabIssueVerifyCommand?: string | null;
+    gitlabIssueReviewRules?: string | null;
+    gitlabIssueSensitivePaths?: string | null;
+    gitlabIssueSimpleMaxFiles?: number | null;
+    gitlabIssueSimpleMaxLines?: number | null;
+    gitlabIssueComplexMinFiles?: number | null;
+    gitlabIssueComplexMinLines?: number | null;
+    gitlabIssueReviewParallel?: boolean;
+    gitlabIssueReviewLegacy?: boolean;
     gitlabIssueTemplates?: Array<{
       id: string;
       name: string;
@@ -391,6 +399,27 @@ const sanitizeProjects = (value: unknown): ProjectEntry[] => {
     }
     const gitlabVerifyCommand = parseNonEmptyTrimmedString(candidate.gitlabIssueVerifyCommand, {});
     if (gitlabVerifyCommand) project.gitlabIssueVerifyCommand = gitlabVerifyCommand;
+    const gitlabReviewRules = parseNonEmptyTrimmedString(candidate.gitlabIssueReviewRules, {});
+    if (gitlabReviewRules) project.gitlabIssueReviewRules = gitlabReviewRules;
+    const gitlabSensitivePaths = parseNonEmptyTrimmedString(candidate.gitlabIssueSensitivePaths, {});
+    if (gitlabSensitivePaths) project.gitlabIssueSensitivePaths = gitlabSensitivePaths;
+    const readThreshold = (value: unknown): number | undefined => (
+      typeof value === 'number' && Number.isInteger(value) && value >= 1 && value <= 1000 ? value : undefined
+    );
+    const simpleMaxFiles = readThreshold(candidate.gitlabIssueSimpleMaxFiles);
+    if (simpleMaxFiles !== undefined) project.gitlabIssueSimpleMaxFiles = simpleMaxFiles;
+    const simpleMaxLines = readThreshold(candidate.gitlabIssueSimpleMaxLines);
+    if (simpleMaxLines !== undefined) project.gitlabIssueSimpleMaxLines = simpleMaxLines;
+    const complexMinFiles = readThreshold(candidate.gitlabIssueComplexMinFiles);
+    if (complexMinFiles !== undefined) project.gitlabIssueComplexMinFiles = complexMinFiles;
+    const complexMinLines = readThreshold(candidate.gitlabIssueComplexMinLines);
+    if (complexMinLines !== undefined) project.gitlabIssueComplexMinLines = complexMinLines;
+    if (typeof candidate.gitlabIssueReviewParallel === 'boolean') {
+      project.gitlabIssueReviewParallel = candidate.gitlabIssueReviewParallel;
+    }
+    if (typeof candidate.gitlabIssueReviewLegacy === 'boolean') {
+      project.gitlabIssueReviewLegacy = candidate.gitlabIssueReviewLegacy;
+    }
 
     // The issue templates ride through the same sync, and this sanitizer is
     // their only gate: dropping them here would erase every project's

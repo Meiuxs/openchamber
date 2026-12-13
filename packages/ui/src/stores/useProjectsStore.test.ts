@@ -59,11 +59,20 @@ describe("useProjectsStore settings synchronization", () => {
           id: "repo", path: "/repo", label: "Repo",
           gitlabIssueReviewAgent: " reviewer ", gitlabIssueSecondReview: false,
           gitlabIssueAutoCloseNotAnIssue: true, gitlabIssueVerifyCommand: " bun run check:changed ",
+          gitlabIssueReviewRules: " Must not log tokens ",
+          gitlabIssueSensitivePaths: " **/auth/**\n**/payments/** ",
+          gitlabIssueSimpleMaxFiles: 5, gitlabIssueSimpleMaxLines: 80,
+          gitlabIssueComplexMinFiles: 12, gitlabIssueComplexMinLines: 400,
+          gitlabIssueReviewParallel: false, gitlabIssueReviewLegacy: true,
         },
         {
           id: "junk", path: "/junk", label: "Junk",
           gitlabIssueReviewAgent: " ", gitlabIssueSecondReview: "yes",
           gitlabIssueAutoCloseNotAnIssue: "off", gitlabIssueVerifyCommand: "  ",
+          gitlabIssueReviewRules: "   ", gitlabIssueSensitivePaths: " ",
+          gitlabIssueSimpleMaxFiles: 0, gitlabIssueSimpleMaxLines: "80",
+          gitlabIssueComplexMinFiles: -1, gitlabIssueComplexMinLines: 5000,
+          gitlabIssueReviewParallel: "yes", gitlabIssueReviewLegacy: 0,
         },
       ] } as DesktopSettings
       useProjectsStore.getState().synchronizeFromSettings(settings)
@@ -72,11 +81,27 @@ describe("useProjectsStore settings synchronization", () => {
       expect(repo?.gitlabIssueSecondReview).toBe(false)
       expect(repo?.gitlabIssueAutoCloseNotAnIssue).toBe(true)
       expect(repo?.gitlabIssueVerifyCommand).toBe("bun run check:changed")
+      expect(repo?.gitlabIssueReviewRules).toBe("Must not log tokens")
+      expect(repo?.gitlabIssueSensitivePaths).toBe("**/auth/**\n**/payments/**")
+      expect(repo?.gitlabIssueSimpleMaxFiles).toBe(5)
+      expect(repo?.gitlabIssueSimpleMaxLines).toBe(80)
+      expect(repo?.gitlabIssueComplexMinFiles).toBe(12)
+      expect(repo?.gitlabIssueComplexMinLines).toBe(400)
+      expect(repo?.gitlabIssueReviewParallel).toBe(false)
+      expect(repo?.gitlabIssueReviewLegacy).toBe(true)
       const junk = useProjectsStore.getState().projects.find((entry) => entry.path === "/junk")
       expect(junk).not.toHaveProperty("gitlabIssueReviewAgent")
       expect(junk).not.toHaveProperty("gitlabIssueSecondReview")
       expect(junk).not.toHaveProperty("gitlabIssueAutoCloseNotAnIssue")
       expect(junk).not.toHaveProperty("gitlabIssueVerifyCommand")
+      expect(junk).not.toHaveProperty("gitlabIssueReviewRules")
+      expect(junk).not.toHaveProperty("gitlabIssueSensitivePaths")
+      expect(junk).not.toHaveProperty("gitlabIssueSimpleMaxFiles")
+      expect(junk).not.toHaveProperty("gitlabIssueSimpleMaxLines")
+      expect(junk).not.toHaveProperty("gitlabIssueComplexMinFiles")
+      expect(junk).not.toHaveProperty("gitlabIssueComplexMinLines")
+      expect(junk).not.toHaveProperty("gitlabIssueReviewParallel")
+      expect(junk).not.toHaveProperty("gitlabIssueReviewLegacy")
     } finally {
       useProjectsStore.setState(previous, true)
     }

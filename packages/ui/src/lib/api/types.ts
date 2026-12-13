@@ -1309,6 +1309,22 @@ export interface ProjectEntry {
   gitlabIssueAutoCloseNotAnIssue?: boolean;
   /** Command the server runs in the automation workspace before pushing; a non-zero exit pauses the run. */
   gitlabIssueVerifyCommand?: string;
+  /** Extra review rules for this project, one rule per line; may add or tighten repository rules. */
+  gitlabIssueReviewRules?: string;
+  /** Glob patterns (one per line) whose changes always force the complex review tier. */
+  gitlabIssueSensitivePaths?: string;
+  /** A change at or below this many files may classify as simple; defaults to 3. */
+  gitlabIssueSimpleMaxFiles?: number;
+  /** A change at or below this many changed lines may classify as simple; defaults to 60. */
+  gitlabIssueSimpleMaxLines?: number;
+  /** A change at or above this many files classifies as complex; defaults to 10. */
+  gitlabIssueComplexMinFiles?: number;
+  /** A change at or above this many changed lines classifies as complex; defaults to 300. */
+  gitlabIssueComplexMinLines?: number;
+  /** Review axes run as parallel sessions when the tier allows it; absent means on. */
+  gitlabIssueReviewParallel?: boolean;
+  /** Runs the pre-dual-axis single review session; absent means off. */
+  gitlabIssueReviewLegacy?: boolean;
   /** Description templates offered when filing a GitLab issue. */
   gitlabIssueTemplates?: Array<{
     id: string;
