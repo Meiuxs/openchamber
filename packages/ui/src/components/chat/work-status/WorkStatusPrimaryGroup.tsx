@@ -27,26 +27,21 @@ import {
   WorkStatusCallout,
   WorkStatusMeter,
   WorkStatusNote,
-  WorkStatusPill,
   WorkStatusRow,
   WorkStatusSection,
   WorkStatusValue,
 } from './WorkStatusPrimitives';
 import { useReportWorkStatusPresence } from './presenceContext';
 import { WorkStatusWarmingToggle } from './WorkStatusWarmingToggle';
-import { changeRequestCopy } from '@/lib/source-control/changeRequestCopy';
-import { formatChangeRequestReference } from '@/lib/source-control/providers/terminology';
-import { useSourceControlProvider } from '@/lib/source-control/providers/registry';
-import { PrChecksValue } from './PrChecksValue';
 import { useMobileAppActions } from '@/apps/mobileAppContext';
 import { useOpenTrackerItem } from '@/components/sourceBoard/openTrackerItem';
 import { useLeaveWorkStatus } from './leaveWorkStatus';
-import { prChecksTooltip } from './prChecks';
 import { resolvePrRowTarget } from './prRowTarget';
 import { isVSCodeRuntime } from '@/lib/desktop';
 import { openExternalUrl } from '@/lib/url';
 import {
   ForkBranchRow,
+  ForkChangeRequestRows,
   ForkChangesBlock,
   ForkRecentCommits,
   ForkWorktreeRow,
@@ -145,8 +140,6 @@ export const WorkStatusPrimaryGroup: React.FC<Props> = ({ sessionId, directory, 
   const prSummary = useFreshestSourceControlVisualSummaryForBranch(gitDirectory, branch);
   const displayPrSummary = openOnlyPullRequest(prSummary);
   const prUrl = prSummary?.url ?? null;
-  const prDescriptor = useSourceControlProvider(prSummary?.provider);
-  const prTerm = prDescriptor.terminology.changeRequest;
 
   const sessionMessages = useSessionMessages(sessionId ?? '', directory ?? undefined);
   const { context: contextLimit } = useContextWindowLimits(sessionId, directory ?? undefined);
@@ -298,7 +291,6 @@ export const WorkStatusPrimaryGroup: React.FC<Props> = ({ sessionId, directory, 
             directory={directory}
             gitDirectory={gitDirectory}
             branch={branch}
-            prBase={displayPrSummary?.base ?? null}
           />
 
           <ForkWorktreeRow sessionId={sessionId} directory={directory} />
@@ -321,37 +313,7 @@ export const WorkStatusPrimaryGroup: React.FC<Props> = ({ sessionId, directory, 
             diffStats={gitStatus?.diffStats}
           />
 
-          {displayPrSummary ? (
-            <>
-              <WorkStatusRow
-                icon="git-pull-request"
-                onClick={openPr}
-                ariaLabel={t(changeRequestCopy('chat.workStatus.action.openPr', prTerm))}
-                iconColor={`var(--pr-${displayPrSummary.visualState})`}
-                label={displayPrSummary.title ?? t(changeRequestCopy('chat.workStatus.pr.untitled', prTerm))}
-                labelDir={displayPrSummary.title ? 'auto' : undefined}
-                value={(
-                  <WorkStatusPill
-                    color={`var(--pr-${displayPrSummary.visualState})`}
-                    background={`color-mix(in srgb, var(--pr-${displayPrSummary.visualState}) 18%, transparent)`}
-                  >
-                    {displayPrSummary.draft ? t('chat.workStatus.pr.draft') : formatChangeRequestReference(prDescriptor, displayPrSummary.number)}
-                  </WorkStatusPill>
-                )}
-              />
-              {displayPrSummary.checks && displayPrSummary.checks.total > 0 ? (
-                <WorkStatusRow
-                  icon="checkbox-circle"
-                  onClick={openPr}
-                  ariaLabel={t(changeRequestCopy('chat.workStatus.action.openPr', prTerm))}
-                  label={t('chat.workStatus.pr.checks')}
-                  muted
-                  tooltip={prChecksTooltip(displayPrSummary.checks, t)}
-                  value={<PrChecksValue checks={displayPrSummary.checks} />}
-                />
-              ) : null}
-            </>
-          ) : null}
+          <ForkChangeRequestRows gitDirectory={gitDirectory} branch={branch} openPr={openPr} />
 
           <ForkRecentCommits directory={directory} gitDirectory={gitDirectory} branch={branch} />
         </WorkStatusSection>

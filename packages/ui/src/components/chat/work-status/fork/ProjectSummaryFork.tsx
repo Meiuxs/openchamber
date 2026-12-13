@@ -13,6 +13,7 @@ import { formatDateTimeForPreference } from '@/lib/timeFormat';
 import { isMobileSurfaceRuntime } from '@/lib/runtimeSurface';
 import type { BranchComparison } from '@/lib/work-status/fork/branchComparison';
 import { requestCommitFocus } from '@/lib/work-status/fork/commitFocus';
+import { useFreshestSourceControlVisualSummaryForBranch } from '@/stores/useGitHubPrStatusStore';
 import { useUIStore } from '@/stores/useUIStore';
 import type { TimeFormatPreference } from '@/stores/useUIStore';
 import type { WorktreeMetadata } from '@/types/worktree';
@@ -21,6 +22,7 @@ import {
   WorkStatusRow,
   WorkStatusValue,
 } from '../WorkStatusPrimitives';
+import { openOnlyPullRequest } from './pullRequest';
 import { useWorktreeBinding } from './worktreeBinding';
 
 const CHANGES_SECTION_ID = 'repository-changes';
@@ -70,11 +72,11 @@ export const ForkBranchRow: React.FC<{
   directory: string | null;
   gitDirectory: string | null;
   branch: string | null;
-  prBase: string | null;
-}> = ({ directory, gitDirectory, branch, prBase }) => {
+}> = ({ directory, gitDirectory, branch }) => {
   const { t } = useI18n();
   const isVSCode = isVSCodeRuntime();
   const openGit = useOpenGit(directory);
+  const prBase = openOnlyPullRequest(useFreshestSourceControlVisualSummaryForBranch(gitDirectory, branch))?.base ?? null;
   const comparison = useBranchComparison(gitDirectory, branch, prBase);
 
   if (!branch) return null;

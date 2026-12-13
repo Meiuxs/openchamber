@@ -1,3 +1,4 @@
+export { ForkChangeRequestRows } from './ChangeRequestRows';
 export {
   ForkBranchRow,
   ForkChangesBlock,
