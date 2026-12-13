@@ -48,6 +48,7 @@ fork-owned and needs no seam.
 | `packages/web/server/lib/small-model/index.ts` | 5+/5- | `lib/fork/small-model-session.ts` |
 | `packages/ui/src/components/chat/composer/input/useComposerSubmission.ts` | 42+/39- | `input/fork/composerSubmissionFork.ts`, `lib/db-bindings/composerBinding.ts` |
 | `packages/ui/src/components/chat/composer/ui/ComposerFooter.tsx` | 24+/0- | `ui/fork/ComposerFooterFork.tsx` |
+| `packages/ui/src/components/chat/FileMentionAutocomplete.tsx` | 48+/90- | `fork/mentionPopupFork.tsx`, `fork/mentionPopupModel.ts`, `hooks/useMentionRootFiles.ts` |
 | `packages/ui/src/components/chat/engine/native/assistant/assistantFooter.tsx` | 12+/107- | `engine/native/assistant/fork/changedFileChips.ts` |
 | `packages/ui/src/components/chat/message/body/TurnChangedFilePills.tsx` | 8+/131- | `message/body/fork/changedFilesCard.tsx` (import and call), `turnFileInlineDiff.ts` (barrel), `turnFileInlineDiffPanel.tsx`, `turnFileExpansion.tsx`, `turnFilePatchHelpers.ts` |
 | `packages/ui/src/components/chat/work-status/WorkStatusContextSection.tsx` | 6+/5- | `lib/trackers/fork/linkedTrackerLook.ts` |
@@ -189,6 +190,8 @@ UI, fork features with self-contained blocks:
   three blocks by hand.
 - `scripts/verify/zones/chat.json` (18+/2-) — the scenario and copy for the fork's
   changed-files card. Docs/tests: a verification spec, cheap to merge.
+- `scripts/verify/zones/composer.json` (13+) — the `mention-root` scenario for the fork's
+  mention popup root listing. Docs/tests: a verification spec, cheap to merge.
 
 ## Baseline when validating
 
