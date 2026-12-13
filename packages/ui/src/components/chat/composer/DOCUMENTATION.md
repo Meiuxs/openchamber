@@ -2024,10 +2024,11 @@ goes as its own context part (`sessionReferences.ts`, kinds `session` and
 - `@` lists sessions by title once the user types (`sessionMentionResults.ts`):
   titles that hold the query, no typo-tolerant guesses, every project, the
   open project's first, at most five, without the session being written in or
-  subagent runs. They come after the files, so Enter on `@pack` still picks
-  `package.json`. The list is ranked from a snapshot per query, since other
-  sessions update all the time. Choosing one writes its link over the typed
-  `@query`.
+  subagent runs. Before anything is typed, the same group lists the five most
+  recently updated sessions under those same rules. Sessions come after the
+  files, so Enter on `@pack` still picks `package.json`. The list is ranked
+  from a snapshot per query, since other sessions update all the time. Choosing
+  one writes its link over the typed `@query`.
 - A pasted session or message link pastes as usual and draws as a chip once
   read. One this server cannot resolve, or a message that cannot be read,
   gets a toast and stays a plain link. A message with no text of its own

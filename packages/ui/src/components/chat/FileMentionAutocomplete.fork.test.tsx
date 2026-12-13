@@ -5,6 +5,7 @@ import { Window } from 'happy-dom';
 import { OpenCode } from '@opencode/client';
 
 import type { ProjectFileSearchHit } from '@/lib/opencode/client';
+import type { Session } from '@/lib/opencode/model';
 import type { FileMentionHandle } from './FileMentionAutocomplete';
 
 let FileMentionAutocomplete: typeof import('./FileMentionAutocomplete')['FileMentionAutocomplete'];
@@ -119,14 +120,16 @@ afterEach(async () => {
 
 const handle = React.createRef<FileMentionHandle>();
 
-const renderMentions = (searchQuery: string) => act(async () => root.render(
+const renderMentions = (searchQuery: string, options: { sessions?: boolean; currentSessionId?: string | null } = {}) => act(async () => root.render(
   <SyncProvider sdk={sdk} directory="">
     <I18nProvider>
       <RuntimeAPIContext.Provider value={apis}>
         <FileMentionAutocomplete
           ref={handle}
           searchQuery={searchQuery}
+          currentSessionId={options.currentSessionId ?? null}
           onClose={() => undefined}
+          onSessionSelect={options.sessions ? () => undefined : undefined}
           onFileSelect={(file) => picked.push(file.relativePath ?? file.path)}
         />
       </RuntimeAPIContext.Provider>
@@ -171,6 +174,37 @@ test('with no query it shows the section label and the project root, directories
   expect(text()).not.toContain('.env');
   expect(text()).not.toContain('node_modules');
   expect(text()).not.toContain('.git');
+});
+
+test('with no query it lists the recent sessions under the session heading', async () => {
+  const { useGlobalSessionsStore } = await import('@/stores/useGlobalSessionsStore');
+  const prior = useGlobalSessionsStore.getState();
+  // SAFETY: sessions as the global store holds them; the popup reads id, parent, title, directory and time.
+  const session = (id: string, title: string, updated: number, extra: { parentID?: string } = {}) => ({
+    id, title, directory, projectID: 'p', cost: 0, time: { created: 0, updated }, ...extra,
+  } as Session);
+  try {
+    await act(async () => useGlobalSessionsStore.setState({
+      hasLoaded: true,
+      activeSessions: [
+        session('ses_recent', 'Earlier chat', 3),
+        session('ses_current', 'Current chat', 4),
+        session('ses_sub', 'Subagent run', 5, { parentID: 'ses_recent' }),
+        session('ses_older', 'Older chat', 1),
+      ],
+      archivedSessions: [],
+    }));
+    await renderMentions('', { sessions: true, currentSessionId: 'ses_current' });
+    await flush();
+
+    expect(text()).toContain('Sessions');
+    expect(text()).toContain('Earlier chat');
+    expect(text()).toContain('Older chat');
+    expect(text()).not.toContain('Current chat');
+    expect(text()).not.toContain('Subagent run');
+  } finally {
+    await act(async () => useGlobalSessionsStore.setState(prior));
+  }
 });
 
 test('keyboard navigation skips the header and selects the row it highlights', async () => {

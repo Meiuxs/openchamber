@@ -18,8 +18,15 @@ describe('session mentions', () => {
     session('ses_now', 'Tweet current', '/work/app', 10),
   ];
 
-  test('lists nothing before the user types', () => {
-    expect(rankSessionMentions(sessions, '  ', { currentSessionId: null, projectRoot: '/work/app' })).toEqual([]);
+  test('lists the most recent sessions before the user types, the open project first', () => {
+    const found = rankSessionMentions(sessions, '  ', { currentSessionId: 'ses_now', projectRoot: '/work/app' });
+    expect(found.map((entry) => entry.id)).toEqual(['ses_5', 'ses_3', 'ses_2', 'ses_1']);
+  });
+
+  test('keeps only the five most recent sessions before the user types', () => {
+    const many = Array.from({ length: 7 }, (_, index) => session(`ses_m${index}`, `Note ${index}`, '/work/app', index));
+    const found = rankSessionMentions(many, '', { currentSessionId: null, projectRoot: '/work/app' });
+    expect(found.map((entry) => entry.id)).toEqual(['ses_m6', 'ses_m5', 'ses_m4', 'ses_m3', 'ses_m2']);
   });
 
   test('finds by title across projects, the open project first, without the current session or subagent runs', () => {
@@ -32,7 +39,7 @@ describe('session mentions', () => {
     expect(found.map((entry) => entry.id)).toEqual(['ses_2']);
   });
 
-  test('hasSessionMention agrees with the ranking on what can be listed', () => {
+  test('hasSessionMention agrees with the ranking on search queries', () => {
     expect(hasSessionMention(sessions, 'release notes', null)).toBe(true);
     expect(hasSessionMention(sessions, 'release notes are', null)).toBe(false);
     expect(hasSessionMention(sessions, 'tweet subagent', null)).toBe(false);
