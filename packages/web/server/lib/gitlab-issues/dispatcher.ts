@@ -3,6 +3,9 @@ import path from 'node:path';
 import { parseGitLabRemoteUrl } from '../gitlab/repo.js';
 import { normalizeGitLabInstance } from '../gitlab/instance.js';
 import { sshRemoteUrlsReaching } from '../git/ssh-host-alias.js';
+import {
+  endpointForRemote, errorCode, errorFields, errorMessage, errorName, responseStatus, unauthorized,
+} from './dispatch-support.js';
 import { isRecord, isString } from '../shared/guards.js';
 import { parseModelRef } from '../shared/model-ref.js';
 import type { JsonObject, JsonValue } from '../shared/json-values.js';
@@ -17,32 +20,37 @@ import {
   BLOCKED_REASONS, FEEDBACK_MAX_ROUNDS, FEEDBACK_MIN_ACCESS_LEVEL, PHASES, canTransition, isActivePhase,
 } from './machine.js';
 import {
-  findAccountForUser, isBotNoteBody, labelNamesOf,
+  findAccountForUser, hashIssueBody, isBotNoteBody, labelNamesOf,
   matchReusableBranch, resolveAccount, resolveProjectConfig,
 } from './gitlab.js';
+import {
+  buildAcceptanceChecklist, parseAcceptanceCriteria,
+} from './review-policy.js';
 import type { GitlabIssueApi } from './gitlab.js';
 import { withBotNoteMarker } from './bot-notes.js';
 import { createGitlabIssueLedger, ledgerKey } from './ledger.js';
 import type {
   GitlabIssueLedger, RunEntry, RunEvent, RunSession, ChangeSummary,
-  VerifyResult, ReviewHistoryEntry, FeedbackHistoryEntry,
+  VerifyResult, ReviewHistoryEntry, FeedbackHistoryEntry, ReviewAxes, ReviewAxisEntry,
 } from './ledger.js';
 import {
-  AgentOutputError, buildFeedbackPrompt, buildImplementPrompt, buildPlanPrompt, buildReviewPrompt,
+  AgentOutputError, buildFeedbackPrompt, buildImplementPrompt, buildPlanPrompt, buildQualityReviewPrompt,
+  buildRecheckPrompt, buildRequirementsReviewPrompt, buildReviewPrompt, buildSimpleReviewPrompt,
   buildTriagePrompt,
   formatBlockedComment, formatEvidenceComment,
-  formatFeedbackPushComment, formatFindingLine, formatMrComment, formatOscillationComment,
-  formatPlanComment, formatRecheckComment, formatRecordWriteComment, formatReviewComment, formatTriageComment,
+  formatFeedbackPushComment, formatMrComment,
+  formatPlanComment, formatRecordWriteComment, formatTriageComment,
   parseAgentOutput, sessionStageLabel,
 } from './prompts.js';
-import type { EvidenceResult, Finding, FeedbackLine } from './prompts.js';
-import { recordPathFor, writeRunRecord } from './record.js';
+import type { EvidenceResult, FeedbackLine } from './prompts.js';
+import { listRunAttachments, recordPathFor, writeRunRecord } from './record.js';
 import { resolveArtifactsRoot } from './artifacts.js';
 import { captureChangeSummary, createRecordSweeper, createRecordWriter, pruneRunArtifacts } from './record-writer.js';
 import { createFeedbackFlow } from './feedback-flow.js';
 import { buildMrDescription, updateMrDescription } from './mr-description.js';
 import type { IssueCredential } from './workspace.js';
 import { claimIssue } from './claim.js';
+import { createReviewStage } from './review-stage.js';
 import {
   readSessionResult, sessionFailed, sessionFinished, withTimeout,
 } from './session-read.js';
@@ -53,6 +61,12 @@ const DEFAULT_TICK_INTERVAL_MS = 10_000;
 const DEFAULT_LEASE_MS = 5 * 60 * 1000;
 const MAX_ATTEMPTS = 2;
 const REVIEW_MAX_REVISIONS = 3;
+const REVIEW_STAGES: readonly string[] = [
+  'review', 'recheck', 'review-requirements', 'review-quality', 'review-both',
+];
+type ReviewAxisKey = 'requirements' | 'quality';
+type AxisSlot = ReviewAxisKey | 'both';
+const isReviewStage = (stage: string) => REVIEW_STAGES.includes(stage);
 const VERIFY_COMMAND_TIMEOUT_MS = 10 * 60 * 1000;
 const SLOT_PHASES: readonly string[] = Object.freeze([
   PHASES.CLAIMED, PHASES.TRIAGING, PHASES.PLANNING, PHASES.WAITING_APPROVAL,
@@ -68,73 +82,6 @@ const OPENCODE_READY_TIMEOUT_MS = 60_000;
 const SESSION_FAILED_DETAIL = '会话没有任何输出就结束了（常见原因：模型不可用、额度不足，或会话被中断）。';
 
 const hasLabel = (issue: JsonObject | null | undefined, name: string) => labelNamesOf(issue).includes(name);
-
-interface ErrorFields {
-  message?: unknown;
-  name?: unknown;
-  code?: unknown;
-  status?: unknown;
-  response?: unknown;
-  cause?: unknown;
-  data?: unknown;
-}
-
-const isErrorFields = (error: unknown): error is ErrorFields => isRecord(error);
-const errorFields = <Value>(error: Value): ErrorFields | null => (isErrorFields(error) ? error : null);
-const responseStatus = <Value>(error: Value) => {
-  const fields = errorFields(error);
-  if (!fields) return undefined;
-  const response = errorFields(fields.response);
-  if (response?.status !== undefined) return response.status;
-  const cause = errorFields(fields.cause);
-  return errorFields(cause?.response)?.status;
-};
-const unauthorized = <Value>(error: Value) => responseStatus(error) === 401 || errorFields(error)?.status === 401;
-const errorName = <Value>(error: Value): string | undefined => {
-  const name = errorFields(error)?.name;
-  return isString(name) ? name : undefined;
-};
-const errorCode = <Value>(error: Value) => errorFields(error)?.code;
-const errorMessage = <Value>(error: Value) => {
-  const message = errorFields(error)?.message;
-  return isString(message) ? message : String(error);
-};
-
-const LOOPBACK_HOSTS = new Set(['localhost', '127.0.0.1', '::1', '[::1]']);
-
-const isLoopbackHost = (hostname: string) => LOOPBACK_HOSTS.has(hostname) || hostname.startsWith('127.');
-
-const endpointForRemote = (rawUrl: string | null | undefined) => {
-  const value = String(rawUrl ?? '').trim();
-  if (!value) return null;
-  const scp = value.includes('://') ? null : value.match(/^(?:[^@\s]+@)?([^:/\s]+):(?!\/)(.+)$/);
-  if (scp?.[1]) return { protocol: 'ssh' as const, host: scp[1].toLowerCase(), port: 22, path: '' };
-  let url: URL;
-  try {
-    url = new URL(value);
-  } catch {
-    return null;
-  }
-  if (url.protocol === 'ssh:' || url.protocol === 'git+ssh:') {
-    if (!url.hostname) return null;
-    return {
-      protocol: 'ssh' as const,
-      host: url.hostname.toLowerCase(),
-      port: Number(url.port) || 22,
-      path: url.pathname,
-    };
-  }
-  if (url.username || url.password) return null;
-  const plainHttpAllowed = url.protocol === 'http:' && isLoopbackHost(url.hostname);
-  if (url.protocol !== 'https:' && !plainHttpAllowed) return null;
-  const secure = url.protocol === 'https:';
-  return {
-    protocol: secure ? 'https' as const : 'http' as const,
-    host: url.hostname,
-    port: Number(url.port) || (secure ? 443 : 80),
-    path: url.pathname,
-  };
-};
 
 type Endpoint = NonNullable<ReturnType<typeof endpointForRemote>>;
 type ProjectConfig = ReturnType<typeof resolveProjectConfig>;
@@ -335,6 +282,24 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
     session,
   ].slice(-MAX_RUN_SESSIONS);
 
+  const withAxisSession = (run: RunEntry, axis: AxisSlot, sessionId: string): ReviewAxes => {
+    const current = run.reviewAxes ?? {};
+    const at = isoNow();
+    const slot = (key: ReviewAxisKey): ReviewAxisEntry => {
+      const entry = current[key] ?? { startedAt: at };
+      return {
+        ...entry,
+        sessionId,
+        startedAt: entry.startedAt || at,
+        attempts: (entry.attempts ?? 0) + 1,
+      };
+    };
+    if (axis === 'both') {
+      return { requirements: slot('requirements'), quality: slot('quality') };
+    }
+    return { ...current, [axis]: slot(axis) };
+  };
+
   const REVIEW_HISTORY_MAX = 10;
   const FEEDBACK_HISTORY_MAX = 5;
   const FEEDBACK_ITEM_COUNT_MAX = 50;
@@ -358,7 +323,27 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
 
   const ledgerDirectory = dependencies.ledgerPath ? path.dirname(dependencies.ledgerPath) : null;
   const artifactRootFor = async () => resolveArtifactsRoot({ configured: artifactsDirectory ? await artifactsDirectory().catch(() => null) : null, dataDirectory: ledgerDirectory });
-  const writeRecordFor = createRecordWriter({ workspace, writeRecord, warn });
+  const writeRecordBase = createRecordWriter({ workspace, writeRecord, warn });
+  const writeRecordFor = async (
+    run: RunEntry,
+    context: Parameters<typeof writeRecordBase>[1],
+    artifactRoot: string | null | undefined,
+  ) => {
+    const attachments = await listRunAttachments({
+      artifactRoot, projectPath: run.projectPath ?? '', iid: run.iid,
+    });
+    return writeRecordBase(
+      attachments.length ? { ...run, deliveryAttachments: attachments } : run,
+      context,
+      artifactRoot,
+    );
+  };
+  const attachmentsStamp = async (run: RunEntry, artifactRoot: string | null) => {
+    const attachments = await listRunAttachments({
+      artifactRoot, projectPath: run.projectPath ?? '', iid: run.iid,
+    });
+    return attachments.map((entry) => `${entry.name}:${entry.size}:${entry.addedAt}`).join('|');
+  };
 
   const transition = async (run: RunEntry, to: string, patch: Partial<RunEntry> = {}) => {
     if (!canTransition(run.phase, to)) throw new Error(`Illegal transition ${run.phase} -> ${to}`);
@@ -702,8 +687,15 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
     }
   };
 
-  const startSession = async (run: RunEntry, context: DispatchContext, stage: string): Promise<RunEntry> => {
-    if ((run.attempts ?? 0) >= MAX_ATTEMPTS) {
+  const startSession = async (
+    run: RunEntry,
+    context: DispatchContext,
+    stage: string,
+    options: { axis?: AxisSlot | undefined } = {},
+  ): Promise<RunEntry> => {
+    const axisEntry = options.axis && options.axis !== 'both' ? run.reviewAxes?.[options.axis] ?? null : null;
+    const attempts = axisEntry ? axisEntry.attempts ?? 0 : run.attempts ?? 0;
+    if (attempts >= MAX_ATTEMPTS) {
       return failRun(run, context, BLOCKED_REASONS.REPEATED_ERROR, 'Attempt limit reached');
     }
     let setupState: 'ready' | 'pending' | 'failed' = 'ready';
@@ -752,7 +744,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
         },
       },
     };
-    const usesReviewModel = (stage === 'review' || stage === 'recheck') && Boolean(context.config.reviewModel);
+    const usesReviewModel = isReviewStage(stage) && Boolean(context.config.reviewModel);
     const modelValue = isString(usesReviewModel ? context.config.reviewModel : context.project.defaultModel)
       ? String(usesReviewModel ? context.config.reviewModel : context.project.defaultModel).trim()
       : '';
@@ -767,7 +759,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
         model.variant = variant;
       }
     }
-    const stageAgent = (stage === 'review' || stage === 'recheck') && context.config.reviewAgent
+    const stageAgent = isReviewStage(stage) && context.config.reviewAgent
       ? context.config.reviewAgent
       : context.project.defaultAgent ?? '';
     if (stageAgent) payload.agent = stageAgent;
@@ -777,15 +769,20 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
     if (!sessionID) throw new Error('failed to create session');
     const nextPhase = stage === 'triage' ? PHASES.TRIAGING
       : stage === 'plan' ? PHASES.PLANNING
-        : stage === 'review' ? PHASES.REVIEWING
+        : isReviewStage(stage) && stage !== 'recheck' ? PHASES.REVIEWING
           : stage === 'recheck' ? PHASES.RECHECKING
             : stage === 'feedback' ? PHASES.ADDRESSING : PHASES.IMPLEMENTING;
+    const axesPatch = options.axis
+      ? { reviewAxes: withAxisSession(run, options.axis, sessionID) }
+      : {
+        sessionId: sessionID,
+        attempts: (run.attempts ?? 0) + 1,
+      };
     await ledger.update(keyOf(run), {
-      sessionId: sessionID,
+      ...axesPatch,
       sessions: withSession(run, { sessionId: sessionID, stage: nextPhase, at: isoNow() }),
       phase: nextPhase,
       since: isoNow(),
-      attempts: (run.attempts ?? 0) + 1,
       leaseUntil: new Date(now() + leaseMs).toISOString(),
       events: withEvents(run, [
         { at: isoNow(), kind: 'phase', from: run.phase, to: nextPhase },
@@ -820,7 +817,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
           feedbackItems: run.feedbackItems,
         })
         : stage === 'recheck'
-        ? buildReviewPrompt({
+        ? buildRecheckPrompt({
           issue: issueInputFor(issue, issueComments),
           iid: run.iid,
           projectPath: run.worktreePath ?? '',
@@ -828,8 +825,26 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
           baseRef: `${context.primaryRemote}/${run.targetBranch}`,
           evidence: null,
           feedbackItems: null,
-          secondOpinion: true,
         })
+        : stage === 'review-requirements' || stage === 'review-quality' || stage === 'review-both'
+        ? (() => {
+          const input = {
+            issue: issueInputFor(issue, issueComments),
+            iid: run.iid,
+            projectPath: run.worktreePath ?? '',
+            actorLogin: asText(actor.user.login),
+            baseRef: `${context.primaryRemote}/${run.targetBranch}`,
+            evidence: run.evidence,
+            feedbackItems: run.feedbackItems,
+            rules: run.effectiveRules ?? null,
+            acceptanceChecklist: run.acceptanceChecklist ?? null,
+          };
+          return stage === 'review-requirements'
+            ? buildRequirementsReviewPrompt(input)
+            : stage === 'review-quality'
+              ? buildQualityReviewPrompt(input)
+              : buildSimpleReviewPrompt(input);
+        })()
         : stage === 'feedback'
           ? buildFeedbackPrompt({
             issue,
@@ -872,8 +887,8 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
 
   const claim = (context: DispatchContext, issue: JsonObject): Promise<boolean> => claimIssue({
     authStore, ledger, leaseMs, now, isoNow, warn,
-    isUnauthorized: (error: unknown) => unauthorized(error),
-    errorMessage: (error: unknown) => {
+    isUnauthorized: (error) => unauthorized(error),
+    errorMessage: (error) => {
       const message = errorFields(error)?.message;
       return isString(message) ? String(message) : 'Label events are unavailable';
     },
@@ -968,10 +983,15 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
     if (triage.verdict === 'not-an-issue') {
       return closeAsNotAnIssue(run, context, triage, noteId);
     }
+    const issue = await context.api.getIssue(run.projectId, run.iid ?? 0).catch(() => null);
+    const fromBody = parseAcceptanceCriteria(String(issue?.description ?? ''));
     return transition(run, run.kind === 'feature' ? PHASES.PLANNING : PHASES.IMPLEMENTING, {
       triageVerdict: triage.verdict,
       triageNoteId: noteId,
       triage,
+      reviewTierHint: triage.reviewTierHint ?? null,
+      reviewRiskSignals: triage.reviewRiskSignals ?? [],
+      acceptanceChecklist: buildAcceptanceChecklist([...(triage.acceptance ?? []), ...fromBody]),
       sessionId: null,
       attempts: 0,
     });
@@ -1200,201 +1220,36 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
     });
   };
 
-  const recurringFindings = (run: RunEntry, current: Finding[]) => {
-    const previous = Array.isArray(run.reviewFindings) ? run.reviewFindings : [];
-    return current.filter((finding) => previous.some((entry) => entry.file === finding.file));
-  };
-
-  const postOscillationNote = async (
-    run: RunEntry,
-    context: DispatchContext,
-    rounds: number,
-    current: Finding[],
-  ) => {
-    if (rounds < 2) return;
-    const recurring = recurringFindings(run, current);
-    if (!recurring.length) return;
-    await context.api.postNote(
-      run.projectId,
-      run.iid ?? 0,
-      formatOscillationComment(recurring, rounds, REVIEW_MAX_REVISIONS),
-    ).catch((error) => warn(`[gitlab-issues] oscillation note failed for #${run.iid}:`, error));
-  };
-
-  const handleReviewing = async (run: RunEntry, context: DispatchContext): Promise<RunEntry | void> => {
-    if (!run.sessionId) {
-      const prepared = run.worktreePath ? run : await ensureWorktree(run, context);
-      if (prepared.phase === PHASES.BLOCKED) return prepared;
-      return startSession(prepared, context, 'review');
-    }
-    const result = await readSessionResult(sessionClient(run), run.sessionId);
-    if (sessionFailed(run, result)) {
-      return retryOrFail(run, context, BLOCKED_REASONS.SESSION_FAILED, SESSION_FAILED_DETAIL);
-    }
-    if (!sessionFinished(run, result)) return;
-    let review;
+  const blockIfIssueChanged = async (run: RunEntry, context: DispatchContext): Promise<RunEntry | null> => {
+    if (!run.issueBodyHash) return null;
+    let description: JsonValue | undefined;
     try {
-      review = parseAgentOutput(result.status === 'idle' ? result.text : '', 'review');
+      const issue = await context.api.getIssue(run.projectId, run.iid ?? 0);
+      description = issue.description;
     } catch (error) {
-      if (!(error instanceof AgentOutputError)) throw error;
-      return failRun(run, context, BLOCKED_REASONS.VERIFICATION_FAILED, error.message);
+      warn(`[gitlab-issues] issue re-read failed for #${run.iid}:`, error);
+      return null;
     }
-    const rounds = (run.reviewRounds ?? 0) + (review.verdict === 'request-changes' ? 1 : 0);
-    const findings: Finding[] = [
-      ...(Array.isArray(run.reviewFindings) ? run.reviewFindings : []),
-      ...(review.verdict === 'request-changes' ? review.findings : []),
-    ];
-    const reviewHistory = appendReviewHistory(run, {
-      kind: 'review',
-      round: rounds,
-      verdict: review.verdict,
-      summary: review.summary,
-      findings: review.findings,
-      impact: review.impact ?? null,
-      at: isoNow(),
-    });
-    const recheckNext = context.config.secondReview && !run.rechecked;
-    const noteId = await context.api.postNote(
-      run.projectId,
-      run.iid ?? 0,
-      formatReviewComment(review, rounds, REVIEW_MAX_REVISIONS, recheckNext),
+    if (hashIssueBody(isString(description) ? description : '') === run.issueBodyHash) return null;
+    return blockWithComment(
+      run,
+      context,
+      BLOCKED_REASONS.ISSUE_CHANGED,
+      'issue 描述在本次运行开始后被修改，验收标准可能已变化。请确认新描述后重新添加 `ai-ready` 重跑。',
     );
-    if (review.verdict === 'approve') {
-      if (recheckNext) {
-        return transition(run, PHASES.RECHECKING, {
-          reviewNoteId: noteId,
-          reviewVerdict: 'approve',
-          reviewImpact: review.impact ?? null,
-          sessionId: null,
-          attempts: 0,
-          feedbackItems: null,
-          reviewHistory,
-        });
-      }
-      return transition(run, PHASES.VERIFYING, {
-        reviewNoteId: noteId,
-        reviewVerdict: 'approve',
-        reviewImpact: review.impact ?? null,
-        reviewedSha: await headShaOf(run),
-        sessionId: null,
-        feedbackItems: null,
-        reviewHistory,
-      });
-    }
-    await postOscillationNote(run, context, rounds, review.findings);
-    if (rounds > REVIEW_MAX_REVISIONS) {
-      return blockWithComment(
-        run,
-        context,
-        BLOCKED_REASONS.REVIEW_REJECTED,
-        [`审核连续 ${REVIEW_MAX_REVISIONS} 轮要求修改，仍未通过。累计审核发现：`, ...findings.map(formatFindingLine)].join('\n'),
-        {
-          reviewNoteId: noteId,
-          reviewVerdict: 'request-changes',
-          reviewRounds: rounds,
-          reviewFindings: findings,
-          reviewImpact: null,
-          sessionId: null,
-          reviewHistory,
-        },
-      );
-    }
-    return transition(run, PHASES.IMPLEMENTING, {
-      reviewNoteId: noteId,
-      reviewVerdict: 'request-changes',
-      reviewRounds: rounds,
-      reviewFindings: findings,
-      reviewImpact: null,
-      sessionId: null,
-      attempts: 0,
-      reviewHistory,
-    });
   };
 
-  const handleRechecking = async (run: RunEntry, context: DispatchContext): Promise<RunEntry | void> => {
-    if (!run.sessionId) {
-      const prepared = run.worktreePath ? run : await ensureWorktree(run, context);
-      if (prepared.phase === PHASES.BLOCKED) return prepared;
-      return startSession(prepared, context, 'recheck');
-    }
-    const result = await readSessionResult(sessionClient(run), run.sessionId);
-    if (sessionFailed(run, result)) {
-      return retryOrFail(run, context, BLOCKED_REASONS.SESSION_FAILED, SESSION_FAILED_DETAIL);
-    }
-    if (!sessionFinished(run, result)) return;
-    let recheck;
-    try {
-      recheck = parseAgentOutput(result.status === 'idle' ? result.text : '', 'recheck');
-    } catch (error) {
-      if (!(error instanceof AgentOutputError)) throw error;
-      return failRun(run, context, BLOCKED_REASONS.VERIFICATION_FAILED, error.message);
-    }
-    const noteId = await context.api.postNote(run.projectId, run.iid ?? 0, formatRecheckComment(recheck));
-    if (recheck.verdict === 'approve') {
-      return transition(run, PHASES.VERIFYING, {
-        recheckVerdict: 'approve',
-        recheckNoteId: noteId,
-        rechecked: true,
-        reviewedSha: await headShaOf(run),
-        sessionId: null,
-        reviewHistory: appendReviewHistory(run, {
-          kind: 'recheck',
-          round: run.reviewRounds ?? 0,
-          verdict: 'approve',
-          summary: recheck.summary,
-          findings: recheck.findings,
-          at: isoNow(),
-        }),
-      });
-    }
-    const rounds = (run.reviewRounds ?? 0) + 1;
-    const findings: Finding[] = [
-      ...(Array.isArray(run.reviewFindings) ? run.reviewFindings : []),
-      ...recheck.findings,
-    ];
-    const reviewHistory = appendReviewHistory(run, {
-      kind: 'recheck',
-      round: rounds,
-      verdict: 'request-changes',
-      summary: recheck.summary,
-      findings: recheck.findings,
-      at: isoNow(),
-    });
-    await postOscillationNote(run, context, rounds, recheck.findings);
-    if (rounds > REVIEW_MAX_REVISIONS) {
-      return blockWithComment(
-        run,
-        context,
-        BLOCKED_REASONS.REVIEW_REJECTED,
-        ['独立复核要求修改，且修改轮数已达上限。累计审核发现：', ...findings.map(formatFindingLine)].join('\n'),
-        {
-          recheckVerdict: 'request-changes',
-          recheckNoteId: noteId,
-          rechecked: true,
-          reviewNoteId: noteId,
-          reviewVerdict: 'request-changes',
-          reviewRounds: rounds,
-          reviewFindings: findings,
-          reviewImpact: null,
-          sessionId: null,
-          reviewHistory,
-        },
-      );
-    }
-    return transition(run, PHASES.IMPLEMENTING, {
-      recheckVerdict: 'request-changes',
-      recheckNoteId: noteId,
-      rechecked: true,
-      reviewNoteId: noteId,
-      reviewVerdict: 'request-changes',
-      reviewRounds: rounds,
-      reviewFindings: findings,
-      reviewImpact: null,
-      sessionId: null,
-      attempts: 0,
-      reviewHistory,
-    });
+  const actorLoginOf = async (run: RunEntry): Promise<string> => {
+    const account = await resolveAccount(authStore, run.origin, run.actorAccountId).catch(() => null);
+    return asText(account?.user?.login);
   };
+
+  const reviewStage = createReviewStage({
+    ledger, keyOf, isoNow, now, leaseMs, maxAttempts: MAX_ATTEMPTS, maxRevisions: REVIEW_MAX_REVISIONS, retryOrFail, sessionFailedDetail: SESSION_FAILED_DETAIL, warn,
+    startSession, sessionClient, headShaOf, failRun, transition, blockWithComment, ensureWorktree,
+    blockIfIssueChanged, actorLoginOf, appendReviewHistory, workspace, withEvent,
+  });
+  const { handleReviewing, handleRechecking } = reviewStage;
 
   const handleAddressing = async (run: RunEntry, context: DispatchContext): Promise<RunEntry | false> => {
     if (!run.sessionId) {
@@ -1437,6 +1292,22 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
     if (run.reviewVerdict !== 'approve') {
       return blockWithComment(run, context, BLOCKED_REASONS.REVIEW_REJECTED,
         '推送前缺少通过的审核结论（可能是审核门加入前的旧运行记录）。');
+    }
+    const axes = run.reviewAxes;
+    if (axes && (axes.requirements?.verdict || axes.quality?.verdict)) {
+      const head = await headShaOf(run);
+      const stale = (['requirements', 'quality'] as const)
+        .map((key) => axes[key])
+        .filter((entry): entry is ReviewAxisEntry => Boolean(entry?.verdict))
+        .filter((entry) => !head || entry.reviewedSha !== head);
+      if (stale.length > 0) {
+        return blockWithComment(
+          run,
+          context,
+          BLOCKED_REASONS.VERIFICATION_FAILED,
+          '审核通过的提交与当前 HEAD 不一致，推送会绕过审核。请重新触发审核。',
+        );
+      }
     }
     if (!run.branch?.startsWith(context.config.prefix)) {
       return failRun(run, context, BLOCKED_REASONS.VERIFICATION_FAILED, 'Branch does not start with the configured prefix');
@@ -1702,18 +1573,31 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
     return !recent && !hasLabel(issue, expected);
   };
 
+  const axisSessionIds = (run: RunEntry): string[] => {
+    const ids = [
+      run.reviewAxes?.requirements?.sessionId,
+      run.reviewAxes?.quality?.sessionId,
+    ].filter((id): id is string => isString(id) && Boolean(id));
+    return Array.from(new Set(ids));
+  };
+
+  const interruptSessions = async (run: RunEntry) => {
+    const ids = [...(run.sessionId ? [run.sessionId] : []), ...axisSessionIds(run)];
+    for (const sessionID of Array.from(new Set(ids))) {
+      await sessionClient(run).session.interrupt({ sessionID }).catch(() => {});
+    }
+  };
+
   const handleCancellation = async (run: RunEntry, context: DispatchContext) => {
     const issue = await context.api.getIssue(run.projectId, run.iid ?? 0);
     if (!cancelledByHuman(run, issue)) return false;
-    if (run.sessionId) {
-      await sessionClient(run).session.interrupt({ sessionID: run.sessionId }).catch(() => {});
-    }
+    await interruptSessions(run);
     await blockWithComment(
       run,
       context,
       BLOCKED_REASONS.CANCELLED,
       '人工修改了标签或关闭了 issue，本次运行已取消。',
-      { sessionId: null },
+      { sessionId: null, reviewAxes: null },
     );
     return true;
   };
@@ -1727,15 +1611,14 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
     if (!TIMED_PHASES.includes(run.phase)) return false;
     const elapsed = now() - Date.parse(run.since ?? '');
     if (!Number.isFinite(elapsed) || elapsed <= context.config.timeoutMinutes * 60_000) return false;
-    if (run.sessionId) {
-      await sessionClient(run).session.interrupt({ sessionID: run.sessionId }).catch(() => {});
-    }
+    const hadSession = Boolean(run.sessionId) || axisSessionIds(run).length > 0;
+    await interruptSessions(run);
     await blockWithComment(
       run,
       context,
       BLOCKED_REASONS.TIMEOUT,
-      `当前阶段超过 ${context.config.timeoutMinutes} 分钟，已中止${run.sessionId ? '会话' : '该阶段的等待'}。`,
-      { sessionId: null },
+      `当前阶段超过 ${context.config.timeoutMinutes} 分钟，已中止${hadSession ? '会话' : '该阶段的等待'}。`,
+      { sessionId: null, reviewAxes: null },
     );
     return true;
   };
@@ -1763,6 +1646,42 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
     const sessionPhases: string[] = [PHASES.PLANNING, PHASES.PREPARING, PHASES.IMPLEMENTING];
     for (const run of runs) {
       if (!isActivePhase(run.phase) || run.phase === PHASES.MR_OPEN) continue;
+      if (run.phase === PHASES.REVIEWING && run.reviewAxes) {
+        const context = contextFor(run);
+        if (!context) continue;
+        const nextAxes: ReviewAxes = { ...run.reviewAxes };
+        let aliveAny = false;
+        let lostAny = false;
+        for (const key of ['requirements', 'quality'] as const) {
+          const entry = nextAxes[key];
+          if (!entry?.sessionId) continue;
+          const alive = await sessionClient(run).session.get({ sessionID: entry.sessionId })
+            .then(() => true)
+            .catch((error) => {
+              if (errorFields(error)?.status === 404) return false;
+              return null;
+            });
+          if (alive === null) {
+            aliveAny = true;
+            continue;
+          }
+          if (alive) {
+            aliveAny = true;
+            continue;
+          }
+          lostAny = true;
+          nextAxes[key] = { ...entry, sessionId: null };
+        }
+        if (lostAny) {
+          await ledger.update(keyOf(run), {
+            reviewAxes: nextAxes,
+            since: aliveAny ? run.since : isoNow(),
+            leaseUntil: aliveAny ? run.leaseUntil : null,
+          });
+        }
+        if (aliveAny) await touch(run);
+        continue;
+      }
       if (!run.sessionId) continue;
       const context = contextFor(run);
       if (!context) continue;
@@ -1867,6 +1786,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
         contextFor,
         writeRecordFor,
         written: writtenRecords,
+        stampExtra: attachmentsStamp,
         stopped: () => stopped,
         warn,
       });
@@ -1931,10 +1851,15 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
   };
 
   const sessionStatusOf = async (run: RunEntry) => {
-    if (!run.sessionId || !run.worktreePath) return null;
-    const result = await readSessionResult(sessionClient(run), run.sessionId)
-      .catch(() => null);
-    return result?.status === 'busy' || result?.status === 'idle' ? result.status : null;
+    if (!run.worktreePath) return null;
+    const ids = [...(run.sessionId ? [run.sessionId] : []), ...axisSessionIds(run)];
+    if (ids.length === 0) return null;
+    const statuses = await Promise.all(ids.map((sessionID) => readSessionResult(sessionClient(run), sessionID)
+      .then((result) => (result?.status === 'busy' || result?.status === 'idle' ? result.status : null))
+      .catch(() => null)));
+    if (statuses.includes('busy')) return 'busy';
+    if (statuses.includes('idle')) return 'idle';
+    return null;
   };
 
   return {

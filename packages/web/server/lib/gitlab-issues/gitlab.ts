@@ -1,11 +1,20 @@
+import { createHash } from 'node:crypto';
 import { createGitLabClient } from '../gitlab/client.js';
 import { isValidBranchPrefix, isValidGitRefName } from '../shared/git-ref.js';
 import { isPlainObject, isString } from '../shared/guards.js';
+import {
+  DEFAULT_SENSITIVE_PATHS, DEFAULT_TIER_THRESHOLDS, type TierThresholds,
+} from './review-policy.js';
 import type { AuthCredential } from '../source-control/auth-storage.js';
 import type { SettingsProject } from '../settings/settings-normalization-runtime.js';
 import type { JsonObject, JsonValue } from '../shared/json-values.js';
 
 export { isValidBranchPrefix, isValidGitRefName };
+export { parseAcceptanceCriteria } from './review-policy.js';
+
+export const hashIssueBody = (description: string | null | undefined): string => (
+  createHash('sha256').update(String(description ?? '')).digest('hex')
+);
 
 export const DEFAULT_BRANCH_PREFIX = 'openchamber/';
 const DEFAULT_TIMEOUT_MINUTES = 30;
@@ -80,6 +89,10 @@ export const buildIssueDescription = ({ kind, targetBranch, description }: {
   return body ? `${header}\n\n${body}` : header;
 };
 
+const readThreshold = (value: JsonValue | undefined, fallback: number): number => (
+  Number.isInteger(value) && Number(value) >= 1 && Number(value) <= 1000 ? Number(value) : fallback
+);
+
 export const resolveProjectConfig = (project: JsonObject | SettingsProject | null | undefined) => {
   const rawPrefix = project?.gitlabIssueBranchPrefix;
   const hasPrefix = isString(rawPrefix);
@@ -101,6 +114,20 @@ export const resolveProjectConfig = (project: JsonObject | SettingsProject | nul
   const reviewAgent = isString(rawReviewAgent) ? rawReviewAgent.trim() : '';
   const rawVerifyCommand = project?.gitlabIssueVerifyCommand;
   const verifyCommand = isString(rawVerifyCommand) ? rawVerifyCommand.trim().slice(0, 500) : '';
+  const rawReviewRules = project?.gitlabIssueReviewRules;
+  const reviewRules = isString(rawReviewRules) ? rawReviewRules.trim().slice(0, 4000) : '';
+  const rawSensitivePaths = project?.gitlabIssueSensitivePaths;
+  const sensitivePaths = isString(rawSensitivePaths) && rawSensitivePaths.trim()
+    ? rawSensitivePaths.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).slice(0, 200)
+    : [...DEFAULT_SENSITIVE_PATHS];
+  const thresholds: TierThresholds = {
+    simpleMaxFiles: readThreshold(project?.gitlabIssueSimpleMaxFiles, DEFAULT_TIER_THRESHOLDS.simpleMaxFiles),
+    simpleMaxLines: readThreshold(project?.gitlabIssueSimpleMaxLines, DEFAULT_TIER_THRESHOLDS.simpleMaxLines),
+    complexMinFiles: readThreshold(project?.gitlabIssueComplexMinFiles, DEFAULT_TIER_THRESHOLDS.complexMinFiles),
+    complexMinLines: readThreshold(project?.gitlabIssueComplexMinLines, DEFAULT_TIER_THRESHOLDS.complexMinLines),
+  };
+  const reviewParallel = project?.gitlabIssueReviewParallel !== false;
+  const reviewLegacy = project?.gitlabIssueReviewLegacy === true;
   const enabledReason = project?.autoDispatchGitlabIssues !== true
     ? 'off' as const
     : !botAccountId
@@ -115,7 +142,8 @@ export const resolveProjectConfig = (project: JsonObject | SettingsProject | nul
   const autoCloseNotAnIssue = project?.gitlabIssueAutoCloseNotAnIssue !== false;
   return {
     enabled, enabledReason, botAccountId, prefix, timeoutMinutes, reviewModel, reviewVariant, reviewAgent,
-    secondReview, autoCloseNotAnIssue, verifyCommand,
+    secondReview, autoCloseNotAnIssue, verifyCommand, reviewRules, sensitivePaths, thresholds,
+    reviewParallel, reviewLegacy,
   };
 };
 

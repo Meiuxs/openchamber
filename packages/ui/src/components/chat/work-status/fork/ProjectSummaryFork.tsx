@@ -10,7 +10,9 @@ import type { GitLogEntry, GitStatus } from '@/lib/api/types';
 import { isVSCodeRuntime } from '@/lib/desktop';
 import { openGuestCommit } from '@/lib/guests/open-commit';
 import { formatDateTimeForPreference } from '@/lib/timeFormat';
+import { isMobileSurfaceRuntime } from '@/lib/runtimeSurface';
 import type { BranchComparison } from '@/lib/work-status/fork/branchComparison';
+import { requestCommitFocus } from '@/lib/work-status/fork/commitFocus';
 import { useUIStore } from '@/stores/useUIStore';
 import type { TimeFormatPreference } from '@/stores/useUIStore';
 import type { WorktreeMetadata } from '@/types/worktree';
@@ -281,9 +283,10 @@ export const ForkCommitRow: React.FC<{
 };
 
 export const ForkRecentCommits: React.FC<{
+  directory: string | null;
   gitDirectory: string | null;
   branch: string | null;
-}> = ({ gitDirectory, branch }) => {
+}> = ({ directory, gitDirectory, branch }) => {
   const { t } = useI18n();
   const { git } = useRuntimeAPIs();
   const isVSCode = isVSCodeRuntime();
@@ -300,6 +303,9 @@ export const ForkRecentCommits: React.FC<{
       git,
       currentBranch: async () => branch,
       supported: true,
+    }).then((result) => {
+      if (!result.ok || isMobileSurfaceRuntime()) return;
+      requestCommitFocus(directory ?? gitDirectory, entry.hash);
     });
   };
 

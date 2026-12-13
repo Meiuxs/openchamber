@@ -37,6 +37,7 @@ import {
   type WorkbenchTab,
 } from './runCopy';
 import { RunReport } from './RunReport';
+import { RunReviewPlan } from './RunReviewPlan';
 import { hasReportOf, reportSectionsOf } from './reportSections';
 import { RunTimeline } from './RunTimeline';
 
@@ -334,6 +335,8 @@ export const RunDetailPane: React.FC<{
             onOpenSession={onOpenSession}
           />
         </section>
+
+        <RunReviewPlan run={run} />
 
         {showsReport ? (
           <div className="mt-4 rounded-lg bg-[var(--surface-subtle)] px-4 py-4">

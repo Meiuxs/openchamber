@@ -788,7 +788,9 @@ a user who drags Context sources back to the bottom from being moved again.
 
 `WorkStatusPrimaryGroup` supplies Session and Project through a composition
 callback so the panel can place them independently while retaining one set of
-data subscriptions. Keyed fragments preserve mounted sections and DOM order;
+data subscriptions. The Project heading names the session's project and carries
+the full directory as the heading's native tooltip, so a long checkout path is
+readable without leaving the panel. Keyed fragments preserve mounted sections and DOM order;
 sections that render nothing leave no spacing wrappers. Secondary elements are
 created by the panel, so primary readout updates do not rerender them.
 
@@ -1113,7 +1115,7 @@ Rows that name something the app can already show are buttons:
 | Changes | folds and unfolds the changed-file list (`setWorkStatusSectionExpanded`); each file row opens its working-tree diff (`openContextPanelTab`, `diffScope: 'working'`, `targetPath`) |
 | Branch | git surface (`openContextSurface(dir, 'git')`) |
 | Worktree | the same git surface, when the checkout is usable; a missing or invalid worktree stays a readout |
-| Recent commit | that commit's diff (`openGuestCommit`) |
+| Recent commit | that commit's diff (`openGuestCommit`); on the web surface the press also files a focus request (`lib/work-status/fork/commitFocus.ts`) that the Git panel's commit list consumes (`lib/work-status/fork/useCommitFocus.ts`) and drills into, so every press moves the highlighted commit, not only the one that opened the panel |
 | Pull request, Checks | The Tracker's branch tab (`openContextPanelTab(dir, { mode: 'pr' })`) |
 | Subagent | that child session's chat tab, read-only |
 | Subagents heading button | the Subagents panel (`openSubagentsPanel`) |

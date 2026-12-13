@@ -48,6 +48,30 @@ describe('buildMrDescription', () => {
     expect(text).not.toContain('### 影响范围');
   });
 
+  it('lists the acceptance checklist and the manual reviewer checklist', () => {
+    const text = buildMrDescription(run({
+      acceptanceChecklist: [
+        { id: 'a1', criterion: '登录成功', status: 'met', evidence: 'login.test.js:12', owner: 'sam' },
+        { id: 'a2', criterion: '登出后会话失效', status: 'unverified', evidence: '', owner: 'sam' },
+      ],
+      manualVerification: [
+        { item: '登出后会话失效', steps: '点登出后刷新页面', status: 'pending', owner: 'sam' },
+      ],
+      evidence: {
+        rootCause: 'x', changes: 'y', verification: [], risks: 'z',
+        environment: '需要测试账号', limitations: '仅覆盖桌面端',
+      },
+    }));
+    expect(text).toContain('## 验收对照');
+    expect(text).toContain('[已满足] 登录成功');
+    expect(text).toContain('[待人工确认] 登出后会话失效');
+    expect(text).toContain('## 待人工确认');
+    expect(text).toContain('- [ ] 登出后会话失效');
+    expect(text).toContain('## 交付说明');
+    expect(text).toContain('需要测试账号');
+    expect(text).toContain('仅覆盖桌面端');
+  });
+
   it('omits the analysis when the run has nothing to say', () => {
     const text = buildMrDescription(run({ evidence: null, changeSummary: null, reviewImpact: null }));
     expect(text).not.toContain('## PR 变更影响分析');

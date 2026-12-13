@@ -37,6 +37,7 @@ import { GitSidebarColumn } from './GitSidebarColumn';
 import { FileTree } from '../diffView/DiffFileNavigation';
 import { useDiffReviewedFiles } from '../diffView/useDiffReviewedFiles';
 import { useCommitActions, type CommitConflictResult } from './useCommitActions';
+import { useCommitFocus } from '@/lib/work-status/fork/useCommitFocus';
 import { useSelectedTurnDiff } from '@/hooks/useSelectedTurnDiff';
 import { useLastTurnDiff } from '../useLastTurnDiff';
 import { useRuntimeAPIs } from '@/hooks/useRuntimeAPIs';
@@ -326,6 +327,9 @@ export const UnifiedReviewScopeView: React.FC<UnifiedReviewScopeViewProps> = ({
     () => commitsList.find((c) => c.hash === selectedCommitHash) ?? null,
     [commitsList, selectedCommitHash],
   );
+
+  useCommitFocus({ directory: effectiveDirectory ?? null, commits: commitsList, drillKey: commitDrillKey, chooseCommit,
+    commentJump, setDrilledCommit, setFocusTarget });
 
   const resolvedWideFilePath = React.useMemo(() => {
     if (selectedFilePath && changedFiles.some((f) => f.path === selectedFilePath)) {

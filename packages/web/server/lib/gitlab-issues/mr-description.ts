@@ -5,8 +5,22 @@ import type { JsonObject } from '../shared/json-values.js';
 
 const normalizeDescription = (value: string): string => value.replace(/\r\n?/g, '\n').trim();
 
+const acceptanceStatusOf = (status: string): string => (
+  status === 'met' ? '已满足' : status === 'unverified' ? '待人工确认' : status === 'not-met' ? '未满足' : status
+);
+
 export const buildMrDescription = (run: RunEntry) => {
   const impact = renderImpactAnalysis(run);
+  const acceptance = (Array.isArray(run.acceptanceChecklist) ? run.acceptanceChecklist : [])
+    .map((entry) => `- [${acceptanceStatusOf(entry.status)}] ${entry.criterion}${entry.evidence ? ` — ${entry.evidence}` : ''}`);
+  const manual = (Array.isArray(run.manualVerification) ? run.manualVerification : [])
+    .map((entry) => `- [ ] ${entry.item}${entry.steps ? `：${entry.steps}` : ''}${entry.owner ? `（@${entry.owner}）` : ''}`);
+  const extras = [
+    run.evidence?.environment ? `**环境与数据前置**：${run.evidence.environment}` : '',
+    run.evidence?.operations ? `**运维与发布**：${run.evidence.operations}` : '',
+    run.evidence?.migration ? `**迁移与回滚**：${run.evidence.migration}` : '',
+    run.evidence?.limitations ? `**风险与已知限制**：${run.evidence.limitations}` : '',
+  ].filter(Boolean);
   return [
     '## 关联 issue',
     '',
@@ -21,6 +35,9 @@ export const buildMrDescription = (run: RunEntry) => {
     run.evidence?.changes ?? '',
     '',
     ...(impact ? ['## PR 变更影响分析', '', impact, ''] : []),
+    ...(acceptance.length ? ['## 验收对照', '', ...acceptance, ''] : []),
+    ...(manual.length ? ['## 待人工确认', '', ...manual, ''] : []),
+    ...(extras.length ? ['## 交付说明', '', ...extras.map((line) => line), ''] : []),
     '## 验证命令与结果',
     '',
     ...(run.evidence?.verification ?? []).map((entry) => `- \`${entry.command}\`：${entry.result}`),

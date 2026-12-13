@@ -1,7 +1,12 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 import { isPlainObject, isRecord, isString } from '../shared/guards.js';
-import type { EvidenceResult, Finding, PlanResult, ReviewImpact, TriageResult } from './prompts.js';
+import type {
+  AcceptanceReviewEntry, EvidenceResult, Finding, PlanResult, ReviewImpact, TriageResult,
+} from './prompts.js';
+import type {
+  AcceptanceChecklistEntry, EffectiveRules, ReviewRiskSignal, ReviewTier,
+} from './review-policy.js';
 
 export interface RunEvent {
   at?: string | null | undefined;
@@ -67,13 +72,59 @@ export interface ApprovedBy {
 
 export interface ReviewHistoryEntry {
   seq: number;
-  kind: 'review' | 'recheck';
+  kind: 'review' | 'recheck' | 'review-requirements' | 'review-quality' | 'review-both';
   round: number;
   verdict: 'approve' | 'request-changes';
   summary: string;
   findings: Finding[];
   impact?: ReviewImpact | null | undefined;
+  axis?: 'requirements' | 'quality' | 'both' | 'recheck' | undefined;
+  tier?: ReviewTier | null | undefined;
+  ruleConflicts?: RuleConflict[] | null | undefined;
   at: string;
+}
+
+export interface RuleConflict {
+  ruleIds: string[];
+  note: string;
+}
+
+export interface ReviewFacts {
+  files: number;
+  lines: number;
+  sensitivePaths: string[];
+  capturedAt: string;
+}
+
+export interface ReviewAxisEntry {
+  sessionId?: string | null | undefined;
+  startedAt: string;
+  attempts?: number | undefined;
+  verdict?: 'approve' | 'request-changes' | null | undefined;
+  summary?: string | null | undefined;
+  findings?: Finding[] | null | undefined;
+  impact?: ReviewImpact | null | undefined;
+  acceptance?: AcceptanceReviewEntry[] | null | undefined;
+  reviewedSha?: string | null | undefined;
+  ruleConflicts?: RuleConflict[] | null | undefined;
+}
+
+export interface ReviewAxes {
+  requirements?: ReviewAxisEntry | null | undefined;
+  quality?: ReviewAxisEntry | null | undefined;
+}
+
+export interface ManualVerificationEntry {
+  item: string;
+  steps: string;
+  status: 'pending' | 'confirmed';
+  owner: string;
+}
+
+export interface DeliveryAttachment {
+  name: string;
+  size: number;
+  addedAt: string;
 }
 
 export interface FeedbackHistoryEntry {
@@ -134,6 +185,17 @@ export interface RunEntry {
   approvedBy?: ApprovedBy | null | undefined;
   reviewHistory?: ReviewHistoryEntry[] | null | undefined;
   feedbackHistory?: FeedbackHistoryEntry[] | null | undefined;
+  reviewTier?: ReviewTier | null | undefined;
+  reviewTierHint?: ReviewTier | null | undefined;
+  reviewRiskSignals?: ReviewRiskSignal[] | null | undefined;
+  reviewFacts?: ReviewFacts | null | undefined;
+  reviewAxes?: ReviewAxes | null | undefined;
+  reviewEscalations?: number | undefined;
+  acceptanceChecklist?: AcceptanceChecklistEntry[] | null | undefined;
+  manualVerification?: ManualVerificationEntry[] | null | undefined;
+  deliveryAttachments?: DeliveryAttachment[] | null | undefined;
+  effectiveRules?: EffectiveRules | null | undefined;
+  issueBodyHash?: string | null | undefined;
 }
 
 interface LedgerState {

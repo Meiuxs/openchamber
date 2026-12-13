@@ -54,6 +54,61 @@ export async function recordExists(recordPath: string | null, fsImpl: AccessFile
   }
 }
 
+export function attachmentsDirectoryFor(input: {
+  artifactRoot?: string | null | undefined;
+  projectPath: string;
+  iid: number;
+}): string | null {
+  const recordPath = recordPathFor(input);
+  return recordPath ? `${recordPath.slice(0, -'.md'.length)}.attachments` : null;
+}
+
+export interface DeliveryAttachmentEntry {
+  name: string;
+  size: number;
+  addedAt: string;
+}
+
+const isSafeAttachmentName = (name: string): boolean => (
+  name.length > 0
+  && name !== '.'
+  && name !== '..'
+  && !name.includes('/')
+  && !name.includes('\\')
+  && !name.includes('\0')
+);
+
+export async function listRunAttachments(input: {
+  artifactRoot?: string | null | undefined;
+  projectPath: string;
+  iid: number;
+}, fsImpl: Pick<typeof fs, 'readdir' | 'lstat'> = fs): Promise<DeliveryAttachmentEntry[]> {
+  const directory = attachmentsDirectoryFor(input);
+  if (!directory) return [];
+  let names: string[];
+  try {
+    names = await fsImpl.readdir(directory);
+  } catch {
+    return [];
+  }
+  const entries: DeliveryAttachmentEntry[] = [];
+  for (const name of names) {
+    if (!isSafeAttachmentName(name)) continue;
+    try {
+      const stat = await fsImpl.lstat(path.join(directory, name));
+      if (!stat.isFile()) continue;
+      entries.push({
+        name,
+        size: Number(stat.size) || 0,
+        addedAt: stat.mtime instanceof Date ? stat.mtime.toISOString() : String(stat.mtime),
+      });
+    } catch {
+      continue;
+    }
+  }
+  return entries.sort((left, right) => left.name.localeCompare(right.name));
+}
+
 export async function removeRunArtifacts(input: {
   artifactRoot?: string | null | undefined;
   projectPath: string;
@@ -63,6 +118,8 @@ export async function removeRunArtifacts(input: {
   if (!recordPath) return;
   await fsImpl.rm(recordPath, { force: true });
   await fsImpl.rm(path.join(path.dirname(recordPath), `issue-${input.iid}.diff`), { force: true });
+  const attachments = attachmentsDirectoryFor(input);
+  if (attachments) await fsImpl.rm(attachments, { recursive: true, force: true });
 }
 
 export function issueUrlOf(run: Pick<RunEntry, 'origin' | 'projectPath' | 'iid'>): string | null {
@@ -165,6 +222,52 @@ const renderVerification = (run: RunEntry): string | null => {
     lines.push(`- 服务端验证：${escapeMarkdownText(verifyResult.command)}，退出码 ${code}${tail}`);
   }
   return lines.length > 0 ? lines.join('\n') : null;
+};
+
+const acceptanceStatusOf = (status: string): string => (
+  status === 'met' ? '已满足' : status === 'unverified' ? '待人工确认' : status === 'not-met' ? '未满足' : status
+);
+
+const renderAcceptance = (run: RunEntry): string | null => {
+  const checklist = Array.isArray(run.acceptanceChecklist) ? run.acceptanceChecklist : [];
+  if (checklist.length === 0) return null;
+  return [
+    '| 编号 | 验收标准 | 状态 | 证据 |',
+    '| --- | --- | --- | --- |',
+    ...checklist.map((entry) => `| ${tableCell(entry.id)} | ${tableCell(entry.criterion)} | ${tableCell(acceptanceStatusOf(entry.status))} | ${tableCell(entry.evidence)} |`),
+  ].join('\n');
+};
+
+const renderManualVerification = (run: RunEntry): string | null => {
+  const items = Array.isArray(run.manualVerification) ? run.manualVerification : [];
+  if (items.length === 0) return null;
+  return [
+    '| 待确认项 | 步骤 | 状态 | 责任人 |',
+    '| --- | --- | --- | --- |',
+    ...items.map((entry) => `| ${tableCell(entry.item)} | ${tableCell(entry.steps)} | ${tableCell(entry.status === 'confirmed' ? '已确认' : '待确认')} | ${tableCell(entry.owner)} |`),
+  ].join('\n');
+};
+
+const renderEvidenceExtras = (run: RunEntry): string | null => {
+  const lines: string[] = [];
+  pushLabeled(lines, '环境与数据前置', run.evidence?.environment);
+  pushLabeled(lines, '运维与发布', run.evidence?.operations);
+  pushLabeled(lines, '迁移与回滚', run.evidence?.migration);
+  pushLabeled(lines, '风险与已知限制', run.evidence?.limitations);
+  return lines.length > 0 ? lines.join('\n') : null;
+};
+
+const renderAttachments = (run: RunEntry): string | null => {
+  const items = Array.isArray(run.deliveryAttachments) ? run.deliveryAttachments : [];
+  if (items.length === 0) return null;
+  return [
+    `附件目录：\`issue-${run.iid}.attachments/\``,
+    '',
+    ...items.map((entry) => {
+      const href = `issue-${run.iid}.attachments/${entry.name}`.split('/').map(encodeURIComponent).join('/');
+      return `- [${escapeMarkdownText(entry.name)}](<${href}>)（${entry.size} 字节，${escapeMarkdownText(entry.addedAt)}）`;
+    }),
+  ].join('\n');
 };
 
 const renderFindings = (history: ReviewHistoryEntry[]): string[] => {
@@ -279,6 +382,10 @@ export function renderRunRecord(run: RunEntry): string {
     { heading: '交付摘要', body: renderSummary(run) },
     { heading: 'PR 变更影响分析', body: renderImpactAnalysis(run) },
     { heading: '验证', body: renderVerification(run) },
+    { heading: '验收对照', body: renderAcceptance(run) },
+    { heading: '人工验证', body: renderManualVerification(run) },
+    { heading: '环境与数据前置', body: renderEvidenceExtras(run) },
+    { heading: '交付附件', body: renderAttachments(run) },
     { heading: '审核', body: renderReview(run) },
     { heading: '反馈修复', body: renderFeedback(run) },
     { heading: '运行时间线', body: renderTimeline(run) },

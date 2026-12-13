@@ -165,6 +165,11 @@ describe('settings normalization runtime - symlink resolution', () => {
           gitlabIssueTimeoutMinutes: 45,
           gitlabIssueReviewAgent: ' review-changes ', gitlabIssueVerifyCommand: ' bun run check ',
           gitlabIssueSecondReview: false, gitlabIssueAutoCloseNotAnIssue: false,
+          gitlabIssueReviewRules: '  Must not log tokens  ',
+          gitlabIssueSensitivePaths: '**/auth/**\n**/payments/**',
+          gitlabIssueSimpleMaxFiles: 5, gitlabIssueSimpleMaxLines: 80,
+          gitlabIssueComplexMinFiles: 12, gitlabIssueComplexMinLines: 400,
+          gitlabIssueReviewParallel: false, gitlabIssueReviewLegacy: true,
         },
         {
           id: 'proj2', path: '/b', autoDispatchGitlabIssues: false,
@@ -172,6 +177,10 @@ describe('settings normalization runtime - symlink resolution', () => {
           gitlabIssueTimeoutMinutes: 0,
           gitlabIssueReviewAgent: '   ', gitlabIssueVerifyCommand: '  ',
           gitlabIssueSecondReview: 'no', gitlabIssueAutoCloseNotAnIssue: 1,
+          gitlabIssueReviewRules: '   ', gitlabIssueSensitivePaths: '  ',
+          gitlabIssueSimpleMaxFiles: 0, gitlabIssueSimpleMaxLines: '80',
+          gitlabIssueComplexMinFiles: -1, gitlabIssueComplexMinLines: 5000,
+          gitlabIssueReviewParallel: 'yes', gitlabIssueReviewLegacy: 0,
         },
         {
           id: 'proj3', path: '/c', autoDispatchGitlabIssues: true,
@@ -189,6 +198,12 @@ describe('settings normalization runtime - symlink resolution', () => {
         // survive the round trip, and absence stays absence.
         gitlabIssueReviewAgent: 'review-changes', gitlabIssueVerifyCommand: 'bun run check',
         gitlabIssueSecondReview: false, gitlabIssueAutoCloseNotAnIssue: false,
+        gitlabIssueReviewRules: 'Must not log tokens',
+        gitlabIssueSensitivePaths: '**/auth/**\n**/payments/**',
+        gitlabIssueSimpleMaxFiles: 5, gitlabIssueSimpleMaxLines: 80,
+        gitlabIssueComplexMinFiles: 12, gitlabIssueComplexMinLines: 400,
+        // Both review switches are read only when genuinely boolean.
+        gitlabIssueReviewParallel: false, gitlabIssueReviewLegacy: true,
       });
       expect(result[1]).not.toHaveProperty('autoDispatchGitlabIssues');
       expect(result[1]).toMatchObject({
@@ -200,6 +215,14 @@ describe('settings normalization runtime - symlink resolution', () => {
       expect(result[1]).not.toHaveProperty('gitlabIssueVerifyCommand');
       expect(result[1]).not.toHaveProperty('gitlabIssueSecondReview');
       expect(result[1]).not.toHaveProperty('gitlabIssueAutoCloseNotAnIssue');
+      expect(result[1]).not.toHaveProperty('gitlabIssueReviewRules');
+      expect(result[1]).not.toHaveProperty('gitlabIssueSensitivePaths');
+      expect(result[1]).not.toHaveProperty('gitlabIssueSimpleMaxFiles');
+      expect(result[1]).not.toHaveProperty('gitlabIssueSimpleMaxLines');
+      expect(result[1]).not.toHaveProperty('gitlabIssueComplexMinFiles');
+      expect(result[1]).not.toHaveProperty('gitlabIssueComplexMinLines');
+      expect(result[1]).not.toHaveProperty('gitlabIssueReviewParallel');
+      expect(result[1]).not.toHaveProperty('gitlabIssueReviewLegacy');
       expect(result[2]).toMatchObject({ gitlabIssueBranchPrefix: 'openchamber' });
       expect(result[2]).not.toHaveProperty('gitlabIssueTimeoutMinutes');
       expect(runtime.sanitizeProjects(JSON.parse(JSON.stringify(result)))).toEqual(result);

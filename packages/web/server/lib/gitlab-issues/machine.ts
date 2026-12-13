@@ -36,6 +36,8 @@ export const BLOCKED_REASONS = Object.freeze({
   INSUFFICIENT_INFO: 'insufficient-info',
   NOT_AN_ISSUE: 'not-an-issue',
   RECORD_WRITE_FAILED: 'record-write-failed',
+  RULE_CONFLICT: 'rule-conflict',
+  ISSUE_CHANGED: 'issue-changed',
 });
 
 const TRANSITIONS = Object.freeze({
