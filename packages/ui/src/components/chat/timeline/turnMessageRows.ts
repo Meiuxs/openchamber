@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { earlierAssistantText } from '../lib/turns/earlierAssistantText';
+import { readTurnUsage, type TurnUsage } from '../fork/turn-usage/turnUsage';
 import { isEmptyTextPart } from '../message/partUtils';
 import type { ChatMessageEntry, TurnGroupingContext, TurnRecord } from '../lib/turns/types';
 import type { StreamPhase } from '../message/types';
@@ -26,6 +27,7 @@ type TurnMessageState = {
         changedFiles: TurnRecord['changedFiles'];
         userMessageCreatedAt: number | undefined;
         assistantVariant: string | undefined;
+        turnUsage: TurnUsage | undefined;
     };
 };
 
@@ -76,6 +78,7 @@ const buildTurnMessageState = (turn: TurnRecord, activeStreamingMessageId: strin
             changedFiles: turn.changedFiles,
             userMessageCreatedAt: userCreatedAt,
             assistantVariant,
+            turnUsage: readTurnUsage(assistantMessages) ?? undefined,
         },
     };
 };

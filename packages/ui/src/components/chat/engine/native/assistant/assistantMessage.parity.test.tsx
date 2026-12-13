@@ -14,6 +14,7 @@ import { useSourceControlProviderRegistry } from '@/lib/source-control/providers
 import { delay } from '@/lib/timing/delay';
 import type { ChatSurfaceMode } from '../../../chatSurfaceContextValue';
 import type { TurnGroupingContext } from '../../../lib/turns/types';
+import type { TurnUsage } from '../../../fork/turn-usage/turnUsage';
 import type { NativeView } from '../types';
 import type { AssistantMessageInput } from './assistantMessage';
 
@@ -1045,4 +1046,12 @@ test('streamed growth mutates only the answer text and never reveals a shorter s
         observer?.disconnect();
         Date.now = originalNow;
     }
+});
+
+test('the footer shows the usage pill in both renderers', async () => {
+    const usage: TurnUsage = {
+        input: 150, output: 65, reasoning: 0, cacheRead: 1850, cacheWrite: 0, total: 2065,
+        cacheHitPercent: 92.5, providerID: 'magpie', modelID: 'opencode-go/deepseek-v4.1-flash',
+    };
+    await compare({ ...assistant(), turnGroupingContext: { ...turn, turnUsage: usage } });
 });

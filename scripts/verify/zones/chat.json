@@ -969,7 +969,7 @@
     {
       "id": "footer",
       "name": "The turn footer",
-      "sources": ["packages/ui/src/components/chat/ChatContainer.tsx", "packages/ui/src/components/chat/column/ChatViewport.tsx", "packages/ui/src/components/chat/MessageList.tsx", "packages/ui/src/components/chat/ChatMessage.tsx", "packages/ui/src/components/chat/message/MessageBody.tsx", "packages/ui/src/components/chat/timeline/", "packages/ui/src/components/chat/message/body/AssistantMessageBody.tsx", "packages/ui/src/components/chat/message/body/AssistantTurnFooter.tsx", "packages/ui/src/components/chat/message/body/AssistantTurnActionButtons.tsx", "packages/ui/src/components/chat/message/body/AssistantCopyButton.tsx", "packages/ui/src/components/chat/message/body/useFooterSheetActions.tsx", "packages/ui/src/components/chat/message/body/useAssistantForkActions.ts", "packages/ui/src/components/chat/message/body/useAssistantPlanActions.ts", "packages/ui/src/components/chat/message/body/useAssistantImageShare.ts", "packages/ui/src/components/chat/message/imageExport.ts", "packages/ui/src/components/chat/message/useCopyMessageLink.ts", "packages/ui/src/components/chat/message/useFactsFit.ts", "packages/ui/src/components/chat/messageSelection/MessageSelectionBar.tsx", "packages/ui/src/components/session/ForkSessionDialog.tsx", "packages/ui/src/components/session/SaveProjectPlanDialog.tsx", "packages/ui/src/components/multirun/AskOtherModelsDialog.tsx"],
+      "sources": ["packages/ui/src/components/chat/ChatContainer.tsx", "packages/ui/src/components/chat/column/ChatViewport.tsx", "packages/ui/src/components/chat/MessageList.tsx", "packages/ui/src/components/chat/ChatMessage.tsx", "packages/ui/src/components/chat/message/MessageBody.tsx", "packages/ui/src/components/chat/timeline/", "packages/ui/src/components/chat/message/body/AssistantMessageBody.tsx", "packages/ui/src/components/chat/message/body/AssistantTurnFooter.tsx", "packages/ui/src/components/chat/message/body/AssistantTurnActionButtons.tsx", "packages/ui/src/components/chat/message/body/AssistantCopyButton.tsx", "packages/ui/src/components/chat/message/body/useFooterSheetActions.tsx", "packages/ui/src/components/chat/message/body/useAssistantForkActions.ts", "packages/ui/src/components/chat/message/body/useAssistantPlanActions.ts", "packages/ui/src/components/chat/message/body/useAssistantImageShare.ts", "packages/ui/src/components/chat/message/imageExport.ts", "packages/ui/src/components/chat/message/useCopyMessageLink.ts", "packages/ui/src/components/chat/message/useFactsFit.ts", "packages/ui/src/components/chat/fork/turn-usage/", "packages/ui/src/components/chat/messageSelection/MessageSelectionBar.tsx", "packages/ui/src/components/session/ForkSessionDialog.tsx", "packages/ui/src/components/session/SaveProjectPlanDialog.tsx", "packages/ui/src/components/multirun/AskOtherModelsDialog.tsx"],
       "what": "Under a turn's final answer: the model and agent that answered, the time it took, and actions on hover: copy, continue from this answer, pin, and a menu with Copy link, Save as image, Select messages, Save as plan.",
       "reach": "Open a session with a finished turn, hover the answer.",
       "proof": "The footer names the model and agent; each action does what it says: a fork, a dialog, a draft, a toast, a pressed pin.",
@@ -984,6 +984,19 @@
             {"do": "open", "session": "s"},
             {"do": "see", "on": "chat.footer", "text": "Fixture stream, seeding speed"},
             {"do": "see", "on": "chat.footer", "text": "build"}
+          ]
+        },
+        {
+          "id": "usage",
+          "kind": "path",
+          "title": "The footer shows what the turn used and opens the breakdown",
+          "steps": [
+            {"do": "session.create", "as": "s", "title": "Chat footer usage"},
+            {"do": "session.send", "session": "s", "prompt": "Bump TypeScript to 5.7 and fix whatever breaks."},
+            {"do": "open", "session": "s"},
+            {"do": "see", "on": "chat.footerUsage", "text": "tok"},
+            {"do": "hover", "on": "chat.footerUsage"},
+            {"do": "see", "on": "chat.footerUsageCard", "text": "Uncached input"}
           ]
         },
         {

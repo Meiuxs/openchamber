@@ -1,4 +1,5 @@
 import type { Message, Part } from '@/lib/opencode/model';
+import type { TurnUsage } from '../../fork/turn-usage/turnUsage';
 
 export interface ChatMessageEntry {
     info: Message;
@@ -114,4 +115,5 @@ export interface TurnGroupingContext {
     userMessageCreatedAt?: number;
     assistantVariant?: string;
     isWorking: boolean;
+    turnUsage?: TurnUsage;
 }

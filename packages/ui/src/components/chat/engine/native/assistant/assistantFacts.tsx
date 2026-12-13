@@ -7,6 +7,8 @@ import { providerLogoIds, providerLogoSources } from '@/hooks/useProviderLogo';
 import { cn } from '@/lib/utils';
 import { shallow } from 'zustand/shallow';
 import { fitFacts, observeFactsResizes } from '../../../message/useFactsFit';
+import { createForkTurnUsage } from '../../../fork/turn-usage/nativeTurnUsage';
+import type { TurnGroupingContext } from '../../../lib/turns/types';
 import { onNextFrame } from '@/lib/timing/onNextFrame';
 import { el, iconElement, islandHost, syncAttribute, syncChildren, syncText } from '../dom';
 import type { IslandHandle } from '../islandHub';
@@ -28,6 +30,7 @@ export function createAssistantFacts(root: HTMLElement) {
     const agentText = document.createTextNode('');
     const durationText = document.createTextNode('');
     const durationDot = separator();
+    const forkUsage = createForkTurnUsage();
     agent.append(separator(), agentText);
     let release: (() => void) | undefined;
     let logoIsland: IslandHandle | undefined;
@@ -89,7 +92,7 @@ export function createAssistantFacts(root: HTMLElement) {
     }
 
     return {
-        update(info: { modelName?: string; provider?: string; agentName?: string; effort?: string; duration?: string; timestamp: string | null }, context: NativeContext) {
+        update(info: { modelName?: string; provider?: string; agentName?: string; effort?: string; duration?: string; timestamp: string | null; turn?: TurnGroupingContext }, context: NativeContext) {
             if (info.modelName) {
                 if (info.effort) syncText(effort, `/ ${info.effort}`);
                 effortNodes = info.effort ? [effort] : [];
@@ -112,7 +115,8 @@ export function createAssistantFacts(root: HTMLElement) {
                 syncChildren(duration, info.modelName || info.agentName ? [durationDot, durationText] : [durationText]);
                 syncAttribute(duration, 'data-row-tooltip', info.timestamp ?? undefined);
             }
-            const nodes = [info.modelName ? model : null, info.agentName ? agent : null, info.duration ? duration : null];
+            forkUsage.sync({ turn: info.turn, leading: Boolean(info.modelName || info.agentName) }, context);
+            const nodes = [info.modelName ? model : null, info.agentName ? agent : null, forkUsage.node, info.duration ? duration : null];
             syncChildren(root, nodes.filter((node) => node !== null));
             if (!release) {
                 release = observeFactsResizes(root);
@@ -131,6 +135,7 @@ export function createAssistantFacts(root: HTMLElement) {
             cancelFit = null;
             logoKey = [];
             release?.();
+            forkUsage.dispose();
             logoIsland?.dispose();
         },
     };

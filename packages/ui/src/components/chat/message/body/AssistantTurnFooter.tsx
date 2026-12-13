@@ -11,6 +11,7 @@ import { builtinAgentLabel } from '@/lib/agentLabel';
 import { AgentModelIcon } from './AgentModelIcon';
 import { MESSAGE_FOOTER_CONTAINER_STYLE } from './messageBodyStyles';
 import { TurnChangedFilePills } from './TurnChangedFilePills';
+import { TurnUsagePill } from '../../fork/turn-usage/TurnUsagePanel';
 import type { FooterSheetAction } from './useFooterSheetActions';
 
 export const AssistantTurnFooter = ({
@@ -74,6 +75,9 @@ export const AssistantTurnFooter = ({
                 <span className="opacity-60" aria-hidden>·</span>
                 {(locale !== 'en' && builtinAgentLabel(footerAgentName, t)) || footerAgentName}
             </span>
+        ) : null}
+        {turnGroupingContext?.turnUsage ? (
+            <TurnUsagePill usage={turnGroupingContext.turnUsage} leading={Boolean(footerModelName || footerAgentName)} />
         ) : null}
         {turnDurationText ? (
             <Tooltip>

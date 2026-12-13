@@ -61,6 +61,8 @@
   "chat.footerBranch": {"selector": "[data-message-footer] button[aria-label=\"Continue from this answer\"]", "means": "The footer button whose menu forks the session or starts a new session or multi-run from the answer."},
   "chat.footerPin": {"selector": "[data-message-footer] button[aria-pressed=\"{pressed}\"]", "means": "The footer pin that keeps the answer in context; pressed true once pinned."},
   "chat.footerMore": {"selector": "[data-message-footer] button[aria-label=\"More actions\"]", "means": "The footer ...: Copy link, Save as image, Select messages, Save as plan."},
+  "chat.footerUsage": {"selector": "[data-message-footer] [data-turn-usage]", "means": "The turn's token total before the duration; hovering or focusing it opens the breakdown."},
+  "chat.footerUsageCard": {"selector": "[data-turn-usage-card]", "means": "The turn usage breakdown: total, provider and model, cache hit, uncached input, cache read, cache write, output, reasoning."},
   "chat.changedFilesToggle": {"selector": "button[data-changed-files-more][aria-expanded=\"{expanded}\"]", "means": "The +N row after the first four changed files; it shows the rest, and then hides them again."},
   "chat.changedFileExpand": {"selector": "[data-message-id] [data-changed-file-expand]", "means": "The arrow on a changed-file row under an answer; expands or collapses that file's diff inline."},
   "chat.answerDivider": {"selector": "[data-message-id] div[aria-hidden=\"true\"].h-px", "means": "The thin line between a turn's steps and its final answer."},

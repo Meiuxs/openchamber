@@ -52,6 +52,11 @@ fork-owned and needs no seam.
 | `packages/ui/src/components/chat/sessionMentionResults.ts` | 3+/1- | `fork/recentSessionMentions.ts` (empty-query recent sessions) |
 | `packages/ui/src/components/chat/engine/native/assistant/assistantFooter.tsx` | 12+/107- | `engine/native/assistant/fork/changedFileChips.ts` |
 | `packages/ui/src/components/chat/message/body/TurnChangedFilePills.tsx` | 8+/131- | `message/body/fork/changedFilesCard.tsx` (import and call), `turnFileInlineDiff.ts` (barrel), `turnFileInlineDiffPanel.tsx`, `turnFileExpansion.tsx`, `turnFilePatchHelpers.ts` |
+| `packages/ui/src/components/chat/lib/turns/types.ts` | 4+/0- | Type contract: optional `turnUsage` on `TurnGroupingContext`, typed from `fork/turn-usage/turnUsage.ts` |
+| `packages/ui/src/components/chat/timeline/turnMessageRows.ts` | 3+/0- | `fork/turn-usage/turnUsage.ts` (one aggregate call in `groupingBase`) |
+| `packages/ui/src/components/chat/message/body/AssistantTurnFooter.tsx` | 4+/0- | `fork/turn-usage/TurnUsagePanel.tsx` (the pill before the duration) |
+| `packages/ui/src/components/chat/engine/native/assistant/assistantFacts.tsx` | 7+/2- | `fork/turn-usage/nativeTurnUsage.ts` (factory, sync, dispose) |
+| `packages/ui/src/components/chat/engine/native/assistant/assistantMessage.tsx` | 1+/1- | Integration point: passes the turn into `facts.update`; the fork call lives in `assistantFacts.tsx` |
 | `packages/ui/src/components/chat/work-status/WorkStatusContextSection.tsx` | 6+/5- | `lib/trackers/fork/linkedTrackerLook.ts` |
 | `packages/ui/src/components/chat/work-status/WorkStatusPrimaryGroup.tsx` | 83+/48- | `components/chat/work-status/fork/` (branch comparison, worktree binding, changed-file list, recent commits, change-request row and its own binding-backed status load) |
 | `packages/ui/src/components/views/git/UnifiedReviewScopeView.tsx` | 4+/0- | `lib/work-status/fork/useCommitFocus.ts`, `lib/work-status/fork/commitFocus.ts` (a recent-commit click focuses that commit in the panel) |

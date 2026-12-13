@@ -12,7 +12,8 @@ assistant view.
 React mounts selection menus and checkboxes, expanded reasoning bodies,
 expanded notice details, shown cards, attachment thumbnails, and
 provider logos that require an authenticated image load. The action buttons
-and footer facts are native. Menus, the touch action sheet and dialogs use
+and footer facts are native; the fork's turn-usage pill is native too and opens its
+breakdown card through the overlay sink. Menus, the touch action sheet and dialogs use
 React primitives in list overlays. Tool bodies, attachments, and Markdown
 send preview requests through the message's list overlay.
 
