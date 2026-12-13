@@ -213,6 +213,59 @@ const changeSummarySchema = z.object({
   capturedAt: z.string(),
 });
 
+const REVIEW_TIER_VALUES = ['simple', 'standard', 'complex'] as const;
+
+const reviewFactsSchema = z.object({
+  files: z.number(),
+  lines: z.number(),
+  sensitivePaths: z.array(z.string()),
+  capturedAt: z.string(),
+});
+
+const reviewAxisSchema = z.object({
+  verdict: z.enum(['approve', 'request-changes']).nullish().transform((value) => value ?? null),
+  summary: z.string().nullish().transform((value) => value ?? null),
+  reviewedSha: z.string().nullish().transform((value) => value ?? null),
+});
+
+const reviewAxesSchema = z.object({
+  requirements: reviewAxisSchema.nullish().transform((value) => value ?? null),
+  quality: reviewAxisSchema.nullish().transform((value) => value ?? null),
+});
+
+const acceptanceEntrySchema = z.object({
+  id: z.string(),
+  criterion: z.string(),
+  status: z.enum(['met', 'not-met', 'unverified']),
+  evidence: z.string().nullish().transform((value) => value ?? ''),
+  owner: z.string().nullish().transform((value) => value ?? ''),
+});
+
+const manualVerificationSchema = z.object({
+  item: z.string(),
+  steps: z.string().nullish().transform((value) => value ?? ''),
+  status: z.enum(['pending', 'confirmed']),
+  owner: z.string().nullish().transform((value) => value ?? ''),
+});
+
+const attachmentSchema = z.object({
+  name: z.string(),
+  size: z.number().nullish().transform((value) => value ?? 0),
+  addedAt: z.string().nullish().transform((value) => value ?? ''),
+});
+
+const effectiveRulesSchema = z.object({
+  capturedAt: z.string().nullish().transform((value) => value ?? null),
+  baseRef: z.string().nullish().transform((value) => value ?? null),
+  conflict: z.boolean().nullish().transform((value) => value ?? false),
+  sources: z.array(z.object({
+    id: z.string(),
+    source: z.enum(['repo', 'project', 'issue']),
+    text: z.string(),
+    truncated: z.boolean().nullish().transform((value) => value ?? false),
+  })).nullish().transform((value) => value ?? []),
+});
+
 const automationStateSchema = z.object({
   enabled: z.boolean(),
   reason: z.enum(['off', 'missing-bot', 'invalid-prefix', 'invalid-timeout']).nullable(),
@@ -274,6 +327,17 @@ const runSchema = z.object({
   automationEnabled: z.boolean().nullish().transform((value) => value ?? null),
   recordPath: z.string().nullish().transform((value) => value ?? null).optional(),
   projectDirectory: z.string().nullish().transform((value) => value ?? null).optional(),
+  attachmentsDirectory: z.string().nullish().transform((value) => value ?? null),
+  attachments: z.array(attachmentSchema).nullish().transform((value) => value ?? []),
+  reviewTier: z.enum(REVIEW_TIER_VALUES).nullish().transform((value) => value ?? null),
+  reviewTierHint: z.enum(REVIEW_TIER_VALUES).nullish().transform((value) => value ?? null),
+  reviewRiskSignals: z.array(z.string()).nullish().transform((value) => value ?? []),
+  reviewFacts: reviewFactsSchema.nullish().transform((value) => value ?? null),
+  reviewAxes: reviewAxesSchema.nullish().transform((value) => value ?? null),
+  reviewEscalations: z.number().nullish().transform((value) => value ?? 0),
+  acceptanceChecklist: z.array(acceptanceEntrySchema).nullish().transform((value) => value ?? []),
+  manualVerification: z.array(manualVerificationSchema).nullish().transform((value) => value ?? []),
+  effectiveRules: effectiveRulesSchema.nullish().transform((value) => value ?? null),
 });
 
 export const dispatchStatusSchema = z.object({

@@ -48,8 +48,9 @@ fork-owned and needs no seam.
 | `packages/web/server/lib/small-model/index.ts` | 5+/5- | `lib/fork/small-model-session.ts` |
 | `packages/ui/src/components/chat/composer/input/useComposerSubmission.ts` | 42+/39- | `input/fork/composerSubmissionFork.ts`, `lib/db-bindings/composerBinding.ts` |
 | `packages/ui/src/components/chat/composer/ui/ComposerFooter.tsx` | 24+/0- | `ui/fork/ComposerFooterFork.tsx` |
-| `packages/ui/src/components/chat/engine/native/assistant/assistantFooter.tsx` | 14+/28- | `engine/native/assistant/fork/changedFileChips.ts` |
-| `packages/ui/src/components/chat/message/body/TurnChangedFilePills.tsx` | 41+/11- | `message/body/fork/turnFileInlineDiff.ts` (barrel), `turnFileInlineDiffPanel.tsx`, `turnFileExpansion.tsx`, `turnFilePatchHelpers.ts` |
+| `packages/ui/src/components/chat/FileMentionAutocomplete.tsx` | 48+/90- | `fork/mentionPopupFork.tsx`, `fork/mentionPopupModel.ts`, `hooks/useMentionRootFiles.ts` |
+| `packages/ui/src/components/chat/engine/native/assistant/assistantFooter.tsx` | 12+/107- | `engine/native/assistant/fork/changedFileChips.ts` |
+| `packages/ui/src/components/chat/message/body/TurnChangedFilePills.tsx` | 8+/131- | `message/body/fork/changedFilesCard.tsx` (import and call), `turnFileInlineDiff.ts` (barrel), `turnFileInlineDiffPanel.tsx`, `turnFileExpansion.tsx`, `turnFilePatchHelpers.ts` |
 | `packages/ui/src/components/chat/work-status/WorkStatusContextSection.tsx` | 6+/5- | `lib/trackers/fork/linkedTrackerLook.ts` |
 | `packages/ui/src/components/chat/work-status/WorkStatusPrimaryGroup.tsx` | 83+/48- | `components/chat/work-status/fork/` (branch comparison, worktree binding, changed-file list, recent commits, open-only PR filter) |
 | `packages/ui/src/components/views/git/UnifiedReviewScopeView.tsx` | 4+/0- | `lib/work-status/fork/useCommitFocus.ts`, `lib/work-status/fork/commitFocus.ts` (a recent-commit click focuses that commit in the panel) |
@@ -92,9 +93,10 @@ Three deltas above are deliberate residues, not missed seams:
 - `useComposerSubmission.ts` calls `keepsComposerDraft(options)` at eleven points in the
   send flow. The option is fork-owned, but each condition interleaves with upstream control
   flow, so removing the calls would mean rewriting the flow. Keep the accessor call.
-- `assistantFooter.tsx` and `TurnChangedFilePills.tsx` keep `data-changed-files-more` on the
-  overflow button they build. The changed-file parity test reads it; it is one attribute in
-  each file.
+- `assistantFooter.tsx` and `TurnChangedFilePills.tsx` hold one import and one call each. The
+  changed-files card, its rows and its `data-changed-files-more` overflow button live in
+  `engine/native/assistant/fork/changedFileChips.ts` and
+  `message/body/fork/changedFilesCard.tsx`, which the changed-file parity test compares.
 - `feature-routes-runtime.ts` passes one extra `listConfiguredProjects` argument into
   `registerSourceControlRoutes`; it is an upstream call site, not fork logic.
 
@@ -190,6 +192,8 @@ UI, fork features with self-contained blocks:
   three blocks by hand.
 - `scripts/verify/zones/chat.json` (18+/2-) — the scenario and copy for the fork's
   changed-files card. Docs/tests: a verification spec, cheap to merge.
+- `scripts/verify/zones/composer.json` (13+) — the `mention-root` scenario for the fork's
+  mention popup root listing. Docs/tests: a verification spec, cheap to merge.
 
 ## Baseline when validating
 

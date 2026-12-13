@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   BOT_NOTE_MARKER, DEFAULT_BRANCH_PREFIX, TemplateError, buildIssueBranch, createGitlabIssueApi,
-  findAccountForUser, isBareBotMention, isBotNoteBody, isValidBranchPrefix, isValidGitRefName, matchReusableBranch,
+  findAccountForUser, hashIssueBody, isBareBotMention, isBotNoteBody, isValidBranchPrefix, isValidGitRefName,
+  matchReusableBranch,
   parseFeedbackCommand, parseIssueTemplate, resolveAccount, resolveProjectConfig, slugifyIssueTitle,
   withBotMarker,
 } from './gitlab.js';
@@ -23,6 +24,15 @@ describe('GitLab issue template parsing', () => {
   it('treats a missing target line as the default branch and an empty backtick value as default', () => {
     expect(parseIssueTemplate(issue('类型: bug')).targetBranch).toBe('');
     expect(parseIssueTemplate(issue('类型: bug\n目标分支:')).targetBranch).toBe('');
+  });
+});
+
+describe('GitLab issue body fingerprint', () => {
+  it('is stable for the same body and changes with any edit', () => {
+    expect(hashIssueBody('类型: bug')).toBe(hashIssueBody('类型: bug'));
+    expect(hashIssueBody('类型: bug')).not.toBe(hashIssueBody('类型: bug '));
+    expect(hashIssueBody(null)).toBe(hashIssueBody(''));
+    expect(hashIssueBody('x')).toMatch(/^[0-9a-f]{64}$/);
   });
 });
 
@@ -112,6 +122,14 @@ describe('GitLab issue branch names', () => {
       enabled: true, enabledReason: null, botAccountId: 'acc-1', prefix: 'openchamber/', timeoutMinutes: 30,
       reviewModel: '', reviewVariant: '', reviewAgent: '',
       secondReview: true, autoCloseNotAnIssue: true, verifyCommand: '',
+      reviewRules: '',
+      sensitivePaths: [
+        '**/auth/**', '**/security/**', '**/migrations/**', '**/package.json',
+        '**/bun.lock', '**/pnpm-lock.yaml', '**/package-lock.json',
+        '**/.github/**', '**/.gitlab-ci.yml', '**/Dockerfile',
+      ],
+      thresholds: { simpleMaxFiles: 3, simpleMaxLines: 60, complexMinFiles: 10, complexMinLines: 300 },
+      reviewParallel: true, reviewLegacy: false,
     });
     // Both gates are opt-out: only an explicit false turns them off.
     expect(resolveProjectConfig({

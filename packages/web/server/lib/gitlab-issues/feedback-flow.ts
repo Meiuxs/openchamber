@@ -178,6 +178,8 @@ export function createFeedbackFlow(dependencies: FeedbackFlowDependencies) {
         attempts: 0,
         reviewRounds: 0,
         reviewImpact: null,
+        reviewedSha: null,
+        reviewAxes: null,
         rechecked: false,
       });
       await context.api.removeLabels(run.projectId, run.iid ?? 0, ['ai-review'])

@@ -35,6 +35,43 @@ describe('GitLab issue ledger', () => {
     expect(files).toEqual(['gitlab-issue-runs.json']);
   });
 
+  it('round-trips review tiers and axes without dropping old fields', async () => {
+    const filePath = await tempFile();
+    const ledger = createGitlabIssueLedger({ filePath });
+    const entry = run({
+      reviewTier: 'standard',
+      reviewTierHint: 'simple',
+      reviewRiskSignals: ['security'],
+      reviewFacts: { files: 4, lines: 80, sensitivePaths: [], capturedAt: '2026-12-13T00:00:00.000Z' },
+      reviewAxes: {
+        requirements: {
+          startedAt: '2026-12-13T00:00:00.000Z',
+          verdict: 'approve',
+          summary: 'covered',
+          findings: [],
+          reviewedSha: 'abc',
+        },
+      },
+      reviewEscalations: 1,
+      acceptanceChecklist: [{ id: 'a1', criterion: '登录成功', status: 'met', evidence: 'test', owner: 'sam' }],
+      manualVerification: [{ item: 'check UI', steps: 'open page', status: 'pending', owner: 'sam' }],
+      deliveryAttachments: [{ name: 'login.png', size: 12, addedAt: '2026-12-13T00:00:00.000Z' }],
+      effectiveRules: {
+        capturedAt: '2026-12-13T00:00:00.000Z',
+        baseRef: 'origin/main',
+        sources: [{ id: 'project:1', source: 'project', text: 'no console', truncated: false }],
+        conflict: false,
+      },
+      issueBodyHash: 'hash',
+    });
+    await ledger.put(entry);
+    const stored = await ledger.get(ledgerKey(entry.origin, entry.projectId, entry.iid));
+    expect(stored?.reviewTier).toBe('standard');
+    expect(stored?.reviewAxes?.requirements?.verdict).toBe('approve');
+    expect(stored?.acceptanceChecklist?.[0].criterion).toBe('登录成功');
+    expect(stored?.effectiveRules?.sources[0].id).toBe('project:1');
+  });
+
   it('recovers from a corrupted file and preserves it as a backup', async () => {
     const filePath = await tempFile();
     await fs.writeFile(filePath, '{not json', 'utf8');

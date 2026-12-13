@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createGitlabIssueDispatcher } from './dispatcher.js';
-import { isBotNoteBody } from './gitlab.js';
+import { hashIssueBody, isBotNoteBody } from './gitlab.js';
 import { createGitlabIssueLedger, ledgerKey } from './ledger.js';
 import { buildMrDescription } from './mr-description.js';
 
@@ -57,12 +57,29 @@ const message = (text, completed = NOW + 1000) => ({
 });
 
 const evidenceJson = '```json\n{"rootCause":"timeout missing","changes":"added timeout","verification":[{"command":"bun test","result":"pass"}],"risks":"none"}\n```';
-const triageValidJson = '```json\n{"verdict":"valid","summary":"the timeout is unbounded"}\n```';
+const triageValidJson = '```json\n{"verdict":"valid","summary":"the timeout is unbounded","acceptance":["the request times out"]}\n```';
 const triageNotAnIssueJson = '```json\n{"verdict":"not-an-issue","summary":"by design","evidence":"src/login.js:40 returns early"}\n```';
 const triageInsufficientJson = '```json\n{"verdict":"insufficient-info","summary":"nothing to check","missing":"reproduction steps"}\n```';
 const planJson = '```json\n{"files":["src/login.js"],"dataFlow":"add timeout","verification":"bun test","risks":"none","outOfScope":"no ui"}\n```';
 const reviewApproveJson = '```json\n{"verdict":"approve","summary":"fix matches the report","findings":[],"impact":{"modules":"login","business":"login works","compatibility":"none","rollback":"revert the branch","testScope":"login flow"}}\n```';
 const recheckApproveJson = '```json\n{"verdict":"approve","summary":"the fix stands on its own","findings":[]}\n```';
+// One answer both axes can parse: the requirements parser reads acceptance and
+// ignores the quality fields, and the quality parser does the reverse.
+const axisApproveJson = '```json\n{"verdict":"approve","summary":"both axes pass","findings":[],"acceptance":[{"criterion":"the request times out","status":"met","evidence":"login.test.js:40"}],"ruleConflicts":[],"impact":{"modules":"login","business":"login works","compatibility":"none","rollback":"revert the branch","testScope":"login flow"}}\n```';
+// The simple tier answers both axes in one json block.
+const bothApproveJson = `\`\`\`json\n${JSON.stringify({
+  requirements: {
+    verdict: 'approve', summary: 'requirements pass', findings: [],
+    acceptance: [{ criterion: 'the request times out', status: 'met', evidence: 'login.test.js:40' }],
+  },
+  quality: {
+    verdict: 'approve', summary: 'quality passes', findings: [], ruleConflicts: [],
+    impact: {
+      modules: 'login', business: 'login works', compatibility: 'none',
+      rollback: 'revert the branch', testScope: 'login flow',
+    },
+  },
+})}\n\`\`\``;
 const recheckChangesJson = '```json\n{"verdict":"request-changes","summary":"the recheck disagrees","findings":[{"file":"src/login.js","line":12,"severity":"blocker","note":"no upper bound"}]}\n```';
 const reviewChangesJson = '```json\n{"verdict":"request-changes","summary":"timeout is not bounded","findings":[{"file":"src/login.js","line":12,"severity":"blocker","note":"no upper bound"}]}\n```';
 const evidence = {
@@ -592,34 +609,25 @@ describe('GitLab issue dispatcher bug path', () => {
     expect(run.evidenceNoteId).toEqual(expect.any(Number));
     expect(state.notes.some((note) => note.body.includes('### 实现结果'))).toBe(true);
 
-    // The review session opens on its own tick, after the implementation's
-    // answer has been read.
-    await dispatcher.tick();
-    expect(state.calls.sessionCreates).toBe(3);
-    expect(state.calls.prompts[2]).toContain('You are reviewing');
-
-    state.messages = [message(reviewApproveJson)];
-    await dispatcher.tick();
-    run = (await ledger.list())[0];
-    // The first approve does not push by itself: an independent blind recheck
-    // sits between the review and the verify step.
-    expect(run.phase).toBe('rechecking');
-    expect(run.reviewVerdict).toBe('approve');
-    expect(state.notes.some((note) => note.body.includes('### 代码审核：通过')
-      && note.body.includes('独立复核'))).toBe(true);
-
+    // A standard tier opens both review axes on the tick after the
+    // implementation's answer has been read.
     await dispatcher.tick();
     expect(state.calls.sessionCreates).toBe(4);
-    expect(state.calls.prompts[3]).toContain('independent second review');
-    expect(state.calls.prompts[3]).not.toContain('<implementation-report');
+    expect(state.calls.prompts[2]).toContain('requirements axis');
+    expect(state.calls.prompts[3]).toContain('quality axis');
 
-    state.messages = [message(recheckApproveJson)];
+    state.messages = [message(axisApproveJson)];
     await dispatcher.tick();
     run = (await ledger.list())[0];
+    // Both axes approved: a standard tier goes straight to verifying.
     expect(run.phase).toBe('verifying');
-    expect(run.recheckVerdict).toBe('approve');
-    expect(run.rechecked).toBe(true);
-    expect(state.notes.some((note) => note.body.includes('### 独立复核：通过'))).toBe(true);
+    expect(run.reviewVerdict).toBe('approve');
+    expect(run.reviewTier).toBe('standard');
+    expect(run.reviewAxes.requirements.verdict).toBe('approve');
+    expect(run.reviewAxes.quality.verdict).toBe('approve');
+    expect(state.notes.some((note) => note.body.includes('### 审核')
+      && note.body.includes('需求实现完整性')
+      && note.body.includes('规范、安全与质量'))).toBe(true);
 
     await dispatcher.tick();
     run = (await ledger.list())[0];
@@ -633,6 +641,190 @@ describe('GitLab issue dispatcher bug path', () => {
       'Fix login (#17)',
       expect.stringContaining('Closes #17'),
     ]);
+  });
+});
+
+describe('GitLab issue dispatcher review tiers', () => {
+  const NOW_ISO = new Date(NOW).toISOString();
+  const checklist = (overrides = {}) => ([{
+    id: 'a1', criterion: 'the request times out', status: 'unverified', evidence: '', owner: '', ...overrides,
+  }]);
+  const reviewingRun = (overrides = {}) => runEntry({
+    phase: 'reviewing', worktreePath: 'D:/wt/17', attempts: 0,
+    acceptanceChecklist: checklist(),
+    ...overrides,
+  });
+
+  it('runs a simple tier in one session with both checklists and one shared sha', async () => {
+    const { dispatcher, ledger, state } = await harness();
+    state.issue.labels = ['ai-ready', 'ai-working'];
+    await ledger.put(reviewingRun({ reviewTier: 'simple', reviewTierHint: 'simple' }));
+
+    await dispatcher.tick();
+    let run = (await ledger.list())[0];
+    expect(state.calls.sessionCreates).toBe(1);
+    expect(state.calls.prompts[0]).toContain('requirements axis');
+    expect(state.calls.prompts[0]).toContain('quality axis');
+    expect(run.reviewAxes.requirements.sessionId).toBe(run.reviewAxes.quality.sessionId);
+
+    state.messages = [message(bothApproveJson)];
+    await dispatcher.tick();
+    run = (await ledger.list())[0];
+    expect(run.phase, `${run.blockedReason}: ${run.lastError}`).toBe('verifying');
+    expect(run.reviewAxes.requirements.reviewedSha).toBe('abc123');
+    expect(run.reviewAxes.quality.reviewedSha).toBe('abc123');
+  });
+
+  it('runs the quality axis only after the requirements axis when parallel is off', async () => {
+    const { dispatcher, ledger, state } = await harness({
+      projectOverrides: { gitlabIssueReviewParallel: false },
+    });
+    state.issue.labels = ['ai-ready', 'ai-working'];
+    await ledger.put(reviewingRun({ reviewTier: 'standard', reviewTierHint: 'standard' }));
+    state.messages = [message(axisApproveJson)];
+
+    await dispatcher.tick();
+    expect(state.calls.sessionCreates).toBe(1);
+    expect(state.calls.prompts[0]).toContain('requirements axis');
+
+    await dispatcher.tick();
+    expect(state.calls.sessionCreates).toBe(2);
+    expect(state.calls.prompts[1]).toContain('quality axis');
+
+    await dispatcher.tick();
+    const run = (await ledger.list())[0];
+    expect(run.phase).toBe('verifying');
+  });
+
+  it('reopens a lost axis without discarding the axis that already finished', async () => {
+    const { dispatcher, ledger, state } = await harness();
+    state.issue.labels = ['ai-ready', 'ai-working'];
+    await ledger.put(reviewingRun({
+      reviewTier: 'standard', reviewTierHint: 'standard',
+      reviewAxes: {
+        requirements: {
+          startedAt: NOW_ISO, verdict: 'approve', summary: 'requirements ok', findings: [],
+          acceptance: [{ criterion: 'the request times out', status: 'met', evidence: 'test' }],
+          reviewedSha: 'abc123',
+        },
+        quality: { startedAt: NOW_ISO, sessionId: 'ses_q', attempts: 0 },
+      },
+    }));
+    // An idle record without an assistant answer is a failed session.
+    state.messages = [{ type: 'idle' }];
+
+    await dispatcher.tick();
+    let run = (await ledger.list())[0];
+    // The finished axis keeps its verdict; the lost one reopens in a fresh
+    // session instead of restarting both.
+    expect(run.reviewAxes.requirements.verdict).toBe('approve');
+    expect(run.reviewAxes.quality.sessionId).not.toBe('ses_q');
+    expect(state.calls.sessionCreates).toBe(1);
+    expect(run.phase).toBe('reviewing');
+
+    state.messages = [message(axisApproveJson)];
+    await dispatcher.tick();
+    run = (await ledger.list())[0];
+    expect(run.phase).toBe('verifying');
+  });
+
+  it('reopens a failed requirements axis when the quality axis never ran', async () => {
+    const { dispatcher, ledger, state } = await harness({
+      projectOverrides: { gitlabIssueReviewParallel: false },
+    });
+    state.issue.labels = ['ai-ready', 'ai-working'];
+    await ledger.put(reviewingRun({
+      reviewTier: 'standard', reviewTierHint: 'standard',
+      reviewAxes: {
+        requirements: { startedAt: NOW_ISO, sessionId: 'ses_r', attempts: 0 },
+        quality: { startedAt: NOW_ISO },
+      },
+    }));
+    // An idle record without an assistant answer is a failed session.
+    state.messages = [{ type: 'idle' }];
+
+    await dispatcher.tick();
+    let run = (await ledger.list())[0];
+    expect(run.phase).toBe('reviewing');
+    expect(run.reviewAxes.requirements.sessionId).not.toBe('ses_r');
+    expect(state.calls.sessionCreates).toBe(1);
+
+    state.messages = [message(axisApproveJson)];
+    await dispatcher.tick();
+    run = (await ledger.list())[0];
+    expect(run.reviewAxes.requirements.verdict).toBe('approve');
+    expect(state.calls.sessionCreates).toBe(2);
+
+    await dispatcher.tick();
+    run = (await ledger.list())[0];
+    expect(run.phase, `${run.blockedReason}: ${run.lastError}`).toBe('verifying');
+  });
+
+  it('escalates a simple run that exhausts its revision budget instead of blocking', async () => {
+    const { dispatcher, ledger, state } = await harness();
+    state.issue.labels = ['ai-ready', 'ai-working'];
+    await ledger.put(reviewingRun({
+      reviewTier: 'simple', reviewTierHint: 'simple', reviewRounds: 1,
+      reviewAxes: {
+        requirements: {
+          startedAt: NOW_ISO, verdict: 'request-changes', summary: 'missing edge case',
+          findings: [{ category: 'correctness', severity: 'blocker', file: 'a.ts', note: 'edge case' }],
+          acceptance: [{ criterion: 'the request times out', status: 'met', evidence: 'test' }],
+        },
+        quality: {
+          startedAt: NOW_ISO, verdict: 'approve', summary: 'clean', findings: [], ruleConflicts: [], impact: null,
+        },
+      },
+    }));
+
+    await dispatcher.tick();
+    const run = (await ledger.list())[0];
+    expect(run).toMatchObject({
+      phase: 'reviewing', reviewTier: 'standard', reviewEscalations: 1,
+      reviewRounds: 0, reviewAxes: null, reviewVerdict: 'request-changes',
+    });
+    expect(state.notes.some((note) => note.body.includes('升级审查'))).toBe(true);
+  });
+
+  it('blocks the run when two rules contradict each other', async () => {
+    const { dispatcher, ledger, state } = await harness();
+    state.issue.labels = ['ai-ready', 'ai-working'];
+    await ledger.put(reviewingRun({
+      reviewTier: 'standard', reviewTierHint: 'standard',
+      reviewAxes: {
+        requirements: {
+          startedAt: NOW_ISO, verdict: 'approve', summary: 'requirements ok', findings: [],
+          acceptance: [{ criterion: 'the request times out', status: 'met', evidence: 'test' }],
+        },
+        quality: {
+          startedAt: NOW_ISO, verdict: 'request-changes', summary: 'rules disagree',
+          findings: [{ category: 'standards', severity: 'blocker', file: 'a.ts', ruleId: 'project:1', note: 'contradiction' }],
+          ruleConflicts: [{ ruleIds: ['repo:AGENTS.md', 'project:1'], note: 'tabs vs spaces' }],
+        },
+      },
+    }));
+
+    await dispatcher.tick();
+    const run = (await ledger.list())[0];
+    expect(run).toMatchObject({ phase: 'blocked', blockedReason: 'rule-conflict' });
+    expect(state.notes.some((note) => note.body.includes('tabs vs spaces'))).toBe(true);
+  });
+
+  it('refuses to push when an approved axis reviewed a different commit', async () => {
+    const { dispatcher, ledger, state } = await harness();
+    state.issue.labels = ['ai-ready', 'ai-working'];
+    await ledger.put(runEntry({
+      phase: 'verifying', worktreePath: 'D:/wt/17', attempts: 1, reviewVerdict: 'approve',
+      reviewAxes: {
+        requirements: { startedAt: NOW_ISO, verdict: 'approve', summary: 'ok', findings: [], reviewedSha: 'old-sha' },
+        quality: { startedAt: NOW_ISO, verdict: 'approve', summary: 'ok', findings: [], ruleConflicts: [], reviewedSha: 'abc123' },
+      },
+    }));
+
+    await dispatcher.tick();
+    expect((await ledger.list())[0]).toMatchObject({
+      phase: 'blocked', blockedReason: 'verification-failed',
+    });
   });
 });
 
@@ -711,7 +903,12 @@ describe('GitLab issue dispatcher triage gate', () => {
     const run = (await ledger.list())[0];
     expect(run).toMatchObject({
       phase: 'implementing', triageVerdict: 'valid', sessionId: null, attempts: 0,
+      reviewTierHint: 'standard', reviewRiskSignals: [],
     });
+    // The acceptance contract travels with the run so the review has a yardstick.
+    expect(run.acceptanceChecklist).toEqual([
+      expect.objectContaining({ criterion: 'the request times out', status: 'unverified' }),
+    ]);
     // Triage is a gate, not a retry: it must not consume the retry budget the
     // fix session needs.
     expect(run.events.some((event) => event.kind === 'phase' && event.to === 'implementing')).toBe(true);
@@ -904,6 +1101,22 @@ describe('GitLab issue dispatcher recheck and gates', () => {
 
     await dispatcher.tick();
     expect((await ledger.list())[0]).toMatchObject({ phase: 'verifying', reviewVerdict: 'approve' });
+  });
+
+  it('blocks the review when the issue body changed after the run started', async () => {
+    const { dispatcher, ledger, state } = await harness({
+      issueOverrides: { description: '类型: bug\n目标分支: ``\n\nand also redesign the login page' },
+    });
+    state.issue.labels = ['ai-ready', 'ai-working'];
+    await ledger.put(runEntry({
+      phase: 'reviewing', sessionId: null, worktreePath: 'D:/wt/17', attempts: 0,
+      issueBodyHash: hashIssueBody('类型: bug\n目标分支: ``'),
+    }));
+
+    await dispatcher.tick();
+    const run = (await ledger.list())[0];
+    expect(run).toMatchObject({ phase: 'blocked', blockedReason: 'issue-changed' });
+    expect(state.calls.sessionCreates).toBe(0);
   });
 
   it('starts the recheck from a clean retry budget after a review retry', async () => {
@@ -1410,13 +1623,9 @@ describe('GitLab issue dispatcher cleanup and recovery', () => {
     state.messages = [message(evidenceJson)];
     await dispatcher.tick();
     await dispatcher.tick();
-    // The review gate sits between the implementation and the push: open the
-    // review session, then let its approve verdict reach the recheck, and the
-    // recheck's approve reach the verify step.
-    state.messages = [message(reviewApproveJson)];
-    await dispatcher.tick();
-    await dispatcher.tick();
-    state.messages = [message(recheckApproveJson)];
+    // The review gate sits between the implementation and the push: both
+    // axes open together, and their approve verdicts reach the verify step.
+    state.messages = [message(axisApproveJson)];
     await dispatcher.tick();
     await dispatcher.tick();
     // Both verdicts unlocked the verify step; the comparison runs on its tick.

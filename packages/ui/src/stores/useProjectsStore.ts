@@ -8,6 +8,7 @@ import type { DesktopSettings } from '@/lib/desktop';
 import { type SettingsSyncedDetail, updateDesktopSettings } from '@/lib/persistence';
 import { createProjectIdFromPath } from '@/lib/projectId';
 import { parseFiniteNumber, parseNonEmptyTrimmedString } from '@/lib/settings/parsers';
+import { applyGitlabProjectMeta } from '@/lib/settings/gitlabProjectMeta';
 import { getDeferredSafeStorage } from './utils/safeStorage';
 import { useDirectoryStore } from './useDirectoryStore';
 import { streamDebugEnabled } from '@/stores/utils/streamDebug';
@@ -84,6 +85,14 @@ interface ProjectsStore {
     gitlabIssueSecondReview?: boolean;
     gitlabIssueAutoCloseNotAnIssue?: boolean;
     gitlabIssueVerifyCommand?: string | null;
+    gitlabIssueReviewRules?: string | null;
+    gitlabIssueSensitivePaths?: string | null;
+    gitlabIssueSimpleMaxFiles?: number | null;
+    gitlabIssueSimpleMaxLines?: number | null;
+    gitlabIssueComplexMinFiles?: number | null;
+    gitlabIssueComplexMinLines?: number | null;
+    gitlabIssueReviewParallel?: boolean;
+    gitlabIssueReviewLegacy?: boolean;
     gitlabIssueTemplates?: Array<{
       id: string;
       name: string;
@@ -369,32 +378,11 @@ const sanitizeProjects = (value: unknown): ProjectEntry[] => {
     }
     // Invalid values are kept so the settings page shows the error and the
     // server keeps the project switched off; the form refuses to write them.
-    const gitlabPrefix = parseNonEmptyTrimmedString(candidate.gitlabIssueBranchPrefix, {});
-    if (gitlabPrefix) project.gitlabIssueBranchPrefix = gitlabPrefix;
-    const gitlabBotAccountId = parseNonEmptyTrimmedString(candidate.gitlabIssueBotAccountId, {});
-    if (gitlabBotAccountId) project.gitlabIssueBotAccountId = gitlabBotAccountId;
-    const gitlabTimeout = parseFiniteNumber(candidate.gitlabIssueTimeoutMinutes, {});
-    if (gitlabTimeout !== undefined) project.gitlabIssueTimeoutMinutes = gitlabTimeout;
-    const gitlabReviewModel = parseNonEmptyTrimmedString(candidate.gitlabIssueReviewModel, {});
-    if (gitlabReviewModel) project.gitlabIssueReviewModel = gitlabReviewModel;
-    const gitlabReviewVariant = parseNonEmptyTrimmedString(candidate.gitlabIssueReviewVariant, {});
-    if (gitlabReviewVariant) project.gitlabIssueReviewVariant = gitlabReviewVariant;
-    const gitlabReviewAgent = parseNonEmptyTrimmedString(candidate.gitlabIssueReviewAgent, {});
-    if (gitlabReviewAgent) project.gitlabIssueReviewAgent = gitlabReviewAgent;
-    // These gates default to on, so an explicit `false` is a real value and
-    // must survive the sanitizer instead of being read as "unset".
-    if (typeof candidate.gitlabIssueSecondReview === 'boolean') {
-      project.gitlabIssueSecondReview = candidate.gitlabIssueSecondReview;
-    }
-    if (typeof candidate.gitlabIssueAutoCloseNotAnIssue === 'boolean') {
-      project.gitlabIssueAutoCloseNotAnIssue = candidate.gitlabIssueAutoCloseNotAnIssue;
-    }
-    const gitlabVerifyCommand = parseNonEmptyTrimmedString(candidate.gitlabIssueVerifyCommand, {});
-    if (gitlabVerifyCommand) project.gitlabIssueVerifyCommand = gitlabVerifyCommand;
-
     // The issue templates ride through the same sync, and this sanitizer is
     // their only gate: dropping them here would erase every project's
     // templates from disk on the next settings round-trip.
+    applyGitlabProjectMeta(candidate, project);
+
     if (candidate.gitlabIssueTemplates !== undefined) {
       // An entry without an id or a name is unusable and dropped instead of
       // repaired; the body may be empty, which is how a person clears a

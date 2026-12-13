@@ -3,7 +3,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  escapeMarkdownCell, escapeMarkdownText, fencedText,
+  attachmentsDirectoryFor, escapeMarkdownCell, escapeMarkdownText, fencedText, listRunAttachments,
   recordExists, recordPathFor, removeRunArtifacts, renderRunDiff, renderRunRecord, writeRunRecord,
 } from './record.js';
 import { MAX_IMPACT_COMMITS, MAX_IMPACT_FILES } from './impact-analysis.js';
@@ -259,6 +259,78 @@ describe('writeRunRecord', () => {
     await expect(fs.access(result.path)).rejects.toThrow();
     await expect(fs.access(result.diffPath)).rejects.toThrow();
     await expect(removeRunArtifacts({ artifactRoot: null, projectPath: 'group/repo', iid: 17 })).resolves.toBeUndefined();
+  });
+});
+
+describe('delivery record verification sections', () => {
+  it('renders the acceptance table, manual items, and the evidence extras', () => {
+    const text = renderRunRecord(run({
+      acceptanceChecklist: [
+        { id: 'a1', criterion: '登录成功', status: 'met', evidence: 'login.test.js:12', owner: 'sam' },
+        { id: 'a2', criterion: '登出后会话失效', status: 'unverified', evidence: '', owner: 'sam' },
+      ],
+      manualVerification: [
+        { item: '登出后会话失效', steps: '在浏览器点登出', status: 'pending', owner: 'sam' },
+      ],
+      evidence: {
+        rootCause: 'x', changes: 'y', verification: [], risks: 'z',
+        environment: '需要测试账号', operations: '重启服务', migration: '无数据迁移',
+        limitations: '仅覆盖桌面端', manualChecks: '登出后会话失效',
+      },
+      deliveryAttachments: [{ name: 'login.png', size: 2048, addedAt: '2026-12-13T00:00:00.000Z' }],
+    }));
+    expect(text).toContain('## 验收对照');
+    expect(text).toContain('登录成功');
+    expect(text).toContain('待人工确认');
+    expect(text).toContain('## 人工验证');
+    expect(text).toContain('在浏览器点登出');
+    expect(text).toContain('## 环境与数据前置');
+    expect(text).toContain('需要测试账号');
+    expect(text).toContain('重启服务');
+    expect(text).toContain('无数据迁移');
+    expect(text).toContain('仅覆盖桌面端');
+    expect(text).toContain('## 交付附件');
+    expect(text).toContain('issue-17.attachments/login.png');
+  });
+
+  it('leaves the new sections out when the run carries nothing for them', () => {
+    const text = renderRunRecord(run());
+    expect(text).not.toContain('## 验收对照');
+    expect(text).not.toContain('## 人工验证');
+    expect(text).not.toContain('## 交付附件');
+  });
+});
+
+describe('attachment directory', () => {
+  it('lists regular files with size and time, and refuses anything else', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'gitlab-attachments-'));
+    dirs.push(root);
+    const directory = attachmentsDirectoryFor({ artifactRoot: root, projectPath: 'group/repo', iid: 17 });
+    await fs.mkdir(path.join(directory, 'nested'), { recursive: true });
+    await fs.writeFile(path.join(directory, 'login.png'), 'png');
+    await fs.writeFile(path.join(directory, 'report.pdf'), 'pdf');
+    await fs.writeFile(path.join(directory, 'nested', 'deep.txt'), 'x');
+
+    const listed = await listRunAttachments({ artifactRoot: root, projectPath: 'group/repo', iid: 17 });
+    expect(listed.map((entry) => entry.name)).toEqual(['login.png', 'report.pdf']);
+    expect(listed[0]).toMatchObject({ name: 'login.png', size: 3 });
+    expect(listed[0].addedAt).toEqual(expect.any(String));
+
+    const missing = await listRunAttachments({ artifactRoot: root, projectPath: 'group/other', iid: 99 });
+    expect(missing).toEqual([]);
+  });
+
+  it('removes the record, the diff, and the attachment directory together', async () => {
+    const root = await fs.mkdtemp(path.join(os.tmpdir(), 'gitlab-attachments-'));
+    dirs.push(root);
+    const result = await writeRunRecord({ run: run(), artifactRoot: root, diff: 'diff --git a/a b/a\n' });
+    const directory = attachmentsDirectoryFor({ artifactRoot: root, projectPath: 'group/repo', iid: 17 });
+    await fs.mkdir(directory, { recursive: true });
+    await fs.writeFile(path.join(directory, 'login.png'), 'png');
+
+    await removeRunArtifacts({ artifactRoot: root, projectPath: 'group/repo', iid: 17 });
+    await expect(fs.access(result.path)).rejects.toThrow();
+    await expect(fs.access(directory)).rejects.toThrow();
   });
 });
 

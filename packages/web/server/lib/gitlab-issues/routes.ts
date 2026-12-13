@@ -17,7 +17,9 @@ import {
 } from './gitlab.js';
 import type { GitlabIssueApi } from './gitlab.js';
 import type { RunEntry } from './ledger.js';
-import { issueUrlOf, mrUrlOf, recordExists, recordPathFor } from './record.js';
+import {
+  attachmentsDirectoryFor, issueUrlOf, listRunAttachments, mrUrlOf, recordExists, recordPathFor,
+} from './record.js';
 
 const ISSUE_KINDS = new Set(['bug', 'feature']);
 const MAX_TITLE_LENGTH = 255;
@@ -335,8 +337,19 @@ export const registerGitlabIssueRoutes = (app: Application, dependencies: Gitlab
     artifactRoot: string | null,
     automationEnabled: boolean,
   ) => {
-    const holdsSession = ACTIVE_PHASE_SET.has(run.phase) && isString(run.sessionId);
+    const holdsSession = ACTIVE_PHASE_SET.has(run.phase)
+      && (isString(run.sessionId)
+        || isString(run.reviewAxes?.requirements?.sessionId)
+        || isString(run.reviewAxes?.quality?.sessionId));
     const recordPath = await recordPathOf(run, artifactRoot);
+    const attachmentsDirectory = attachmentsDirectoryFor({
+      artifactRoot,
+      projectPath: run.projectPath ?? '',
+      iid: run.iid,
+    });
+    const attachments = attachmentsDirectory
+      ? await listRunAttachments({ artifactRoot, projectPath: run.projectPath ?? '', iid: run.iid })
+      : [];
     return {
       key: `${run.origin}|${run.projectId}|${run.iid}`,
       origin: run.origin,
@@ -356,6 +369,17 @@ export const registerGitlabIssueRoutes = (app: Application, dependencies: Gitlab
       mrUrl: mrUrlOf(run),
       recordPath: recordPath ?? null,
       projectDirectory: recordPath ? projectDirectory : null,
+      attachmentsDirectory: attachments.length ? attachmentsDirectory : null,
+      attachments,
+      reviewTier: run.reviewTier ?? null,
+      reviewTierHint: run.reviewTierHint ?? null,
+      reviewRiskSignals: run.reviewRiskSignals ?? [],
+      reviewFacts: run.reviewFacts ?? null,
+      reviewAxes: run.reviewAxes ?? null,
+      reviewEscalations: run.reviewEscalations ?? 0,
+      acceptanceChecklist: run.acceptanceChecklist ?? [],
+      manualVerification: run.manualVerification ?? [],
+      effectiveRules: run.effectiveRules ?? null,
       attempts: run.attempts ?? 0,
       reviewRounds: run.reviewRounds ?? 0,
       feedbackRounds: run.feedbackRounds ?? 0,
