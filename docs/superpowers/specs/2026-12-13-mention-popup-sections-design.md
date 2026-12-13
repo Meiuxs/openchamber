@@ -50,6 +50,7 @@
   .opencamber/issue-...md    ← 最近打开（文件）
   README.md                  ← 根目录文件
 会话
+  问候openchamber            ← 最近更新的会话（最多 5 条，本项目优先）
 扩展
 ```
 
@@ -61,7 +62,14 @@
 4. 根目录一层最多 20 条（目录 + 文件合计），超出滚动。
 5. 同一小节内按名称排序（目录、文件各自）。
 
-### 5.3 根目录数据
+### 5.3 会话组
+
+- 查询为空：列出最近更新的会话，本项目内的排在跨项目会话之前，最多 5 条。
+- 排除规则与搜索一致：当前会话、子会话（`parentID`）、空标题会话不列出。
+- 查询非空：保持现有行为——按标题字面匹配排序，本项目优先，最多 5 条。
+- 会话标题只在搜索时参与空格续词判断（`hasSessionMention`），空查询的列表不改变这一行为。
+
+### 5.4 根目录数据
 
 - 条件：查询为空、`projectRoot` 存在、组件挂载。
 - 调用 `filesApi.listDirectory(projectRoot, { respectGitignore: !showGitignored })`；`filesApi` 不可用时退回 `opencodeClient.listLocalDirectory`。
@@ -69,13 +77,13 @@
 - 读取失败、无权限、无项目目录：静默返回空，不影响其他组。
 - 根目录行只在查询为空时参与渲染；查询非空时立即清空，不进入 `heldView`，避免打字时闪现。
 
-### 5.4 空态
+### 5.5 空态
 
 - 查询为空且总行数为 0：显示"输入以搜索文件或智能体"（新 key `chat.fileMentionAutocomplete.emptyIdle`）。
 - 查询非空且无结果：继续显示现有 `chat.fileMentionAutocomplete.empty`（"未找到匹配项"）。
 - 根目录加载中且没有任何行：沿用现有 loading 行；已有其他行时不显示 loading。
 
-### 5.5 fork 分层与 seam
+### 5.6 fork 分层与 seam
 
 `FileMentionAutocomplete.tsx` 存在于 `upstream/main`，是 upstream-owned 文件。按 `fork-layering`：
 
@@ -83,13 +91,15 @@
   - `packages/ui/src/components/chat/fork/mentionPopupFork.tsx`：`MentionSectionLabel`（标题渲染）、`MentionEmptyState`（空态渲染）。
   - `packages/ui/src/components/chat/fork/mentionPopupModel.ts`：`mentionRootRows`（过滤、排序、限 20）、`mergeMentionFileRows`（最近打开 + 搜索结果 + 根目录行的合并、去重、排序）。
   - `packages/ui/src/hooks/useMentionRootFiles.ts`：根目录读取；查询门控也在 hook 内（查询非空时返回空行且不请求），effect 因此落在 `packages/ui/src/hooks` 允许的位置。
+  - `packages/ui/src/components/chat/fork/recentSessionMentions.ts`：空查询时的最近会话排序（本项目优先、限 5）。
 - upstream 文件只做：三次导入、一次 hook 调用、一次合并调用、四次标题渲染、一次空态渲染、一次选择重排。不写 fork 条件、fork 状态或业务逻辑。
+- `sessionMentionResults.ts` 同样是 upstream-owned：空查询分支只做一次导入与一次调用（`recentSessionMentions(candidates, projectRoot, SESSION_MENTION_LIMIT)`），过滤与排序仍由 upstream 代码负责。
 - 选择重排用 upstream 已有的 render-phase 状态修正模式（与 `heldView` 相同）：查询开始或结束时回到第一行，行数减少时收敛到有效范围，避免 pending 窗口里 Enter 选中不可见的行。
 - 新增文案放 `fork-ui.i18n.ts` 的 17 个 locale 段，不写进 `en.ts`、`zh-CN.ts` 等 upstream 文件。
-- 在 `.agents/skills/fork-layering/references/upstream-deltas.md` 记录 `FileMentionAutocomplete.tsx` 的 disposition 与 seam。
-- 测试放 fork-owned 文件（`mentionPopupFork.test.ts`、`FileMentionAutocomplete.fork.test.tsx`），不改 upstream 测试文件。
+- 在 `.agents/skills/fork-layering/references/upstream-deltas.md` 记录 `FileMentionAutocomplete.tsx`、`sessionMentionResults.ts` 及其测试的 disposition 与 seam。
+- 根目录与分组测试放 fork-owned 文件（`mentionPopupFork.test.ts`、`FileMentionAutocomplete.fork.test.tsx`）；空查询列会话改变了 upstream 既有断言，期望值在 `sessionMentionResults.test.ts` 就地更新并记录 delta。
 
-### 5.6 已否决的方案
+### 5.7 已否决的方案
 
 - **目录下钻**：写入 `@dir/` 并保持弹窗。现有语义是"引用目录"，下钻会改变用户预期，且带斜杠查询的搜索结果未验证。
 - **无查询时调用一次空查询搜索**：会遍历项目（最多 10000 个文件），比一次 `readdir` 贵，且只得到扁平列表，表达不出目录结构。
@@ -104,6 +114,7 @@
 - 路径去重；根目录限 20。
 - 隐藏项与排除目录被过滤（`showHidden` / `showGitignored` 两组）。
 - `listDirectory` 失败返回空，不抛错。
+- 空查询列出最近更新的会话：本项目优先、最多 5 条、排除当前会话与子会话。
 
 组件（`FileMentionAutocomplete.fork.test.tsx`）：
 
@@ -121,6 +132,7 @@
 ## 7. 验收标准
 
 - 新开会话、未在 Files 视图打开任何文件时，输入 `@` 能看到项目根目录的目录与文件，且有分组标题。
+- 输入 `@` 后不输入查询，也能看到最近更新的会话（本项目优先、最多 5 条），当前会话与子会话不出现。
 - 输入查询时行为与改动前一致；清空查询后根目录行恢复，且不闪。
 - 各分组标题在对应组为空时不出现。
 - 17 个 locale 的 key 齐全，`check-i18n-keys` 通过。

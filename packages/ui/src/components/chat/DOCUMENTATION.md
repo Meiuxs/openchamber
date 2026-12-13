@@ -162,7 +162,9 @@ OpenCode access.
   filesystem walk.
 - Spaces continue mentions only for session titles. Session matches require
   literal title matches to avoid near-matches across many chats; the current
-  session and subagent runs are excluded. File search sends the longest token
+  session and subagent runs are excluded. With no query, the sessions group
+  lists the five most recently updated mentionable sessions, the open
+  project's first. File search sends the longest token
   and filters remaining tokens locally because its upstream query is single-term.
 - File paths retain left-to-right layout in every locale because their marquee
   and fade geometry use that direction. Extension results follow file results
@@ -252,6 +254,16 @@ walk up to the walker's file cap on every open; one `readdir` of the project
 root is cheaper and keeps the directory structure visible. Directories sort
 first, and the open tabs stay ahead of the remaining files because they are the
 paths the person used last.
+
+### Why an empty mention query lists the recent sessions and not only search matches
+
+Sessions were search-only, so a person who wanted to attach the chat they were
+just in had to remember enough of its title to type. The empty query now lists
+the five most recently updated mentionable sessions, the open project's first,
+using the same exclusion rules and limit as a search: current session, subagent
+runs and untitled sessions never appear, and typing still narrows the same set
+by title. The alternative — listing the whole session history — would bury the
+files group and make the keyboard target depend on unrelated chat activity.
 
 ### Why effort keeps its own menu beside the model and not only the picker chip
 

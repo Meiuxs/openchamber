@@ -2,6 +2,8 @@ import type { Session } from '@/lib/opencode/model';
 import { matchesRankQuery, rankByQuery } from '@/lib/search/fuzzySearch';
 import { resolveGlobalSessionDirectory } from '@/stores/useGlobalSessionsStore';
 
+import { recentSessionMentions } from './fork/recentSessionMentions';
+
 const SESSION_MENTION_LIMIT = 5;
 
 const isInside = (directory: string | null, root: string): boolean => (
@@ -17,10 +19,10 @@ export const rankSessionMentions = (
     query: string,
     options: { currentSessionId: string | null; projectRoot: string | null },
 ): Session[] => {
-    if (!query.trim()) return [];
     const candidates = sessions
         .filter((session) => isMentionable(session, options.currentSessionId))
         .sort((a, b) => b.time.updated - a.time.updated);
+    if (!query.trim()) return recentSessionMentions(candidates, options.projectRoot, SESSION_MENTION_LIMIT);
     const ranked = rankByQuery(candidates, query, (session) => [session.title], { fuzzy: false });
     const root = options.projectRoot;
     if (!root) return ranked.slice(0, SESSION_MENTION_LIMIT);
