@@ -413,6 +413,34 @@ test('accepts login auth with a command, args, and timeout', () => {
   assert.equal(auth.scheme, 'PRIVATE-TOKEN');
 });
 
+test('accepts renewOnUnauthorized only as a boolean on login auth', () => {
+  const accepted = loadRegistry({
+    readFile: registryFrom(
+      validSystem({
+        auth: {
+          type: 'login',
+          login: { command: 'corp-sso', renewOnUnauthorized: true },
+        },
+      }),
+    ),
+  });
+  assert.deepEqual(accepted.errors, []);
+  assert.equal(accepted.systems.get('x1').auth.login.renewOnUnauthorized, true);
+
+  const rejected = loadRegistry({
+    readFile: registryFrom(
+      validSystem({
+        auth: {
+          type: 'login',
+          login: { command: 'corp-sso', renewOnUnauthorized: 'yes' },
+        },
+      }),
+    ),
+  });
+  assert.equal(rejected.systems.size, 0);
+  assert.match(rejected.errors[0].message, /renewOnUnauthorized/);
+});
+
 test('accepts oidc auth with an issuer or explicit endpoints', () => {
   const blocks = [
     { clientId: 'c', issuer: 'https://idp.example' },
@@ -597,4 +625,83 @@ test('oidc issuer and endpoints follow the same URL policy as baseUrl', () => {
     assert.equal(registry.systems.size, 0, JSON.stringify(auth));
     assert.match(registry.errors[0].message, /auth\.(env|command|args) is not valid/);
   }
+});
+
+test('bundled sso template defines an oidc and a login system without credentials', () => {
+  const raw = readFileSync(
+    new URL('../templates/registry.sso.example.json', import.meta.url),
+    'utf8',
+  );
+  const { systems, errors } = loadRegistry({ readFile: () => raw });
+
+  assert.deepEqual(errors, []);
+  assert.equal(systems.size, 2);
+  assert.equal(systems.get('cmdb-sso').auth.type, 'oidc');
+  assert.equal(systems.get('cmdb-sso').auth.oidc.clientId, 'corpctl-cli');
+  assert.equal(systems.get('wiki').auth.type, 'login');
+  assert.equal(systems.get('wiki').auth.scheme, 'Cookie');
+  assert.equal(systems.get('wiki').auth.login.timeoutMs, 120000);
+
+  for (const system of systems.values()) {
+    assert.equal(system.status, 'example');
+    for (const resource of Object.values(system.resources)) {
+      assert.equal(resource.readOnly, true);
+    }
+  }
+
+  assert.doesNotMatch(raw, /token|secret|credential|authorization|password/i);
+});
+
+test('documented sso template matches the bundled one byte for byte', () => {
+  const bundled = readFileSync(
+    new URL('../templates/registry.sso.example.json', import.meta.url),
+    'utf8',
+  );
+  const documented = readFileSync(
+    new URL('../../../docs/intranet-migration/templates/corpctl.registry.sso.example.json', import.meta.url),
+    'utf8',
+  );
+
+  assert.equal(bundled, documented);
+});
+
+test('bundled gitlab cookie template loads and matches the documented copy', () => {
+  const raw = readFileSync(
+    new URL('../templates/registry.gitlab-cookie.example.json', import.meta.url),
+    'utf8',
+  );
+  const { systems, errors } = loadRegistry({ readFile: () => raw });
+
+  assert.deepEqual(errors, []);
+  assert.equal(systems.size, 1);
+  const gitlab = systems.get('gitlab');
+  assert.equal(gitlab.auth.type, 'login');
+  assert.equal(gitlab.auth.scheme, 'Cookie');
+  assert.equal(gitlab.auth.login.command, 'node');
+  assert.match(gitlab.auth.login.args[0], /gitlab-cookie-login\.mjs$/);
+  assert.equal(gitlab.healthPath, '/user');
+  for (const resource of Object.values(gitlab.resources)) {
+    assert.equal(resource.readOnly, true);
+  }
+  // "password" is part of the system label; no credential value may appear.
+  assert.doesNotMatch(raw, /token|secret|credential|authorization/i);
+
+  const documented = readFileSync(
+    new URL('../../../docs/intranet-migration/templates/corpctl.registry.gitlab-cookie.example.json', import.meta.url),
+    'utf8',
+  );
+  assert.equal(documented, raw);
+});
+
+test('the documented GitLab login example matches the packaged script', () => {
+  const bundled = readFileSync(
+    new URL('../examples/gitlab-cookie-login.mjs', import.meta.url),
+    'utf8',
+  );
+  const documented = readFileSync(
+    new URL('../../../docs/intranet-migration/examples/gitlab-cookie-login.mjs', import.meta.url),
+    'utf8',
+  );
+
+  assert.equal(bundled, documented);
 });

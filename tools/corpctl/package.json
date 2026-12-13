@@ -21,6 +21,7 @@
   "files": [
     "bin",
     "src",
+    "examples",
     "templates",
     "README.md",
     "DOCUMENTATION.md"

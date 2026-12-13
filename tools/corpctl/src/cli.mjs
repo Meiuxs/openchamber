@@ -9,6 +9,7 @@
  * never reach stdout, stderr, argv or the audit log.
  */
 
+import { spawn } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -39,13 +40,32 @@ import { defaultRegistryPath, loadRegistry, resolveSystem } from './registry.mjs
 import { VERSION } from './version.mjs';
 
 const WRITE_VERBS = new Set(['create', 'update', 'delete']);
-// Auth types whose credential comes from `corpctl auth login`. Only `oidc` is
-// renewed automatically on a 401: re-running a login command may be
-// interactive, slow, or trigger upstream risk controls, so it always requires
-// an explicit `corpctl auth login`.
+// Auth types whose credential comes from `corpctl auth login`. `oidc` renews
+// itself on a 401. A `login` command is re-run only when the registry opts in
+// with `auth.login.renewOnUnauthorized`, because a helper can be interactive,
+// slow, or trip upstream risk controls.
 const LOGIN_AUTH_TYPES = new Set(['login', 'oidc']);
-const AUTO_RENEW_AUTH_TYPES = new Set(['oidc']);
-const REGISTRY_TEMPLATE = new URL('../templates/registry.example.json', import.meta.url);
+
+function loginRenewsOnUnauthorized(system) {
+  const login = system && system.auth && typeof system.auth === 'object' ? system.auth.login : null;
+  return (
+    authTypeOf(system) === 'login' &&
+    login !== null &&
+    typeof login === 'object' &&
+    login.renewOnUnauthorized === true
+  );
+}
+
+/** Whether a 401 may be recovered by renewing the credential. */
+function canRenewCredential(system) {
+  return authTypeOf(system) === 'oidc' || loginRenewsOnUnauthorized(system);
+}
+// `default` is the static-credential sample; `sso` shows a complete OIDC and
+// login-command entry, so an SSO rollout does not start from a blank auth block.
+const REGISTRY_TEMPLATES = {
+  default: new URL('../templates/registry.example.json', import.meta.url),
+  sso: new URL('../templates/registry.sso.example.json', import.meta.url),
+};
 const DEFAULT_SLEEP = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
 const HELP_TEXT = `corpctl ${VERSION} - safe access to intranet systems through a declarative registry
@@ -53,8 +73,9 @@ const HELP_TEXT = `corpctl ${VERSION} - safe access to intranet systems through 
 Usage:
   corpctl --help | --version
   corpctl health
-  corpctl init [--force]
-  corpctl auth set|status|delete|login <system>
+  corpctl init [--force] [--template default|sso]
+  corpctl auth set|status|delete|probe <system>
+  corpctl auth login <system> [--open]
   corpctl <system> health|describe
   corpctl <system> <resource> list|get|search [--limit N] [--cursor C] [--fields a,b]
   corpctl <system> <resource> create|update|delete --data JSON [--confirm | --dry-run]
@@ -71,6 +92,8 @@ Options:
   --dry-run            Preview a write without sending it
   --confirm            Required to execute a write
   --json               Emit JSON (already the default)
+  --template NAME      init template: default (static credentials) or sso
+  --open               auth login only: open the verification URL in a browser
 
 Exit codes:
   0 success, 1 internal, 2 usage, 3 auth, 4 not found, 5 upstream, 6 confirmation
@@ -209,6 +232,39 @@ function loginHint(system) {
   return `run corpctl auth login ${system.id}`;
 }
 
+/**
+ * Audit label for the credential actually used. OIDC and login credentials
+ * live in the OS store, so `credential.mode` alone would report `keychain` and
+ * hide which login flow produced them.
+ */
+function auditAuthMode(system, credential) {
+  const type = authTypeOf(system);
+  if (type === 'oidc' || type === 'login') return type;
+  return credential ? credential.mode : type;
+}
+
+/**
+ * Open a validated verification URL in the platform browser. A failure to
+ * launch is reported, never fatal: the URL and code are already on stderr.
+ */
+function openInBrowser(url) {
+  return new Promise((resolve) => {
+    const command =
+      process.platform === 'win32' ? 'rundll32' : process.platform === 'darwin' ? 'open' : 'xdg-open';
+    const args = process.platform === 'win32' ? ['url.dll,FileProtocolHandler', url] : [url];
+    try {
+      const child = spawn(command, args, { detached: true, stdio: 'ignore', shell: false });
+      child.once('error', () => resolve(false));
+      child.once('spawn', () => {
+        child.unref();
+        resolve(true);
+      });
+    } catch {
+      resolve(false);
+    }
+  });
+}
+
 /** The registry-configured login command, honoring its timeout. */
 function runConfiguredLogin(system) {
   const spec = system.auth && typeof system.auth.login === 'object' ? system.auth.login : null;
@@ -226,18 +282,6 @@ function credentialFromToken(system, token, mode) {
   const auth = system && typeof system.auth === 'object' && system.auth !== null ? system.auth : {};
   const header = pickHeader(auth.scheme ?? auth.header ?? 'Bearer', token);
   return { token, mode, headerName: header.headerName, headerValue: header.headerValue };
-}
-
-/**
- * Resolve the auth type without failing: a missing or invalid registry simply
- * means `auth set` keeps its historical behavior.
- */
-function lookupAuthType(paths, systemId) {
-  try {
-    return authTypeOf(resolveSystem(readRegistry(paths), systemId));
-  } catch {
-    return null;
-  }
 }
 
 /**
@@ -315,12 +359,18 @@ async function resolveCredentialForRequest(
 }
 
 /**
- * Recover from an upstream 401 by refreshing the OIDC token. An OIDC
+ * Recover from an upstream 401. OIDC refreshes its token; a `login` system
+ * re-runs its helper only when `auth.login.renewOnUnauthorized` is set, and
+ * stores the fresh credential so later invocations reuse it. An OIDC
  * credential without a refresh token fails instead of starting a new device
- * flow, because a CLI invocation cannot ask the user for a code. `login`
- * systems are never re-run automatically.
+ * flow, because a CLI invocation cannot ask the user for a code.
  */
 async function recoverAfterUnauthorized(system, { store, fetchImpl, now }) {
+  if (loginRenewsOnUnauthorized(system)) {
+    const token = runConfiguredLogin(system);
+    store.set(system.id, token);
+    return credentialFromToken(system, token, 'keychain');
+  }
   const tokens = await refreshOidcCredential(system, { store, fetchImpl, now });
   return credentialFromToken(system, tokens.accessToken, 'keychain');
 }
@@ -340,9 +390,9 @@ function isUnauthorized(error) {
  * Run a request and retry it exactly once after recovering from a 401. The
  * recovered credential is returned so the caller can update its audit state.
  *
- * `allowRetry` is false for `create`: if the upstream wrote the record and then
- * answered 401, replaying the POST creates a duplicate unless the upstream
- * honors Idempotency-Key.
+ * `allowRetry` is false for requests the upstream might already have applied:
+ * `create` and an `update` whose HTTP method is POST. Replaying either creates
+ * a duplicate unless the upstream honors Idempotency-Key.
  */
 async function performWithAuthRetry({ system, credential, dryRun, perform, recover, allowRetry = true }) {
   try {
@@ -351,7 +401,7 @@ async function performWithAuthRetry({ system, credential, dryRun, perform, recov
     if (
       dryRun ||
       allowRetry === false ||
-      !AUTO_RENEW_AUTH_TYPES.has(authTypeOf(system)) ||
+      !canRenewCredential(system) ||
       !isUnauthorized(error)
     ) {
       throw error;
@@ -428,9 +478,17 @@ function initRegistry(paths, options, now = Date.now) {
     );
   }
 
+  const templateName = options.template ?? 'default';
+  const templateUrl = REGISTRY_TEMPLATES[templateName];
+  if (!templateUrl) {
+    throw new CorpctlError('USAGE', `Unknown init template "${templateName}"`, {
+      exitCode: EXIT_CODES.USAGE,
+    });
+  }
+
   let template;
   try {
-    template = readFileSync(REGISTRY_TEMPLATE, 'utf8');
+    template = readFileSync(templateUrl, 'utf8');
   } catch {
     throw new CorpctlError('INTERNAL', 'Bundled registry template is unavailable', {
       exitCode: EXIT_CODES.INTERNAL,
@@ -454,7 +512,7 @@ function initRegistry(paths, options, now = Date.now) {
     });
   }
 
-  return { path: paths.registryPath, created: true, overwritten: existed, backup };
+  return { path: paths.registryPath, template: templateName, created: true, overwritten: existed, backup };
 }
 
 async function readFirstLine(stream) {
@@ -472,7 +530,7 @@ async function readFirstLine(stream) {
   return buffer.replace(/\r$/, '').trim();
 }
 
-async function runAuth(command, { env, paths, stdin, stderr, fetchImpl, now, sleep }) {
+async function runAuth(command, { env, paths, stdin, stderr, fetchImpl, now, sleep, openUrl, state }) {
   const store = createStore(env, paths);
 
   if (command.action === 'status') {
@@ -480,7 +538,48 @@ async function runAuth(command, { env, paths, stdin, stderr, fetchImpl, now, sle
     // It never executes an `exec` command and never returns a token.
     const registry = readRegistry(paths);
     const system = resolveSystem(registry, command.system);
-    return describeCredential(system, { env, store });
+    const type = authTypeOf(system);
+    const report = describeCredential(system, { env, store });
+    // `auto` has no single source until a credential resolves: report the
+    // source `status` found, not the registry keyword.
+    state.authMode = type === 'login' || type === 'oidc' ? type : report.source;
+    return report;
+  }
+
+  if (command.action === 'probe') {
+    const registry = readRegistry(paths);
+    const system = resolveSystem(registry, command.system);
+    const type = authTypeOf(system);
+
+    if (type === 'oidc') {
+      // Discovery only: no device code, no credential, no browser. This is the
+      // first check an operator runs after writing an OIDC entry.
+      state.authMode = 'oidc';
+      const provider = createOidcProvider(system.auth.oidc, { fetchImpl, now });
+      return { system: system.id, mode: 'oidc', ok: true, ...(await provider.discover()) };
+    }
+
+    if (type === 'login') {
+      state.authMode = 'login';
+      const spec = system.auth.login;
+      // A bare command name is resolved through PATH when it runs; only an
+      // absolute path can be checked here without executing anything.
+      const executable = path.isAbsolute(spec.command) ? existsSync(spec.command) : null;
+      return {
+        system: system.id,
+        mode: 'login',
+        ok: true,
+        command: spec.command,
+        args: Array.isArray(spec.args) ? spec.args : [],
+        timeoutMs: spec.timeoutMs ?? null,
+        executable,
+      };
+    }
+
+    // Static credential types: report the configured source without a token.
+    const credential = describeCredential(system, { env, store });
+    state.authMode = credential.source;
+    return { system: system.id, mode: type, ok: true, credential };
   }
 
   if (command.action === 'login') {
@@ -489,20 +588,26 @@ async function runAuth(command, { env, paths, stdin, stderr, fetchImpl, now, sle
     const type = authTypeOf(system);
 
     if (type === 'login') {
+      state.authMode = 'login';
       const token = runConfiguredLogin(system);
       store.set(system.id, token);
       return { system: system.id, mode: 'login', present: true, backend: store.backend };
     }
 
     if (type === 'oidc') {
+      state.authMode = 'oidc';
       const provider = createOidcProvider(system.auth.oidc, { fetchImpl, now });
       const device = await provider.begin();
 
-      // The user needs the URI and code before polling can ever succeed. Only
-      // these two public values are written; no token reaches stderr.
+      // The user needs the URI and code before polling can ever succeed. The
+      // complete URI already carries the code, so prefer it; both are public
+      // values and neither is a token.
+      const verificationUri = device.verificationUriComplete ?? device.verificationUri;
       stderr.write(
-        `corpctl: open ${device.verificationUri} and enter code ${device.userCode}\n`,
+        `corpctl: open ${verificationUri} and enter code ${device.userCode}\n`,
       );
+      const opened =
+        command.options.open === true ? await openUrl(verificationUri) : null;
 
       let tokens = null;
       while (tokens === null) {
@@ -524,6 +629,9 @@ async function runAuth(command, { env, paths, stdin, stderr, fetchImpl, now, sle
         present: true,
         backend: store.backend,
         expiresAt: tokens.expiresAt ?? null,
+        verificationUri,
+        userCode: device.userCode,
+        ...(opened === null ? {} : { opened }),
       };
     }
 
@@ -535,12 +643,18 @@ async function runAuth(command, { env, paths, stdin, stderr, fetchImpl, now, sle
   }
 
   if (command.action === 'set') {
+    // Resolve the system first: a typo used to succeed and leave an orphaned
+    // credential that no command could use.
+    const registry = readRegistry(paths);
+    const system = resolveSystem(registry, command.system);
+    const type = authTypeOf(system);
+
     // Login-backed credentials are produced by a command or an OAuth flow;
     // accepting a pasted token would silently break their renewal semantics.
-    if (LOGIN_AUTH_TYPES.has(lookupAuthType(paths, command.system))) {
+    if (LOGIN_AUTH_TYPES.has(type)) {
       throw new CorpctlError(
         'USAGE',
-        `System "${command.system}" uses corpctl auth login; run corpctl auth login ${command.system}`,
+        `System "${system.id}" uses corpctl auth login; run corpctl auth login ${system.id}`,
         { exitCode: EXIT_CODES.USAGE },
       );
     }
@@ -551,7 +665,10 @@ async function runAuth(command, { env, paths, stdin, stderr, fetchImpl, now, sle
         exitCode: EXIT_CODES.USAGE,
       });
     }
-    store.set(command.system, token);
+    store.set(system.id, token);
+    // Report where the freshly stored credential will be read from, which for
+    // an `auto` system is the OS store rather than the registry keyword.
+    state.authMode = describeCredential(system, { env, store }).source;
   } else if (command.action === 'delete') {
     store.delete(command.system);
   } else {
@@ -605,7 +722,7 @@ async function runSystem(command, { env, paths, fetchImpl, now, state }) {
     platform: paths.platform,
     home: paths.home,
   });
-  state.authMode = credential.mode;
+  state.authMode = auditAuthMode(system, credential);
 
   const perform = (activeCredential) =>
     createHttpAdapter(system, { fetchImpl, now, credential: activeCredential }).health();
@@ -627,7 +744,7 @@ async function runSystem(command, { env, paths, fetchImpl, now, state }) {
   });
 
   credential = outcome.credential;
-  state.authMode = credential.mode;
+  state.authMode = auditAuthMode(system, credential);
   return { data: outcome.data };
 }
 
@@ -682,7 +799,7 @@ async function runResource(command, { env, paths, fetchImpl, now, audit, state }
       platform: paths.platform,
       home: paths.home,
     });
-    state.authMode = credential.mode;
+    state.authMode = auditAuthMode(system, credential);
   }
 
   // A dry run sends nothing, so it must not resolve a credential and must not
@@ -716,12 +833,20 @@ async function runResource(command, { env, paths, fetchImpl, now, audit, state }
       audit: isDryRun ? null : audit,
     })[command.verb](requestInput);
 
+  // A POST may have been applied before the upstream answered 401, so it is
+  // never replayed: `create` is always a POST, and an `update` configured with
+  // `updateMethod: "POST"` carries the same duplicate-write risk.
+  const resourceConfig = system.resources[command.resource];
+  const retryUnsafe =
+    command.verb === 'create' ||
+    (command.verb === 'update' && resourceConfig?.updateMethod === 'POST');
+
   const outcome = await performWithAuthRetry({
     system,
     credential,
     dryRun: isDryRun,
     perform,
-    allowRetry: command.verb !== 'create',
+    allowRetry: !retryUnsafe,
     recover: () =>
       recoverAfterUnauthorized(system, {
         env,
@@ -734,7 +859,7 @@ async function runResource(command, { env, paths, fetchImpl, now, audit, state }
   });
 
   const data = outcome.data;
-  if (!isDryRun && outcome.credential) state.authMode = outcome.credential.mode;
+  if (!isDryRun && outcome.credential) state.authMode = auditAuthMode(system, outcome.credential);
 
   if (isDryRun && data && typeof data === 'object' && !Array.isArray(data)) {
     data.headers = maskedPreviewHeaders(system, data.headers);
@@ -826,6 +951,7 @@ export async function runCli(
     now = Date.now,
     stdin = process.stdin,
     sleep = DEFAULT_SLEEP,
+    openUrl = openInBrowser,
   } = {},
 ) {
   const startedAt = now();
@@ -872,6 +998,8 @@ export async function runCli(
           fetchImpl,
           now,
           sleep,
+          openUrl,
+          state,
         }),
       };
     } else if (command.kind === 'system') {

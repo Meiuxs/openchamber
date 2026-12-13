@@ -15,14 +15,19 @@ export const DELIVERED_SKILLS = [
 // copied verbatim; the installer does not move them into a user directory.
 export const DELIVERED_DOCS = [
   'README.md',
+  '内网系统接入-接入者指南.md',
   '内网系统接入技术方案-v3.md',
   '内网系统接入需求规格说明书-v3.md',
   '内网系统接入-Cookie认证接入说明.md',
   '内网系统接入-SSO认证扩展说明.md',
+  '内网系统接入-GitLab用户名密码登录案例.md',
+  'examples/gitlab-cookie-login.mjs',
   '内网系统接入工具审查记录.md',
   '内网系统接入工具验收报告.html',
   '内网系统接入工具执行报告.html',
   'templates/corpctl.registry.example.json',
+  'templates/corpctl.registry.sso.example.json',
+  'templates/corpctl.registry.gitlab-cookie.example.json',
   'templates/skill.example.md',
   'templates/corp-index.example.md',
   'templates/systems.example.json',
@@ -41,6 +46,9 @@ const CORPCTL_TARBALL_MEMBERS = [
   'package/src/cli.mjs',
   'package/package.json',
   'package/templates/registry.example.json',
+  'package/templates/registry.sso.example.json',
+  'package/templates/registry.gitlab-cookie.example.json',
+  'package/examples/gitlab-cookie-login.mjs',
 ];
 
 const REQUIRED_STAGING_FILES = [

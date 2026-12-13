@@ -108,7 +108,7 @@
   <div class="stat"><div class="k">11</div><div class="l">实施任务（Task 1–11）</div></div>
   <div class="stat"><div class="k">9 + 1</div><div class="l">并行实现子代理 / SSO 专项审查</div></div>
   <div class="stat"><div class="k">3+5</div><div class="l">审查员 / 修复代理</div></div>
-  <div class="stat"><div class="k">187</div><div class="l">通过测试（175 + 12）</div></div>
+  <div class="stat"><div class="k">201</div><div class="l">通过测试（末轮全量）</div></div>
 </div>
 
 <h2><span class="num">02</span>时间线</h2>
@@ -156,7 +156,7 @@
         <circle cx="860" cy="78" r="7" fill="currentColor"/>
         <text x="860" y="52" text-anchor="middle" font-weight="600">扩展与收尾</text>
         <text x="860" y="104" text-anchor="middle" opacity=".65">Cookie / SSO / 专项审查</text>
-        <text x="860" y="122" text-anchor="middle" opacity=".65">187 测试 · 两份报告</text>
+        <text x="860" y="122" text-anchor="middle" opacity=".65">201 测试 · 两份报告</text>
       </g>
       <text x="20" y="165" opacity=".55" font-size="11">每个阶段结束都以一次完整测试回归作为门禁；修复代理只改自己文件组，避免并行冲突。</text>
     </g>
@@ -230,6 +230,7 @@
       <li class="mono">scripts/offline-delivery.test.mjs</li>
       <li class="mono">docs/…/内网系统接入工具审查记录.md</li>
       <li class="mono">docs/…/内网系统接入工具验收报告.html</li>
+      <li class="mono">docs/…/内网系统接入-接入者指南.md</li>
       <li class="mono">docs/…/内网系统接入-Cookie认证接入说明.md</li>
       <li class="mono">docs/…/内网系统接入-SSO认证扩展说明.md</li>
     </ul>
@@ -275,8 +276,33 @@ $ node scripts/delivery/verify-package.mjs …      <span class="p">verified</sp
 <div class="risk"><strong>SSO 限制：</strong>OIDC 仅对 mock IdP 做端到端验证；并发续期使用“重读凭据库后重试一次”，不是文件锁，极端并发下仍可能需要重新登录。</div>
 <p>后续动作：真机凭据冒烟 → 完整离线打包 → 两个真实系统读写冒烟 → 试运行一周后扩大写权限。</p>
 
+<h2><span class="num">08</span>后续完善：SSO 接入便利性（2026-12-12）</h2>
+<p class="sub">首轮交付后按“计划一致性、接入脚手架、探测手段”复查，修复 1 个 P1 与 4 个 P2，并把新增行为纳入回归。</p>
+<div class="scroll">
+<table>
+  <thead><tr><th>改动</th><th>内容</th></tr></thead>
+  <tbody>
+    <tr><td>SRS 与技术方案</td><td>SRS 新增 8.1 扩展项（FR-080 至 FR-086），修正 §1.2/§8 的 SSO 边界；技术方案 §3.2 对齐 Node ESM 实现、<code>registry.json</code> 与鉴权表</td></tr>
+    <tr><td>SSO 注册表样例</td><td>新增 <code>corpctl init --template sso</code> 与 <code>registry.sso.example.json</code>，含 OIDC 与 <code>login</code> 两条完整条目</td></tr>
+    <tr><td>非交互探测</td><td>新增 <code>auth probe &lt;system&gt;</code>：OIDC 只做发现，<code>login</code> 只报告命令，不取凭据、不执行 helper</td></tr>
+    <tr><td>设备码体验与安全</td><td>优先输出 <code>verification_uri_complete</code>；新增 <code>auth login --open</code>；验证地址按 URL 策略校验，非 HTTP(S) 退出 5</td></tr>
+    <tr><td>契约与小修</td><td><code>auth set</code> 校验系统存在；审计 <code>authMode</code> 区分 <code>oidc</code>/<code>login</code>；Skill 标明 login 为人工步骤；注册表执行面写入安全提示</td></tr>
+    <tr><td>接入者文档</td><td>新增 <code>内网系统接入-接入者指南.md</code>：五步接入、架构与一次请求的链路、分层调试与退出码、安全红线；INSTALL.txt 与文档索引给出“先看哪本”，离线包随附</td></tr>
+    <tr><td>GitLab 登录案例</td><td>新增 <code>examples/gitlab-cookie-login.mjs</code>（CSRF + 表单登录 + 可选 2FA/TOTP，stdout 输出 <code>_gitlab_session</code>）、注册表模板与《GitLab 用户名密码登录案例》：链路、字段、验证、排障与限制；脚本和模板随 npm 包及离线包分发</td></tr>
+    <tr><td>登录续期与保活</td><td>新增注册表选项 <code>auth.login.renewOnUnauthorized</code>：读/改/删/健康检查遇 401 重跑一次登录命令并重试一次，<code>create</code> 与 403 不触发；helper 支持 <code>GITLAB_TOTP_SECRET</code> 无人值守算码；案例文档补充 401 自动重登、TOTP 与定时重登</td></tr>
+    <tr><td>二次独立审查修正</td><td><code>--open</code>/<code>--template</code> 只在其所属命令生效，资源命令仍可把它们当查询参数；<code>auth status/probe/set</code> 的 <code>authMode</code> 记实际来源（<code>auto</code> 未解析时为 <code>null</code>）；probe 文档区分“显式端点不发请求”与“发现文档缺端点退出 2”；SSO 模板纳入 tarball 成员校验；收紧完整验证地址的 stderr 断言</td></tr>
+  </tbody>
+</table>
+</div>
+<div class="log">
+$ node --test "tools/corpctl/test/*.test.mjs"<br>
+tests 201 · <span class="p">pass 201</span> · fail 0<br><br>
+$ node --test scripts/offline-delivery.test.mjs<br>
+tests 13 · <span class="p">pass 13</span> · fail 0
+</div>
+
 <footer>
-  执行报告与验收报告配套使用；所有数字来自 2026-12-09 的实际运行输出。
+  执行报告与验收报告配套使用；01–07 节数字来自 2026-12-09 的实际运行输出，08 节来自 2026-12-13 的完善与复跑。
 </footer>
 
 </div>

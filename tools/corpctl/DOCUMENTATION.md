@@ -34,7 +34,8 @@ corpctl init
 
 `corpctl init` writes the bundled example registry to the current user's
 configuration directory. Existing files are preserved unless `--force` is
-passed.
+passed. `--template sso` writes a registry with one complete OIDC entry and one
+login-command entry instead of the static-credential sample.
 
 The default registry locations are user-scoped:
 
@@ -50,8 +51,9 @@ The default registry locations are user-scoped:
 corpctl --help
 corpctl --version
 corpctl health
-corpctl init [--force]
-corpctl auth set|login|status|delete <system>
+corpctl init [--force] [--template default|sso]
+corpctl auth set|login|probe|status|delete <system>
+corpctl auth login <system> [--open]
 corpctl <system> health|describe
 corpctl <system> <resource> list|get|search|create|update|delete [options]
 ```
@@ -67,12 +69,24 @@ corpctl <system> <resource> list|get|search|create|update|delete [options]
 - `auth login <system>` obtains a credential through the configured login flow.
   With `auth.type: "login"` it runs `auth.login.command` once and stores its
   trimmed stdout. With `auth.type: "oidc"` it starts the RFC 8628 device
-  authorization grant, prints the `verification_uri` and `user_code`, waits for
+  authorization grant, prints the `verification_uri_complete` when the IdP
+  supplies one (otherwise `verification_uri`) and the `user_code`, waits for
   browser approval, and stores the access token, refresh token, and expiry.
+  `--open` additionally opens that URL in the platform browser; a launch
+  failure is reported, never fatal. The verification URL must be http(s) and
+  obey the system's HTTPS/loopback policy before it is printed or opened.
   Either way the credential goes to the OS credential store, never to the
   registry, argv, or audit events. The action exits `3` when the login command
   fails or returns no credential, or when the device flow is denied, expires,
   or cannot complete.
+- `auth probe <system>` checks the configured flow without obtaining a
+  credential. For `oidc` it performs discovery (or returns explicitly
+  configured endpoints without any request) and reports the two endpoints
+  without starting a device authorization. A missing endpoint in the discovery
+  document exits `2`, not `5`: it is a configuration error. For `login` it reports the command,
+  arguments, timeout, and whether an absolute command path exists, without
+  executing it. Static credential types report the same source summary as
+  `auth status`. Run it after writing a registry entry, before the first login.
 - `auth status <system>` reports whether a credential exists, whether it is
   readable, which backend holds it, and which source would be used. `source` is
   `keychain`, `env`, `exec`, or `null`; `login` and `oidc` credentials live in
@@ -95,7 +109,7 @@ Any other command combination exits with code `2`.
 { kind: 'global-health', options }
 { kind: 'system', system, verb: 'health' | 'describe', options }
 { kind: 'resource', system, resource, verb, options, params }
-{ kind: 'auth', action: 'set' | 'login' | 'status' | 'delete', system, options }
+{ kind: 'auth', action: 'set' | 'login' | 'probe' | 'status' | 'delete', system, options }
 { kind: 'init', options }
 ```
 
@@ -113,7 +127,9 @@ Every descriptor includes an `options` object with these defaults:
   dryRun: false,
   confirm: false,
   json: false,
-  force: false
+  force: false,
+  template: 'default',
+  open: false
 }
 ```
 
@@ -131,6 +147,8 @@ Parsing rules:
   `delete` commands.
 - `--data` and `--data-file` are mutually exclusive.
 - `--dry-run` and `--confirm` are mutually exclusive.
+- `--template` is accepted only by `init`, with `default` or `sso`.
+- `--open` is accepted only by `auth login`.
 
 Invalid arguments raise a `CorpctlError` with code `USAGE` and exit code `2`.
 
@@ -222,7 +240,7 @@ code `1`. **Do not retry**: the upstream write may already have been applied.
 | `keychain` | OS credential store only | None |
 | `env` | The named environment variable | None |
 | `exec` | Stdout of the configured credential helper | None |
-| `login` | Stdout of `auth.login.command`, run by `auth login` | None; re-run `auth login` |
+| `login` | Stdout of `auth.login.command`, run by `auth login` | None by default; with `renewOnUnauthorized: true`, one re-run on `401` |
 | `oidc` | OIDC device authorization grant, run by `auth login` | Automatic refresh before expiry and on `401` |
 
 - Tokens are resolved from the OS credential store (Windows DPAPI, macOS
@@ -235,15 +253,22 @@ code `1`. **Do not retry**: the upstream write may already have been applied.
   writes the result to the OS credential store. A login command is invoked
   directly, without a shell; its stderr is discarded. For OIDC, the access
   token, refresh token, and expiry are stored together and never printed.
+  `examples/gitlab-cookie-login.mjs` shows the whole contract for a web form
+  login: CSRF token, form post, optional 2FA, and a cookie printed on stdout.
 - Before an OIDC request, an expired or nearly expired access token is refreshed
-  with the stored refresh token. An upstream `401` triggers one refresh and one
-  retry for reads, updates, deletes, and `health`. `create` (`POST`) is never
-  retried: if the upstream applied the write and then answered `401`, a replay
-  would duplicate the record unless the upstream honors `Idempotency-Key`. A
-  second `401`, a rejected refresh, or a missing refresh token exits `3`; a
-  refresh that fails with a transport error, a `5xx`, or a discovery problem
-  keeps exit `5` and is retryable. `auth.type: "login"` is never re-run
-  automatically — a `401` exits `3` and requires an explicit `auth login`.
+  with the stored refresh token. An upstream `401` triggers one renewal and one
+  retry for reads, updates, deletes, and `health`: OIDC refreshes the token, and
+  `login` re-runs `auth.login.command` only when `auth.login.renewOnUnauthorized`
+  is `true`, storing the new credential before the retry. `create` and an
+  `update` configured with `updateMethod: "POST"` are never retried: if the
+  upstream applied the write and then answered `401`, a replay would duplicate
+  the record unless the upstream honors `Idempotency-Key`; `403` is a permission
+  answer, not a renewal signal. A
+  second `401`, a rejected refresh, a failing login command, or a missing
+  refresh token exits `3`; a refresh that fails with a transport error, a `5xx`,
+  or a discovery problem keeps exit `5` and is retryable. With
+  `renewOnUnauthorized` left at its default (`false`), a `login` system is never
+  re-run automatically — a `401` exits `3` and requires an explicit `auth login`.
   There is no retry loop.
 - OIDC requests never follow redirects: a `3xx` from the IdP is an upstream
   error, so a device code or refresh token submitted in a form body cannot be
@@ -252,6 +277,10 @@ code `1`. **Do not retry**: the upstream write may already have been applied.
   policy. Polling never runs faster than once per second.
 - Tokens are redacted from audit events, dry-run previews, error messages, and
   URLs. `auth status` reports only presence, source, and (for OIDC) expiry.
+- The registry is an execution surface: `auth.type: "exec"` and `"login"` name
+  local programs that corpctl runs. Keep the registry user-owned and reviewed;
+  do not install one received from an untrusted source. `auth probe` reports a
+  login command without running it.
 
 ## Development
 

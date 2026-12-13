@@ -10,7 +10,7 @@
 - Cookie 字符串可包含多个键值，如 `SESSION=abc; csrftoken=xyz`，原样发送；
 - 凭据存入 Windows DPAPI / macOS Keychain / Linux Secret Service，不落明文、不进 argv、不进审计。
 
-**不支持（本期）：**
+**当前版本不支持：**
 
 - 自动表单登录、验证码、SSO 跳转、Cookie 自动续期；
 - 自动获取/刷新 CSRF Token（见第四节）；
@@ -76,8 +76,14 @@ curl -i -s -X POST https://cmdb.corp.example/api/login \
 
 ```bash
 corpctl auth set cmdb
-# 终端提示后粘贴：SESSION=abc123; csrftoken=xyz
-# 回车结束，Ctrl+D / Ctrl+Z 亦可
+# 回车后光标会停住，这是在等你输入，不是卡死
+# 粘贴完整 Cookie 串（如 SESSION=...; csrftoken=...），再按一次回车
+```
+
+`auth set` 不打印提示符，只从标准输入读第一行。凭据太长或不想让它进 shell 历史时，用管道：
+
+```bash
+printf '%s\n' "$CMDB_COOKIE" | corpctl auth set cmdb
 ```
 
 或用受控环境变量（适合 CI/临时排障，不推荐长期使用）：

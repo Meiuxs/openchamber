@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "systems": [
+    {
+      "id": "gitlab",
+      "name": "GitLab (username/password cookie login)",
+      "mode": "http",
+      "baseUrl": "https://gitlab.corp.example/api/v4",
+      "auth": {
+        "type": "login",
+        "scheme": "Cookie",
+        "login": {
+          "command": "node",
+          "args": ["C:\\corpctl\\examples\\gitlab-cookie-login.mjs"],
+          "timeoutMs": 60000,
+          "renewOnUnauthorized": true
+        }
+      },
+      "owner": "Platform",
+      "status": "example",
+      "risk": "medium",
+      "readOnlyByDefault": true,
+      "allowInsecure": false,
+      "allowLoopback": false,
+      "healthPath": "/user",
+      "scopes": ["read:project", "read:merge-request"],
+      "resources": {
+        "project": {
+          "path": "/projects",
+          "itemPath": "/projects/{id}",
+          "idField": "id",
+          "searchPath": "/projects",
+          "limitParam": "per_page",
+          "cursorParam": "page",
+          "scope": "read:project",
+          "readOnly": true
+        },
+        "merge-request": {
+          "path": "/projects/{project}/merge_requests",
+          "itemPath": "/projects/{project}/merge_requests/{id}",
+          "idField": "iid",
+          "limitParam": "per_page",
+          "cursorParam": "page",
+          "scope": "read:merge-request",
+          "readOnly": true
+        }
+      }
+    }
+  ]
+}

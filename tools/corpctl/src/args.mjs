@@ -1,6 +1,7 @@
 import { CorpctlError, EXIT_CODES } from './errors.mjs';
 
-const AUTH_ACTIONS = new Set(['set', 'status', 'delete', 'login']);
+const AUTH_ACTIONS = new Set(['set', 'status', 'delete', 'login', 'probe']);
+const INIT_TEMPLATES = new Set(['default', 'sso']);
 const RESOURCE_VERBS = new Set(['list', 'get', 'search', 'create', 'update', 'delete']);
 const WRITE_VERBS = new Set(['create', 'update', 'delete']);
 
@@ -21,6 +22,8 @@ function defaultOptions() {
     confirm: false,
     json: false,
     force: false,
+    template: 'default',
+    open: false,
   };
 }
 
@@ -35,9 +38,10 @@ function parseData(raw) {
 /**
  * Apply one `--name` (already stripped of its dashes) to the option object.
  * Returns how many following tokens were consumed, or undefined when the flag
- * is not a known option.
+ * is not a known option for `scope` (the command word seen so far); those
+ * names fall through to resource query parameters.
  */
-function applyOption(argv, index, name, options) {
+function applyOption(argv, index, name, options, scope) {
   const takeValue = () => {
     const value = argv[index + 1];
     if (value === undefined || value.startsWith('--')) {
@@ -98,6 +102,24 @@ function applyOption(argv, index, name, options) {
       return 0;
     case 'force':
       options.force = true;
+      return 0;
+    case 'template': {
+      // `--template` is an init-only flag. On every other command the name
+      // stays a resource query parameter, so upstream `?template=` filters
+      // keep working.
+      if (scope !== 'init') return undefined;
+      const template = takeValue();
+      if (!INIT_TEMPLATES.has(template)) {
+        throw usage(`Option --template must be one of ${[...INIT_TEMPLATES].join(', ')}`);
+      }
+      options.template = template;
+      return 1;
+    }
+    case 'open':
+      // `--open` belongs to `auth login`; on other commands it is an ordinary
+      // query parameter (for example `?open=true`).
+      if (scope !== 'auth') return undefined;
+      options.open = true;
       return 0;
     default:
       return undefined;
@@ -179,7 +201,7 @@ export function parseArgv(argv) {
         throw usage('Unknown option --');
       }
 
-      const consumed = applyOption(argv, index, name, options);
+      const consumed = applyOption(argv, index, name, options, positionals[0]);
       if (consumed !== undefined) {
         suppliedOptions.add(name);
         index += consumed;
@@ -201,9 +223,20 @@ export function parseArgv(argv) {
 
   const command = buildCommand(positionals, options, params);
 
-  // `auth login` takes only the system id; a flag would be silently ignored.
-  if (command.kind === 'auth' && command.action === 'login' && suppliedOptions.size > 0) {
-    throw usage(`Unexpected option --${[...suppliedOptions][0]}`);
+  // `auth login` takes only the system id and `--open`; any other flag would
+  // be silently ignored.
+  if (command.kind === 'auth' && command.action === 'login') {
+    const unexpected = [...suppliedOptions].find((name) => name !== 'open');
+    if (unexpected !== undefined) throw usage(`Unexpected option --${unexpected}`);
+  }
+
+  // `--template` selects the bundled init template and means nothing else.
+  if (suppliedOptions.has('template') && command.kind !== 'init') {
+    throw usage('Option --template is only valid for init');
+  }
+
+  if (suppliedOptions.has('open') && !(command.kind === 'auth' && command.action === 'login')) {
+    throw usage('Option --open is only valid for auth login');
   }
 
   if (command.kind !== 'resource' && Object.keys(params).length > 0) {

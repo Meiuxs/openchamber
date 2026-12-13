@@ -1,0 +1,79 @@
+{
+  "version": 1,
+  "systems": [
+    {
+      "id": "cmdb-sso",
+      "name": "CMDB (SSO)",
+      "mode": "http",
+      "baseUrl": "https://cmdb.corp.example/api",
+      "auth": {
+        "type": "oidc",
+        "oidc": {
+          "issuer": "https://sso.corp.example",
+          "clientId": "corpctl-cli",
+          "scopes": ["openid", "profile"],
+          "audience": "https://cmdb.corp.example/api"
+        }
+      },
+      "owner": "Operations",
+      "skill": "cmdb",
+      "status": "example",
+      "risk": "low",
+      "readOnlyByDefault": true,
+      "allowInsecure": false,
+      "allowLoopback": false,
+      "healthPath": "/health",
+      "scopes": ["read:asset"],
+      "resources": {
+        "asset": {
+          "path": "/assets",
+          "itemPath": "/assets/{id}",
+          "searchPath": "/assets/search",
+          "itemsField": "data.items",
+          "idField": "id",
+          "limitParam": "limit",
+          "cursorParam": "cursor",
+          "scope": "read:asset",
+          "readOnly": true
+        }
+      }
+    },
+    {
+      "id": "wiki",
+      "name": "Wiki (form login)",
+      "mode": "http",
+      "baseUrl": "https://wiki.corp.example/api",
+      "auth": {
+        "type": "login",
+        "login": {
+          "command": "/opt/corpctl/bin/wiki-login",
+          "args": ["--system", "wiki"],
+          "timeoutMs": 120000
+        },
+        "scheme": "Cookie"
+      },
+      "owner": "Knowledge Base",
+      "skill": "wiki",
+      "status": "example",
+      "risk": "medium",
+      "readOnlyByDefault": true,
+      "allowInsecure": false,
+      "allowLoopback": false,
+      "healthPath": "/health",
+      "scopes": ["read:page"],
+      "resources": {
+        "page": {
+          "path": "/pages",
+          "itemPath": "/pages/{id}",
+          "searchPath": "/pages/search",
+          "itemsField": "data.items",
+          "idField": "id",
+          "limitParam": "limit",
+          "cursorParam": "cursor",
+          "scope": "read:page",
+          "readOnly": true
+        }
+      }
+    }
+  ]
+}

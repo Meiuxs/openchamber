@@ -44,6 +44,8 @@ test('resource commands expose the documented option defaults', () => {
     confirm: false,
     json: false,
     force: false,
+    template: 'default',
+    open: false,
   });
 });
 
@@ -62,8 +64,11 @@ test('parses auth commands and init', () => {
   assert.equal(set.system, 'cmdb');
   assert.equal(parseArgv(['auth', 'status', 'cmdb']).action, 'status');
   assert.equal(parseArgv(['auth', 'delete', 'cmdb']).action, 'delete');
+  assert.equal(parseArgv(['auth', 'probe', 'cmdb']).action, 'probe');
   assert.equal(parseArgv(['init']).kind, 'init');
   assert.equal(parseArgv(['init', '--force']).options.force, true);
+  assert.equal(parseArgv(['init']).options.template, 'default');
+  assert.equal(parseArgv(['init', '--template', 'sso']).options.template, 'sso');
 });
 
 test('parses auth login with only a system id', () => {
@@ -74,13 +79,31 @@ test('parses auth login with only a system id', () => {
 
   assert.throws(() => parseArgv(['auth', 'login', 'cmdb', 'extra']), isUsage);
   assert.throws(() => parseArgv(['auth', 'login', 'cmdb', '--json']), isUsage);
+  assert.equal(parseArgv(['auth', 'login', 'cmdb', '--open']).options.open, true);
 });
 
-test('auth set, status, delete, and login all require a system', () => {
-  for (const action of ['set', 'status', 'delete', 'login']) {
+test('auth set, status, delete, login, and probe all require a system', () => {
+  for (const action of ['set', 'status', 'delete', 'login', 'probe']) {
     assert.throws(() => parseArgv(['auth', action]), isUsage, `expected USAGE for auth ${action}`);
   }
   assert.throws(() => parseArgv(['auth', 'reset', 'cmdb']), isUsage);
+});
+
+test('--open and --template stay query parameters on resource commands', () => {
+  const parsed = parseArgv(['cmdb', 'asset', 'list', '--open', 'true', '--template', 'x']);
+
+  assert.equal(parsed.kind, 'resource');
+  assert.equal(parsed.params.open, 'true');
+  assert.equal(parsed.params.template, 'x');
+  assert.equal(parsed.options.open, false);
+  assert.equal(parsed.options.template, 'default');
+});
+
+test('--template and --open are limited to the commands that use them', () => {
+  assert.throws(() => parseArgv(['init', '--template', 'other']), isUsage);
+  assert.throws(() => parseArgv(['health', '--template', 'sso']), isUsage);
+  assert.throws(() => parseArgv(['cmdb', 'health', '--open']), isUsage);
+  assert.throws(() => parseArgv(['auth', 'probe', 'cmdb', '--open']), isUsage);
 });
 
 test('parses help and version', () => {

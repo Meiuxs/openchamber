@@ -17,6 +17,9 @@ const CORPCTL_MEMBERS = [
   'package/bin/corpctl.mjs',
   'package/src/cli.mjs',
   'package/templates/registry.example.json',
+  'package/templates/registry.sso.example.json',
+  'package/templates/registry.gitlab-cookie.example.json',
+  'package/examples/gitlab-cookie-login.mjs',
 ];
 
 const roots = [];
@@ -83,9 +86,14 @@ test('delivery tarball names and delivered skills are fixed', () => {
     'intranet-system-access',
     'corp-index',
   ]);
-  // The integration guides and templates travel with the package.
+  // The integrator guide and the per-auth guides travel with the package.
+  assert.ok(DELIVERED_DOCS.includes('内网系统接入-接入者指南.md'));
   assert.ok(DELIVERED_DOCS.includes('内网系统接入-Cookie认证接入说明.md'));
   assert.ok(DELIVERED_DOCS.includes('内网系统接入-SSO认证扩展说明.md'));
+  assert.ok(DELIVERED_DOCS.includes('内网系统接入-GitLab用户名密码登录案例.md'));
+  assert.ok(DELIVERED_DOCS.includes('examples/gitlab-cookie-login.mjs'));
+  assert.ok(DELIVERED_DOCS.includes('templates/corpctl.registry.gitlab-cookie.example.json'));
+  assert.ok(DELIVERED_DOCS.includes('templates/corpctl.registry.sso.example.json'));
   assert.ok(DELIVERED_DOCS.includes('templates/skill.example.md'));
 });
 
@@ -141,6 +149,18 @@ test('a corpctl tarball without the registry example template fails', () => {
   });
   assert.equal(ok, false);
   assert.ok(errors.some((error) => error.includes('package/templates/registry.example.json')));
+});
+
+test('a corpctl tarball without the SSO registry template fails', () => {
+  const dir = makeStaging();
+  const entries = CORPCTL_MEMBERS.filter(
+    (member) => member !== 'package/templates/registry.sso.example.json',
+  );
+  const { ok, errors } = verifyStaging(dir, VERSION, {
+    execFileSync: fakeTar({ entries }),
+  });
+  assert.equal(ok, false);
+  assert.ok(errors.some((error) => error.includes('package/templates/registry.sso.example.json')));
 });
 
 test('a 0-byte or corrupt tarball with an empty listing fails', () => {

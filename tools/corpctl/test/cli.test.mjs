@@ -7,6 +7,7 @@ import path from 'node:path';
 import test from 'node:test';
 import { fileURLToPath } from 'node:url';
 
+import { runCli as runCliDirect } from '../src/cli.mjs';
 import { VERSION } from '../src/version.mjs';
 
 const TEST_DIR = path.dirname(fileURLToPath(import.meta.url));
@@ -127,7 +128,13 @@ function startServer(handler) {
  * the device/refresh queues are returned in order; `{pending:true}` keeps the
  * device flow polling.
  */
-function startOidcServer({ deviceTokens, refreshTokens = [], refreshStatus = 200, api = null }) {
+function startOidcServer({
+  deviceTokens,
+  refreshTokens = [],
+  refreshStatus = 200,
+  api = null,
+  verification = null,
+}) {
   let deviceIndex = 0;
   let refreshIndex = 0;
 
@@ -150,7 +157,10 @@ function startOidcServer({ deviceTokens, refreshTokens = [], refreshStatus = 200
         JSON.stringify({
           device_code: 'DEVICE-CODE',
           user_code: 'ABCD-EFGH',
-          verification_uri: `${origin}/verify`,
+          verification_uri: verification ?? `${origin}/verify`,
+          ...(verification === null
+            ? { verification_uri_complete: `${origin}/verify?code=ABCD-EFGH` }
+            : {}),
           expires_in: 600,
           interval: 0,
         }),
@@ -855,7 +865,9 @@ test('auth login runs the OIDC device flow and later requests use the access tok
     const login = await runCli(['auth', 'login', 'oidc'], { env });
     assert.equal(login.code, 0, login.stderr);
     // The code and URI are public; the access token never leaves the store.
-    assert.match(login.stderr, /corpctl: open .*\/verify and enter code ABCD-EFGH/);
+    // The complete URI already carries the code, so it is printed instead of
+    // the bare verification URI even without --open.
+    assert.match(login.stderr, /corpctl: open \S+\/verify\?code=ABCD-EFGH and enter code ABCD-EFGH/);
     assert.ok(!login.stderr.includes('OIDC-ACCESS-TOKEN'), 'stderr must not contain the token');
     assert.ok(!login.stdout.includes('OIDC-ACCESS-TOKEN'), 'stdout must not contain the token');
 
@@ -880,6 +892,11 @@ test('auth login runs the OIDC device flow and later requests use the access tok
     const [itemRequest] = apiRequests(srv);
     assert.equal(itemRequest.headers.authorization, 'Bearer OIDC-ACCESS-TOKEN');
     assert.equal(tokenRequests(srv, 'refresh_token').length, 0, 'a fresh token needs no refresh');
+
+    // The audit trail names the login flow, not just the OS store behind it.
+    const events = auditEvents(sandbox);
+    assert.equal(events.find((event) => event.verb === 'login').authMode, 'oidc');
+    assert.equal(events.find((event) => event.verb === 'list').authMode, 'oidc');
   } finally {
     await srv.close();
   }
@@ -1224,6 +1241,139 @@ test('a failing refresh keeps its upstream exit code instead of asking for a new
     const body = parseEnvelope(list);
     assert.equal(body.error.code, 'UPSTREAM_ERROR');
     assert.ok(!body.error.message.includes('auth login'), 'must not tell the user to log in again');
+  } finally {
+    await srv.close();
+  }
+});
+
+test('auth probe checks OIDC discovery without a device code or credential', async (t) => {
+  const sandbox = makeSandbox(t);
+  const srv = await startOidcServer({ deviceTokens: [{}] });
+  try {
+    writeRegistry(sandbox, srv.baseUrl);
+    const result = await runCli(['auth', 'probe', 'oidc'], { env: sandboxEnv(sandbox) });
+    assert.equal(result.code, 0, result.stderr);
+
+    const body = parseEnvelope(result);
+    assert.equal(body.ok, true);
+    assert.equal(body.data.mode, 'oidc');
+    assert.equal(body.data.deviceAuthorizationEndpoint, `${srv.baseUrl}/device`);
+    assert.equal(body.data.tokenEndpoint, `${srv.baseUrl}/token`);
+
+    // Discovery only: no device authorization, no token request, no store read.
+    assert.equal(srv.requests.length, 1);
+    assert.equal(srv.requests[0].url, '/.well-known/openid-configuration');
+  } finally {
+    await srv.close();
+  }
+});
+
+test('auth probe reports a login command without executing it', async (t) => {
+  const sandbox = makeSandbox(t);
+  const marker = path.join(sandbox.root, 'probe-ran');
+  writeLocalRegistry(sandbox, 'logincmd', {
+    type: 'login',
+    login: {
+      command: process.execPath,
+      args: ['-e', `require('fs').writeFileSync(${JSON.stringify(marker)}, 'x')`],
+    },
+  });
+
+  const result = await runCli(['auth', 'probe', 'logincmd'], { env: sandboxEnv(sandbox) });
+  assert.equal(result.code, 0, result.stderr);
+  const body = parseEnvelope(result);
+  assert.equal(body.data.mode, 'login');
+  assert.equal(body.data.command, process.execPath);
+  assert.equal(body.data.executable, true);
+  assert.equal(existsSync(marker), false, 'probe must not run the login helper');
+});
+
+test('auth set rejects a system id that is not in the registry', async (t) => {
+  const sandbox = makeSandbox(t);
+  writeLocalRegistry(sandbox, 'authsys', { type: 'auto' });
+
+  const result = await runCli(['auth', 'set', 'authsyz'], {
+    env: sandboxEnv(sandbox),
+    input: `${TOKEN}\n`,
+  });
+  assert.equal(result.code, 4, result.stderr);
+  assert.equal(parseEnvelope(result).error.code, 'SYSTEM_NOT_FOUND');
+});
+
+test('auth status and probe audit the credential source, not the "auto" keyword', async (t) => {
+  const sandbox = makeSandbox(t);
+
+  writeLocalRegistry(sandbox, 'envsource', { type: 'env', env: 'CORPCTL_ENV_SOURCE_TOKEN' });
+  const env = sandboxEnv(sandbox, { CORPCTL_ENV_SOURCE_TOKEN: TOKEN });
+  assert.equal((await runCli(['auth', 'status', 'envsource'], { env })).code, 0);
+  assert.equal((await runCli(['auth', 'probe', 'envsource'], { env })).code, 0);
+
+  writeLocalRegistry(sandbox, 'autosource', { type: 'auto' });
+  assert.equal((await runCli(['auth', 'status', 'autosource'], { env })).code, 0);
+
+  const events = auditEvents(sandbox);
+  assert.equal(events.find((event) => event.verb === 'status' && event.system === 'envsource').authMode, 'env');
+  assert.equal(events.find((event) => event.verb === 'probe').authMode, 'env');
+  // `auto` resolves nothing here, so the audit says "unknown" instead of
+  // claiming a source the system may never use.
+  assert.equal(events.find((event) => event.system === 'autosource').authMode, null);
+});
+
+test('auth login --open opens the complete verification URI', async (t) => {
+  const sandbox = makeSandbox(t);
+  const srv = await startOidcServer({ deviceTokens: [{}] });
+  try {
+    writeRegistry(sandbox, srv.baseUrl);
+    const opened = [];
+    const stdout = { text: '', write(chunk) { this.text += chunk; } };
+    const stderr = { text: '', write(chunk) { this.text += chunk; } };
+
+    const code = await runCliDirect(['auth', 'login', 'oidc', '--open'], {
+      env: sandboxEnv(sandbox),
+      stdout,
+      stderr,
+      fetchImpl: fetch,
+      sleep: async () => {},
+      openUrl: async (url) => {
+        opened.push(url);
+        return true;
+      },
+    });
+
+    // The token endpoint answers with an empty object, so the flow fails after
+    // opening; the opener is the behavior under test.
+    assert.equal(code, 5);
+    assert.deepEqual(opened, [`${srv.baseUrl}/verify?code=ABCD-EFGH`]);
+    assert.match(stderr.text, /verify\?code=ABCD-EFGH/);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('auth login refuses a non-http verification URI before opening it', async (t) => {
+  const sandbox = makeSandbox(t);
+  const srv = await startOidcServer({ deviceTokens: [{}], verification: 'javascript:alert(1)' });
+  try {
+    writeRegistry(sandbox, srv.baseUrl);
+    const opened = [];
+    const stdout = { text: '', write(chunk) { this.text += chunk; } };
+    const stderr = { text: '', write(chunk) { this.text += chunk; } };
+
+    const code = await runCliDirect(['auth', 'login', 'oidc', '--open'], {
+      env: sandboxEnv(sandbox),
+      stdout,
+      stderr,
+      fetchImpl: fetch,
+      sleep: async () => {},
+      openUrl: async (url) => {
+        opened.push(url);
+        return true;
+      },
+    });
+
+    assert.equal(code, 5);
+    assert.deepEqual(opened, [], 'an unsafe URI must never reach the browser');
+    assert.equal(tokenRequests(srv, 'urn:ietf:params:oauth:grant-type:device_code').length, 0);
   } finally {
     await srv.close();
   }

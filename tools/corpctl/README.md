@@ -32,6 +32,7 @@ npm install -g ./openchamber-corpctl-<version>.tgz
 
 ```bash
 corpctl init                     # write the example registry into your user profile
+corpctl init --template sso      # or start from a complete OIDC + login-command example
 corpctl health                   # check the CLI, registry, and audit directory
 corpctl cmdb asset list --limit 20
 corpctl cmdb asset get --id A-1001
@@ -46,9 +47,14 @@ corpctl auth set cmdb            # read the credential from stdin and store it i
                                  # Bearer/Basic/PRIVATE-TOKEN: the token; Cookie: "SESSION=abc; csrftoken=xyz"
 
 # auth.type: login | oidc
+corpctl auth probe cmdb          # check discovery or the login command without logging in
 corpctl auth login cmdb          # run the configured login command or the OIDC device flow
+corpctl auth login cmdb --open   # same, and open the verification URL in the browser
 corpctl cmdb health              # check connectivity and credentials for one system
 ```
+
+`auth login` is interactive: a person approves the device in a browser. An
+agent should hand the printed URL and code to the user instead of running it.
 
 ## Command syntax
 
@@ -56,8 +62,9 @@ corpctl cmdb health              # check connectivity and credentials for one sy
 corpctl --help
 corpctl --version
 corpctl health
-corpctl init [--force]
-corpctl auth set|login|status|delete <system>
+corpctl init [--force] [--template default|sso]
+corpctl auth set|login|probe|status|delete <system>
+corpctl auth login <system> [--open]
 corpctl <system> health|describe
 corpctl <system> <resource> list|get|search|create|update|delete [options]
 ```
@@ -72,7 +79,7 @@ Unknown commands or option combinations exit with code `2`.
 | `keychain` | OS credential store only | None |
 | `env` | The named environment variable | None |
 | `exec` | Stdout of a credential helper command | None |
-| `login` | Stdout of an external login command, run by `auth login` | None; re-run `auth login` |
+| `login` | Stdout of an external login command, run by `auth login` | None by default; `renewOnUnauthorized: true` adds one re-run on `401` |
 | `oidc` | OIDC device authorization grant, run by `auth login` | Automatic refresh before expiry and on `401` |
 
 `auth login <system>` handles both flow-based types. For `login` it runs the
@@ -82,9 +89,20 @@ device to be approved in a browser, and stores the access token, refresh token,
 and expiry. Neither type writes a credential into the registry, command line, or
 audit events.
 
+`examples/gitlab-cookie-login.mjs` is a complete `login` helper for a
+self-hosted GitLab: it posts the username and password to the sign-in form and
+prints `_gitlab_session`, which GitLab's API v4 accepts as a cookie. The helper
+also handles 2FA, from a one-time `GITLAB_OTP` or a TOTP secret it computes
+codes from. The intranet integration docs pair it with a registry entry and a
+troubleshooting guide.
+
 For OIDC, an expired token is refreshed before a request, and an upstream `401`
-triggers one refresh and one retry. A second `401`, a rejected refresh, or a
-failed login command exits `3`; there is no retry loop.
+triggers one refresh and one retry. For `login`, the same one-shot retry happens
+only when `auth.login.renewOnUnauthorized` is `true`, which re-runs the helper
+and stores the new credential; `create`, an update with `updateMethod: "POST"`,
+and `403` never trigger it. A second
+`401`, a rejected refresh, or a failed login command exits `3`; there is no
+retry loop.
 
 ## Global options
 
@@ -101,6 +119,8 @@ failed login command exits `3`; there is no retry loop.
 | `--confirm` | Actually perform a write. |
 | `--json` | Emit the JSON envelope. |
 | `--force` | Overwrite existing files during `init`. |
+| `--template default\|sso` | `init` template: static credentials or an OIDC/login example. |
+| `--open` | `auth login` only: open the verification URL in the browser. |
 
 `--data` and `--data-file` are mutually exclusive. `--dry-run` and `--confirm`
 are mutually exclusive.
@@ -130,6 +150,9 @@ have happened. Fix the audit path locally instead.
   are not supported.
 - Login helper commands receive no secrets through `auth.login.args`; keep the
   credential on stdout and diagnostics on stderr.
+- The registry names local programs for `exec` and `login` credentials, so it
+  is an execution surface. Keep it user-owned and reviewed; `auth probe`
+  inspects a login command without running it.
 - Tokens are never printed to stdout, stderr, audit events, dry-run previews,
   error messages, or URLs.
 - Write commands require `--confirm`. Without it the CLI exits with code `6`

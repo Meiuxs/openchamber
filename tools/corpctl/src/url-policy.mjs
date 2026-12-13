@@ -38,12 +38,13 @@ export function isLoopbackOrLinkLocalHost(hostname) {
 }
 
 /**
- * Validate and normalize an absolute http(s) URL.
+ * Validate and normalize an absolute http(s) URL that is opened in a browser.
  *
- * Throws a plain Error whose message starts with `label`; callers decide
- * whether that becomes a registry error (exit 2) or an upstream error (exit 5).
+ * Device-flow verification URLs legitimately carry a `user_code` query, so the
+ * query/fragment ban of `normalizeHttpUrl` does not apply here. The scheme,
+ * credentials, HTTPS and host policy are the same.
  */
-export function normalizeHttpUrl(value, label, { allowInsecure = false, allowLoopback = false } = {}) {
+export function normalizeBrowserUrl(value, label, { allowInsecure = false, allowLoopback = false } = {}) {
   if (typeof value !== 'string' || value.trim() === '') {
     throw new Error(`${label} must be a non-empty string`);
   }
@@ -61,9 +62,6 @@ export function normalizeHttpUrl(value, label, { allowInsecure = false, allowLoo
   if (url.username || url.password) {
     throw new Error(`${label} must not contain credentials`);
   }
-  if (url.search || url.hash) {
-    throw new Error(`${label} must not contain a query string or fragment`);
-  }
   if (url.protocol === 'http:' && !allowInsecure) {
     throw new Error(`${label} must use https unless allowInsecure is true`);
   }
@@ -73,4 +71,19 @@ export function normalizeHttpUrl(value, label, { allowInsecure = false, allowLoo
   }
 
   return url.toString();
+}
+
+/**
+ * Validate and normalize an absolute http(s) URL.
+ *
+ * Throws a plain Error whose message starts with `label`; callers decide
+ * whether that becomes a registry error (exit 2) or an upstream error (exit 5).
+ */
+export function normalizeHttpUrl(value, label, policy = {}) {
+  const normalized = normalizeBrowserUrl(value, label, policy);
+  const url = new URL(normalized);
+  if (url.search || url.hash) {
+    throw new Error(`${label} must not contain a query string or fragment`);
+  }
+  return normalized;
 }

@@ -86,6 +86,7 @@ function validateLoginAuth(login) {
   assertString(login.command, 'auth.login.command');
   assertOptionalStringArray(login.args, 'auth.login.args');
   assertOptionalPositiveInteger(login.timeoutMs, 'auth.login.timeoutMs');
+  assertOptionalBoolean(login.renewOnUnauthorized, 'auth.login.renewOnUnauthorized');
   return { ...login };
 }
 

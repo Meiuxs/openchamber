@@ -13,7 +13,7 @@
 import { execFileSync } from 'node:child_process';
 
 import { CorpctlError, EXIT_CODES } from './errors.mjs';
-import { normalizeHttpUrl } from './url-policy.mjs';
+import { normalizeBrowserUrl, normalizeHttpUrl } from './url-policy.mjs';
 
 const DEVICE_CODE_GRANT = 'urn:ietf:params:oauth:grant-type:device_code';
 const DEFAULT_INTERVAL_SECONDS = 5;
@@ -174,6 +174,20 @@ export function createOidcProvider(config, { fetchImpl = fetch, now = Date.now }
     }
   }
 
+  /**
+   * A verification URL is opened in the browser, so it may carry a `user_code`
+   * query. It still has to be http(s), credential-free, and obey the system's
+   * HTTPS/loopback policy: `--open` must never hand `file:` or `javascript:`
+   * to the operating system.
+   */
+  function checkVerificationUrl(value, label) {
+    try {
+      return normalizeBrowserUrl(value, label, urlPolicy);
+    } catch {
+      throw upstreamError(`OIDC device authorization returned an unsafe ${label}`);
+    }
+  }
+
   const checkedDeviceEndpoint = checkConfiguredEndpoint(
     configuredDeviceEndpoint,
     'deviceAuthorizationEndpoint',
@@ -297,10 +311,18 @@ export function createOidcProvider(config, { fetchImpl = fetch, now = Date.now }
     const deviceCode = stringField(body.device_code);
     const userCode = stringField(body.user_code);
     // RFC 8628 originally named this field `verification_url`.
-    const verificationUri = stringField(body.verification_uri) ?? stringField(body.verification_url);
-    if (deviceCode === null || userCode === null || verificationUri === null) {
+    const rawVerificationUri =
+      stringField(body.verification_uri) ?? stringField(body.verification_url);
+    if (deviceCode === null || userCode === null || rawVerificationUri === null) {
       throw upstreamError('OIDC device authorization response is missing fields');
     }
+
+    const verificationUri = checkVerificationUrl(rawVerificationUri, 'verification URI');
+    const rawVerificationComplete = stringField(body.verification_uri_complete);
+    const verificationUriComplete =
+      rawVerificationComplete === null
+        ? null
+        : checkVerificationUrl(rawVerificationComplete, 'verification URI');
 
     const intervalSeconds = numberField(body.interval) ?? DEFAULT_INTERVAL_SECONDS;
     const expiresInSeconds = numberField(body.expires_in) ?? DEFAULT_EXPIRES_IN_SECONDS;
@@ -309,7 +331,7 @@ export function createOidcProvider(config, { fetchImpl = fetch, now = Date.now }
       deviceCode,
       userCode,
       verificationUri,
-      verificationUriComplete: stringField(body.verification_uri_complete),
+      verificationUriComplete,
       // RFC 8628 lets the server pick the interval. A zero or negative value
       // would otherwise turn the poll loop into a hot loop against the IdP.
       intervalMs: Math.max(MIN_INTERVAL_MS, Math.round(intervalSeconds * 1000)),

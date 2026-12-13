@@ -501,3 +501,43 @@ test('isExpired applies a 60 second skew', () => {
   assert.equal(isExpired({ accessToken: 'A', expiresAt: now + 30_000 }, now), true);
   assert.equal(isExpired({ accessToken: 'A', expiresAt: now + 120_000 }, now, 0), false);
 });
+
+test('begin rejects a verification URI that is not http(s)', async () => {
+  const srv = await startServer((req, res) => {
+    const origin = `http://${req.headers.host}`;
+    res.setHeader('content-type', 'application/json');
+
+    if (req.method === 'GET' && req.url === '/.well-known/openid-configuration') {
+      res.end(
+        JSON.stringify({
+          device_authorization_endpoint: `${origin}/device`,
+          token_endpoint: `${origin}/token`,
+        }),
+      );
+      return;
+    }
+    if (req.method === 'POST' && req.url === '/device') {
+      res.end(
+        JSON.stringify({
+          device_code: 'DEVICE-CODE',
+          user_code: 'ABCD-EFGH',
+          verification_uri: 'javascript:alert(1)',
+          expires_in: 600,
+        }),
+      );
+      return;
+    }
+    res.statusCode = 404;
+    res.end('{}');
+  });
+
+  try {
+    const provider = createOidcProvider({ issuer: srv.baseUrl, clientId: 'client-1' });
+    await assert.rejects(
+      () => provider.begin(),
+      (error) => assertCorpctlError(error, 'UPSTREAM_ERROR', 5) && !error.message.includes('javascript'),
+    );
+  } finally {
+    await srv.close();
+  }
+});

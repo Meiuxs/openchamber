@@ -42,8 +42,8 @@ Only `id`, `name`, `mode`, `baseUrl`, and a non-empty `resources` map are enforc
 | `idField` | string | no | Field that identifies an item. When set, it is used to extract the `id` from write responses. |
 | `limitParam` | string | no | Query parameter that carries the page size. Defaults to `limit` when omitted. |
 | `cursorParam` | string | no | Query parameter that carries the continuation cursor. Defaults to `cursor` when omitted. |
-| `updateMethod` | string | no | HTTP method for `update`. Defaults to `PUT`; use `PATCH` when required by the upstream API. |
-| `scope` | string | yes | Scope required for this resource, for example `read:asset` or `write:asset`. It must be listed in the system's `scopes`, otherwise writes are refused. |
+| `updateMethod` | string | no | HTTP method for `update`. Defaults to `PUT`; use `PATCH` when required by the upstream API. `POST` is accepted but never retried after a `401`, because the upstream may already have applied it. |
+| `scope` | string | no | Scope required for this resource, for example `read:asset` or `write:asset`. It must be listed in the system's `scopes`; a missing or unlisted scope refuses every write to the resource with exit `3`. Reads are not gated by it. |
 | `readOnly` | boolean | no | Default `false`. When `true`, all write verbs are refused for this resource. |
 | `allowInsecure` and `allowLoopback` are system-level only | | | They are not duplicated per resource. |
 
@@ -63,20 +63,21 @@ Path rules are enforced before any request: a resource whose `path` or `itemPath
 | `keychain` | Use only the OS credential store (Windows DPAPI, macOS Keychain, Linux Secret Service). |
 | `env` | Use only the named environment variable, for example `{"type": "env", "env": "CORPCTL_CMDB_TOKEN"}`. |
 | `exec` | Run a configured credential proxy command and read the secret from its stdout. |
-| `login` | Run an external login command once, when the user runs `corpctl auth login <system>`; its stdout becomes the credential. See [login](#login). |
+| `login` | Run an external login command once, when the user runs `corpctl auth login <system>`; its stdout becomes the credential. With `renewOnUnauthorized: true` a `401` also re-runs it, once. See [login](#login). |
 | `oidc` | Run the OIDC device authorization grant (RFC 8628) when the user runs `corpctl auth login <system>`; access and refresh tokens are stored and renewed automatically. See [oidc](#oidc). |
 
 Optional `auth.scheme` (or its alias `auth.header`) selects how the stored secret is sent: `Bearer` (default, `Authorization: Bearer <secret>`), `PRIVATE-TOKEN` (the `PRIVATE-TOKEN` header), `Basic` (`Authorization: Basic <secret>`), or `Cookie` (the `Cookie` header, with the secret used verbatim). For `Cookie`, the stored secret is the complete cookie string, for example `SESSION=abc123; csrftoken=xyz`. It lives inside the `auth` object, for example `{"type": "env", "env": "CORPCTL_CMDB_TOKEN", "header": "PRIVATE-TOKEN"}`. The scheme applies to `auto`, `keychain`, `env`, `exec`, and `login`; `oidc` always sends `Authorization: Bearer <access token>` and ignores `scheme`/`header`. Tokens are read at request time and must never appear in the registry, command line, audit events, or logs.
 
 ### login
 
-`auth.login` configures an external command whose stdout is the credential. The command is run only by `corpctl auth login <system>`, never as part of a normal request.
+`auth.login` configures an external command whose stdout is the credential. The command is run by `corpctl auth login <system>`, and by a request path only when `renewOnUnauthorized` is `true`.
 
 | Field | Type | Required | Meaning |
 | --- | --- | --- | --- |
 | `command` | string | yes | Executable to run. It is invoked directly, not through a shell, so `args` are not re-interpreted. |
 | `args` | array of strings | no | Arguments passed to `command`. Do not put secrets here: they are visible in the registry and process list. |
 | `timeoutMs` | positive integer | no | Maximum run time in milliseconds. Defaults to `120000` (2 minutes). Fractional values are rejected. |
+| `renewOnUnauthorized` | boolean | no | When `true`, a `401` from a read, update, delete, or `health` request re-runs the command once, stores the new credential, and retries the request once. Defaults to `false`. `create` (`POST`) and `403` never trigger it. |
 
 ```json
 {
@@ -89,7 +90,7 @@ Optional `auth.scheme` (or its alias `auth.header`) selects how the stored secre
 }
 ```
 
-`corpctl auth login <system>` runs the command once and stores the trimmed stdout as the system credential in the OS credential store. A non-zero exit, a timeout, or empty stdout exits `3`. stderr is ignored, so a helper must write diagnostics to stderr and the credential alone to stdout. The credential is never written to the registry, command-line arguments, audit events, or logs.
+`corpctl auth login <system>` runs the command once and stores the trimmed stdout as the system credential in the OS credential store. A non-zero exit, a timeout, or empty stdout exits `3`. stderr is ignored, so a helper must write diagnostics to stderr and the credential alone to stdout. The credential is never written to the registry, command-line arguments, audit events, or logs. With `renewOnUnauthorized: true`, a failed renewal exits `3` without looping; the next call keeps using the stored credential until `auth login` succeeds. Enable it only for a helper that runs unattended: no terminal prompt, and any MFA covered by a TOTP secret the helper can read.
 
 ### oidc
 
@@ -117,9 +118,11 @@ Optional `auth.scheme` (or its alias `auth.header`) selects how the stored secre
 }
 ```
 
-`issuer`, `deviceAuthorizationEndpoint`, and `tokenEndpoint` follow the same URL policy as `baseUrl`: absolute HTTP(S), no embedded credentials, query string, or fragment, HTTPS unless the system sets `allowInsecure: true`, and no loopback/link-local host unless it sets `allowLoopback: true`. The policy also applies to endpoints returned by discovery, and discovery must report the configured issuer. `auth.env`, `auth.command`, and `auth.args` are rejected when `auth.type` is `login` or `oidc`, so a misplaced static credential source cannot be silently ignored.
+`issuer`, `deviceAuthorizationEndpoint`, and `tokenEndpoint` follow the same URL policy as `baseUrl`: absolute HTTP(S), no embedded credentials, query string, or fragment, HTTPS unless the system sets `allowInsecure: true`, and no loopback/link-local host unless it sets `allowLoopback: true`. The policy also applies to endpoints returned by discovery, and discovery must report the configured issuer. `auth.env`, `auth.command`, and `auth.args` are rejected when `auth.type` is `login` or `oidc`, so a misplaced static credential source cannot be silently ignored. `corpctl auth probe <system>` performs discovery only (with explicit endpoints configured it reports them without any request) and reports the endpoints; it starts no device authorization and obtains no credential.
 
-Before each request, an expired (or nearly expired) access token is renewed with the stored refresh token. When a read, update, delete, or `health` request returns `401`, `corpctl` refreshes and retries once; `create` (`POST`) is never retried, because the upstream may already have applied it. If the retry also returns `401`, the refresh is rejected with `invalid_grant`, or no refresh token exists, the command exits `3`. A refresh that fails with a transport error, `5xx`, or discovery problem exits `5` and is retryable. `auth.type: "login"` is never re-run automatically: a `401` exits `3` and requires `corpctl auth login <system>`. There is no further retry. `corpctl auth status <system>` reports the source and, for OIDC, the expiry time without printing the token. `corpctl auth delete <system>` removes the stored tokens. No client secret is stored or supported: the device grant is for public clients.
+The device-authorization response's `verification_uri` and `verification_uri_complete` obey the same HTTPS/loopback host policy. A URL with another scheme is rejected with exit `5` before it is printed or opened, so `auth login --open` never hands a `file:` or `javascript:` URL to the operating system.
+
+Before each request, an expired (or nearly expired) access token is renewed with the stored refresh token. When a read, update, delete, or `health` request returns `401`, `corpctl` renews and retries once: `oidc` refreshes the token, and `login` re-runs its command only when `renewOnUnauthorized` is `true`. `create`, an `update` whose `updateMethod` is `POST`, and any `403` are never retried, because the upstream may already have applied the write. If the retry also returns `401`, the refresh is rejected with `invalid_grant`, the login command fails, or no refresh token exists, the command exits `3`. A refresh that fails with a transport error, `5xx`, or discovery problem exits `5` and is retryable. With `login` renewal left at its default (`false`), a `401` exits `3` and requires `corpctl auth login <system>`. There is no further retry after the single renewal. `corpctl auth status <system>` reports the source and, for OIDC, the expiry time without printing the token. `corpctl auth delete <system>` removes the stored tokens. No client secret is stored or supported: the device grant is for public clients.
 
 ## Complete example
 
@@ -166,7 +169,7 @@ With this entry, `corpctl cmdb asset list --limit 20` requests `https://cmdb.cor
 - Only `id`, `name`, `mode`, `baseUrl`, and a non-empty `resources` map are required; `owner`, `status`, `skill`, and `scopes` are recommended but not enforced.
 - `id` is unique and matches the id pattern; `baseUrl` is absolute and HTTPS unless `allowInsecure` is explicitly set.
 - Every resource starts its path with `/` and contains no traversal, query, fragment, backslash, or absolute URL.
-- Each resource's `scope` appears in the system's `scopes`.
+- Each resource's `scope`, when present, appears in the system's `scopes`; omitting it leaves the resource read-only in practice because writes are refused.
 - `auth.type` is one of `auto`, `keychain`, `env`, `exec`, `login`, or `oidc`; `auth.scheme`/`auth.header` is one of `Bearer`, `Basic`, `PRIVATE-TOKEN`, or `Cookie`.
 - `auth.type: "login"` requires a non-empty `auth.login.command`; `auth.login.args`, when present, is an array of strings, and `auth.login.timeoutMs`, when present, is a positive integer.
 - `auth.type: "oidc"` requires a non-empty `auth.oidc.clientId`. When `auth.oidc.issuer` is absent, both `auth.oidc.deviceAuthorizationEndpoint` and `auth.oidc.tokenEndpoint` must be present. All three obey the `baseUrl` URL policy (`allowInsecure`, `allowLoopback`).
@@ -174,3 +177,4 @@ With this entry, `corpctl cmdb asset list --limit 20` requests `https://cmdb.cor
 - `auth.env`, `auth.command`, and `auth.args` are rejected on `login` and `oidc` systems; use `auth.login.command` or the OIDC block instead.
 - `login` helper commands must print only the credential to stdout and must not place secrets in `auth.login.args`.
 - No secret, token, or real internal hostname is stored in the registry.
+- `exec` and `login` make the registry an execution surface. Keep it user-owned and reviewed; `auth probe` inspects a login command without running it.
