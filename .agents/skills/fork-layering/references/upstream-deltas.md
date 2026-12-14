@@ -76,7 +76,8 @@ fork-owned and needs no seam.
 | `packages/ui/src/lib/i18n/messages/en.ts` | 18+/1- | `*.i18n.ts` fragments; the closing `as const` is dropped so the declaration emit stays under TypeScript's type-size limit with the fork fragments, which leaves dictionary values as `string` while `I18nKey` stays the literal key union |
 | `packages/web/server/lib/guests/clone.ts` | 43+/11- | `lib/fork/guest-clone-trust.ts` |
 | `packages/web/server/lib/guests/service.ts` | 21+/16- | `lib/fork/guest-service-fork.ts` |
-| `packages/web/server/lib/git/service.ts` | 121+/49- | `lib/fork/git-status-cache.ts`, `lib/fork/git-worktree-dependencies.ts` |
+| `packages/web/server/lib/git/service.ts` | 121+/49- | `lib/fork/git-status-cache.ts`, `lib/fork/git-worktree-dependencies.ts`, `lib/fork/git-stash-files.ts` (the stash file count) |
+| `packages/vscode/src/gitService.ts` | 4+/4- | `lib/fork/git-stash-files.ts` (import and one call in `countGitStashFiles`) |
 | `packages/ui/src/components/references/ReferencePreview.tsx` | 59+/35- | `references/fork/trackerPreview.ts`, `references/fork/trackerPreviewParts.tsx`, `references/fork/ChangeSummary.tsx` |
 | `packages/ui/src/components/references/useAttachReferences.ts` | 5+/22- | `references/fork/referenceResolveDeps.ts`, `references/fork/nestedRepositories.ts` |
 | `packages/ui/src/components/references/ReferencePickerDialog.tsx` | 23+/6- | `references/fork/useNestedReferenceScope.tsx`, `references/fork/ReferenceAcrossForkNote.tsx`, `references/fork/repositoryScope.ts` |
@@ -127,7 +128,7 @@ Server, private features with self-contained blocks:
   seamed (table above). What remains is deliberate: the Git 2.20 argument compatibility
   changes are one-line substitutions inside upstream functions (`resolveRepositoryGitPaths`,
   `getRangeFileVersions`, `canonicalizeWorktreeState`, `commitShowArgs`, `getLog`, the
-  working-tree range index pass), the Windows `cmd /d /s /c` spawn is a replacement of
+  working-tree range index pass, the stash file count), the Windows `cmd /d /s /c` spawn is a replacement of
   upstream's spawn block, `reuseNodeModules` is threaded through upstream's worktree
   signatures, and the rebase-directory fallback sits inside `getConflictDetails`'s
   merge/rebase branch. Revert and unstage keep their `checkout`/`reset` fallback next to

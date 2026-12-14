@@ -1161,8 +1161,10 @@ VS Code runs existing-repository network operations as plain Git commands on the
 ### Stash Operations
 - `listStashes(directory)`: List stash entries with ref, message, relative time, and hash.
 - `countStashFiles(directory, refs)`: Batch-count tracked and untracked files for stash refs with bounded concurrency.
-  `stash show --include-untracked --name-only` includes the third parent's files
-  in the same Git process per ref; the VS Code runtime uses the same command.
+  Each ref costs two reads: `stash show --name-only` for the tracked changes and
+  `ls-tree -r --name-only <ref>^3` for the untracked files Git keeps as the third
+  parent. `stash show --include-untracked` would answer in one command but needs Git
+  2.32, and the intranet runs 2.20; the VS Code runtime calls the same helper.
 - `stashPush(directory, options)`: Stash changes, always including untracked files, with optional message.
 - `stashApply(directory, options)`: Apply a stash by ref without removing it.
 - `stashPop(directory, options)`: Apply a stash by ref and drop it only after a successful apply.
