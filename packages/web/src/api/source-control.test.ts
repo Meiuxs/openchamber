@@ -1546,6 +1546,12 @@ describe('createWebSourceControlAPI', () => {
     };
     runtimeFetchMock.mockResolvedValueOnce(Response.json({ providers: [{ ...BUILT_IN_SOURCE_CONTROL_PROVIDERS.find((descriptor) => descriptor.id === 'gitlab'), instances }] }));
     await api.providers();
+    runtimeFetchMock.mockResolvedValueOnce(Response.json({ identity: { provider: 'gitlab', instance: 'http://git.lab' } }));
+    await expect(api.capabilities({ provider: 'gitlab', instance: 'http://git.lab', insecureHttpConfirmed: true }))
+      .resolves.toMatchObject({ identity: { provider: 'gitlab', instance: 'http://git.lab' } });
+    expect(runtimeFetchMock).toHaveBeenLastCalledWith('/api/source-control/gitlab/capabilities', expect.objectContaining({
+      query: new URLSearchParams({ instance: 'http://git.lab', allowInsecureHttp: '1' }),
+    }));
     runtimeFetchMock.mockResolvedValueOnce(Response.json({ connected: false, accounts: [], cli: { available: false, disabled: true, active: false } }));
     await expect(api.authStatus({ provider: 'gitlab', instance: 'http://git.lab' })).resolves.toMatchObject({
       instance: 'http://git.lab',

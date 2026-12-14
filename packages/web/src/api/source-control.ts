@@ -295,7 +295,7 @@ const normalizeHostInstance = (identity: SourceControlIdentity): SourceControlId
 export const normalizeIdentity = (identity: SourceControlIdentity): SourceControlIdentity => {
   const normalized = (providerInstances.get(identity.provider)?.format ?? 'origin') === 'host'
     ? normalizeHostInstance(identity)
-    : normalizeOriginIdentity(identity, providerLabel(identity));
+    : normalizeOriginIdentity(identity, providerLabel(identity), providerInstances.get(identity.provider)?.insecureOrigins);
   const result: SourceControlIdentity = identity.instanceSshUrl?.trim()
     ? { ...normalized, instanceSshUrl: identity.instanceSshUrl.trim() }
     : normalized;

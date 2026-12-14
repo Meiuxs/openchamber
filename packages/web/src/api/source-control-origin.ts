@@ -1,7 +1,11 @@
 import type { SourceControlIdentity } from '@openchamber/ui/lib/api/types';
 import { isLoopbackOriginHost, isPrivateNetworkHost } from '../../server/lib/source-control/private-network-host.js';
 
-export const normalizeOriginIdentity = (identity: SourceControlIdentity, label: string): SourceControlIdentity => {
+export const normalizeOriginIdentity = (
+  identity: SourceControlIdentity,
+  label: string,
+  insecureOrigins: readonly string[] = [],
+): SourceControlIdentity => {
   const raw = identity.instance.trim();
   let url: URL;
   try {
@@ -9,7 +13,8 @@ export const normalizeOriginIdentity = (identity: SourceControlIdentity, label: 
   } catch {
     throw new Error(`Invalid source control instance: ${identity.instance}`);
   }
-  const httpAllowed = isLoopbackOriginHost(url.hostname) || isPrivateNetworkHost(url.hostname);
+  const httpAllowed = isLoopbackOriginHost(url.hostname) || isPrivateNetworkHost(url.hostname)
+    || insecureOrigins.includes(url.origin);
   if (url.username || url.password || url.search || url.hash || (url.pathname && url.pathname !== '/')
     || (url.protocol !== 'https:' && !(url.protocol === 'http:' && httpAllowed))) {
     throw new Error(`Invalid ${label} instance: ${identity.instance}`);
