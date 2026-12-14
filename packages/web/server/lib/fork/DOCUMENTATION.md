@@ -31,6 +31,7 @@ the behavior itself.
 | `git-status-cache.ts` | The fork's opt-in cached status read, its directory signature, and invalidation |
 | `git-worktree-dependencies.ts` | Linking a checkout's `node_modules` into a worktree and unlinking it before removal |
 | `git-compat.ts` | The Git 2.20 compatibility layer: capability probe per binary, argument rewrites, and the retry safety net at the central Git spawn boundaries |
+| `git-stash-files.ts` | A stash's changed-file count on any Git version: per ref, the tracked diff plus the untracked files in the stash's third parent instead of the Git 2.32 `--include-untracked`, and the bounded batch both hosts call |
 
 ## Invariants
 
@@ -153,4 +154,16 @@ call site keeps the older form or parses the old output, and the static gate in
 Always forcing the legacy path would also work, but it would make every modern host parse
 old output and use older commands forever. Probing keeps the modern path exact and confines
 the legacy behavior to the hosts that need it.
+
+### Why a stash file count reads two commands
+
+`stash show --include-untracked` answers with every changed file in one command, but Git
+added the option in 2.32 and the intranet's 2.20 rejects it with exit 129 — the caller then
+reported zero files for a stash that has some. The count therefore comes from two reads on
+every Git version: `stash show --name-only` for the tracked changes, and
+`ls-tree -r --name-only <ref>^3` for the untracked files a stash keeps as its third parent.
+A stash without untracked files has no third parent; that read fails and contributes
+nothing. Both hosts share the module (the web server through `countStashFiles`, the VS Code
+extension through `countGitStashFiles`), so the per-ref count and its bounded concurrency
+exist once.
 

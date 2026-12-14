@@ -24,6 +24,17 @@ test('a recorded call site passes at its count and fails when it grows', () => {
   ]);
 });
 
+test('a stash file listing that needs Git 2.32 fails while pushing untracked files does not', () => {
+  assert.deepEqual(findGitCompatViolations([
+    { file: at('git/new-feature.ts'), source: "await git.raw(['stash', 'show', '--include-untracked', '--name-only', ref]);" },
+  ]), [
+    { file: at('git/new-feature.ts'), token: 'stash show --include-untracked', since: '2.32', found: 1, allowed: 0 },
+  ]);
+  assert.deepEqual(findGitCompatViolations([
+    { file: at('git/new-feature.ts'), source: "await git.raw(['stash', 'push', '--include-untracked', '-m', message]);" },
+  ]), []);
+});
+
 test('tests, test support, spaces and the compatibility layer are outside the check', () => {
   assert.deepEqual(findGitCompatViolations([
     { file: at('git/new-feature.test.js'), source: "git(['switch', '-c', 'topic']);" },

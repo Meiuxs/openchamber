@@ -51,6 +51,7 @@ const RULES = [
   { name: '--show-object-format', since: '2.29', pattern: /--show-object-format/g, allowed: {
     [file('git/worktree-registry.ts')]: 1,
   } },
+  { name: 'stash show --include-untracked', since: '2.32', pattern: /['"]stash['"][^)\]]*?['"]show['"][^)\]]*?['"]--include-untracked['"]/g, include: GIT_CALL_PATH, allowed: {} },
   { name: 'fetch --atomic', since: '2.31', pattern: /['"]--atomic['"]/g, allowed: {
     [file('git/network-operations.ts')]: 1,
   } },

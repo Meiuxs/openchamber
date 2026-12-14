@@ -7,6 +7,7 @@ import { execFile } from 'child_process';
 import { promisify } from 'util';
 import { execGit as executeGit } from './bridge-git-process-runtime';
 import { readWorktreeDirectorySetting } from '../../web/server/lib/opencode/config-files.js';
+import { stashFileCounts } from '../../web/server/lib/fork/git-stash-files.js';
 import { listWorktreeRows } from './gitWorktreeRows';
 import { createWorktreeRegistry } from '../../web/server/lib/git/worktree-registry.js';
 import { readIsLinkedWorktree } from '../../web/server/lib/git/worktree-type.js';
@@ -2690,22 +2691,7 @@ export async function listGitStashes(directory: string): Promise<Array<{ ref: st
 }
 
 export async function countGitStashFiles(directory: string, refs: string[]): Promise<Record<string, number>> {
-  const uniqueRefs = Array.from(new Set(refs.map((ref) => String(ref || '').trim()).filter(Boolean)));
-  const counts: Record<string, number> = {};
-  const concurrency = 4;
-  let cursor = 0;
-
-  const worker = async () => {
-    while (cursor < uniqueRefs.length) {
-      const ref = uniqueRefs[cursor++];
-      if (!ref) continue;
-      const names = await execGit(['stash', 'show', '--include-untracked', '--name-only', ref], directory);
-      counts[ref] = names.exitCode === 0 ? names.stdout.split('\n').map((line) => line.trim()).filter(Boolean).length : 0;
-    }
-  };
-
-  await Promise.all(Array.from({ length: Math.min(concurrency, uniqueRefs.length) }, () => worker()));
-  return counts;
+  return stashFileCounts((args) => execGit(args, directory).then((result) => (result.exitCode === 0 ? result.stdout : null)), refs);
 }
 
 export async function stashGitChanges(directory: string, options: { message?: string } = {}): Promise<{ success: boolean; created: boolean; message: string; output: string }> {

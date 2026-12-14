@@ -63,6 +63,7 @@ for (const arg of [...args]) {
   }
   const name = arg.split('=')[0] ?? arg;
   if (UNSUPPORTED.has(name)) unknown(name);
+  if (name === '--include-untracked' && command === 'stash' && args.includes('show')) unknown(name);
 }
 
 if (command === 'restore' || command === 'switch') {

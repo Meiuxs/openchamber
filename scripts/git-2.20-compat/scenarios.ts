@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import {
+  countStashFiles,
   getConflictDetails,
   getStatus,
   getWorktrees,
@@ -34,10 +35,12 @@ const git = (cwd, args) => {
 };
 const repository = (directory, branch = 'main') => {
   fs.mkdirSync(directory, { recursive: true });
-  git(directory, ['init', '-q', '-b', branch]);
+  git(directory, ['init', '-q']);
+  git(directory, ['symbolic-ref', 'HEAD', `refs/heads/${branch}`]);
   git(directory, ['config', 'user.email', 't@example.com']);
   git(directory, ['config', 'user.name', 'T']);
   git(directory, ['config', 'commit.gpgsign', 'false']);
+  git(directory, ['config', 'core.autocrlf', 'false']);
 };
 
 const checks = [];
@@ -57,7 +60,7 @@ check('a checkout reports its branch', async () => {
   git(repo, ['commit', '-q', '-m', 'init']);
   git(repo, ['worktree', 'add', '-q', '-b', 'feature/task', linked]);
   git(repo, ['worktree', 'add', '-q', '--detach', unborn]);
-  git(unborn, ['switch', '-q', '--orphan', 'unborn']);
+  git(unborn, ['checkout', '-q', '--orphan', 'unborn']);
   assert.equal((await getStatus(repo)).current, 'main');
   assert.equal((await getStatus(linked)).current, 'feature/task');
 });
@@ -111,7 +114,8 @@ check('a linked worktree title follows its session', async () => {
 });
 
 check('a remote base ref refreshes without --no-write-fetch-head', async () => {
-  git(root, ['init', '--bare', '-q', '-b', 'main', remote]);
+  git(path.dirname(remote), ['init', '--bare', '-q', path.basename(remote)]);
+  git(remote, ['symbolic-ref', 'HEAD', 'refs/heads/main']);
   git(repo, ['remote', 'add', 'origin', remote]);
   git(repo, ['push', '-q', 'origin', 'main']);
   git(repo, ['update-ref', '-d', 'refs/remotes/origin/main']);
@@ -154,6 +158,24 @@ check('unstaging and reverting a file work without git restore', async () => {
   fs.writeFileSync(file, 'changed\n');
   await revertFile(checkout, 'file.txt');
   assert.equal(fs.readFileSync(file, 'utf8'), 'base\n');
+});
+
+check('stash file counts include untracked files without --include-untracked', async () => {
+  const checkout = path.join(root, 'stash');
+  repository(checkout);
+  const tracked = path.join(checkout, 'tracked.txt');
+  fs.writeFileSync(tracked, 'base\n');
+  git(checkout, ['add', '.']);
+  git(checkout, ['commit', '-q', '-m', 'base']);
+
+  fs.writeFileSync(tracked, 'changed\n');
+  fs.writeFileSync(path.join(checkout, 'untracked.txt'), 'new\n');
+  git(checkout, ['stash', 'push', '-q', '-u', '-m', 'tracked and untracked']);
+  assert.equal((await countStashFiles(checkout, ['stash@{0}']))['stash@{0}'], 2);
+
+  fs.writeFileSync(tracked, 'changed again\n');
+  git(checkout, ['stash', 'push', '-q', '-m', 'tracked only']);
+  assert.equal((await countStashFiles(checkout, ['stash@{0}']))['stash@{0}'], 1);
 });
 
 let failed = 0;

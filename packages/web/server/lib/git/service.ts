@@ -2,6 +2,7 @@ import { createGitPathError, expandDirectoryEntries, GIT_PATH_IS_NESTED_REPOSITO
 import { z } from 'zod';
 import { simpleGit } from './simple-git-loader.js';
 import { createSerialRefresh } from './serial-refresh.js';
+import { stashFileCounts } from '../fork/git-stash-files.js';
 import { createStatusCache } from '../fork/git-status-cache.js';
 import { linkCheckoutDependencies, unlinkCheckoutDependencies } from '../fork/git-worktree-dependencies.js';
 import { requestedRevertScopeSchema, resolveRevertScope, unstageForRevert } from './revert-scope.js';
@@ -3862,26 +3863,7 @@ export const { listStashes, stashApply, stashDrop, stashPop } = createStashOpera
 
 export async function countStashFiles<Refs>(directory: string, refs?: Refs) {
   const { git } = await createRepositoryGitContext(directory);
-  const uniqueRefs = Array.from(new Set((Array.isArray(refs) ? refs : []).map((ref) => String(ref || '').trim()).filter(Boolean)));
-  const counts: Record<string, number> = {};
-  const concurrency = 4;
-  let cursor = 0;
-
-  const worker = async () => {
-    while (cursor < uniqueRefs.length) {
-      const ref = uniqueRefs[cursor++];
-      if (!ref) continue;
-      try {
-        const names = await git.raw(['stash', 'show', '--include-untracked', '--name-only', ref]);
-        counts[ref] = String(names || '').split('\n').map((line) => line.trim()).filter(Boolean).length;
-      } catch {
-        counts[ref] = 0;
-      }
-    }
-  };
-
-  await Promise.all(Array.from({ length: Math.min(concurrency, uniqueRefs.length) }, () => worker()));
-  return counts;
+  return stashFileCounts((args) => git.raw(args), Array.isArray(refs) ? refs : []);
 }
 export async function stashPush(directory: string, options: { message?: unknown; paths?: unknown } = {}) {
   const { git } = await createRepositoryGitContext(directory);
