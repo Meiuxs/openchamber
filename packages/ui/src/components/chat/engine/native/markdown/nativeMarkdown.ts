@@ -48,9 +48,7 @@ import { markdownAlertKind } from '../../../markdown/remarkAlerts';
 import { fenceUiBlocks, loadProgramCheck, needsProgramCheck } from '../../../uiBlocks/taggedBlocks';
 import { el, iconElement, isInsideIsland, islandHost, setAttributes, syncAttribute } from '../dom';
 import type { IslandHandle, IslandSink } from '../islandHub';
-import {
-  RunnableCodeIsland, NativeMarkdownIslands, type IslandEntry, type IslandRenderState,
-} from './markdownIslands';
+import { RunnableCodeIsland, NativeMarkdownIslands, type IslandEntry, type IslandRenderState } from './markdownIslands'; import { attachSqlExecuteBlock } from './attachSqlExecuteBlock';
 import { renderHast, writeHastProperties } from './markdownDom';
 
 export interface NativeMarkdownOptions extends Pick<MarkdownContentProps,
@@ -360,7 +358,7 @@ export class NativeMarkdownView {
         chatTableExpansion: !this.options.user && this.variant === 'assistant',
         theme: this.theme,
         mermaidControls: defaultMermaidControls,
-        settledReply: this.uiBlocks && settled && sessionId ? { sessionId, messageId } : null,
+        settledReply: this.uiBlocks && settled && sessionId ? { sessionId, messageId } : null, sessionId: this.options.sessionId, messageId: this.options.messageId,
         onShowPopup: this.options.onShowPopup,
         confirmFile,
         code,
@@ -744,7 +742,7 @@ export class NativeMarkdownView {
       live.sync = () => { syncBody(); sync(); };
       sync();
     }
-    outer.append(card);
+    outer.append(card); attachSqlExecuteBlock({ language, proposal, card, actionsElement: actions.element, live, getState: () => this.state, surface: this.surface, messageId: this.options.messageId, attachIsland: (host, render) => this.attachIsland(block, host, render), removeEntry: (host) => { block.entries = block.entries.filter((entry) => entry.host !== host); }, refresh: block.refresh, cleanup: block.cleanup });
     parent.appendChild(outer);
   }
 

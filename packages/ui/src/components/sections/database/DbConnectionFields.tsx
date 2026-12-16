@@ -120,6 +120,7 @@ export const DbConnectionFields: React.FC<DbConnectionFieldsProps> = ({
             type="button"
             size="sm"
             variant={draft.engine === engine ? 'default' : 'outline'}
+            aria-pressed={draft.engine === engine}
             onClick={() => patch({ engine, port: DB_ENGINE_PORTS[engine] })}
           >
             {ENGINE_LABELS[engine]}
@@ -228,7 +229,11 @@ export const DbConnectionFields: React.FC<DbConnectionFieldsProps> = ({
               </div>
             ) : null}
           </div>
-          <Switch checked={draft.readonly} onCheckedChange={(checked) => patch({ readonly: checked })} />
+          <Switch
+            checked={draft.readonly}
+            onCheckedChange={(checked) => patch({ readonly: checked })}
+            aria-label={t('settings.db.dialog.readonlyLabel')}
+          />
         </div>
       ) : null}
 
@@ -238,7 +243,11 @@ export const DbConnectionFields: React.FC<DbConnectionFieldsProps> = ({
             <div className="text-sm font-medium">{t('settings.db.dialog.primaryLabel')}</div>
             <div className="typography-micro text-muted-foreground">{t('settings.db.dialog.primaryHint')}</div>
           </div>
-          <Switch checked={makePrimary} onCheckedChange={(value) => onMakePrimaryChange?.(value)} />
+          <Switch
+            checked={makePrimary}
+            onCheckedChange={(value) => onMakePrimaryChange?.(value)}
+            aria-label={t('settings.db.dialog.primaryLabel')}
+          />
         </div>
       ) : null}
 

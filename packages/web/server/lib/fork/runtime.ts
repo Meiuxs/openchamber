@@ -89,6 +89,11 @@ export const createForkRuntime = (options: ForkRuntimeOptions) => {
     registerCodeGraphProjectRoutes(codeGraph, app, { path: pathModule, listConfiguredProjects });
   };
 
+  const skipsBodyParsing = (request: { path?: string }): boolean => {
+    const requestPath = (request.path ?? '').toLowerCase();
+    return requestPath === '/api/db' || requestPath.startsWith('/api/db/');
+  };
+
   const guestInstructions = (base: GuestInstructions): GuestInstructions => ({
     forDirectory: async (directory, guestIds) => {
       const entries = await base.forDirectory(directory, guestIds);
@@ -110,6 +115,7 @@ export const createForkRuntime = (options: ForkRuntimeOptions) => {
     registerRoutes,
     guestInstructions,
     startIssueDispatch,
+    skipsBodyParsing,
     serviceEnv: (guestId: string) => (guestId === BUILTIN_CODEGRAPH_GUEST_ID ? serviceEnv() : {}),
   };
 };

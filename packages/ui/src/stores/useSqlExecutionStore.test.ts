@@ -12,8 +12,9 @@ describe('useSqlExecutionStore', () => {
     expect(useSqlExecutionStore.getState().byKey['ses_1:msg_1:abc']?.status).toBe('running');
 
     const result = { ok: true as const, statements: [], messages: [] };
-    useSqlExecutionStore.getState().setResult('ses_1:msg_1:abc', result);
-    expect(useSqlExecutionStore.getState().byKey['ses_1:msg_1:abc']).toEqual({ status: 'done', result });
+    const binding = { entryName: 'dbhub-orders', alias: 'orders', readonly: true };
+    useSqlExecutionStore.getState().setResult('ses_1:msg_1:abc', result, binding);
+    expect(useSqlExecutionStore.getState().byKey['ses_1:msg_1:abc']).toEqual({ status: 'done', result, binding });
   });
 
   test('keys do not overwrite each other', () => {

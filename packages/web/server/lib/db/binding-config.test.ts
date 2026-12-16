@@ -49,6 +49,38 @@ describe('primary binding', () => {
     });
   });
 
+  test('accepts a shared pointer MCP entry as the primary binding', async () => {
+    await withDir(async (dir) => {
+      await mkdir(path.join(dir, '.opencode'), { recursive: true });
+      const configPath = path.join(dir, '.opencode', 'opencode.json');
+      await writeFile(configPath, JSON.stringify({
+        mcp: {
+          servers: {
+            'dbhub-orders': {
+              type: 'local',
+              command: ['npx', '-y', '@bytebase/dbhub@latest', '--config', '/data/orders.readonly.toml', '--transport', 'stdio'],
+            },
+          },
+        },
+      }), 'utf8');
+      expect(await writePrimaryBinding(dir, 'orders')).toEqual({ ok: true, alias: 'orders' });
+      expect(await readPrimaryBinding(dir)).toBe('orders');
+
+      await writeFile(configPath, JSON.stringify({ mcp: { servers: {} } }), 'utf8');
+      expect(await readPrimaryBinding(dir)).toBeNull();
+    });
+  });
+
+  test('reads null for a primary alias whose binding is gone', async () => {
+    await withDir(async (dir) => {
+      await seedToml(dir);
+      await writePrimaryBinding(dir, 'orders');
+      await rm(path.join(dir, '.opencode', 'dbhub', 'dbhub-orders.toml'));
+      await writeFile(path.join(dir, '.opencode', 'opencode.json'), JSON.stringify({ mcp: { servers: {} } }), 'utf8');
+      expect(await readPrimaryBinding(dir)).toBeNull();
+    });
+  });
+
   test('returns null for a non-absolute directory', async () => {
     expect(primaryConfigPathOf('relative/project')).toBeNull();
     expect(await readPrimaryBinding('relative/project')).toBeNull();

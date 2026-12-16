@@ -1,8 +1,9 @@
-import { sharedConfigPathOfServer, sharedRevisionOfServer, sharedSlugOfServer } from '@/lib/db-bindings/dsn';
+import { sharedConfigPathOfServer, sharedModeOfServer, sharedRevisionOfServer, sharedSlugOfServer } from '@/lib/db-bindings/dsn';
 import type { SharedDbDefinition } from '@/lib/db-bindings/dsn';
 import type { I18nKey } from '@/lib/i18n';
 import type { ProjectEntry } from '@/lib/api/types';
 import { formatDirectoryName } from '@/lib/utils';
+import { locationOf } from '@/lib/locations/location';
 import type { McpServerWithScope } from '@/stores/useMcpConfigStore';
 
 /** Definitions this project has no pointer for yet, limited to its visible scope. */
@@ -16,6 +17,12 @@ export const sharedDefinitionsToEnable = (
     (definition) => !enabled.has(definition.alias) && isSharedDefinitionInProjectScope(definition, projectId),
   );
 };
+
+export const isSharedScopeSupportedDirectory = (directory: string | null | undefined): boolean =>
+  Boolean(directory) && locationOf(directory).kind === 'local';
+
+export const isLocalSharedProject = (project: ProjectEntry): boolean =>
+  isSharedScopeSupportedDirectory(project.path);
 
 /** A definition without a project list is visible everywhere. */
 export const isSharedDefinitionInProjectScope = (
@@ -93,16 +100,18 @@ export const missingScopeProjectIds = (
 export const resolveScopeProjects = (
   projectIds: readonly string[],
   projects: readonly ProjectEntry[],
-): { targets: ProjectEntry[]; missing: string[] } => {
+): { targets: ProjectEntry[]; missing: string[]; unsupported: ProjectEntry[] } => {
   const byId = new Map(projects.map((project) => [project.id, project]));
   const targets: ProjectEntry[] = [];
   const missing: string[] = [];
+  const unsupported: ProjectEntry[] = [];
   for (const id of new Set(projectIds)) {
     const project = byId.get(id);
-    if (project) targets.push(project);
-    else missing.push(id);
+    if (!project) missing.push(id);
+    else if (isLocalSharedProject(project)) targets.push(project);
+    else unsupported.push(project);
   }
-  return { targets, missing };
+  return { targets, missing, unsupported };
 };
 
 /** The definition changed since this project last reloaded its pointer. */
@@ -119,7 +128,13 @@ export const isSharedPointerStale = (
 export const isSharedPointerMisconfigured = (
   server: McpServerWithScope,
   definition: SharedDbDefinition,
+  problems: readonly { alias: string; kind: string; mode?: string }[] = [],
 ): boolean => {
-  const configPath = sharedConfigPathOfServer(server);
-  return configPath !== definition.readonlyConfigPath && configPath !== definition.readwriteConfigPath;
+  const mode = sharedModeOfServer(server);
+  const expectedPath = mode === 'readonly' ? definition.readonlyConfigPath : definition.readwriteConfigPath;
+  if (sharedConfigPathOfServer(server) !== expectedPath) return true;
+  if (sharedRevisionOfServer(server) === null) return true;
+  return problems.some((problem) => problem.alias === definition.alias
+    && (!problem.mode || problem.mode === mode)
+    && (problem.kind === 'toml-missing' || problem.kind === 'toml-invalid' || problem.kind === 'toml-unsafe'));
 };

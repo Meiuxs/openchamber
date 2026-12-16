@@ -34,7 +34,7 @@ const MAX_STDOUT_BYTES = 256 * 1024;
 const PROBE_TIMEOUT_MESSAGE = 'Connection test timed out';
 
 const CONNECTION_PATTERN = /ECONNREFUSED|ETIMEDOUT|EHOSTUNREACH|ENETUNREACH|ENOTFOUND|getaddrinfo|Failed to connect|Access denied|authentication|Unknown database|does not exist|FATAL|SSL|certificate/i;
-const STARTUP_PATTERN = /could not start npx|could not locate npx|npm (?:error|ERR!)|\bENOENT\b|\bEACCES\b/i;
+const STARTUP_PATTERN = /could not (?:start|locate) npx|\bnpm\s+(?:error|ERR!)\b|\bnpx\b.*(?:ENOENT|EACCES|not found)|\bENOENT\b|\bEACCES\b/i;
 const TIMEOUT_PATTERN = /timed out|did not answer in time/i;
 
 export const classifyDbhubFailure = (
@@ -43,9 +43,9 @@ export const classifyDbhubFailure = (
 ): DbProbeFailureKind => {
   const text = error.trim();
   if (text !== '' && text === timeoutMessage.trim()) return 'timeout';
+  if (STARTUP_PATTERN.test(text)) return 'startup';
   if (CONNECTION_PATTERN.test(text)) return 'connection';
   if (TIMEOUT_PATTERN.test(text)) return 'timeout';
-  if (STARTUP_PATTERN.test(text)) return 'startup';
   return 'startup';
 };
 
@@ -110,6 +110,6 @@ export const probeDbhubConnection = async (fields: DbProbeFields): Promise<DbPro
     await writeFile(configPath, toml, 'utf8');
     return await probeDbhubConfigPath({ configPath, dbhubVersion: requestedVersion });
   } finally {
-    await rm(tempDir, { recursive: true, force: true });
+    await rm(tempDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }).catch(() => undefined);
   }
 };

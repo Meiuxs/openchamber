@@ -8,7 +8,7 @@
  * mirrored into the DSN environment variable so the edit form can read a
  * binding back without touching the filesystem (dbhub prefers the TOML).
  */
-import type { McpDraft, McpServerWithScope } from '@/stores/useMcpConfigStore';
+import type { McpDraft, McpScope, McpServerWithScope } from '@/stores/useMcpConfigStore';
 import { MCP_DRAFT_OAUTH_UNSET } from '@/components/sections/mcp/mcpDraft';
 
 export type DbEngine = 'mysql' | 'postgresql';
@@ -59,6 +59,13 @@ export interface SharedDbDefinition extends DbConnectionFields {
 }
 
 /** What the shared page sends to `/api/db/shared`; both TOMLs come from the form. */
+export interface SharedDbProblem {
+  alias: string;
+  kind: 'json' | 'toml-missing' | 'toml-invalid' | 'toml-unsafe';
+  mode?: 'readonly' | 'readwrite';
+  error: string;
+}
+
 export interface SharedDbInput extends DbConnectionFields {
   alias: string;
   tomlReadonly: string;
@@ -289,10 +296,16 @@ const packageTagOf = (version: string): string => {
  * path of the TOML the server wrote for this binding; the npm registry env is
  * injected when an intranet mirror is configured so npx resolves against it.
  */
+export interface DbhubMcpDraftOptions {
+  scope?: McpScope;
+  disabled?: boolean;
+}
+
 export const buildDbhubMcpDraft = (
   spec: DbBindingSpec,
   npmRegistry: string | null,
   configPath: string,
+  options: DbhubMcpDraftOptions = {},
 ): McpDraft => {
   const environment = [
     { key: DSN_ENV, value: buildDbDsn(spec) },
@@ -302,7 +315,7 @@ export const buildDbhubMcpDraft = (
   if (registry) environment.push({ key: 'npm_config_registry', value: registry });
   return {
     name: bindingNameOf(spec.alias),
-    scope: 'project',
+    scope: options.scope ?? 'project',
     type: 'local',
     command: ['npx', '-y', packageTagOf(spec.dbhubVersion), '--config', configPath, '--transport', 'stdio'],
     url: '',
@@ -315,7 +328,7 @@ export const buildDbhubMcpDraft = (
     timeoutCatalog: '',
     timeoutExecution: '30000',
     codemode: 'default',
-    disabled: false,
+    disabled: options.disabled ?? false,
   };
 };
 
@@ -524,8 +537,20 @@ export const buildDbBindingPrompt = (
  * definitions — the revision. Editing a shared definition or flipping the mode
  * changes the key, so the next send tells the session about it again.
  */
-export const bindingSignatureOf = (choice: DbBindingChoice): string =>
-  [choice.entryName, choice.spec.readonly ? 'ro' : 'rw', choice.shared ? (choice.revision ?? '') : ''].join('|');
+export const bindingSignatureOf = (choice: DbBindingChoice): string => {
+  const { spec } = choice;
+  return [
+    choice.entryName,
+    spec.readonly ? 'ro' : 'rw',
+    spec.engine,
+    spec.host.trim(),
+    spec.port.trim(),
+    spec.database.trim(),
+    spec.username.trim(),
+    spec.sslMode,
+    choice.shared ? (choice.revision ?? '') : '',
+  ].join('|');
+};
 
 /**
  * The prompt to inject before a send, or null when this session already saw the

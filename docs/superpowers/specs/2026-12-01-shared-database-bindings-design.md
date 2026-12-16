@@ -101,19 +101,27 @@
 
 ### 5.3 写入约束
 
-- 原子写：每份文件写入同目录临时文件后 `rename` 覆盖；先落两份 TOML，最后落 JSON。JSON 是读取入口，最后提交可避免读到“元数据已更新、TOML 还是旧的”的半成品。
+- 原子写：每份文件写入同目录、带随机后缀的临时文件（`0600`）后 `rename` 覆盖；先落两份 TOML，最后落 JSON。JSON 是读取入口，最后提交可避免读到“元数据已更新、TOML 还是旧的”的半成品。写入失败时按写入前快照回滚已经替换的文件并清理临时文件，避免留下半更新的派生文件。
 - 权限：`mode: 0o600`。
-- 并发：最后写入者胜；不做 ETag/乐观锁（单用户本机工具，冲突概率极低）。
-- 路径校验：slug 白名单；拒绝 `..`、绝对路径、非 `dbhub-shared` 目录内的写入。
-- TOML 上限沿用 8 KB；DSN 非空；engine 仅 `mysql | postgresql`。
+- 并发：同一 slug 的 create/update/remove 在进程内按 slug 串行化，不同 slug 可并行；跨进程仍为最后写入者胜，不做 ETag/乐观锁（单用户本机工具，冲突概率极低）。
+- 路径校验：共享目录必须是绝对路径且目录名为 `dbhub-shared`，实际目录不能是普通文件或符号链接；slug 白名单 `^[a-z0-9][a-z0-9-]{0,39}$`，拒绝 `..`、绝对路径与目录外路径；目标文件不能是符号链接。测试与生产实现共用同一校验。
+- TOML 上限 8 KB；DSN 非空；engine 仅 `mysql | postgresql`。字段长度上限由持久化 schema 执行（host/database/username ≤ 255、password ≤ 1024、alias ≤ 40、`projectIds` ≤ 200 个且单个 ≤ 512 字符），避免写入后读回失败。
+- TOML 结构校验解析表头与键值（忽略注释，支持紧凑写法），拒绝缺失/错误 `readonly` 模式或空 source/DSN；写入时与磁盘上的共享 TOML 使用同一校验函数。
 
 ### 5.4 可见范围（projectIds，2026-12-04 补充）
 
-- `projectIds?: string[]`：缺省/空 = 所有项目；存在时只有列出的项目能看到并在项目页启用。服务端限制 1–200 个、单个最长 512 字符，并去重。
+- `projectIds?: string[]`：缺省或空数组 = 所有项目；存在时只有列出的项目能看到并在项目页启用。服务端限制 1–200 个、单个最长 512 字符，并去重；空数组在持久化时归一化为缺省（JSON 中不写该字段）。
 - 判定发生在 UI（`isSharedDefinitionInProjectScope`）。`GET /api/db/shared` 仍返回全部定义，供共享库管理；这不是权限边界。
 - 收窄范围不会禁用已启用的指针；已启用的项目继续工作，项目页用「不在范围内」提示。
 - 项目 id 由路径生成（`path_<base64>`），项目移动/改名后旧 id 会失效；编辑对话框会提示并允许移除。
 - 新建时默认指定当前项目；「存为共享」同样只对当前项目可见。可选择「在所选项目启用」批量写入只读指针。
+- 只对 hub 本地项目生效：node 项目和隔离空间项目的目录不在 hub 本地，既不会出现在可见项目列表里，也不能创建共享指针（UI 禁用启用/分发，服务端拒绝非本地目录头）；它们不能伪造 projectIds。
+
+### 5.5 运行端限制（2026-12-16 补充）
+
+- 共享库只存在于 hub 本地的数据目录（`OPENCHAMBER_DATA_DIR/dbhub-shared`）；node 项目运行在远端节点，隔离空间有独立的目录与运行态，hub 本地绝对 TOML 路径对它们不可达。
+- 项目页对 node/space 项目禁用“启用共享库”“存为共享”和分发；服务端 `/api/db/binding`、`/api/db/primary` 等经 `resolveOptionalProjectDirectory` 解析目录，节点路径（`/nodes/<id>/...`）与隔离空间路径（`/spaces/...`）会被拒绝。
+- 会话选择器与 SQL 执行不会为 node/space 项目解析共享指针；需要数据库的 node/space 项目使用各自运行端内的本地绑定。
 
 ## 6. 服务端接口
 
@@ -150,7 +158,8 @@
 - 不需要 `x-opencode-directory` 头：这些是用户级资源。
 - 连接测试复用现有 `POST /api/db/test`，只提交**只读**那份 TOML。
 - 错误统一 `{ ok: false, error }`；成功 `{ ok: true, ... }`。
-- 读写都走 zod 校验；服务端不解析 TOML 内容，只校验非空与大小。
+- 读写都走 zod 校验；服务端不解析连接字段，但对提交/磁盘上的 TOML 做结构校验（见 §5.3），要求只读/读写模式匹配。
+- 请求必须是 `application/json`，畸形 JSON 返回统一 JSON 错误，按路由设置体积上限；所有响应带 `Cache-Control: no-store`（共享定义含明文凭据）。
 
 ### 6.1 SQL 执行解析
 
@@ -223,10 +232,11 @@ timeout: { startup: 20000, execution: 30000 }
 
 新增 `packages/ui/src/stores/useDbSharedStore.ts`：
 
-- 状态：`definitionsBySlug: Record<string, SharedBinding>`、`status`、`error`；
-- 动作：`loadShared()`、`createShared()`、`updateShared()`、`removeShared()`、`refresh()`；
+- 状态：`definitionsBySlug: Record<string, SharedDbDefinition>`、`problems`、`loaded`、`loading`、`error`；
+- 动作：`ensureLoaded()`（共享进行中的加载 Promise，并发调用只发一次请求）、`reload()`、`createShared()`、`updateShared()`、`removeShared()`、`resetForRuntimeSwitch()`；
 - 应用启动时与 MCP 配置同批加载一次；共享页与项目页挂载时 `ensureLoaded()`；
-- 加载失败时：项目页显示“共享库不可用，重试”；会话选择器与 SQL 执行暂时忽略共享条目，而不是给出错误的 host/库。
+- 加载失败时：项目页显示“共享库不可用，重试”；会话选择器与 SQL 执行暂时忽略共享条目，而不是给出错误的 host/库；失败不把 `loaded` 标记为成功，后续可重新加载。请求带代数保护，避免旧响应覆盖新结果；
+- 运行时端点切换调用 `resetForRuntimeSwitch()` 清空数据与加载状态，避免沿用上一运行端的数据。
 
 ### 8.2 绑定解析
 
@@ -316,7 +326,7 @@ MCP 的 `connected` 只说明 dbhub 进程与握手成功；dbhub 在启动时�
 
 ### 10.4 i18n
 
-- 新增文案进 `db-bindings.i18n.ts`，补全 15 个 locale；
+- 新增文案进 `db-bindings.i18n.ts`，补全全部 17 个 locale（`en`、`de`、`fr`、`nl`、`zh-CN`、`zh-TW`、`uk`、`es`、`pt-BR`、`ko`、`pl`、`ja`、`tr`、`ar`、`he`、`it`、`gl`），不允许以英文默认值掩盖缺失键；
 - 统一用词：启用 / 停用 / 移除 / 重新加载 / 共享库。
 
 ## 11. 生效时机

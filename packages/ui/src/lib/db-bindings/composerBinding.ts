@@ -2,7 +2,7 @@ import React from 'react';
 import type { I18nKey, I18nParams } from '@/lib/i18n';
 import { useDbBindingStore } from '@/stores/useDbBindingStore';
 import { useDbSharedStore } from '@/stores/useDbSharedStore';
-import { selectMcpServersForDirectory, useMcpConfigStore } from '@/stores/useMcpConfigStore';
+import { hasLoadedMcpConfigsForDirectory, selectMcpServersForDirectory, useMcpConfigStore } from '@/stores/useMcpConfigStore';
 import { dbBindingPromptFor, listDbBindings } from './dsn';
 
 type Translate = (key: I18nKey, params?: I18nParams) => string;
@@ -18,16 +18,20 @@ export const useDbBindingPrimary = (directory: string | null): void => {
   }, [directory]);
 };
 
-export const dbBindingNoteForSend = (input: {
+export const dbBindingNoteForSend = async (input: {
   directory: string | null;
   sessionId: string | null;
   isBtwActive: boolean;
   t: Translate;
-}): DbBindingNote | null => {
+}): Promise<DbBindingNote | null> => {
   if (input.isBtwActive) return null;
+  await useDbSharedStore.getState().ensureLoaded().catch(() => false);
+  const mcpStore = useMcpConfigStore.getState();
+  if (input.directory && !hasLoadedMcpConfigsForDirectory(mcpStore, input.directory)) {
+    await mcpStore.loadMcpConfigs({ directory: input.directory }).catch(() => false);
+  }
   const bindingStore = useDbBindingStore.getState();
   const sharedStore = useDbSharedStore.getState();
-  void sharedStore.ensureLoaded();
   const bindings = listDbBindings(
     selectMcpServersForDirectory(useMcpConfigStore.getState(), input.directory),
     sharedStore.definitionsBySlug,

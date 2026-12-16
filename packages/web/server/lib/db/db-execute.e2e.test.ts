@@ -1,5 +1,5 @@
 import { once } from 'node:events';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -7,8 +7,25 @@ import express from 'express';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { z } from 'zod';
 
-import type { Application } from '../shared/http-contracts.js';
+import type { Application, Request } from '../shared/http-contracts.js';
 import { registerDbTestRoutes } from './db-test-routes.js';
+
+const resolveOptionalProjectDirectory = async (req: Request) => {
+  const raw = req.get('x-opencode-directory');
+  if (!raw) return { directory: null, error: null };
+  let value = raw;
+  if (req.get('x-opencode-directory-encoding') === 'uri') {
+    try { value = decodeURIComponent(raw); } catch { return { directory: null, error: 'Invalid directory encoding' }; }
+  }
+  if (!path.isAbsolute(value)) return { directory: null, error: 'A valid project directory is required' };
+  try {
+    const info = await stat(value);
+    if (!info.isDirectory()) return { directory: null, error: 'Specified path is not a directory' };
+    return { directory: await realpath(value), error: null };
+  } catch {
+    return { directory: null, error: 'Directory not found' };
+  }
+};
 
 const enabled = process.env.OPENCHAMBER_DB_E2E === '1';
 const e2e = enabled ? test : test.skip;
@@ -49,7 +66,7 @@ const writeBinding = async (readonly: boolean): Promise<void> => {
 const execute = async (sql: string, alias = 'e2e') => {
   const response = await fetch(`${base}/api/db/execute`, {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json', 'x-opencode-directory': encodeURIComponent(directory) },
+    headers: { 'Content-Type': 'application/json', 'x-opencode-directory': directory },
     body: JSON.stringify({ alias, sql, dbhubVersion: 'latest' }),
   });
   return { status: response.status, body: executeResponseSchema.parse(await response.json()) };
@@ -61,7 +78,7 @@ beforeAll(async () => {
   await mkdir(path.join(directory, '.opencode', 'dbhub'), { recursive: true });
   await writeBinding(false);
   const app: Application = express();
-  registerDbTestRoutes(app);
+  registerDbTestRoutes(app, { resolveOptionalProjectDirectory });
   server = app.listen(0, '127.0.0.1');
   await once(server, 'listening');
   const address = z.object({ port: z.number() }).safeParse(server.address());
@@ -108,19 +125,32 @@ e2e('an unknown binding is rejected before a process starts', async () => {
 
 e2e('resolves a shared pointer entry through its --config', async () => {
   const sharedName = 'e2e-shared';
-  await writeFile(path.join(directory, '.opencode', 'opencode.json'), JSON.stringify({
-    mcp: {
-      servers: {
-        [`dbhub-${sharedName}`]: {
-          type: 'local',
-          command: ['npx', '-y', '@bytebase/dbhub', '--config', configPathOf(), '--transport', 'stdio'],
-          environment: { OPENCHAMBER_DB_SHARED: sharedName, OPENCHAMBER_DB_READONLY: '1' },
+  const dataDir = await mkdtemp(path.join(os.tmpdir(), 'openchamber-db-e2e-data-'));
+  const sharedDir = path.join(dataDir, 'dbhub-shared');
+  await mkdir(sharedDir, { recursive: true });
+  const sharedConfig = path.join(sharedDir, `${sharedName}.readonly.toml`);
+  await writeFile(sharedConfig, await (await import('node:fs/promises')).readFile(configPathOf(), 'utf8'), 'utf8');
+  const previous = process.env.OPENCHAMBER_DATA_DIR;
+  process.env.OPENCHAMBER_DATA_DIR = dataDir;
+  try {
+    await writeFile(path.join(directory, '.opencode', 'opencode.json'), JSON.stringify({
+      mcp: {
+        servers: {
+          [`dbhub-${sharedName}`]: {
+            type: 'local',
+            command: ['npx', '-y', '@bytebase/dbhub', '--config', sharedConfig, '--transport', 'stdio'],
+            environment: { OPENCHAMBER_DB_SHARED: sharedName, OPENCHAMBER_DB_READONLY: '1' },
+          },
         },
       },
-    },
-  }), 'utf8');
-  const { status, body } = await execute('SELECT 1 AS n', sharedName);
-  expect(status).toBe(200);
-  expect(body.ok).toBe(true);
-  expect(body.statements?.[0]?.rows[0]?.n).toBe(1);
+    }), 'utf8');
+    const { status, body } = await execute('SELECT 1 AS n', sharedName);
+    expect(status).toBe(200);
+    expect(body.ok).toBe(true);
+    expect(body.statements?.[0]?.rows[0]?.n).toBe(1);
+  } finally {
+    if (previous === undefined) delete process.env.OPENCHAMBER_DATA_DIR;
+    else process.env.OPENCHAMBER_DATA_DIR = previous;
+    await rm(dataDir, { recursive: true, force: true });
+  }
 }, TIMEOUT);

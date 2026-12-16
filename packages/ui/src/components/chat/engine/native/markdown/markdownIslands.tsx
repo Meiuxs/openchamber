@@ -6,6 +6,8 @@ import { useChatSurfaceMode } from '../../../useChatSurfaceMode';
 import { useReplyCommandCode } from '../../../markdown/markdownCodeSource';
 import { MarkdownMediaProvider } from '../../../markdown/MarkdownMediaContext';
 import { MarkdownPresentationContext, type MarkdownPresentation } from '../../../markdown/MarkdownPresentationContext';
+import { useSqlExecution } from '../../../markdown/SqlExecute';
+import { ComposerPromptReadOnlyContext } from '@/lib/dictation/composerRecording';
 
 export interface IslandEntry {
   id: number;
@@ -80,5 +82,28 @@ function RunnableCode({ reply, directory, source, language, output }: React.Comp
         {command.output && createPortal(command.output, output)}
       </>}
     </ReplyCommandCode>
+  );
+}
+
+
+export function SqlExecuteIsland(props: {
+  directory: string;
+  source: string;
+  language: string;
+  sessionId: string | null;
+  messageId: string | null;
+  available: boolean;
+  buttonHost: HTMLElement;
+  panelHost: HTMLElement;
+}) {
+  const promptReadOnly = React.useContext(ComposerPromptReadOnlyContext);
+  const { buttonHost, panelHost, source, ...input } = props;
+  const sql = useSqlExecution({ ...input, sql: source, available: props.available && !promptReadOnly });
+  if (!sql.available) return null;
+  return (
+    <>
+      {createPortal(sql.button, buttonHost)}
+      {createPortal(sql.panel, panelHost)}
+    </>
   );
 }

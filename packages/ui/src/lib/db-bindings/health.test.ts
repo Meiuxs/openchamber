@@ -116,10 +116,10 @@ describe('probing a binding', () => {
     expect(entry.source).toBe('probe');
   });
 
-  test('probes a shared definition through its read-only TOML', async () => {
+  test('probes a shared definition through its on-disk config', async () => {
     const bodies: string[] = [];
     const fetchImpl: FetchLike = async (input, init) => {
-      expect(input).toBe('/api/db/test');
+      expect(input).toBe('/api/db/shared/team/probe');
       bodies.push(String(init?.body));
       return respond(400, { ok: false, kind: 'connection', error: 'connect ECONNREFUSED' });
     };
@@ -133,10 +133,7 @@ describe('probing a binding', () => {
       at: 13,
       source: 'probe',
     });
-    const body = JSON.parse(bodies[0] ?? '{}');
-    expect(body.dbhubVersion).toBe('latest');
-    expect(body.toml).toContain('readonly = true');
-    expect(body.toml).toContain('db.local:3306/app');
+    expect(JSON.parse(bodies[0] ?? '{}')).toEqual({ dbhubVersion: 'latest' });
   });
 });
 

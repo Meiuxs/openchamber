@@ -10,6 +10,7 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
+import { toast } from '@/components/ui';
 import { useI18n } from '@/lib/i18n';
 import { DEFAULT_DBHUB_VERSION, type SharedDbDefinition } from '@/lib/db-bindings/dsn';
 
@@ -42,9 +43,16 @@ export const EnableSharedBindingDialog: React.FC<EnableSharedBindingDialogProps>
   const handleConfirm = async () => {
     if (enabling || !definition) return;
     setEnabling(true);
-    const ok = await onConfirm(mode, version.trim() || DEFAULT_DBHUB_VERSION);
-    setEnabling(false);
-    if (ok) onClose();
+    try {
+      const ok = await onConfirm(mode, version.trim() || DEFAULT_DBHUB_VERSION);
+      if (ok) onClose();
+    } catch (error) {
+      toast.error(t('settings.sharedDb.toast.enabledFailed'), {
+        description: error instanceof Error ? error.message : undefined,
+      });
+    } finally {
+      setEnabling(false);
+    }
   };
 
   return (
@@ -65,6 +73,7 @@ export const EnableSharedBindingDialog: React.FC<EnableSharedBindingDialogProps>
                   type="button"
                   size="sm"
                   variant={mode === value ? 'default' : 'outline'}
+                  aria-pressed={mode === value}
                   onClick={() => setMode(value)}
                 >
                   {t(value === 'readonly' ? 'settings.db.grid.readonly' : 'settings.db.grid.readwrite')}
@@ -78,6 +87,7 @@ export const EnableSharedBindingDialog: React.FC<EnableSharedBindingDialogProps>
               value={version}
               onChange={(event) => setVersion(event.target.value)}
               placeholder={DEFAULT_DBHUB_VERSION}
+              aria-label={t('settings.sharedDb.enable.versionLabel')}
               spellCheck={false}
             />
           </label>

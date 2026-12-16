@@ -1,9 +1,8 @@
-import type { Application, Request, Response } from '../shared/http-contracts.js';
-import path from 'node:path';
-import express from 'express';
 import { z } from 'zod';
 
+import type { Application, Request, Response } from '../shared/http-contracts.js';
 import { dbProbeFieldsSchema, probeDbhubConfigPath, probeDbhubConnection } from './dbhub-probe.js';
+import { jsonBody } from './json-body.js';
 import { dbConfigPathOf, executeDbSql, parseDbExecuteRequest } from './db-execute.js';
 import {
   readPrimaryBinding,
@@ -12,15 +11,9 @@ import {
   writePrimaryBinding,
 } from './binding-config.js';
 
-const directoryOf = (req: Request): string => {
-  const raw = req.get('x-opencode-directory');
-  if (!raw) return '';
-  try {
-    return decodeURIComponent(raw);
-  } catch {
-    return raw;
-  }
-};
+export interface DbRouteDependencies {
+  resolveOptionalProjectDirectory: (req: Request) => Promise<{ directory: string | null; error: string | null }>;
+}
 
 const probeRequestSchema = z.object({
   alias: z.string(),
@@ -33,13 +26,31 @@ const bindingRequestSchema = z.object({
 });
 
 const primaryRequestSchema = z.object({
-  alias: z.string().nullable().optional(),
+  alias: z.string().trim().min(1),
 });
 
 const PROBE_ALIAS_SLUG = /^[a-z0-9][a-z0-9-]*$/;
 
-export const registerDbTestRoutes = (app: Application): void => {
-  app.post('/api/db/test', express.json({ limit: '16kb' }), (req: Request, res: Response) => {
+type RefusalBody = { ok: false; error: string; kind?: 'config' };
+
+const projectDirectoryOf = async (
+  req: Request,
+  dependencies: DbRouteDependencies,
+): Promise<{ directory: string } | { error: string }> => {
+  const resolved = await dependencies.resolveOptionalProjectDirectory(req);
+  if (resolved.error) return { error: resolved.error };
+  if (!resolved.directory) return { error: 'A valid project directory is required' };
+  return { directory: resolved.directory };
+};
+
+export const registerDbTestRoutes = (app: Application, dependencies: DbRouteDependencies): void => {
+  const refusal = (res: Response, message: string, kind?: 'config') => {
+    const body: RefusalBody = { ok: false, error: message };
+    if (kind) body.kind = kind;
+    res.status(400).json(body);
+  };
+
+  app.post('/api/db/test', jsonBody('16kb'), (req: Request, res: Response) => {
     void (async () => {
       try {
         const body = dbProbeFieldsSchema.safeParse(req.body ?? {});
@@ -59,30 +70,27 @@ export const registerDbTestRoutes = (app: Application): void => {
     })();
   });
 
-  app.post('/api/db/probe', express.json({ limit: '16kb' }), (req: Request, res: Response) => {
+  app.post('/api/db/probe', jsonBody('16kb'), (req: Request, res: Response) => {
     void (async () => {
-      const refuse = (error: string) => {
-        res.status(400).json({ ok: false, kind: 'config', error });
-      };
       try {
-        const directory = directoryOf(req);
-        if (!path.isAbsolute(directory)) {
-          refuse('A valid project directory is required');
+        const directory = await projectDirectoryOf(req, dependencies);
+        if ('error' in directory) {
+          refusal(res, directory.error, 'config');
           return;
         }
         const parsed = probeRequestSchema.safeParse(req.body);
         if (!parsed.success) {
-          refuse('A valid binding name is required');
+          refusal(res, 'A valid binding name is required', 'config');
           return;
         }
         const alias = parsed.data.alias.trim().toLowerCase();
         if (!PROBE_ALIAS_SLUG.test(alias)) {
-          refuse('A valid binding name is required');
+          refusal(res, 'A valid binding name is required', 'config');
           return;
         }
-        const configPath = await dbConfigPathOf(directory, alias);
+        const configPath = await dbConfigPathOf(directory.directory, alias);
         if (!configPath) {
-          refuse('That database binding does not exist');
+          refusal(res, 'That database binding does not exist', 'config');
           return;
         }
         const result = await probeDbhubConfigPath({
@@ -104,9 +112,14 @@ export const registerDbTestRoutes = (app: Application): void => {
     })();
   });
 
-  app.post('/api/db/execute', express.json({ limit: '128kb' }), (req: Request, res: Response) => {
+  app.post('/api/db/execute', jsonBody('128kb'), (req: Request, res: Response) => {
     void (async () => {
       try {
+        const directory = await projectDirectoryOf(req, dependencies);
+        if ('error' in directory) {
+          refusal(res, directory.error);
+          return;
+        }
         const body = z.json().safeParse(req.body);
         if (!body.success) {
           res.status(400).json({ ok: false, error: 'A valid binding name and SQL are required' });
@@ -117,7 +130,7 @@ export const registerDbTestRoutes = (app: Application): void => {
           res.status(400).json(parsed);
           return;
         }
-        const result = await executeDbSql({ directory: directoryOf(req), ...parsed.value });
+        const result = await executeDbSql({ directory: directory.directory, ...parsed.value });
         if (result.ok) {
           res.json(result.messages
             ? { ok: true, statements: result.statements, messages: result.messages }
@@ -141,16 +154,21 @@ export const registerDbTestRoutes = (app: Application): void => {
     })();
   });
 
-  app.post('/api/db/binding', express.json({ limit: '16kb' }), (req: Request, res: Response) => {
+  app.post('/api/db/binding', jsonBody('16kb'), (req: Request, res: Response) => {
     void (async () => {
       try {
+        const directory = await projectDirectoryOf(req, dependencies);
+        if ('error' in directory) {
+          refusal(res, directory.error);
+          return;
+        }
         const body = bindingRequestSchema.safeParse(req.body ?? {});
         if (!body.success) {
           res.status(400).json({ ok: false, error: 'A valid binding name and dbhub.toml are required' });
           return;
         }
         const alias = body.data.alias.trim().toLowerCase();
-        const result = await writeBindingConfig(directoryOf(req), alias, body.data.toml);
+        const result = await writeBindingConfig(directory.directory, alias, body.data.toml);
         if (!result.ok) {
           res.status(400).json(result);
           return;
@@ -165,14 +183,23 @@ export const registerDbTestRoutes = (app: Application): void => {
   app.delete('/api/db/binding', (req: Request, res: Response) => {
     void (async () => {
       try {
+        const directory = await projectDirectoryOf(req, dependencies);
+        if ('error' in directory) {
+          refusal(res, directory.error);
+          return;
+        }
         const aliasQuery = z.string().safeParse(req.query.alias);
         const alias = aliasQuery.success ? aliasQuery.data.trim().toLowerCase() : '';
-        const directory = directoryOf(req);
-        const removed = await removeBindingConfig(directory, alias);
-        if (removed && (await readPrimaryBinding(directory)) === alias) {
-          await writePrimaryBinding(directory, null);
+        const previousPrimary = await readPrimaryBinding(directory.directory);
+        const removed = await removeBindingConfig(directory.directory, alias);
+        if (!removed.ok) {
+          res.status(removed.code === 'invalid' ? 400 : 500).json({ ok: false, error: removed.error });
+          return;
         }
-        res.json({ ok: true, removed });
+        if (removed.removed && previousPrimary === alias) {
+          await writePrimaryBinding(directory.directory, null);
+        }
+        res.json({ ok: true, removed: removed.removed });
       } catch (error) {
         res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'Could not remove the binding config' });
       }
@@ -182,23 +209,32 @@ export const registerDbTestRoutes = (app: Application): void => {
   app.get('/api/db/primary', (req: Request, res: Response) => {
     void (async () => {
       try {
-        res.json({ ok: true, alias: await readPrimaryBinding(directoryOf(req)) });
+        const directory = await projectDirectoryOf(req, dependencies);
+        if ('error' in directory) {
+          refusal(res, directory.error);
+          return;
+        }
+        res.json({ ok: true, alias: await readPrimaryBinding(directory.directory) });
       } catch (error) {
         res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'Could not read the primary binding' });
       }
     })();
   });
 
-  app.put('/api/db/primary', express.json({ limit: '4kb' }), (req: Request, res: Response) => {
+  app.put('/api/db/primary', jsonBody('4kb'), (req: Request, res: Response) => {
     void (async () => {
       try {
+        const directory = await projectDirectoryOf(req, dependencies);
+        if ('error' in directory) {
+          refusal(res, directory.error);
+          return;
+        }
         const body = primaryRequestSchema.safeParse(req.body ?? {});
         if (!body.success) {
           res.status(400).json({ ok: false, error: 'A valid binding name is required' });
           return;
         }
-        const requested = body.data.alias?.trim().toLowerCase() ?? '';
-        const result = await writePrimaryBinding(directoryOf(req), requested === '' ? null : requested);
+        const result = await writePrimaryBinding(directory.directory, body.data.alias.trim().toLowerCase());
         if (!result.ok) {
           res.status(400).json(result);
           return;
@@ -206,6 +242,26 @@ export const registerDbTestRoutes = (app: Application): void => {
         res.json(result);
       } catch (error) {
         res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'Could not save the primary binding' });
+      }
+    })();
+  });
+
+  app.delete('/api/db/primary', (req: Request, res: Response) => {
+    void (async () => {
+      try {
+        const directory = await projectDirectoryOf(req, dependencies);
+        if ('error' in directory) {
+          refusal(res, directory.error);
+          return;
+        }
+        const result = await writePrimaryBinding(directory.directory, null);
+        if (!result.ok) {
+          res.status(400).json(result);
+          return;
+        }
+        res.json(result);
+      } catch (error) {
+        res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'Could not clear the primary binding' });
       }
     })();
   });

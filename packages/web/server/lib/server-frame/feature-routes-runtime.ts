@@ -511,7 +511,7 @@ export const createFeatureRoutesRuntime = (dependencies: FeatureRuntimeDependenc
       previewSnippet,
     });
 
-    registerForkRoutes(app);
+    registerForkRoutes(app, { resolveOptionalProjectDirectory });
 
     registerPluginRoutes(app, {
       resolveOptionalProjectDirectory,

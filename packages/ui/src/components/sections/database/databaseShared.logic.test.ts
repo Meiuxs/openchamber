@@ -83,12 +83,22 @@ describe('database shared logic', () => {
     expect(isSharedPointerStale(pointer({ environment: { OPENCHAMBER_DB_SHARED: 'a' } }), definition('a'))).toBe(true);
   });
 
-  test('detects a pointer whose config path is not one of the definition paths', () => {
+  test('detects a pointer whose config path, mode, revision, or config file is wrong', () => {
     expect(isSharedPointerMisconfigured(pointer(), definition('a'))).toBe(false);
     expect(isSharedPointerMisconfigured(pointer({
       command: ['npx', '-y', '@bytebase/dbhub', '--config', '/old/a.readonly.toml'],
     }), definition('a'))).toBe(true);
     expect(isSharedPointerMisconfigured(pointer({ command: ['npx', '-y', '@bytebase/dbhub'] }), definition('a'))).toBe(true);
+    expect(isSharedPointerMisconfigured(pointer({
+      command: ['npx', '-y', '@bytebase/dbhub', '--config', '/d/a.readwrite.toml'],
+      environment: { OPENCHAMBER_DB_SHARED: 'a', OPENCHAMBER_DB_REVISION: '2026-12-01T01:00:00.000Z', OPENCHAMBER_DB_READONLY: '1' },
+    }), definition('a'))).toBe(true);
+    expect(isSharedPointerMisconfigured(pointer({
+      environment: { OPENCHAMBER_DB_SHARED: 'a' },
+    }), definition('a'))).toBe(true);
+    expect(isSharedPointerMisconfigured(pointer(), definition('a'), [
+      { alias: 'a', kind: 'toml-missing', mode: 'readonly' },
+    ])).toBe(true);
   });
 
   test('starts a new definition in the current project', () => {
@@ -163,11 +173,16 @@ describe('database shared logic', () => {
     expect(missingScopeProjectIds([], projects)).toEqual([]);
   });
 
-  test('resolves scope ids to projects in the selection order', () => {
-    const projects = [project('path_a', 'Team API'), project('path_b', 'Billing')];
-    expect(resolveScopeProjects(['path_b', 'path_gone', 'path_a', 'path_b'], projects)).toEqual({
+  test('resolves scope ids to projects in the selection order and separates unsupported ones', () => {
+    const projects = [
+      project('path_a', 'Team API'),
+      project('path_b', 'Billing'),
+      project('node_x', 'Remote', '/nodes/a1b2c3d4e5f6/srv/app'),
+    ];
+    expect(resolveScopeProjects(['path_b', 'path_gone', 'path_a', 'path_b', 'node_x'], projects)).toEqual({
       targets: [projects[1], projects[0]],
       missing: ['path_gone'],
+      unsupported: [projects[2]],
     });
   });
 });

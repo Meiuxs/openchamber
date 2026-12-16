@@ -126,15 +126,28 @@ describe('AI context', () => {
     expect(long.length).toBe(SQL_CONTEXT_MAX_CHARS);
     expect(long.endsWith('…')).toBe(true);
   });
+
+  test('leaves placeholders and replacement patterns inside values untouched', () => {
+    const text = formatSqlContext({
+      template: '{sql}\n{result}',
+      binding: 'orders',
+      mode: 'readonly',
+      sql: "SELECT '{result}' AS literal",
+      result: 'value $& and {binding} and $1',
+    });
+    expect(text).toBe("SELECT '{result}' AS literal\nvalue $& and {binding} and $1");
+  });
 });
 
 describe('result keys', () => {
-  test('are stable per session, message and SQL', () => {
-    const key = sqlResultKey('ses_1', 'msg_1', 'SELECT 1');
-    expect(sqlResultKey('ses_1', 'msg_1', 'SELECT 1')).toBe(key);
-    expect(sqlResultKey('ses_1', 'msg_1', 'SELECT 2')).not.toBe(key);
-    expect(sqlResultKey('ses_2', 'msg_1', 'SELECT 1')).not.toBe(key);
-    expect(sqlResultKey('ses_1', 'msg_2', 'SELECT 1')).not.toBe(key);
+  test('are stable per session, message, binding and SQL', () => {
+    const key = sqlResultKey('ses_1', 'msg_1', 'dbhub-orders:ro', 'SELECT 1');
+    expect(sqlResultKey('ses_1', 'msg_1', 'dbhub-orders:ro', 'SELECT 1')).toBe(key);
+    expect(sqlResultKey('ses_1', 'msg_1', 'dbhub-orders:ro', 'SELECT 2')).not.toBe(key);
+    expect(sqlResultKey('ses_2', 'msg_1', 'dbhub-orders:ro', 'SELECT 1')).not.toBe(key);
+    expect(sqlResultKey('ses_1', 'msg_2', 'dbhub-orders:ro', 'SELECT 1')).not.toBe(key);
+    expect(sqlResultKey('ses_1', 'msg_1', 'dbhub-billing:ro', 'SELECT 1')).not.toBe(key);
+    expect(sqlResultKey('ses_1', 'msg_1', 'dbhub-orders:rw', 'SELECT 1')).not.toBe(key);
   });
 
   test('summaries stay on one line and under their cap', () => {

@@ -10,6 +10,7 @@ import { useProjectsStore } from '@/stores/useProjectsStore';
 
 import {
   filterScopeProjects,
+  isLocalSharedProject,
   missingScopeProjectIds,
   projectLabelOf,
 } from './databaseSharedLogic';
@@ -38,13 +39,14 @@ export const SharedScopeField: React.FC<SharedScopeFieldProps> = ({
   const projects = useProjectsStore((state) => state.projects);
   const [search, setSearch] = React.useState('');
 
+  const localProjects = React.useMemo(() => projects.filter(isLocalSharedProject), [projects]);
   const missing = React.useMemo(
-    () => missingScopeProjectIds(selected, projects),
-    [selected, projects],
+    () => missingScopeProjectIds(selected, localProjects),
+    [selected, localProjects],
   );
   const visible = React.useMemo(
-    () => filterScopeProjects(projects, search),
-    [projects, search],
+    () => filterScopeProjects(localProjects, search),
+    [localProjects, search],
   );
 
   const toggle = (projectId: string, checked: boolean) => {
@@ -66,8 +68,15 @@ export const SharedScopeField: React.FC<SharedScopeFieldProps> = ({
   };
 
   const changeMode = (next: SharedScopeMode) => {
+    if (next === mode) return;
+    if (next === 'projects' && localProjects.length === 0) return;
     onModeChange(next);
-    if (next === 'projects' && selected.length === 0 && defaultProjectId) {
+    if (
+      next === 'projects'
+      && selected.length === 0
+      && defaultProjectId
+      && localProjects.some((project) => project.id === defaultProjectId)
+    ) {
       onSelectedChange([defaultProjectId]);
     }
   };
@@ -83,14 +92,14 @@ export const SharedScopeField: React.FC<SharedScopeFieldProps> = ({
           onChange={changeMode}
           aria-label={t('settings.sharedDb.scope.label')}
           options={[
-            { value: 'projects', label: t('settings.sharedDb.scope.projects') },
+            { value: 'projects', label: t('settings.sharedDb.scope.projects'), disabled: localProjects.length === 0 },
             { value: 'all', label: t('settings.sharedDb.scope.all') },
           ]}
         />
       </div>
       {mode === 'projects' ? (
         <>
-          {projects.length === 0 ? (
+          {localProjects.length === 0 ? (
             <p className="typography-micro text-muted-foreground">{t('settings.sharedDb.scope.noProjects')}</p>
           ) : (
             <>
@@ -104,11 +113,11 @@ export const SharedScopeField: React.FC<SharedScopeFieldProps> = ({
               />
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <span className="typography-micro text-muted-foreground">
-                  {t('settings.sharedDb.scope.selectedCount', { selected: selected.length, total: projects.length })}
+                  {t('settings.sharedDb.scope.selectedCount', { selected: selected.length, total: localProjects.length })}
                 </span>
                 <span className="flex items-center gap-1">
                   <Button type="button" variant="ghost" size="sm" onClick={selectVisible}>
-                    {t('settings.sharedDb.scope.selectAll')}
+                    {t(search.trim() ? 'settings.sharedDb.scope.selectVisible' : 'settings.sharedDb.scope.selectAll')}
                   </Button>
                   <Button
                     type="button"
@@ -132,7 +141,11 @@ export const SharedScopeField: React.FC<SharedScopeFieldProps> = ({
                   {visible.map((project) => {
                     const label = selectedLabel(project);
                     return (
-                      <label key={project.id} className={projectRowClass}>
+                      <div
+                        key={project.id}
+                        className={projectRowClass}
+                        onClick={() => toggle(project.id, !selected.includes(project.id))}
+                      >
                         <Checkbox
                           checked={selected.includes(project.id)}
                           onChange={(checked) => toggle(project.id, checked)}
@@ -142,7 +155,7 @@ export const SharedScopeField: React.FC<SharedScopeFieldProps> = ({
                         <span className="hidden max-w-[55%] min-w-0 truncate typography-micro text-muted-foreground sm:block">
                           {project.path}
                         </span>
-                      </label>
+                      </div>
                     );
                   })}
                 </div>

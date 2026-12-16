@@ -53,6 +53,8 @@ interface DbHealthState {
   }) => void;
   recordEntry: (directory: string | null, name: string, entry: DbHealthEntry) => void;
   forget: (directory: string | null, name: string) => void;
+  forgetShared: (alias: string) => void;
+  resetForRuntimeSwitch: () => void;
 }
 
 const defaultDeps: DbHealthProbeDeps = {
@@ -72,38 +74,53 @@ export const createDbHealthStore = (
 ) => {
   const now = options.now ?? (() => Date.now());
   const ttlMs = options.ttlMs ?? DB_HEALTH_TTL_MS;
-  const inFlight = new Map<string, Promise<DbHealthEntry>>();
+  const inFlight = new Map<string, { generation: number; promise: Promise<DbHealthEntry> }>();
+  const generations = new Map<string, number>();
+  let epoch = 0;
 
   return create<DbHealthState>()((set, get) => {
+    const bumpGeneration = (key: string): number => {
+      const next = (generations.get(key) ?? 0) + 1;
+      generations.set(key, next);
+      return next;
+    };
+
     const runProbe = async (
       key: string,
       source: DbHealthSource,
       task: () => Promise<DbHealthEntry>,
+      force = false,
     ): Promise<DbHealthEntry> => {
       const pending = inFlight.get(key);
-      if (pending) return await pending;
+      if (pending && !force) return await pending.promise;
 
+      const generation = bumpGeneration(key);
+      const startedEpoch = epoch;
       set((state) => ({ probing: { ...state.probing, [key]: true } }));
-      const promise = (async (): Promise<DbHealthEntry> => {
+
+      const promise: Promise<DbHealthEntry> = (async (): Promise<DbHealthEntry> => {
+        let entry: DbHealthEntry;
         try {
-          return await task();
+          entry = await task();
         } catch (error) {
-          return {
+          entry = {
             ok: false,
             error: error instanceof Error ? error.message : String(error),
             at: now(),
             source,
           };
         }
+        if (generations.get(key) === generation && startedEpoch === epoch) {
+          set((state) => ({ byKey: { ...state.byKey, [key]: entry } }));
+        }
+        return entry;
       })().finally(() => {
-        inFlight.delete(key);
+        if (generations.get(key) !== generation) return;
+        if (inFlight.get(key)?.generation === generation) inFlight.delete(key);
         set((state) => ({ probing: { ...state.probing, [key]: false } }));
       });
-      inFlight.set(key, promise);
-
-      const entry = await promise;
-      set((state) => ({ byKey: { ...state.byKey, [key]: entry } }));
-      return entry;
+      inFlight.set(key, { generation, promise });
+      return await promise;
     };
 
     return {
@@ -116,30 +133,37 @@ export const createDbHealthStore = (
         const key = healthKeyOf(input.directory, input.name);
         const cached = get().byKey[key];
         if (!input.force && isHealthFresh(cached, now(), ttlMs)) return cached ?? null;
-        return await runProbe(key, 'probe', () => deps.probeBinding(input));
+        return await runProbe(key, 'probe', () => deps.probeBinding(input), input.force === true);
       },
 
       probeShared: async (definition, probeOptions) => {
         const key = sharedHealthKeyOf(definition.alias);
         const cached = get().byKey[key];
         if (!probeOptions?.force && isHealthFresh(cached, now(), ttlMs)) return cached ?? null;
-        return await runProbe(key, 'probe', () => deps.probeShared(definition));
+        return await runProbe(key, 'probe', () => deps.probeShared(definition), probeOptions?.force === true);
       },
 
       recordQuery: ({ directory, name, ok, error, kind }) => {
         const key = healthKeyOf(directory, name);
-        set((state) => ({
-          byKey: {
-            ...state.byKey,
-            [key]: {
-              ok,
-              at: now(),
-              source: 'execute',
-              ...(error ? { error } : {}),
-              ...(kind ? { kind } : {}),
+        bumpGeneration(key);
+        inFlight.delete(key);
+        set((state) => {
+          const probing = { ...state.probing };
+          delete probing[key];
+          return {
+            byKey: {
+              ...state.byKey,
+              [key]: {
+                ok,
+                at: now(),
+                source: 'execute',
+                ...(error ? { error } : {}),
+                ...(kind ? { kind } : {}),
+              },
             },
-          },
-        }));
+            probing,
+          };
+        });
       },
 
       recordEntry: (directory, name, entry) => {
@@ -149,12 +173,35 @@ export const createDbHealthStore = (
 
       forget: (directory, name) => {
         const key = healthKeyOf(directory, name);
+        bumpGeneration(key);
+        inFlight.delete(key);
         set((state) => {
-          if (!(key in state.byKey)) return state;
           const byKey = { ...state.byKey };
           delete byKey[key];
-          return { byKey };
+          const probing = { ...state.probing };
+          delete probing[key];
+          return { byKey, probing };
         });
+      },
+
+      forgetShared: (alias) => {
+        const key = sharedHealthKeyOf(alias);
+        bumpGeneration(key);
+        inFlight.delete(key);
+        set((state) => {
+          const byKey = { ...state.byKey };
+          delete byKey[key];
+          const probing = { ...state.probing };
+          delete probing[key];
+          return { byKey, probing };
+        });
+      },
+
+      resetForRuntimeSwitch: () => {
+        epoch += 1;
+        inFlight.clear();
+        generations.clear();
+        set({ byKey: {}, probing: {} });
       },
     };
   });

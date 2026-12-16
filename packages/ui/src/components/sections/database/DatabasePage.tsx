@@ -19,9 +19,7 @@ import {
   SettingsCard,
   SettingsCardChip,
   SettingsCardIcon,
-  SettingsCardPill,
   SettingsCardToolbar,
-  type SettingsCardTone,
 } from '@/components/sections/shared/SettingsCards';
 import { useSettingsDirectory } from '@/hooks/useSettingsDirectory';
 import { useI18n } from '@/lib/i18n';
@@ -66,39 +64,22 @@ import {
 import { BindingDialog } from './BindingDialog';
 import { DatabaseHealthPill as HealthPill } from './DatabaseHealthPill';
 import { DatabaseScopeSwitcher } from './DatabaseScopeSwitcher';
+import { DatabaseServerCards } from './DatabaseServerCards';
 import { removeBindingToml } from './bindingFiles';
 import type { DatabaseSettingsView } from './databaseView';
 import { EnableSharedBindingDialog, type SharedBindingMode } from './EnableSharedBindingDialog';
 import { healthBadgeOf, mcpStatusDescription } from './healthPresentation';
 import { SharedLibraryView } from './SharedLibraryView';
 import { SharedPointerDialog } from './SharedPointerDialog';
-import { ENGINE_LABELS, emptySpec } from './bindingSpec';
+import { emptySpec } from './bindingSpec';
 import {
   isSharedDefinitionInProjectScope,
   isSharedPointerMisconfigured,
   isSharedPointerStale,
+  isSharedScopeSupportedDirectory,
   newDefinitionProjectIds,
   sharedDefinitionsToEnable,
 } from './databaseSharedLogic';
-
-const StatusPill: React.FC<{
-  status: McpServerStatus['status']['status'] | undefined;
-  enabled: boolean;
-  error?: string;
-}> = ({ status, enabled, error }) => {
-  const { t } = useI18n();
-  if (!enabled) return <SettingsCardPill tone="neutral">{t('settings.mcp.grid.status.disabled')}</SettingsCardPill>;
-  const pill: { tone: SettingsCardTone; label: string } | null = status === 'connected'
-    ? { tone: 'success', label: t('settings.mcp.page.status.label.connected') }
-    : status === 'failed'
-      ? { tone: 'error', label: t('settings.mcp.page.status.label.failed') }
-      : status === 'pending'
-        ? { tone: 'neutral', label: t('settings.mcp.grid.status.pending') }
-        : null;
-  return pill
-    ? <SettingsCardPill tone={pill.tone}><span title={error}>{pill.label}</span></SettingsCardPill>
-    : null;
-};
 
 export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view }) => {
   const { t } = useI18n();
@@ -127,6 +108,8 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
   const setPrimary = useDbBindingStore((state) => state.setPrimary);
   const sharedBySlug = useDbSharedStore((state) => state.definitionsBySlug);
   const sharedError = useDbSharedStore((state) => state.error);
+  const sharedLoaded = useDbSharedStore((state) => state.loaded);
+  const sharedProblems = useDbSharedStore((state) => state.problems);
   const ensureShared = useDbSharedStore((state) => state.ensureLoaded);
   const retryShared = useDbSharedStore((state) => state.reload);
   const createShared = useDbSharedStore((state) => state.createShared);
@@ -200,6 +183,11 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
     [mcpStatus],
   );
 
+  const statusOf = React.useCallback(
+    (name: string): McpServerStatus['status']['status'] | undefined => mcpStatus[name]?.status.status,
+    [mcpStatus],
+  );
+
   // A probe failure explains itself; otherwise show why the MCP process failed.
   const cardDescriptionOf = React.useCallback(
     (name: string): string | undefined => {
@@ -244,20 +232,30 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
 
   // With a single binding there is nothing to choose from, so it is the primary
   // without anything being written to disk.
+  const usableServer = React.useCallback(
+    (server: McpServerWithScope): boolean =>
+      server.disabled !== true && readDbBindingSpec(server, sharedBySlug) !== null,
+    [sharedBySlug],
+  );
   const effectivePrimary = React.useMemo(() => {
-    if (servers.length === 1) return servers[0]?.name ?? null;
+    if (servers.length === 1) return servers[0] && usableServer(servers[0]) ? servers[0].name : null;
     if (!primaryEntry) return null;
-    return servers.some((server) => server.name === primaryEntry) ? primaryEntry : null;
-  }, [servers, primaryEntry]);
+    return servers.some((server) => server.name === primaryEntry && usableServer(server)) ? primaryEntry : null;
+  }, [servers, primaryEntry, usableServer]);
+  const primaryHintBinding = React.useMemo(
+    () => servers.find((server) => usableServer(server)) ?? null,
+    [servers, usableServer],
+  );
 
   const sharedDefinitions = React.useMemo(() => Object.values(sharedBySlug), [sharedBySlug]);
+  const sharedSupported = isSharedScopeSupportedDirectory(settingsDirectory);
   const currentProjectId = React.useMemo(
-    () => (settingsDirectory ? createProjectIdFromPath(settingsDirectory) : null),
-    [settingsDirectory],
+    () => (sharedSupported && settingsDirectory ? createProjectIdFromPath(settingsDirectory) : null),
+    [settingsDirectory, sharedSupported],
   );
   const availableShared = React.useMemo(
-    () => sharedDefinitionsToEnable(sharedDefinitions, servers, currentProjectId),
-    [sharedDefinitions, servers, currentProjectId],
+    () => (sharedSupported ? sharedDefinitionsToEnable(sharedDefinitions, servers, currentProjectId) : []),
+    [sharedDefinitions, servers, currentProjectId, sharedSupported],
   );
   const enableDefinition = enableTarget ? (sharedBySlug[enableTarget] ?? null) : null;
   const pointerServer = pointerTarget ? (servers.find((server) => server.name === pointerTarget) ?? null) : null;
@@ -269,7 +267,9 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
 
   const handleSetPrimary = async (name: string | null) => {
     const result = await setPrimary(settingsDirectory, name);
-    if (!result.ok) toast.error(t('settings.db.grid.primaryFailed'));
+    if (!result.ok) {
+      toast.error(t('settings.db.grid.primaryFailed'), { description: result.error });
+    }
   };
 
   const handleRefresh = () => {
@@ -277,10 +277,10 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
     setIsRefreshing(true);
     const minSpin = new Promise((resolve) => setTimeout(resolve, 500));
     void Promise.all([
-      refreshStatus({ directory: settingsDirectory, silent: true }),
+      refreshStatus({ directory: settingsDirectory, silent: true }).catch(() => undefined),
       retryShared(),
       minSpin,
-    ]).then(() => probeEnabledBindings(true)).finally(() => setIsRefreshing(false));
+    ]).then(() => probeEnabledBindings(true)).catch(() => undefined).finally(() => setIsRefreshing(false));
   };
 
   const handleAdd = () => {
@@ -298,148 +298,205 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
   const handleDelete = async () => {
     if (!deleteTarget) return;
     setIsDeleting(true);
-    const result = await deleteMcp(deleteTarget, settingsDirectory);
-    if (result.ok) {
+    try {
+      const result = await deleteMcp(deleteTarget, settingsDirectory);
+      if (!result.ok) {
+        toast.error(t('settings.db.toast.deleteFailed'), {
+          description: result.message || result.warning,
+        });
+        return;
+      }
       // The entry is gone; drop the dbhub.toml it pointed at as well.
       const alias = deleteTarget.startsWith(DBHUB_NAME_PREFIX)
         ? deleteTarget.slice(DBHUB_NAME_PREFIX.length)
         : deleteTarget;
-      await removeBindingToml(alias, settingsDirectory);
+      const removedToml = await removeBindingToml(alias, settingsDirectory);
+      if (!removedToml.ok) {
+        toast.error(t('settings.db.toast.oldTomlCleanupFailed'), { description: removedToml.error });
+      }
       forgetHealth(settingsDirectory, deleteTarget);
       if (deleteTarget === effectivePrimary) {
         await setPrimary(settingsDirectory, null);
       }
       toast.success(result.message || t('settings.db.toast.deleted', { name: deleteTarget }));
       setDeleteTarget(null);
-    } else {
-      toast.error(t('settings.db.toast.deleteFailed'));
+    } catch (error) {
+      toast.error(t('settings.db.toast.deleteFailed'), {
+        description: error instanceof Error ? error.message : undefined,
+      });
+    } finally {
+      setIsDeleting(false);
     }
-    setIsDeleting(false);
   };
 
   const handleEnableShared = async (mode: SharedBindingMode, version: string): Promise<boolean> => {
     if (!enableDefinition) return false;
+    if (!sharedSupported) {
+      toast.error(t('settings.sharedDb.project.unsupported'));
+      return false;
+    }
     const name = bindingNameOf(enableDefinition.alias);
-    const existing = servers.find((entry) => entry.name === name);
-    if (existing) {
-      // Re-enabling the same pointer is idempotent; a local binding or a pointer
-      // to another slug owns the name and must be resolved by the user.
-      if (sharedSlugOfServer(existing) !== enableDefinition.alias) {
-        toast.error(t('settings.sharedDb.toast.nameConflict', { name }));
-        return false;
-      }
-      if (existing.disabled === true) {
-        const updated = await updateMcp(name, { disabled: false }, settingsDirectory);
-        if (!updated.ok) {
-          toast.error(t('settings.sharedDb.toast.enabledFailed'), { description: updated.message });
+    try {
+      const existing = servers.find((entry) => entry.name === name);
+      if (existing) {
+        if (sharedSlugOfServer(existing) !== enableDefinition.alias) {
+          toast.error(t('settings.sharedDb.toast.nameConflict', { name }));
           return false;
         }
-        await loadMcpConfigs({ force: true, directory: settingsDirectory });
+        if (existing.disabled === true) {
+          const updated = await updateMcp(name, { disabled: false }, settingsDirectory);
+          if (!updated.ok) {
+            toast.error(t('settings.sharedDb.toast.enabledFailed'), { description: updated.message });
+            return false;
+          }
+          await loadMcpConfigs({ force: true, directory: settingsDirectory });
+        }
+        forgetHealth(settingsDirectory, name);
+        toast.success(t('settings.sharedDb.toast.enabled', { name: enableDefinition.alias }));
+        return true;
       }
+      const draft = buildSharedPointerDraft({
+        alias: enableDefinition.alias,
+        version,
+        readonly: mode === 'readonly',
+        configPath: mode === 'readonly' ? enableDefinition.readonlyConfigPath : enableDefinition.readwriteConfigPath,
+        revision: enableDefinition.updatedAt,
+        npmRegistry: npmRegistry || null,
+      });
+      const result = await createMcp(draft, settingsDirectory);
+      if (!result.ok) {
+        toast.error(t('settings.sharedDb.toast.enabledFailed'), { description: result.message });
+        return false;
+      }
+      await loadMcpConfigs({ force: true, directory: settingsDirectory });
       forgetHealth(settingsDirectory, name);
       toast.success(t('settings.sharedDb.toast.enabled', { name: enableDefinition.alias }));
       return true;
-    }
-    const draft = buildSharedPointerDraft({
-      alias: enableDefinition.alias,
-      version,
-      readonly: mode === 'readonly',
-      configPath: mode === 'readonly' ? enableDefinition.readonlyConfigPath : enableDefinition.readwriteConfigPath,
-      revision: enableDefinition.updatedAt,
-      npmRegistry: npmRegistry || null,
-    });
-    const result = await createMcp(draft, settingsDirectory);
-    if (!result.ok) {
-      toast.error(t('settings.sharedDb.toast.enabledFailed'), { description: result.message });
+    } catch (error) {
+      toast.error(t('settings.sharedDb.toast.enabledFailed'), {
+        description: error instanceof Error ? error.message : undefined,
+      });
       return false;
     }
-    await loadMcpConfigs({ force: true, directory: settingsDirectory });
-    forgetHealth(settingsDirectory, name);
-    toast.success(t('settings.sharedDb.toast.enabled', { name: enableDefinition.alias }));
-    return true;
   };
 
-  const handleToggleSharedEnabled = async (server: McpServerWithScope) => {
+  const handleToggleSharedEnabled = async (server: McpServerWithScope): Promise<boolean> => {
     const nextDisabled = server.disabled !== true;
-    const result = await updateMcp(server.name, { disabled: nextDisabled }, settingsDirectory);
-    if (!result.ok) {
-      toast.error(t('settings.sharedDb.toast.saveFailed'), { description: result.message });
-      return;
+    try {
+      const result = await updateMcp(server.name, { disabled: nextDisabled }, settingsDirectory);
+      if (!result.ok) {
+        toast.error(t('settings.sharedDb.toast.saveFailed'), { description: result.message });
+        return false;
+      }
+      await loadMcpConfigs({ force: true, directory: settingsDirectory });
+      forgetHealth(settingsDirectory, server.name);
+      toast.success(t(nextDisabled ? 'settings.sharedDb.toast.disabled' : 'settings.sharedDb.toast.enabled', {
+        name: server.name.slice(DBHUB_NAME_PREFIX.length),
+      }));
+      return true;
+    } catch (error) {
+      toast.error(t('settings.sharedDb.toast.saveFailed'), {
+        description: error instanceof Error ? error.message : undefined,
+      });
+      return false;
     }
-    await loadMcpConfigs({ force: true, directory: settingsDirectory });
-    forgetHealth(settingsDirectory, server.name);
-    toast.success(t(nextDisabled ? 'settings.sharedDb.toast.disabled' : 'settings.sharedDb.toast.enabled', {
-      name: server.name.slice(DBHUB_NAME_PREFIX.length),
-    }));
   };
 
   const handleSwitchSharedMode = async (server: McpServerWithScope, definition: SharedDbDefinition) => {
     const next = sharedModeOfServer(server) === 'readonly' ? 'readwrite' : 'readonly';
-    const draft = buildSharedPointerDraft({
-      alias: definition.alias,
-      version: dbhubVersionOfServer(server),
-      readonly: next === 'readonly',
-      configPath: next === 'readonly' ? definition.readonlyConfigPath : definition.readwriteConfigPath,
-      revision: sharedRevisionOfServer(server) ?? definition.updatedAt,
-      npmRegistry: npmRegistry || null,
-      disabled: server.disabled === true,
-    });
-    const result = await updateMcp(server.name, draft, settingsDirectory);
-    if (!result.ok) {
-      toast.error(t('settings.sharedDb.toast.saveFailed'), { description: result.message });
-      return;
+    try {
+      const draft = buildSharedPointerDraft({
+        alias: definition.alias,
+        version: dbhubVersionOfServer(server),
+        readonly: next === 'readonly',
+        configPath: next === 'readonly' ? definition.readonlyConfigPath : definition.readwriteConfigPath,
+        revision: sharedRevisionOfServer(server) ?? definition.updatedAt,
+        npmRegistry: npmRegistry || null,
+        disabled: server.disabled === true,
+      });
+      const result = await updateMcp(server.name, draft, settingsDirectory);
+      if (!result.ok) {
+        toast.error(t('settings.sharedDb.toast.saveFailed'), { description: result.message });
+        return;
+      }
+      await loadMcpConfigs({ force: true, directory: settingsDirectory });
+      forgetHealth(settingsDirectory, server.name);
+      toast.success(t(next === 'readonly' ? 'settings.sharedDb.toast.readonly' : 'settings.sharedDb.toast.readwrite'));
+    } catch (error) {
+      toast.error(t('settings.sharedDb.toast.saveFailed'), {
+        description: error instanceof Error ? error.message : undefined,
+      });
     }
-    await loadMcpConfigs({ force: true, directory: settingsDirectory });
-    forgetHealth(settingsDirectory, server.name);
-    toast.success(t(next === 'readonly' ? 'settings.sharedDb.toast.readonly' : 'settings.sharedDb.toast.readwrite'));
   };
 
   const handleReloadShared = async (server: McpServerWithScope, definition: SharedDbDefinition) => {
-    const environment = { ...(server.environment ?? {}), OPENCHAMBER_DB_REVISION: definition.updatedAt };
-    const result = await updateMcp(server.name, { environment: envRecordToArray(environment) }, settingsDirectory);
-    if (!result.ok) {
-      toast.error(t('settings.sharedDb.toast.saveFailed'), { description: result.message });
-      return;
+    try {
+      const environment = { ...(server.environment ?? {}), OPENCHAMBER_DB_REVISION: definition.updatedAt };
+      const result = await updateMcp(server.name, { environment: envRecordToArray(environment) }, settingsDirectory);
+      if (!result.ok) {
+        toast.error(t('settings.sharedDb.toast.saveFailed'), { description: result.message });
+        return;
+      }
+      await loadMcpConfigs({ force: true, directory: settingsDirectory });
+      forgetHealth(settingsDirectory, server.name);
+      toast.success(t('settings.sharedDb.toast.reloaded'));
+    } catch (error) {
+      toast.error(t('settings.sharedDb.toast.saveFailed'), {
+        description: error instanceof Error ? error.message : undefined,
+      });
     }
-    await loadMcpConfigs({ force: true, directory: settingsDirectory });
-    forgetHealth(settingsDirectory, server.name);
-    toast.success(t('settings.sharedDb.toast.reloaded'));
   };
 
   const handleFixSharedPointer = async (server: McpServerWithScope, definition: SharedDbDefinition) => {
-    const readonly = sharedModeOfServer(server) === 'readonly';
-    const draft = buildSharedPointerDraft({
-      alias: definition.alias,
-      version: dbhubVersionOfServer(server),
-      readonly,
-      configPath: readonly ? definition.readonlyConfigPath : definition.readwriteConfigPath,
-      revision: definition.updatedAt,
-      npmRegistry: npmRegistry || null,
-      disabled: server.disabled === true,
-    });
-    const result = await updateMcp(server.name, draft, settingsDirectory);
-    if (!result.ok) {
-      toast.error(t('settings.sharedDb.toast.fixFailed'), { description: result.message });
-      return;
+    try {
+      const readonly = sharedModeOfServer(server) === 'readonly';
+      const draft = buildSharedPointerDraft({
+        alias: definition.alias,
+        version: dbhubVersionOfServer(server),
+        readonly,
+        configPath: readonly ? definition.readonlyConfigPath : definition.readwriteConfigPath,
+        revision: definition.updatedAt,
+        npmRegistry: npmRegistry || null,
+        disabled: server.disabled === true,
+      });
+      const result = await updateMcp(server.name, draft, settingsDirectory);
+      if (!result.ok) {
+        toast.error(t('settings.sharedDb.toast.fixFailed'), { description: result.message });
+        return;
+      }
+      await loadMcpConfigs({ force: true, directory: settingsDirectory });
+      forgetHealth(settingsDirectory, server.name);
+      toast.success(t('settings.sharedDb.toast.reloaded'));
+    } catch (error) {
+      toast.error(t('settings.sharedDb.toast.fixFailed'), {
+        description: error instanceof Error ? error.message : undefined,
+      });
     }
-    await loadMcpConfigs({ force: true, directory: settingsDirectory });
-    forgetHealth(settingsDirectory, server.name);
-    toast.success(t('settings.sharedDb.toast.reloaded'));
   };
 
-  const handleRemoveShared = async (server: McpServerWithScope) => {
-    const result = await deleteMcp(server.name, settingsDirectory);
-    if (!result.ok) {
-      toast.error(t('settings.db.toast.deleteFailed'));
-      return;
+  const handleRemoveShared = async (server: McpServerWithScope): Promise<boolean> => {
+    try {
+      const result = await deleteMcp(server.name, settingsDirectory);
+      if (!result.ok) {
+        toast.error(t('settings.db.toast.deleteFailed'), {
+          description: result.message || result.warning,
+        });
+        return false;
+      }
+      if (effectivePrimary === server.name) {
+        await setPrimary(settingsDirectory, null);
+      }
+      await loadMcpConfigs({ force: true, directory: settingsDirectory });
+      forgetHealth(settingsDirectory, server.name);
+      setPointerTarget(null);
+      toast.success(t('settings.sharedDb.toast.removed', { name: server.name.slice(DBHUB_NAME_PREFIX.length) }));
+      return true;
+    } catch (error) {
+      toast.error(t('settings.db.toast.deleteFailed'), {
+        description: error instanceof Error ? error.message : undefined,
+      });
+      return false;
     }
-    if (effectivePrimary === server.name) {
-      await setPrimary(settingsDirectory, null);
-    }
-    await loadMcpConfigs({ force: true, directory: settingsDirectory });
-    forgetHealth(settingsDirectory, server.name);
-    setPointerTarget(null);
-    toast.success(t('settings.sharedDb.toast.removed', { name: server.name.slice(DBHUB_NAME_PREFIX.length) }));
   };
 
   const openSharedLibrary = () => {
@@ -448,48 +505,63 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
   };
 
   const handleSaveAsShared = async (server: McpServerWithScope, spec: DbBindingSpec) => {
-    const input = sharedInputOf(spec);
-    const existing = sharedBySlug[input.alias];
-    if (existing) {
-      if (dsnOfSharedDefinition(existing) !== buildDbDsn(spec)) {
-        toast.error(t('settings.sharedDb.toast.saveAsSharedConflict'));
-        return;
-      }
-    } else {
-      // A binding promoted from this project starts visible to this project,
-      // not to every project by accident.
-      const scopedProjectIds = newDefinitionProjectIds(currentProjectId);
-      const created = await createShared({
-        ...input,
-        ...(scopedProjectIds ? { projectIds: scopedProjectIds } : {}),
-      });
-      if (!created.ok) {
-        toast.error(t('settings.sharedDb.toast.saveFailed'), { description: created.error });
-        return;
-      }
-    }
-    const definition = useDbSharedStore.getState().definitionsBySlug[input.alias] ?? existing;
-    if (!definition) return;
-    const draft = buildSharedPointerDraft({
-      alias: definition.alias,
-      version: dbhubVersionOfServer(server),
-      readonly: spec.readonly,
-      configPath: spec.readonly ? definition.readonlyConfigPath : definition.readwriteConfigPath,
-      revision: definition.updatedAt,
-      npmRegistry: npmRegistry || null,
-      disabled: server.disabled === true,
-    });
-    const updated = await updateMcp(server.name, draft, settingsDirectory);
-    if (!updated.ok) {
-      toast.error(t('settings.db.toast.saveFailed'), { description: updated.message });
+    if (!sharedSupported || !currentProjectId) {
+      toast.error(t('settings.sharedDb.toast.saveAsSharedUnsupported'));
       return;
     }
-    await removeBindingToml(server.name, settingsDirectory);
-    await loadMcpConfigs({ force: true, directory: settingsDirectory });
-    forgetHealth(settingsDirectory, server.name);
-    toast.success(t(existing ? 'settings.sharedDb.toast.saveAsSharedIdentical' : 'settings.sharedDb.toast.saved', {
-      name: definition.alias,
-    }));
+    const input = sharedInputOf(spec);
+    try {
+      const existing = sharedBySlug[input.alias];
+      if (existing) {
+        if (dsnOfSharedDefinition(existing) !== buildDbDsn(spec)) {
+          toast.error(t('settings.sharedDb.toast.saveAsSharedConflict'));
+          return;
+        }
+        if (!isSharedDefinitionInProjectScope(existing, currentProjectId)) {
+          toast.error(t('settings.sharedDb.toast.saveAsSharedOutOfScope'));
+          return;
+        }
+      } else {
+        const scopedProjectIds = newDefinitionProjectIds(currentProjectId);
+        const created = await createShared({
+          ...input,
+          ...(scopedProjectIds ? { projectIds: scopedProjectIds } : {}),
+        });
+        if (!created.ok) {
+          toast.error(t('settings.sharedDb.toast.saveFailed'), { description: created.error });
+          return;
+        }
+      }
+      const definition = useDbSharedStore.getState().definitionsBySlug[input.alias] ?? existing;
+      if (!definition) return;
+      const draft = buildSharedPointerDraft({
+        alias: definition.alias,
+        version: dbhubVersionOfServer(server),
+        readonly: spec.readonly,
+        configPath: spec.readonly ? definition.readonlyConfigPath : definition.readwriteConfigPath,
+        revision: definition.updatedAt,
+        npmRegistry: npmRegistry || null,
+        disabled: server.disabled === true,
+      });
+      const updated = await updateMcp(server.name, draft, settingsDirectory);
+      if (!updated.ok) {
+        toast.error(t('settings.db.toast.saveFailed'), { description: updated.message });
+        return;
+      }
+      const removed = await removeBindingToml(server.name, settingsDirectory);
+      if (!removed.ok) {
+        toast.error(t('settings.db.toast.oldTomlCleanupFailed'), { description: removed.error });
+      }
+      await loadMcpConfigs({ force: true, directory: settingsDirectory });
+      forgetHealth(settingsDirectory, server.name);
+      toast.success(t(existing ? 'settings.sharedDb.toast.saveAsSharedIdentical' : 'settings.sharedDb.toast.saved', {
+        name: definition.alias,
+      }));
+    } catch (error) {
+      toast.error(t('settings.sharedDb.toast.saveFailed'), {
+        description: error instanceof Error ? error.message : undefined,
+      });
+    }
   };
 
   if (view === 'shared') {
@@ -543,9 +615,11 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
 
       {servers.length === 0 ? (
         <p className="py-6 typography-meta text-muted-foreground">{t('settings.db.grid.empty')}</p>
-      ) : servers.length > 1 && !effectivePrimary ? (
+      ) : servers.length > 1 && !effectivePrimary && primaryHintBinding ? (
         <p className="pb-2 typography-micro text-muted-foreground">
-          {t('settings.db.grid.noPrimaryHint', { name: (servers[0] && readDbBindingSpec(servers[0], sharedBySlug)?.alias) || servers[0]?.name || '' })}
+          {t('settings.db.grid.noPrimaryHint', {
+            name: (readDbBindingSpec(primaryHintBinding, sharedBySlug)?.alias) || primaryHintBinding.name,
+          })}
         </p>
       ) : null}
 
@@ -556,139 +630,34 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
           onClick={handleAdd}
           settingsItem="db.create"
         />
-        {servers.map((server) => {
-          const sharedSlug = sharedSlugOfServer(server);
-          const sharedDefinition = sharedSlug ? (sharedBySlug[sharedSlug] ?? null) : null;
-          const spec = readDbBindingSpec(server, sharedBySlug);
-          const enabled = server.disabled !== true;
-          const isPrimary = effectivePrimary === server.name;
-
-          if (sharedSlug !== null && !sharedDefinition) {
-            return (
-              <SettingsCard
-                key={server.name}
-                icon={<SettingsCardIcon name="database-2" />}
-                title={sharedSlug}
-                subtitle={t('settings.sharedDb.project.missingDefinition')}
-                description={cardDescriptionOf(server.name)}
-                badges={(
-                  <>
-                    <SettingsCardPill tone="error">{t('settings.sharedDb.project.missingDefinition')}</SettingsCardPill>
-                    <HealthPill entry={healthOf(server.name)} />
-                    <StatusPill
-                      status={mcpStatus[server.name]?.status.status}
-                      enabled={enabled}
-                      error={mcpErrorOf(server.name)}
-                    />
-                  </>
-                )}
-                muted={!enabled}
-                actionsLabel={t('settings.mcp.grid.actionsAria', { name: server.name })}
-                actions={[
-                  { label: t('settings.sharedDb.project.action.editShared'), icon: 'edit', onSelect: openSharedLibrary },
-                  { label: t('settings.sharedDb.project.action.remove'), icon: 'delete-bin', destructive: true, onSelect: () => void handleRemoveShared(server) },
-                ]}
-              />
-            );
-          }
-
-          if (sharedDefinition) {
-            const stale = isSharedPointerStale(server, sharedDefinition);
-            const misconfigured = isSharedPointerMisconfigured(server, sharedDefinition);
-            const outOfScope = !isSharedDefinitionInProjectScope(sharedDefinition, currentProjectId);
-            return (
-              <SettingsCard
-                key={server.name}
-                icon={<SettingsCardIcon name="database-2" />}
-                title={sharedDefinition.alias}
-                subtitle={`${sharedDefinition.host}:${sharedDefinition.port}/${sharedDefinition.database}`}
-                description={cardDescriptionOf(server.name)}
-                badges={(
-                  <>
-                    <SettingsCardChip>{ENGINE_LABELS[sharedDefinition.engine]}</SettingsCardChip>
-                    <SettingsCardChip>{t('settings.sharedDb.project.badge')}</SettingsCardChip>
-                    {misconfigured ? (
-                      <SettingsCardPill tone="error">{t('settings.sharedDb.project.missingConfig')}</SettingsCardPill>
-                    ) : stale ? (
-                      <SettingsCardPill tone="warning">{t('settings.sharedDb.project.staleBadge')}</SettingsCardPill>
-                    ) : null}
-                    {outOfScope ? <SettingsCardPill tone="warning">{t('settings.sharedDb.project.outOfScope')}</SettingsCardPill> : null}
-                    {isPrimary ? <SettingsCardPill tone="info">{t('settings.db.grid.primaryBadge')}</SettingsCardPill> : null}
-                    <HealthPill entry={healthOf(server.name)} />
-                    <StatusPill
-                      status={mcpStatus[server.name]?.status.status}
-                      enabled={enabled}
-                      error={mcpErrorOf(server.name)}
-                    />
-                  </>
-                )}
-                muted={!enabled}
-                footer={(
-                  <>
-                    <span>{sharedModeOfServer(server) === 'readonly' ? t('settings.db.grid.readonly') : t('settings.db.grid.readwrite')}</span>
-                    <SettingsCardChip>{t('settings.sharedDb.project.badge')}</SettingsCardChip>
-                  </>
-                )}
-                onOpen={() => setPointerTarget(server.name)}
-                actionsLabel={t('settings.mcp.grid.actionsAria', { name: server.name })}
-                actions={[
-                  ...(stale ? [{ label: t('settings.sharedDb.project.action.reload'), icon: 'refresh' as const, onSelect: () => void handleReloadShared(server, sharedDefinition) }] : []),
-                  { label: t('settings.db.grid.action.test'), icon: 'refresh' as const, onSelect: () => void handleTestBinding(server) },
-                  { label: t('settings.sharedDb.project.action.editShared'), icon: 'edit' as const, onSelect: () => setPointerTarget(server.name) },
-                  ...(servers.length > 1
-                    ? [isPrimary
-                      ? { label: t('settings.db.grid.action.clearPrimary'), icon: 'star-fill' as const, onSelect: () => void handleSetPrimary(null) }
-                      : { label: t('settings.db.grid.action.makePrimary'), icon: 'star' as const, onSelect: () => void handleSetPrimary(server.name) }]
-                    : []),
-                  { label: t('settings.sharedDb.project.action.remove'), icon: 'delete-bin' as const, destructive: true, onSelect: () => void handleRemoveShared(server) },
-                ]}
-              />
-            );
-          }
-
-          return (
-            <SettingsCard
-              key={server.name}
-              icon={<SettingsCardIcon name="database-2" />}
-              title={spec?.alias || server.name}
-              subtitle={spec ? `${spec.host}:${spec.port}/${spec.database}` : undefined}
-              description={cardDescriptionOf(server.name)}
-              badges={(
-                <>
-                  <SettingsCardChip>{ENGINE_LABELS[spec?.engine ?? 'mysql']}</SettingsCardChip>
-                  {isPrimary ? <SettingsCardPill tone="info">{t('settings.db.grid.primaryBadge')}</SettingsCardPill> : null}
-                  <HealthPill entry={healthOf(server.name)} />
-                  <StatusPill
-                    status={mcpStatus[server.name]?.status.status}
-                    enabled={enabled}
-                    error={mcpErrorOf(server.name)}
-                  />
-                </>
-              )}
-              muted={!enabled}
-              footer={(
-                <>
-                  <span>{spec?.readonly ? t('settings.db.grid.readonly') : t('settings.db.grid.readwrite')}</span>
-                  <SettingsCardChip>{t('settings.mcp.grid.scope.project')}</SettingsCardChip>
-                </>
-              )}
-              onOpen={() => handleEdit(server.name)}
-              actionsLabel={t('settings.mcp.grid.actionsAria', { name: server.name })}
-              actions={[
-                { label: t('settings.db.grid.action.edit'), icon: 'edit', onSelect: () => handleEdit(server.name) },
-                { label: t('settings.db.grid.action.test'), icon: 'refresh', onSelect: () => void handleTestBinding(server) },
-                ...(spec ? [{ label: t('settings.sharedDb.project.action.saveAsShared'), icon: 'link' as const, onSelect: () => void handleSaveAsShared(server, spec) }] : []),
-                ...(servers.length > 1
-                  ? [isPrimary
-                    ? { label: t('settings.db.grid.action.clearPrimary'), icon: 'star-fill' as const, onSelect: () => void handleSetPrimary(null) }
-                    : { label: t('settings.db.grid.action.makePrimary'), icon: 'star' as const, onSelect: () => void handleSetPrimary(server.name) }]
-                  : []),
-                { label: t('settings.common.actions.delete'), icon: 'delete-bin', destructive: true, onSelect: () => setDeleteTarget(server.name) },
-              ]}
-            />
-          );
-        })}
+        <DatabaseServerCards
+          servers={servers}
+          sharedBySlug={sharedBySlug}
+          sharedLoaded={sharedLoaded}
+          sharedError={sharedError}
+          sharedProblems={sharedProblems}
+          currentProjectId={currentProjectId}
+          effectivePrimary={effectivePrimary}
+          healthOf={healthOf}
+          cardDescriptionOf={cardDescriptionOf}
+          statusOf={statusOf}
+          errorOf={mcpErrorOf}
+          onEdit={handleEdit}
+          onEditShared={openSharedLibrary}
+          onOpenPointer={setPointerTarget}
+          onDelete={setDeleteTarget}
+          onTestBinding={(server) => { void handleTestBinding(server); }}
+          onSaveAsShared={(server, spec) => { void handleSaveAsShared(server, spec); }}
+          onSetPrimary={(name) => { void handleSetPrimary(name); }}
+          onToggleSharedEnabled={(server) => { void handleToggleSharedEnabled(server); }}
+          onRemoveShared={(server) => { void handleRemoveShared(server); }}
+          onReloadShared={(server, definition) => { void handleReloadShared(server, definition); }}
+        />
       </div>
+
+      {!sharedSupported && sharedDefinitions.length > 0 ? (
+        <p className="pt-4 typography-micro text-muted-foreground">{t('settings.sharedDb.project.unsupported')}</p>
+      ) : null}
 
       {availableShared.length > 0 ? (
         <section className="pt-6">
@@ -750,7 +719,22 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
           npmRegistry={npmRegistry}
           isPrimary={dialogExistingName !== null && effectivePrimary === dialogExistingName}
           showPrimarySwitch={dialogExistingName === null ? servers.length > 0 : servers.length > 1}
-          onSaved={(name) => forgetHealth(settingsDirectory, name)}
+          onSaved={(name, savedSpec) => {
+            forgetHealth(settingsDirectory, name);
+            if (dialogExistingName && dialogExistingName !== name) {
+              forgetHealth(settingsDirectory, dialogExistingName);
+            }
+            const server = useMcpConfigStore.getState().getMcpByName(name, settingsDirectory);
+            if (server && server.disabled !== true && settingsDirectory) {
+              void probeHealth({
+                directory: settingsDirectory,
+                name,
+                alias: bindingSlugOf(name),
+                dbhubVersion: savedSpec.dbhubVersion,
+                force: true,
+              });
+            }
+          }}
           onClose={() => setDialogSpec(null)}
         />
       ) : null}
@@ -766,14 +750,14 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
           server={pointerServer}
           definition={pointerDefinition}
           stale={isSharedPointerStale(pointerServer, pointerDefinition)}
-          misconfigured={isSharedPointerMisconfigured(pointerServer, pointerDefinition)}
+          misconfigured={isSharedPointerMisconfigured(pointerServer, pointerDefinition, sharedProblems)}
           onClose={() => setPointerTarget(null)}
           onSwitchMode={() => void handleSwitchSharedMode(pointerServer, pointerDefinition)}
           onReload={() => void handleReloadShared(pointerServer, pointerDefinition)}
           onFixPointer={() => void handleFixSharedPointer(pointerServer, pointerDefinition)}
-          onToggleEnabled={() => void handleToggleSharedEnabled(pointerServer)}
+          onToggleEnabled={() => handleToggleSharedEnabled(pointerServer)}
           onEditShared={openSharedLibrary}
-          onRemove={() => void handleRemoveShared(pointerServer)}
+          onRemove={() => handleRemoveShared(pointerServer)}
         />
       ) : null}
     </SettingsPageLayout>

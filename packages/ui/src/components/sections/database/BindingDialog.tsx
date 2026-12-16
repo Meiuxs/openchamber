@@ -19,17 +19,19 @@ import { useMcpConfigStore } from '@/stores/useMcpConfigStore';
 import { useProjectsStore } from '@/stores/useProjectsStore';
 import {
   bindingNameOf,
+  bindingSlugOf,
   buildDbhubMcpDraft,
   DB_ENGINE_PORTS,
   isValidBindingAlias,
   parseDbConnectionUrl,
   suggestBindingAlias,
   type DbBindingSpec,
+  type DbhubMcpDraftOptions,
 } from '@/lib/db-bindings/dsn';
 
 import { DbConnectionFields } from './DbConnectionFields';
 import { SharedScopeField, type SharedScopeMode } from './SharedScopeField';
-import { initialSharedScope, sharedScopePayload } from './databaseSharedLogic';
+import { initialSharedScope, isLocalSharedProject, sharedScopePayload } from './databaseSharedLogic';
 import { ENGINE_LABELS } from './bindingSpec';
 import { removeBindingToml, runTestConnection, writeBindingToml, type TestState } from './bindingFiles';
 
@@ -90,6 +92,7 @@ export const BindingDialog: React.FC<BindingDialogProps> = ({
   const [scopeProjects, setScopeProjects] = React.useState<string[]>([]);
   const [distribute, setDistribute] = React.useState(false);
   const aliasTouched = React.useRef(false);
+  const testRunRef = React.useRef(0);
   const { createMcp, updateMcp, deleteMcp, loadMcpConfigs } = useMcpConfigStore(useShallow((s) => ({
     createMcp: s.createMcp,
     updateMcp: s.updateMcp,
@@ -110,20 +113,23 @@ export const BindingDialog: React.FC<BindingDialogProps> = ({
         existingProjectIds: sharedProjectIds,
         isNewDefinition: existingName === null,
         defaultProjectId,
-        hasProjects: useProjectsStore.getState().projects.length > 0,
+        hasProjects: useProjectsStore.getState().projects.some(isLocalSharedProject),
       });
       setScopeMode(scope.mode);
       setScopeProjects(scope.selected);
       // A new definition is meant to be used, so offer to enable it now; an
       // edit stays quiet unless the user asks for the same.
       setDistribute(existingName === null);
-      aliasTouched.current = false;
+      aliasTouched.current = existingName !== null || aliasLocked;
+      testRunRef.current += 1;
     }
   }, [open, spec, isPrimary, sharedProjectIds, defaultProjectId, existingName]);
 
   // Any edit invalidates a previous test result — showing "connected" for a
   // host the user just changed is worse than showing nothing.
   const patch = (changes: Partial<DbBindingSpec>) => {
+    if ('alias' in changes) aliasTouched.current = true;
+    testRunRef.current += 1;
     setDraft((prev) => ({ ...prev, ...changes }));
     setTest({ kind: 'idle' });
   };
@@ -132,6 +138,8 @@ export const BindingDialog: React.FC<BindingDialogProps> = ({
     // Keep what was pasted: clearing the box made a successful parse look like
     // nothing happened, and it hides the string the fields were derived from.
     setDsnText(raw);
+    testRunRef.current += 1;
+    setTest({ kind: 'idle' });
     const parsed = parseDbConnectionUrl(raw);
     if (!parsed) {
       setParseNote(null);
@@ -142,10 +150,9 @@ export const BindingDialog: React.FC<BindingDialogProps> = ({
     setDraft((prev) => ({
       ...prev,
       ...parsed,
-      alias:
-        prev.alias.trim() === '' && !aliasTouched.current
-          ? suggestBindingAlias(parsed.database || parsed.host, existingAliases)
-          : prev.alias,
+      alias: !aliasTouched.current
+        ? suggestBindingAlias(parsed.database || parsed.host, existingAliases)
+        : prev.alias,
     }));
     setParseNote(
       t('settings.db.dialog.dsnParsed', {
@@ -162,6 +169,7 @@ export const BindingDialog: React.FC<BindingDialogProps> = ({
     const missing: string[] = [];
     if (!isValidBindingAlias(draft.alias)) missing.push(t('settings.db.dialog.aliasLabel'));
     if (draft.host.trim() === '') missing.push(t('settings.db.dialog.hostLabel'));
+    if (draft.port.trim() === '') missing.push(t('settings.db.dialog.portLabel'));
     if (draft.database.trim() === '') missing.push(t('settings.db.dialog.databaseLabel'));
     return missing;
   };
@@ -181,6 +189,10 @@ export const BindingDialog: React.FC<BindingDialogProps> = ({
       toast.error(t('settings.db.dialog.portInvalid'));
       return false;
     }
+    if (draft.username.trim() === '' && draft.password !== '') {
+      toast.error(t('settings.db.dialog.passwordNeedsUser'));
+      return false;
+    }
     const missing = missingFields();
     if (missing.length === 0) return true;
     toast.error(t('settings.db.dialog.missingFields', { fields: missing.join(' / ') }));
@@ -189,21 +201,22 @@ export const BindingDialog: React.FC<BindingDialogProps> = ({
 
   const handleTest = async () => {
     if (!ensureComplete()) return;
+    const run = ++testRunRef.current;
     setTest({ kind: 'running' });
     // Shared definitions always ship a read-only TOML; testing it is enough to
     // prove the connection before anything is saved.
     const result = await runTestConnection(mode === 'shared' ? { ...draft, readonly: true } : draft, directory);
+    if (run !== testRunRef.current) return;
     setTest(result);
-    // A manual test is a real health signal: leave it on the card so the user
-    // does not have to remember what the dialog said.
-    const entry = result.kind === 'ok'
-      ? { ok: true, detail: result.detail, at: Date.now(), source: 'test' as const }
-      : { ok: false, error: result.detail, at: Date.now(), source: 'test' as const };
-    useDbHealthStore.getState().recordEntry(
-      mode === 'shared' ? null : directory,
-      mode === 'shared' ? `shared:${draft.alias.trim().toLowerCase()}` : bindingNameOf(draft.alias),
-      entry,
-    );
+  };
+
+  const forgetHealthFor = (names: ReadonlyArray<string | null>): void => {
+    const health = useDbHealthStore.getState();
+    for (const name of names) {
+      if (!name) continue;
+      if (mode === 'shared') health.forgetShared(bindingSlugOf(name));
+      else health.forget(directory, name);
+    }
   };
 
   const handleSave = async () => {
@@ -229,6 +242,7 @@ export const BindingDialog: React.FC<BindingDialogProps> = ({
           { distribute: wantsDistribution },
         );
         if (!result.ok) throw new Error(result.error);
+        forgetHealthFor([existingName, targetName]);
         toast.success(
           t(mode === 'shared' ? 'settings.sharedDb.toast.saved' : 'settings.db.toast.saved', { name: targetName }),
           result.notice ? { description: result.notice } : undefined,
@@ -239,31 +253,54 @@ export const BindingDialog: React.FC<BindingDialogProps> = ({
       }
       const written = await writeBindingToml(draft, directory);
       if (!written.ok) throw new Error(written.error);
-      const nextDraft = buildDbhubMcpDraft(draft, npmRegistry || null, written.path);
+      const existingServer = existingName
+        ? useMcpConfigStore.getState().getMcpByName(existingName, directory)
+        : undefined;
+      const draftOptions: DbhubMcpDraftOptions = { disabled: existingServer?.disabled === true };
+      if (existingServer?.scope === 'user') draftOptions.scope = 'user';
+      const nextDraft = buildDbhubMcpDraft(draft, npmRegistry || null, written.path, draftOptions);
       if (existingName !== null && existingName === nextDraft.name) {
         const updated = await updateMcp(existingName, nextDraft, directory);
-        if (!updated.ok) throw new Error(updated.message || 'update failed');
+        if (!updated.ok) {
+          await writeBindingToml(spec, directory).catch(() => null);
+          throw new Error(updated.message || 'update failed');
+        }
       } else {
         // Create before deleting: the old order could lose the binding entirely
         // when the new entry was rejected.
         const created = await createMcp(nextDraft, directory);
-        if (!created.ok) throw new Error(created.message || 'create failed');
+        if (!created.ok) {
+          await removeBindingToml(draft.alias, directory);
+          throw new Error(created.message || 'create failed');
+        }
         if (existingName !== null) {
           const removed = await deleteMcp(existingName, directory);
-          if (removed.ok) await removeBindingToml(existingName, directory);
+          if (!removed.ok) {
+            await deleteMcp(nextDraft.name, directory);
+            await removeBindingToml(draft.alias, directory);
+            throw new Error(removed.message || 'remove old failed');
+          }
+          const oldToml = await removeBindingToml(existingName, directory);
+          if (!oldToml.ok) {
+            toast.error(t('settings.db.toast.oldTomlCleanupFailed'), { description: oldToml.error });
+          }
         }
         if (created.requiresManualRestart) {
           toast.warning(created.message ?? t('settings.db.toast.savedManualRestart'));
         }
       }
       await loadMcpConfigs({ force: true, directory });
+      forgetHealthFor([existingName, nextDraft.name]);
       // A rename would otherwise leave primary.json pointing at a gone alias,
       // and the primary choice made in this dialog is what new sessions start from.
-      const desiredPrimary = showPrimarySwitch ? makePrimary : isPrimary;
-      if (desiredPrimary) {
-        await useDbBindingStore.getState().setPrimary(directory, nextDraft.name);
-      } else if (isPrimary) {
-        await useDbBindingStore.getState().setPrimary(directory, null);
+      if (showPrimarySwitch && (makePrimary || isPrimary)) {
+        const primaryResult = await useDbBindingStore.getState().setPrimary(
+          directory,
+          makePrimary ? nextDraft.name : null,
+        );
+        if (!primaryResult.ok) {
+          toast.error(t('settings.db.grid.primaryFailed'), { description: primaryResult.error });
+        }
       }
       toast.success(t('settings.db.toast.saved', { name: nextDraft.name }));
       onSaved?.(nextDraft.name, draft);
@@ -289,7 +326,7 @@ export const BindingDialog: React.FC<BindingDialogProps> = ({
     : t('settings.db.dialog.description');
 
   return (
-    <Dialog open={open} onOpenChange={(next) => { if (!next && !saving) onClose(); }}>
+    <Dialog open={open} onOpenChange={(next) => { if (!next && !saving) { testRunRef.current += 1; onClose(); } }}>
       <DialogContent className="max-w-lg">
         <DialogHeader>
           <DialogTitle>{title}</DialogTitle>

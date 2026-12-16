@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
+import { z } from 'zod';
 
 import { bindingNameOf, bindingSlugOf } from '@/lib/db-bindings/dsn';
 import { runtimeFetch } from '@/lib/runtime-fetch';
@@ -15,14 +16,31 @@ interface DbBindingState {
   selectionBySession: Record<string, string | null>;
   announcedBySession: Record<string, string | null>;
   loadPrimary: (directory: string | null) => Promise<void>;
-  setPrimary: (directory: string | null, entryName: string | null) => Promise<{ ok: boolean }>;
+  setPrimary: (directory: string | null, entryName: string | null) => Promise<{ ok: boolean; error?: string }>;
   setSelection: (sessionId: string, entryName: string | null) => void;
   markAnnounced: (sessionId: string, entryName: string | null) => void;
   forgetSession: (sessionId: string) => void;
+  resetForRuntimeSwitch: () => void;
 }
 
 const headersFor = (directory: string | null): Record<string, string> =>
   directory ? { 'x-opencode-directory': directory } : {};
+
+const primaryRequestGeneration = new Map<string, number>();
+const primaryPayloadSchema = z.object({
+  ok: z.boolean().optional(),
+  alias: z.string().nullable().optional(),
+});
+const mutationPayloadSchema = z.object({
+  ok: z.boolean().optional(),
+  error: z.string().optional(),
+});
+
+const nextPrimaryGeneration = (directory: string): number => {
+  const next = (primaryRequestGeneration.get(directory) ?? 0) + 1;
+  primaryRequestGeneration.set(directory, next);
+  return next;
+};
 
 export const useDbBindingStore = create<DbBindingState>()(
   persist(
@@ -33,40 +51,56 @@ export const useDbBindingStore = create<DbBindingState>()(
 
       loadPrimary: async (directory) => {
         if (!directory) return;
+        const generation = nextPrimaryGeneration(directory);
         try {
           const response = await runtimeFetch('/api/db/primary', { headers: headersFor(directory) });
-          const payload = (await response.json().catch(() => null)) as { ok?: boolean; alias?: string | null } | null;
-          const alias = response.ok && payload?.alias ? payload.alias : null;
+          const payload = primaryPayloadSchema.safeParse(await response.json().catch(() => null));
+          if (!payload.success || payload.data.ok !== true || response.status >= 400) return;
+          const alias = payload.data.alias?.trim() || null;
+          if (primaryRequestGeneration.get(directory) !== generation) return;
           set((state) => ({
             primaryByDirectory: { ...state.primaryByDirectory, [directory]: alias ? bindingNameOf(alias) : null },
           }));
         } catch {
-          set((state) => ({
-            primaryByDirectory: { ...state.primaryByDirectory, [directory]: null },
-          }));
+          return;
         }
       },
 
       setPrimary: async (directory, entryName) => {
-        if (!directory) return { ok: false };
+        if (!directory) return { ok: false, error: 'A project directory is required' };
+        const generation = nextPrimaryGeneration(directory);
         try {
-          const response = await runtimeFetch('/api/db/primary', {
-            method: 'PUT',
-            headers: { 'Content-Type': 'application/json', ...headersFor(directory) },
-            body: JSON.stringify({ alias: entryName ? bindingSlugOf(entryName) : null }),
-          });
-          if (!response.ok) return { ok: false };
+          const clearing = entryName === null;
+          const response = await runtimeFetch('/api/db/primary', clearing
+            ? {
+                method: 'DELETE',
+                headers: headersFor(directory),
+              }
+            : {
+                method: 'PUT',
+                headers: { 'Content-Type': 'application/json', ...headersFor(directory) },
+                body: JSON.stringify({ alias: bindingSlugOf(entryName) }),
+              });
+          const payload = mutationPayloadSchema.safeParse(await response.json().catch(() => null));
+          if (!response.ok || !payload.success || payload.data.ok !== true) {
+            return {
+              ok: false,
+              error: payload.success && payload.data.error ? payload.data.error : `HTTP ${response.status}`,
+            };
+          }
+          if (primaryRequestGeneration.get(directory) !== generation) return { ok: false, error: 'A newer primary update won' };
           set((state) => ({
             primaryByDirectory: { ...state.primaryByDirectory, [directory]: entryName },
           }));
           return { ok: true };
-        } catch {
-          return { ok: false };
+        } catch (error) {
+          return { ok: false, error: error instanceof Error ? error.message : String(error) };
         }
       },
 
       setSelection: (sessionId, entryName) => {
         set((state) => {
+          if ((state.selectionBySession[sessionId] ?? null) === entryName) return state;
           const selectionBySession = { ...state.selectionBySession, [sessionId]: entryName };
           const announcedBySession = { ...state.announcedBySession };
           // A different pick has to be announced again.
@@ -89,6 +123,13 @@ export const useDbBindingStore = create<DbBindingState>()(
           delete announcedBySession[sessionId];
           return { selectionBySession, announcedBySession };
         });
+      },
+
+      resetForRuntimeSwitch: () => {
+        for (const [directory, generation] of primaryRequestGeneration) {
+          primaryRequestGeneration.set(directory, generation + 1);
+        }
+        set({ primaryByDirectory: {}, selectionBySession: {}, announcedBySession: {} });
       },
     }),
     {

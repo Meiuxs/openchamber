@@ -87,7 +87,7 @@ describe('useDbHealthStore', () => {
     expect(bindingCalls).toEqual(['orders', 'orders']);
   });
 
-  test('concurrent probes share one request', async () => {
+  test('an unforced probe reuses an in-flight request', async () => {
     let release: (entry: DbHealthEntry) => void = () => undefined;
     const { store, bindingCalls, setBindingResult } = harness();
     setBindingResult(() => new Promise((resolve) => {
@@ -95,13 +95,50 @@ describe('useDbHealthStore', () => {
     }));
 
     const first = store.getState().probe(input);
-    const second = store.getState().probe({ ...input, force: true });
+    const second = store.getState().probe(input);
     release(okEntry(1_000));
     const [a, b] = await Promise.all([first, second]);
 
     expect(bindingCalls).toEqual(['orders']);
     expect(a).toEqual(b);
     expect(store.getState().probing['/work/api::dbhub-orders']).toBe(false);
+  });
+
+  test('a forced probe supersedes an in-flight one and stale answers do not win', async () => {
+    let releaseFirst: (entry: DbHealthEntry) => void = () => undefined;
+    let calls = 0;
+    const { store, bindingCalls, setBindingResult } = harness();
+    setBindingResult(() => {
+      calls += 1;
+      if (calls === 1) {
+        return new Promise((resolve) => { releaseFirst = resolve; });
+      }
+      return Promise.resolve(okEntry(2_000));
+    });
+
+    const first = store.getState().probe(input);
+    const second = store.getState().probe({ ...input, force: true });
+    const current = await second;
+    releaseFirst({ ok: false, error: 'stale', at: 1_000, source: 'probe' });
+    await first;
+
+    expect(bindingCalls).toEqual(['orders', 'orders']);
+    expect(store.getState().getHealth(input.directory, input.name)).toEqual(current);
+    expect(store.getState().probing['/work/api::dbhub-orders']).toBe(false);
+  });
+
+  test('forgetting a binding invalidates its in-flight probe', async () => {
+    let release: (entry: DbHealthEntry) => void = () => undefined;
+    const { store, setBindingResult } = harness();
+    setBindingResult(() => new Promise((resolve) => { release = resolve; }));
+
+    const pending = store.getState().probe(input);
+    store.getState().forget(input.directory, input.name);
+    release(okEntry(1_000));
+    await pending;
+
+    expect(store.getState().getHealth(input.directory, input.name)).toBeUndefined();
+    expect(store.getState().probing['/work/api::dbhub-orders']).toBeUndefined();
   });
 
   test('records a failed probe instead of dropping it', async () => {
@@ -131,6 +168,26 @@ describe('useDbHealthStore', () => {
       at: 1_000,
       source: 'execute',
     });
+  });
+
+  test('a query result supersedes an in-flight probe', async () => {
+    let release: (entry: DbHealthEntry) => void = () => undefined;
+    const { store, setBindingResult } = harness();
+    setBindingResult(() => new Promise((resolve) => { release = resolve; }));
+
+    const pending = store.getState().probe(input);
+    store.getState().recordQuery({ ...input, ok: false, error: 'ECONNREFUSED', kind: 'connection' });
+    release(okEntry(1_000));
+    await pending;
+
+    expect(store.getState().getHealth(input.directory, input.name)).toEqual({
+      ok: false,
+      kind: 'connection',
+      error: 'ECONNREFUSED',
+      at: 1_000,
+      source: 'execute',
+    });
+    expect(store.getState().probing['/work/api::dbhub-orders']).toBeUndefined();
   });
 
   test('forgets a binding and its shared definition separately', async () => {

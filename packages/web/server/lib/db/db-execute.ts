@@ -1,4 +1,4 @@
-import { stat } from 'node:fs/promises';
+import { lstat, realpath } from 'node:fs/promises';
 import path from 'node:path';
 
 import { z } from 'zod';
@@ -6,6 +6,7 @@ import { z } from 'zod';
 import type { JsonValue } from '../event-stream/contracts.js';
 import { getMcpConfig } from '../opencode/mcp.js';
 import { bindingConfigPathOf } from './binding-config.js';
+import { sharedDirectoryOf } from './shared-bindings.js';
 import { packageSpecFor, runDbhubSession } from './dbhub-session.js';
 
 export const MAX_EXECUTE_SQL_BYTES = 64 * 1024;
@@ -106,7 +107,9 @@ export const parseDbhubToolEnvelope = (text: string, isError: boolean): DbExecut
   }
   const envelope = parsed.data;
   if (isError || envelope.success === false) {
-    const error = envelope.error?.trim() ? envelope.error : (fallback || 'The SQL statement failed');
+    const error = envelope.error?.trim()
+      ? envelope.error.trim().slice(0, MAX_ERROR_CHARS)
+      : (fallback || 'The SQL statement failed');
     return envelope.code
       ? { ok: false, kind: 'tool', error, code: envelope.code }
       : { ok: false, kind: 'tool', error };
@@ -122,12 +125,29 @@ export const parseDbhubToolEnvelope = (text: string, isError: boolean): DbExecut
     : { ok: true, statements };
 };
 
+const isWithin = (root: string, candidate: string): boolean => {
+  const relative = path.relative(root, candidate);
+  return relative !== '' && !relative.startsWith('..') && !path.isAbsolute(relative);
+};
+
+const regularFile = async (candidate: string): Promise<string | null> => {
+  try {
+    const info = await lstat(candidate);
+    if (info.isSymbolicLink() || !info.isFile()) return null;
+    return await realpath(candidate);
+  } catch {
+    return null;
+  }
+};
+
 const legacyConfigPathOf = async (directory: string, alias: string): Promise<string | null> => {
   const configPath = bindingConfigPathOf(directory, alias);
   if (!configPath) return null;
+  const resolved = await regularFile(configPath);
+  if (!resolved) return null;
   try {
-    const info = await stat(configPath);
-    return info.isFile() ? configPath : null;
+    const projectRoot = await realpath(directory);
+    return isWithin(path.join(projectRoot, '.opencode', 'dbhub'), resolved) ? resolved : null;
   } catch {
     return null;
   }
@@ -139,23 +159,32 @@ export const dbConfigPathOf = async (directory: string, alias: string): Promise<
   try {
     entry = getMcpConfig(`dbhub-${alias}`, directory);
   } catch {
-    entry = null;
+    return null;
   }
-  const command = entry && entry.type === 'local' ? entry.command : undefined;
-  if (!command || !command.some((part) => part.includes('@bytebase/dbhub'))) {
-    return legacyConfigPathOf(directory, alias);
-  }
+  if (!entry) return legacyConfigPathOf(directory, alias);
+  const command = entry.type === 'local' ? entry.command : undefined;
+  if (!command || !command.some((part) => part.includes('@bytebase/dbhub'))) return null;
   const at = command.indexOf('--config');
   const candidate = at >= 0 ? command[at + 1] : undefined;
-  if (!candidate || !path.isAbsolute(candidate)) {
-    return legacyConfigPathOf(directory, alias);
-  }
+  if (!candidate || !path.isAbsolute(candidate)) return null;
+  const resolved = await regularFile(candidate);
+  if (!resolved) return null;
+  let projectRoot: string;
   try {
-    const info = await stat(candidate);
-    return info.isFile() ? candidate : legacyConfigPathOf(directory, alias);
+    projectRoot = await realpath(directory);
   } catch {
-    return legacyConfigPathOf(directory, alias);
+    return null;
   }
+  const localRoot = path.join(projectRoot, '.opencode', 'dbhub');
+  if (isWithin(localRoot, resolved)) {
+    return path.basename(resolved) === `dbhub-${alias}.toml` ? resolved : null;
+  }
+  const sharedRoot = await realpath(sharedDirectoryOf()).catch(() => path.resolve(sharedDirectoryOf()));
+  if (isWithin(sharedRoot, resolved)) {
+    const base = path.basename(resolved);
+    return base === `${alias}.readonly.toml` || base === `${alias}.readwrite.toml` ? resolved : null;
+  }
+  return null;
 };
 
 export const executeDbSql = async (input: {

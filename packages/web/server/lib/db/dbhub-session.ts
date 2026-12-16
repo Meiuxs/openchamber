@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { StringDecoder } from 'node:string_decoder';
 
 import { z } from 'zod';
 
@@ -46,6 +47,35 @@ const VERSION_PATTERN = /^(?:latest|\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/;
 
 const numericIdSchema = z.number();
 
+export interface Utf8LineReaderChunk {
+  overflow: boolean;
+  lines: string[];
+}
+
+export interface Utf8LineReader {
+  push(chunk: Buffer): Utf8LineReaderChunk;
+}
+
+export const createUtf8LineReader = (maxBytes: number): Utf8LineReader => {
+  const decoder = new StringDecoder('utf8');
+  let buffer = '';
+  return {
+    push(chunk: Buffer): Utf8LineReaderChunk {
+      buffer += decoder.write(chunk);
+      if (Buffer.byteLength(buffer, 'utf8') > maxBytes) return { overflow: true, lines: [] };
+      const lines: string[] = [];
+      let newline = buffer.indexOf('\n');
+      while (newline >= 0) {
+        const line = buffer.slice(0, newline).trim();
+        buffer = buffer.slice(newline + 1);
+        newline = buffer.indexOf('\n');
+        if (line) lines.push(line);
+      }
+      return { overflow: false, lines };
+    },
+  };
+};
+
 export const packageSpecFor = (
   requestedVersion: string,
 ): { ok: true; spec: string } | { ok: false; error: string } => {
@@ -74,8 +104,9 @@ export const runDbhubSession = async <T>(
     const child = launch.child;
 
     let settled = false;
-    let buffer = '';
     let stderrTail = '';
+    const stdoutLines = createUtf8LineReader(input.maxStdoutBytes);
+    const stderrDecoder = new StringDecoder('utf8');
     let nextId = 1;
     const pending = new Map<number, (response: DbhubJsonRpcEnvelope) => void>();
 
@@ -83,8 +114,7 @@ export const runDbhubSession = async <T>(
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      killTree(child);
-      resolve(result);
+      void killTree(child).finally(() => resolve(result));
     };
 
     const timer = setTimeout(() => {
@@ -96,12 +126,19 @@ export const runDbhubSession = async <T>(
     });
 
     child.stderr?.on('data', (chunk: Buffer) => {
-      stderrTail = `${stderrTail}${chunk.toString('utf8')}`.slice(-2000);
+      stderrTail = `${stderrTail}${stderrDecoder.write(chunk)}`.slice(-2000);
+    });
+
+    child.stdin?.on('error', (error: Error) => {
+      finish({ ok: false, error: `dbhub input stream failed: ${error.message}` });
     });
 
     const send = (message: DbhubOutgoingMessage) => {
+      if (settled) return;
       try {
-        child.stdin?.write(`${JSON.stringify(message)}\n`);
+        child.stdin?.write(`${JSON.stringify(message)}\n`, (error) => {
+          if (error) finish({ ok: false, error: `dbhub input stream failed: ${error.message}` });
+        });
       } catch (error) {
         finish({ ok: false, error: error instanceof Error ? error.message : 'dbhub input stream is closed' });
       }
@@ -117,17 +154,12 @@ export const runDbhubSession = async <T>(
 
     child.stdout?.on('data', (chunk: Buffer) => {
       if (settled) return;
-      buffer += chunk.toString('utf8');
-      if (buffer.length > input.maxStdoutBytes) {
+      const read = stdoutLines.push(chunk);
+      if (read.overflow) {
         finish({ ok: false, error: input.overflowMessage ?? 'dbhub produced too much output' });
         return;
       }
-      let newline = buffer.indexOf('\n');
-      while (newline >= 0) {
-        const line = buffer.slice(0, newline).trim();
-        buffer = buffer.slice(newline + 1);
-        newline = buffer.indexOf('\n');
-        if (!line) continue;
+      for (const line of read.lines) {
         let raw: unknown;
         try {
           raw = JSON.parse(line);
@@ -146,7 +178,8 @@ export const runDbhubSession = async <T>(
     });
 
     child.on('close', () => {
-      finish({ ok: false, error: stderrTail.trim() || 'dbhub exited before answering' });
+      const stderrTailWithRemainder = `${stderrTail}${stderrDecoder.end()}`.trim();
+      finish({ ok: false, error: stderrTailWithRemainder || 'dbhub exited before answering' });
     });
 
     void (async () => {
@@ -162,7 +195,7 @@ export const runDbhubSession = async <T>(
 
 const spawnDbhub = (args: string[], env: NodeJS.ProcessEnv) => {
   if (process.platform === 'win32') {
-    const shim = findWindowsPackageManagerShim('npx') ?? findWindowsPackageManagerShim('npm');
+    const shim = findWindowsPackageManagerShim('npx');
     const interpreter = findWindowsCommandInterpreter();
     if (!shim || !interpreter) {
       return { error: 'Could not locate npx on PATH. Install Node.js or add its directory to PATH.' };
@@ -183,22 +216,64 @@ const spawnDbhub = (args: string[], env: NodeJS.ProcessEnv) => {
       env,
       stdio: ['pipe', 'pipe', 'pipe'] as const,
       windowsHide: true,
+      detached: true,
     }),
   };
 };
 
-const killTree = (child: ReturnType<typeof spawn>): void => {
-  if (child.pid === undefined) return;
+const waitForExit = async (child: ReturnType<typeof spawn>, timeoutMs: number): Promise<void> => {
+  if (child.exitCode !== null || child.signalCode !== null) return;
+  await new Promise<void>((resolve) => {
+    const timer = setTimeout(() => {
+      child.off('close', done);
+      child.off('exit', done);
+      resolve();
+    }, timeoutMs);
+    const done = () => {
+      clearTimeout(timer);
+      resolve();
+    };
+    child.once('close', done);
+    child.once('exit', done);
+  });
+};
+
+const killTree = async (child: ReturnType<typeof spawn>): Promise<void> => {
+  const pid = child.pid;
+  if (pid === undefined) return;
   if (process.platform === 'win32') {
     try {
-      spawn('taskkill', ['/pid', String(child.pid), '/T', '/F'], { windowsHide: true }).on('error', () => {});
+      const killer = spawn('taskkill', ['/pid', String(pid), '/T', '/F'], { windowsHide: true });
+      await waitForExit(killer, 2500);
+    } catch {
+      void 0;
+    }
+    try {
+      child.kill();
+    } catch {
+      void 0;
+    }
+    await waitForExit(child, 2500);
+    return;
+  }
+  try {
+    process.kill(-pid, 'SIGTERM');
+  } catch {
+    try {
+      child.kill('SIGTERM');
     } catch {
       void 0;
     }
   }
+  await waitForExit(child, 1000);
+  if (child.exitCode !== null || child.signalCode !== null) return;
   try {
-    child.kill();
+    process.kill(-pid, 'SIGKILL');
   } catch {
-    void 0;
+    try {
+      child.kill('SIGKILL');
+    } catch {
+      void 0;
+    }
   }
 };

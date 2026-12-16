@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, realpath, rm, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -24,11 +24,13 @@ const seedProject = async (dir: string, name: string, command: string[], toml: s
 };
 
 describe('dbConfigPathOf', () => {
-  test('resolves the --config of a shared pointer entry', async () => {
+  test('resolves a --config inside the project dbhub directory for the same alias', async () => {
     await withDir(async (dir) => {
-      const toml = path.join(dir, 'shared.readonly.toml');
+      const toml = path.join(dir, '.opencode', 'dbhub', 'dbhub-orders.toml');
+      await mkdir(path.dirname(toml), { recursive: true });
+      await writeFile(toml, '[[sources]]\nid = "default"\ndsn = "sqlite:///x"\n', 'utf8');
       await seedProject(dir, 'dbhub-orders', ['npx', '-y', '@bytebase/dbhub', '--config', toml, '--transport', 'stdio'], toml);
-      expect(await dbConfigPathOf(dir, 'orders')).toBe(toml);
+      expect(await dbConfigPathOf(dir, 'orders')).toBe(await realpath(toml));
     });
   });
 
@@ -37,12 +39,15 @@ describe('dbConfigPathOf', () => {
       const toml = path.join(dir, '.opencode', 'dbhub', 'dbhub-legacy-only.toml');
       await mkdir(path.dirname(toml), { recursive: true });
       await writeFile(toml, 'x', 'utf8');
-      expect(await dbConfigPathOf(dir, 'legacy-only')).toBe(toml);
+      expect(await dbConfigPathOf(dir, 'legacy-only')).toBe(await realpath(toml));
     });
   });
 
-  test('falls back when the entry is not dbhub or its config is relative', async () => {
+  test('rejects a non-dbhub entry or relative config even when a legacy file exists', async () => {
     await withDir(async (dir) => {
+      const legacy = path.join(dir, '.opencode', 'dbhub', 'dbhub-orders.toml');
+      await mkdir(path.dirname(legacy), { recursive: true });
+      await writeFile(legacy, 'x', 'utf8');
       await seedProject(dir, 'dbhub-orders', ['node', 'other.js', '--config', path.join(dir, 'x.toml')], '');
       expect(await dbConfigPathOf(dir, 'orders')).toBeNull();
 
@@ -51,10 +56,21 @@ describe('dbConfigPathOf', () => {
     });
   });
 
-  test('falls back when the --config file is missing', async () => {
+  test('rejects a missing, mismatched, or out-of-scope --config file', async () => {
     await withDir(async (dir) => {
-      const toml = path.join(dir, 'gone.toml');
-      await seedProject(dir, 'dbhub-orders', ['npx', '-y', '@bytebase/dbhub', '--config', toml], '');
+      const gone = path.join(dir, '.opencode', 'dbhub', 'dbhub-orders.toml');
+      await seedProject(dir, 'dbhub-orders', ['npx', '-y', '@bytebase/dbhub', '--config', gone], '');
+      expect(await dbConfigPathOf(dir, 'orders')).toBeNull();
+
+      const outside = path.join(dir, 'outside.toml');
+      await writeFile(outside, 'x', 'utf8');
+      await seedProject(dir, 'dbhub-orders', ['npx', '-y', '@bytebase/dbhub', '--config', outside], '');
+      expect(await dbConfigPathOf(dir, 'orders')).toBeNull();
+
+      const other = path.join(dir, '.opencode', 'dbhub', 'dbhub-other.toml');
+      await mkdir(path.dirname(other), { recursive: true });
+      await writeFile(other, 'x', 'utf8');
+      await seedProject(dir, 'dbhub-orders', ['npx', '-y', '@bytebase/dbhub', '--config', other], '');
       expect(await dbConfigPathOf(dir, 'orders')).toBeNull();
     });
   });

@@ -56,7 +56,7 @@ export const distributeSharedPointer = async (input: {
     const existing = input.deps.existingServerOf(project.directory);
     if (existing) {
       const slug = sharedSlugOfServer(existing);
-      if (slug === input.definition.alias) outcome.already.push(project.label);
+      if (slug === input.definition.alias && existing.disabled !== true) outcome.already.push(project.label);
       else outcome.conflict.push(project.label);
       continue;
     }

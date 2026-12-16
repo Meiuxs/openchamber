@@ -67,7 +67,7 @@ import { type SessionWork } from "@/lib/sessionWorkMetadata"
 import { closesWorkOnPin, withSessionPinChange, withUserWorkState } from "@/lib/pinnedInWork"
 import { getImperativeSessionMessageLoader } from "./session-message-loader"
 import { cleanupPersistedSessionState } from "./session-deletion-cleanup"
-import { requestSessionArchiveBatch, requestSessionLinksUpdate, requestSessionMetadataUpdate, requestSessionUnarchiveBatch, type SessionArchiveStamp } from "./session-archive-batch"
+import { requestSessionArchiveBatch, requestSessionLinksUpdate, requestSessionMetadataUpdate, requestSessionUnarchiveBatch, type SessionArchiveStamp } from "./session-archive-batch"; import { cleanupDeletedDbSessionState } from "@/lib/db-bindings/sessionCleanup"
 import { registerBulkArchiveEchoes, releaseBulkArchiveEchoes } from "./bulk-archive-echo"
 import { markSessionUnreadSeen } from "./session-unread"
 import { captureRuntimeInstance, getRuntimeKey } from "@/lib/runtime-switch"
@@ -1319,7 +1319,7 @@ function finalizeConfirmedSessionDeletion(
   useGlobalSessionsStore.getState().removeSessions([sessionId])
   const ui = useSessionUIStore.getState()
   if (ui.currentSessionId === sessionId) ui.setCurrentSession(null)
-  cleanupSessionWorktreeMetadata(sessionId)
+  cleanupSessionWorktreeMetadata(sessionId); cleanupDeletedDbSessionState(sessionId)
   if (sessionDirectory) {
     cleanupPersistedSessionState({
       runtimeKey: expectedRuntimeKey,

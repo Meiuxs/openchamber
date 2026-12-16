@@ -160,11 +160,7 @@ export const formatSqlContext = (input: {
   sql: string;
   result: string;
 }): string => truncateSqlContext(
-  input.template
-    .replaceAll('{binding}', input.binding)
-    .replaceAll('{mode}', input.mode)
-    .replaceAll('{sql}', input.sql)
-    .replaceAll('{result}', input.result),
+  input.template.replace(/\{(binding|mode|sql|result)\}/g, (_match, key: keyof typeof input) => String(input[key])),
 );
 
 const hashSql = (sql: string): string => {
@@ -176,5 +172,5 @@ const hashSql = (sql: string): string => {
   return hash.toString(16).padStart(8, '0');
 };
 
-export const sqlResultKey = (sessionId: string, messageId: string, sql: string): string =>
-  `${sessionId}:${messageId}:${hashSql(sql)}`;
+export const sqlResultKey = (sessionId: string, messageId: string, bindingKey: string, sql: string): string =>
+  `${sessionId}:${messageId}:${bindingKey}:${hashSql(sql)}`;

@@ -17,7 +17,7 @@
 - 共享定义只含连接字段：engine / host / port / database / username / password / sslMode。
 - 项目指针环境变量名固定：`OPENCHAMBER_DB_SHARED`、`OPENCHAMBER_DB_READONLY`、`OPENCHAMBER_DB_REVISION`。
 - 只读由 TOML 的 `[[tools]] readonly = true` 强制；读写模式必须由用户显式选择。
-- 所有新增文案进入 `db-bindings.i18n.ts`；`en` 与 `zh-CN` 必须完整，其它 locale 允许回退英文。
+- 所有新增文案进入 `db-bindings.i18n.ts`；全部 17 个 locale（`en`、`de`、`fr`、`nl`、`zh-CN`、`zh-TW`、`uk`、`es`、`pt-BR`、`ko`、`pl`、`ja`、`tr`、`ar`、`he`、`it`、`gl`）必须完整，不允许回退掩盖缺失键。
 - 测试按仓库既有隔离运行方式执行；既有失败基线见 memory `ui-suite-baseline-failures`，不得把基线失败当成本次回归。
 - 不新增网络依赖的 e2e；真实 dbhub e2e 仅在 `OPENCHAMBER_DB_E2E=1` 时运行。
 
@@ -43,7 +43,7 @@
 | UI | `packages/ui/src/stores/useDbSharedStore.ts`（新） | 全局共享定义 store |
 | UI | `packages/ui/src/components/sections/database/DbConnectionFields.tsx`（新） | 共用连接字段表单 |
 | UI | `packages/ui/src/components/sections/database/BindingDialog.tsx`（新，从 DatabasePage 移出） | 新建/编辑弹窗，支持 local/shared |
-| UI | `packages/ui/src/components/sections/database/SharedDatabasesPage.tsx`（新） | 全局共享库页 |
+| UI | `packages/ui/src/components/sections/database/SharedLibraryView.tsx`（新，原计划名 SharedDatabasesPage） | 全局共享库页 |
 | UI | `packages/ui/src/components/sections/database/SharedPointerDialog.tsx`（新） | 项目内共享指针操作弹窗 |
 | UI | `packages/ui/src/components/sections/database/EnableSharedBindingDialog.tsx`（新） | 项目启用共享库弹窗 |
 | UI | `packages/ui/src/components/sections/database/DatabasePage.tsx`（改） | 项目页集成 |
@@ -2188,3 +2188,17 @@ Expected: 推送成功。
 ## 执行方式
 
 用户目标已指定：**在当前会话由我逐任务实现（Native）**，并在实现后按 Task 11/12 验证、合并 main、推送 fork。
+
+---
+
+## 2026-12-16 实现校正
+
+本计划是原始设计记录；以下行为以最终实现与设计文档 §5.3–5.5、§8.1 为准：
+
+- 共享 store 实际状态/动作名为 `definitionsBySlug`、`problems`、`loaded`、`loading`、`error` 和 `ensureLoaded`、`reload`、`createShared`、`updateShared`、`removeShared`、`resetForRuntimeSwitch`（没有 `loadShared`/`refresh`）。并发加载共享同一个 Promise，失败不标记 `loaded`，运行时切换清空状态。
+- 共享页组件文件为 `SharedLibraryView.tsx`；项目页和共享页共用 `BindingDialog.tsx`、`DbConnectionFields.tsx`。
+- 共享写路径：共享目录必须绝对且目录名为 `dbhub-shared`（非符号链接）；目标文件不能是符号链接；同一 slug 串行写入；临时文件名唯一；写入失败按快照回滚两份 TOML 与 JSON；TOML 做结构校验并校对 `readonly` 模式。
+- `projectIds: []` 与缺省等价，持久化时归一化为不写该字段；服务端上限 200 个、单个 512 字符并去重。
+- 服务端 `/api/db/*` 对非本地目录（node 节点路径、隔离空间路径）拒绝；node/space 项目不能启用或分发共享库。
+- i18n 覆盖全部 17 个 locale，并有 parity 测试禁止以英文默认值掩盖缺失键。
+- 路由响应统一 `Cache-Control: no-store`，`/api/db` 跳过全局 urlencoded 解析并强制 JSON 内容类型与路由级体积上限。

@@ -38,7 +38,7 @@ import {
 import { selectMcpServersForDirectory, useMcpConfigStore } from '@/stores/useMcpConfigStore';
 import { useDbBindingStore } from '@/stores/useDbBindingStore';
 import { useDbSharedStore } from '@/stores/useDbSharedStore';
-import { useSqlExecutionStore } from '@/stores/useSqlExecutionStore';
+import { useSqlExecutionStore, type SqlExecutionBinding } from '@/stores/useSqlExecutionStore';
 import { useInputStore } from '@/sync/input-store';
 import { CopyMenuItem, StatementTable } from './SqlExecuteParts';
 
@@ -95,8 +95,9 @@ export const useSqlExecution = (input: {
     input.sessionId ? state.selectionBySession[input.sessionId] ?? null : null
   ));
   const binding = resolveEffectiveBinding(bindings, primaryEntry, selectedEntry);
-  const resultKey = input.sessionId && input.messageId
-    ? sqlResultKey(input.sessionId, input.messageId, input.sql)
+  const bindingIdentity = binding ? `${binding.entryName}:${binding.spec.readonly ? 'ro' : 'rw'}` : '';
+  const resultKey = input.sessionId && input.messageId && bindingIdentity
+    ? sqlResultKey(input.sessionId, input.messageId, bindingIdentity, input.sql)
     : '';
   const execution = useSqlExecutionStore((state) => (resultKey ? state.byKey[resultKey] : undefined));
   const running = execution?.status === 'running';
@@ -104,11 +105,17 @@ export const useSqlExecution = (input: {
   const copy = React.useCallback(async (text: string) => {
     const copied = await copyTextToClipboard(text);
     if (copied.ok) toast.success(t('markdownRenderer.code.sql.copied'));
+    else toast.error(t('markdownRenderer.code.sql.copyFailed'));
   }, [t]);
 
   const execute = React.useCallback(async () => {
-    if (!binding || !resultKey || !input.sessionId) return;
+    if (!binding || !resultKey || !input.sessionId || running) return;
     setConfirming(false);
+    const executedBinding: SqlExecutionBinding = {
+      entryName: binding.entryName,
+      alias: bindingLabelOf(binding),
+      readonly: binding.spec.readonly,
+    };
     useSqlExecutionStore.getState().setRun(resultKey);
     let result: SqlExecutionResult;
     let transportError: string | undefined;
@@ -124,9 +131,10 @@ export const useSqlExecution = (input: {
       });
       const payload = await response.json().catch(() => null);
       result = parseSqlExecuteResponse(payload);
-      // A 5xx is dbhub or the database failing to answer, unlike a SQL error
-      // the server returns as a normal tool result.
-      if (!response.ok) transportError = result.ok ? `HTTP ${response.status}` : result.error;
+      if (!response.ok) {
+        if (result.ok) result = { ok: false, error: `HTTP ${response.status}` };
+        if (response.status >= 500) transportError = result.error;
+      }
     } catch (error) {
       result = { ok: false, error: error instanceof Error ? error.message : String(error) };
       transportError = result.error;
@@ -143,20 +151,20 @@ export const useSqlExecution = (input: {
         kind: 'connection',
       });
     }
-    useSqlExecutionStore.getState().setResult(resultKey, result);
+    useSqlExecutionStore.getState().setResult(resultKey, result, executedBinding);
     useInputStore.getState().appendSessionSyntheticPart(input.sessionId, {
       text: formatSqlContext({
         template: t(result.ok
           ? 'markdownRenderer.code.sql.contextTemplate'
           : 'markdownRenderer.code.sql.contextErrorTemplate'),
-        binding: bindingLabelOf(binding),
-        mode: modeLabelOf(binding, t),
+        binding: executedBinding.alias,
+        mode: executedBinding.readonly ? t('settings.db.grid.readonly') : t('settings.db.grid.readwrite'),
         sql: input.sql,
         result: resultTextOf(result, t),
       }),
       synthetic: true,
     });
-  }, [binding, input.directory, input.sessionId, input.sql, resultKey, t]);
+  }, [binding, input.directory, input.sessionId, input.sql, resultKey, running, t]);
 
   const runnable = input.available && isSqlLanguage(input.language) && input.sql.trim() !== ''
     && binding !== null && resultKey !== '';
@@ -167,6 +175,10 @@ export const useSqlExecution = (input: {
   const bindingLabel = bindingLabelOf(binding);
   const modeLabel = modeLabelOf(binding, t);
   const result = execution?.status === 'done' ? execution.result : null;
+  const resultBindingLabel = execution?.status === 'done' ? execution.binding.alias : bindingLabel;
+  const resultModeLabel = execution?.status === 'done'
+    ? (execution.binding.readonly ? t('settings.db.grid.readonly') : t('settings.db.grid.readwrite'))
+    : modeLabel;
 
   const button = (
     <HoverTooltip label={label}>
@@ -177,10 +189,7 @@ export const useSqlExecution = (input: {
         data-sql-execute
         disabled={running}
         aria-label={label}
-        onClick={() => {
-          if (binding.spec.readonly) void execute();
-          else setConfirming(true);
-        }}
+        onClick={() => setConfirming(true)}
       >
         {running ? <Spinner className="size-3.5" /> : <Icon name="play" className="size-3.5" />}
       </Button>
@@ -200,7 +209,7 @@ export const useSqlExecution = (input: {
                 ? t('markdownRenderer.code.sql.running')
                 : result?.ok ? t('markdownRenderer.code.sql.done') : t('markdownRenderer.code.sql.failed')}
             </span>
-            <span className="text-muted-foreground">{bindingLabel} · {modeLabel}</span>
+            <span className="text-muted-foreground">{resultBindingLabel} · {resultModeLabel}</span>
             {!running && <span className="ms-auto text-muted-foreground">{t('markdownRenderer.code.sql.contextAdded')}</span>}
             {result?.ok && (
               <DropdownMenu>
@@ -260,7 +269,11 @@ export const useSqlExecution = (input: {
         <DialogContent data-sql-confirm>
           <DialogHeader>
             <DialogTitle>{t('markdownRenderer.code.sql.confirmTitle', { binding: bindingLabel })}</DialogTitle>
-            <DialogDescription>{t('markdownRenderer.code.sql.confirmHint')}</DialogDescription>
+            <DialogDescription>
+              {t(binding.spec.readonly
+                ? 'markdownRenderer.code.sql.confirmReadonlyHint'
+                : 'markdownRenderer.code.sql.confirmHint')}
+            </DialogDescription>
           </DialogHeader>
           <div className="flex flex-wrap items-center gap-2 typography-meta text-muted-foreground">
             <span>{bindingLabel}</span>

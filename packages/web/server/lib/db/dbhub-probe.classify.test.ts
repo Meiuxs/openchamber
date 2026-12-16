@@ -23,6 +23,7 @@ test('a probe that never answered is a timeout', () => {
 test('npx that cannot start or fetch the package is a startup failure', () => {
   expect(classifyDbhubFailure('Could not start npx: spawn npx ENOENT', TIMEOUT)).toBe('startup');
   expect(classifyDbhubFailure('npm error 404 Not Found - GET https://registry.npmjs.org/@bytebase%2fdbhub', TIMEOUT)).toBe('startup');
+  expect(classifyDbhubFailure('npm error code ECONNREFUSED\nnpm error errno ECONNREFUSED', TIMEOUT)).toBe('startup');
 });
 
 test('an unexplained exit is a startup failure rather than a guess', () => {

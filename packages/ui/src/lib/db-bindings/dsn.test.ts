@@ -268,12 +268,15 @@ describe('session binding choice', () => {
     expect(text).not.toContain('hunter2');
   });
 
-  test('announces once per binding', () => {
+  test('announces once per binding and again when its connection changes', () => {
     const bindings = listDbBindings([srv('dbhub-orders', 'db.a')]);
     const input = { bindings, primaryName: null, selectedEntry: null, announcedKey: null };
-    expect(dbBindingPromptFor(input)?.key).toBe('dbhub-orders|ro|');
-    expect(dbBindingPromptFor({ ...input, announcedKey: 'dbhub-orders|ro|' })).toBeNull();
+    const key = dbBindingPromptFor(input)?.key ?? '';
+    expect(key).toContain('dbhub-orders|ro|mysql|db.a|3306|orders');
+    expect(dbBindingPromptFor({ ...input, announcedKey: key })).toBeNull();
     expect(dbBindingPromptFor({ ...input, bindings: [] })).toBeNull();
+    const moved = listDbBindings([srv('dbhub-orders', 'db.b')]);
+    expect(dbBindingPromptFor({ ...input, bindings: moved, announcedKey: key })?.key).not.toBe(key);
   });
 
   test('uses the localized template and mode labels', () => {

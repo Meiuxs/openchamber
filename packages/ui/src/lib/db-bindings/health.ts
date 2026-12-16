@@ -1,7 +1,5 @@
 import {
   DEFAULT_DBHUB_VERSION,
-  buildDbhubToml,
-  specOfSharedDefinition,
   type SharedDbDefinition,
 } from './dsn';
 
@@ -113,20 +111,16 @@ export const probeBindingHealth = async (
   }
 };
 
-/** Probe a shared definition before it is enabled in any project. */
 export const probeSharedHealth = async (
   fetchImpl: FetchLike,
   definition: SharedDbDefinition,
   at: number = Date.now(),
 ): Promise<DbHealthEntry> => {
   try {
-    const response = await fetchImpl('/api/db/test', {
+    const response = await fetchImpl(`/api/db/shared/${encodeURIComponent(definition.alias)}/probe`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        toml: buildDbhubToml(specOfSharedDefinition(definition)),
-        dbhubVersion: DEFAULT_DBHUB_VERSION,
-      }),
+      body: JSON.stringify({ dbhubVersion: DEFAULT_DBHUB_VERSION }),
     });
     const payload = await response.json().catch(() => null);
     return parseHealthResponse(response.status, payload, 'probe', at);

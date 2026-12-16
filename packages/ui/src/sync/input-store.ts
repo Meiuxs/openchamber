@@ -341,6 +341,8 @@ export type InputState = {
   appendSessionSyntheticPart: (sessionId: string, part: SyntheticContextPart) => void
   consumeSessionSyntheticParts: (sessionId: string) => SyntheticContextPart[] | null
   restoreSessionSyntheticParts: (sessionId: string, parts: readonly SyntheticContextPart[]) => void
+  dropSessionSyntheticParts: (sessionId: string) => void
+  resetSyntheticPartsForRuntimeSwitch: () => void
   addAttachedFile: (
     file: File,
     target?: ChatDraftIdentity | null,
@@ -565,6 +567,18 @@ export const useInputStore = create<InputState>()((set, get) => ({
     const sessionSyntheticParts = new Map(get().sessionSyntheticParts)
     sessionSyntheticParts.set(sessionId, [...parts, ...current])
     set({ sessionSyntheticParts })
+  },
+
+  dropSessionSyntheticParts: (sessionId) => {
+    const sessionSyntheticParts = new Map(get().sessionSyntheticParts)
+    const pinnedSyntheticParts = new Map(get().pinnedSyntheticParts)
+    const removedSession = sessionSyntheticParts.delete(sessionId)
+    const removedPinned = pinnedSyntheticParts.delete(sessionId)
+    if (!removedSession && !removedPinned) return
+    set({ sessionSyntheticParts, pinnedSyntheticParts })
+  },
+  resetSyntheticPartsForRuntimeSwitch: () => {
+    set({ pendingSyntheticParts: null, pinnedSyntheticParts: new Map(), sessionSyntheticParts: new Map() })
   },
 
   addAttachedFile: async (file, target, onAttached, options) => {

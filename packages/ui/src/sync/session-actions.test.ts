@@ -373,7 +373,7 @@ mock.module("./selection-store", () => ({
 // Mock useInputStore
 const inputState: Pick<InputState,
   "pendingComposerRestore" | "pendingInputText" | "pendingInputMode" | "pendingInputTarget" | "pendingSessionRestores" | "setPendingSessionRestore" | "attachedFiles"
-  | "clearAttachedFiles" | "addRestoredAttachment" | "getAttachedFiles" | "setAttachedFiles"
+  | "clearAttachedFiles" | "addRestoredAttachment" | "getAttachedFiles" | "setAttachedFiles" | "dropSessionSyntheticParts"
 > = {
   pendingComposerRestore: null,
   pendingInputText: "",
@@ -391,7 +391,7 @@ const inputState: Pick<InputState,
   setAttachedFiles: (files) => {
     inputState.attachedFiles = files
   },
-  getAttachedFiles: () => inputState.attachedFiles,
+  getAttachedFiles: () => inputState.attachedFiles, dropSessionSyntheticParts: () => {},
   addRestoredAttachment: (attachment) => {
     inputState.attachedFiles = [...inputState.attachedFiles, {
       id: attachment.url,

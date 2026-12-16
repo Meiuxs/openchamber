@@ -84,6 +84,24 @@ const waitFor = async (predicate: () => boolean) => {
 
 const executeButton = () => host.querySelector<HTMLElement>('[data-sql-execute]');
 
+const clickRun = async () => {
+  const button = executeButton();
+  if (!button) throw new Error('Run action is missing');
+  await act(async () => { button.click(); });
+  await act(async () => {});
+};
+
+const confirmRun = async () => {
+  const confirm = document.querySelector<HTMLElement>('[data-sql-confirm-action]');
+  if (!confirm) throw new Error('Confirm action is missing');
+  await act(async () => { confirm.click(); });
+};
+
+const runSql = async () => {
+  await clickRun();
+  await confirmRun();
+};
+
 const assistantCode = (content: string, props: { settled?: boolean; purpose?: 'copy' } = {}) => (
   <MarkdownContent
     content={content}
@@ -134,12 +152,16 @@ test('a user message SQL block can run through the column session', async () => 
   expect(executeButton()).not.toBeNull();
 });
 
-test('a read-only binding runs without confirmation and records the result for AI', async () => {
+test('a read-only binding asks for confirmation and records the result for AI', async () => {
   useMcpConfigStore.setState({ serversByDirectory: { '/repo': [bindingServer(true)] } });
   await render(assistantCode(SQL));
-  const button = executeButton();
-  if (!button) throw new Error('Run action is missing');
-  await act(async () => { button.click(); });
+  await clickRun();
+
+  expect(document.querySelector('[data-sql-confirm]')).not.toBeNull();
+  expect(document.querySelector('[data-sql-confirm]')?.textContent).toContain('This binding is read-only');
+  expect(fetchCalls.filter((call) => call.url.endsWith('/api/db/execute'))).toHaveLength(0);
+
+  await confirmRun();
   await waitFor(() => host.querySelector('[data-sql-result]') !== null);
 
   const executeCalls = fetchCalls.filter((call) => call.url.endsWith('/api/db/execute'));
@@ -148,7 +170,6 @@ test('a read-only binding runs without confirmation and records the result for A
     alias: 'orders', sql: 'SELECT 1 AS n;', dbhubVersion: '2.1.0',
   });
   expect(new Headers(executeCalls[0]?.init.headers).get('x-opencode-directory')).toBe('/repo');
-  expect(document.querySelector('[data-sql-confirm]')).toBeNull();
 
   const panel = host.querySelector('[data-sql-result]');
   expect(panel?.textContent).toContain('Done');
@@ -164,17 +185,13 @@ test('a read-only binding runs without confirmation and records the result for A
 test('a read/write binding asks for confirmation first', async () => {
   useMcpConfigStore.setState({ serversByDirectory: { '/repo': [bindingServer(false)] } });
   await render(assistantCode(SQL));
-  const button = executeButton();
-  if (!button) throw new Error('Run action is missing');
-  await act(async () => { button.click(); });
-  await act(async () => {});
+  await clickRun();
 
   expect(document.querySelector('[data-sql-confirm]')).not.toBeNull();
+  expect(document.querySelector('[data-sql-confirm]')?.textContent).toContain('This binding is read/write');
   expect(fetchCalls.filter((call) => call.url.endsWith('/api/db/execute'))).toHaveLength(0);
 
-  const confirm = document.querySelector<HTMLElement>('[data-sql-confirm-action]');
-  if (!confirm) throw new Error('Confirm action is missing');
-  await act(async () => { confirm.click(); });
+  await confirmRun();
   await waitFor(() => host.querySelector('[data-sql-result]') !== null);
 
   expect(fetchCalls.filter((call) => call.url.endsWith('/api/db/execute'))).toHaveLength(1);
@@ -184,9 +201,7 @@ test('a rejected write on a read-only binding is localized and still reaches the
   useMcpConfigStore.setState({ serversByDirectory: { '/repo': [bindingServer(true)] } });
   nextPayload = { ok: false, error: 'Read-only mode is enabled.', code: 'READONLY_VIOLATION' };
   await render(assistantCode(SQL));
-  const button = executeButton();
-  if (!button) throw new Error('Run action is missing');
-  await act(async () => { button.click(); });
+  await runSql();
   await waitFor(() => host.querySelector('[data-sql-result]') !== null);
 
   const panel = host.querySelector('[data-sql-result]');
@@ -203,9 +218,7 @@ test('a transport failure leaves a health signal on the binding', async () => {
   nextStatus = 502;
   nextPayload = { ok: false, error: 'dbhub exited before answering' };
   await render(assistantCode(SQL));
-  const button = executeButton();
-  if (!button) throw new Error('Run action is missing');
-  await act(async () => { button.click(); });
+  await runSql();
   await waitFor(() => host.querySelector('[data-sql-result]') !== null);
 
   const health = useDbHealthStore.getState().getHealth('/repo', 'dbhub-orders');
@@ -215,13 +228,22 @@ test('a transport failure leaves a health signal on the binding', async () => {
   expect(health?.error).toBe('dbhub exited before answering');
 });
 
+test('a 4xx validation failure is not treated as a database outage', async () => {
+  useMcpConfigStore.setState({ serversByDirectory: { '/repo': [bindingServer(true)] } });
+  nextStatus = 400;
+  nextPayload = { ok: false, error: 'A binding needs a valid name' };
+  await render(assistantCode(SQL));
+  await runSql();
+  await waitFor(() => host.querySelector('[data-sql-result]') !== null);
+
+  expect(useDbHealthStore.getState().getHealth('/repo', 'dbhub-orders')).toBeUndefined();
+});
+
 test('a SQL error is not treated as a database outage', async () => {
   useMcpConfigStore.setState({ serversByDirectory: { '/repo': [bindingServer(true)] } });
   nextPayload = { ok: false, error: 'syntax error at or near "SELEC"', code: '42601' };
   await render(assistantCode(SQL));
-  const button = executeButton();
-  if (!button) throw new Error('Run action is missing');
-  await act(async () => { button.click(); });
+  await runSql();
   await waitFor(() => host.querySelector('[data-sql-result]') !== null);
 
   expect(useDbHealthStore.getState().getHealth('/repo', 'dbhub-orders')).toBeUndefined();
@@ -230,9 +252,7 @@ test('a SQL error is not treated as a database outage', async () => {
 test('a successful query leaves a healthy signal on the binding', async () => {
   useMcpConfigStore.setState({ serversByDirectory: { '/repo': [bindingServer(true)] } });
   await render(assistantCode(SQL));
-  const button = executeButton();
-  if (!button) throw new Error('Run action is missing');
-  await act(async () => { button.click(); });
+  await runSql();
   await waitFor(() => host.querySelector('[data-sql-result]') !== null);
 
   const health = useDbHealthStore.getState().getHealth('/repo', 'dbhub-orders');

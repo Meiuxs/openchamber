@@ -44,3 +44,17 @@ test('a relative directory is rejected', async () => {
   const result = await executeDbSql({ directory: '.', alias: 'orders', sql: 'SELECT 1', dbhubVersion: '' });
   expect(result.ok).toBe(false);
 });
+
+
+test('an error envelope and raw output are truncated to the error budget', () => {
+  const long = 'e'.repeat(900);
+  const envelope = parseDbhubToolEnvelope(JSON.stringify({ success: false, error: long }), true);
+  expect(envelope.ok).toBe(false);
+  if (!envelope.ok) {
+    expect(envelope.error.length).toBeLessThanOrEqual(500);
+    expect(envelope.error.startsWith('eee')).toBe(true);
+  }
+  const raw = parseDbhubToolEnvelope(long, false);
+  expect(raw.ok).toBe(false);
+  if (!raw.ok) expect(raw.error.length).toBeLessThanOrEqual(500);
+});

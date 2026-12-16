@@ -426,7 +426,14 @@ export function useComposerSubmission({
             onOcrSummary: ocrSummaryHandler(t),
         };
         let sent: SentMessage | undefined;
-        if (deferredQuestions.length > 0) sendMessageOptions.onSent = (route) => { sent = route; };
+        const captureSent = sendMessageOptions.onSent;
+        sendMessageOptions = {
+            ...sendMessageOptions,
+            onSent: (route) => {
+                sent = route;
+                captureSent?.(route);
+            },
+        };
 
         const reservedFilenames = new Set([
             ...attachedFiles.map((attachment) => attachment.filename),
@@ -519,7 +526,7 @@ export function useComposerSubmission({
         const sentComposerText = !queuedOnly && inputSnapshot.hasContent ? inputSnapshot.message : '';
         const linkedReferencesToSend = await withRegisteredSharedPages(withReferencesFromText(referencesLinkedIn(sentComposerText, linkedReferences), referenceLinksIn(sentComposerText)));
 
-        const dbBindingNote = dbBindingNoteForSend({
+        const dbBindingNote = await dbBindingNoteForSend({
             directory: dbBindingDirectory,
             sessionId: currentSessionId,
             isBtwActive,
@@ -625,7 +632,7 @@ export function useComposerSubmission({
                         sendMessageOptions,
                     );
                     if (currentSessionId) actionsNote?.commit(currentSessionId);
-                    announceDbBindingNote(dbBindingNote, currentSessionId);
+                    announceDbBindingNote(dbBindingNote, sent?.sessionId ?? currentSessionId);
                 } catch (error) {
                     restoreConsumedInput();
                     toast.error(getSubmitErrorMessage(error, t(command.errorToastKey)));
@@ -741,7 +748,7 @@ export function useComposerSubmission({
             }
             if (isBtwActive) return;
             const sessionState = useSessionUIStore.getState();
-            const linkTargetSessionId = currentSessionId ?? sessionState.currentSessionId;
+            const linkTargetSessionId = sent?.sessionId ?? currentSessionId ?? sessionState.currentSessionId;
             announceDbBindingNote(dbBindingNote, linkTargetSessionId);
             const linkTargetDirectory = currentSessionId
                 ? currentSessionDirectoryForSync ?? currentDirectory

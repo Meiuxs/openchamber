@@ -1893,7 +1893,7 @@ export const useSessionUIStore = create<SessionUIState>()((set, get) => ({
                 filename: attachmentWireName(a),
               })),
             })),
-          })
+          }); options?.onSent?.({ route: draftRoute, sessionId })
           if (draftRoute !== "shell" && options?.recordEffort && isCurrentRuntimeInstance()) {
             rememberEffort(providerID, modelID, variant ?? null, effortRevision)
           }

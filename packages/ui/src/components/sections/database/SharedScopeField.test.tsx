@@ -23,7 +23,8 @@ Object.assign(globalThis, {
   IS_REACT_ACT_ENVIRONMENT: true,
 });
 
-const { act } = await import('react');
+const React = await import('react');
+const { act } = React;
 const { createRoot } = await import('react-dom/client');
 const { I18nProvider } = await import('@/lib/i18n');
 const { SharedScopeField } = await import('./SharedScopeField');
@@ -74,16 +75,23 @@ const renderField = async (props: {
 }) => {
   const changes: string[][] = [];
   const modes: string[] = [];
+  const Harness = () => {
+    const [mode, setMode] = React.useState<'projects' | 'all'>(props.mode ?? 'projects');
+    const [selected, setSelected] = React.useState<string[]>(props.selected ?? []);
+    return (
+      <SharedScopeField
+        mode={mode}
+        onModeChange={(next) => { modes.push(next); setMode(next); }}
+        selected={selected}
+        onSelectedChange={(next) => { changes.push(next); setSelected(next); }}
+        defaultProjectId={props.defaultProjectId ?? null}
+      />
+    );
+  };
   await act(async () => {
     root.render(
       <I18nProvider>
-        <SharedScopeField
-          mode={props.mode ?? 'projects'}
-          onModeChange={(mode) => modes.push(mode)}
-          selected={props.selected ?? []}
-          onSelectedChange={(selected) => changes.push(selected)}
-          defaultProjectId={props.defaultProjectId ?? null}
-        />
+        <Harness />
       </I18nProvider>,
     );
   });
