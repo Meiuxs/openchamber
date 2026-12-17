@@ -155,7 +155,11 @@ export const pathDerivedRoots = (
         add(path.basename(prefix) === 'node_modules' ? path.dirname(prefix) : prefix);
         continue;
       }
-      if (path.basename(entry) === 'bin') add(path.dirname(entry));
+      if (path.basename(entry) === 'bin') {
+        const prefix = path.dirname(entry);
+        add(prefix);
+        add(path.join(prefix, 'lib'));
+      }
       add(entry);
     }
   }
@@ -367,7 +371,13 @@ const nodeUnsupported = (support: NodeSupport): Failure => ({
 const requireDirectory = (value: string | null): Failure | null => {
   if (!value) return { status: 400, code: 'bad-directory', message: 'directory is required' };
   if (!path.isAbsolute(value)) return { status: 400, code: 'bad-directory', message: 'directory must be absolute' };
-  if (!fs.existsSync(value)) return { status: 404, code: 'unknown-directory', message: 'directory does not exist' };
+  let directory = false;
+  try {
+    directory = fs.statSync(value).isDirectory();
+  } catch {
+    directory = false;
+  }
+  if (!directory) return { status: 404, code: 'unknown-directory', message: 'directory does not exist' };
   return null;
 };
 
@@ -429,7 +439,7 @@ const handleGraph = async (deps: Deps, directory: string, symbol: string): Promi
 const handleImpact = async (deps: Deps, directory: string, symbol: string): Promise<Answer> => {
   const command = deps.locate();
   if (!command) return fail(NO_CLI);
-  const answer = await deps.run(command, ['impact', symbol, '--json', '-p', directory], timeoutFor(false), directory);
+  const answer = await deps.run(command, ['impact', symbol, '--json', '-p', directory], timeoutFor(true), directory);
   if (answer.failed) return fail(cliFailure(answer));
   const parsed = parseJson(answer.stdout, edgesSchema);
   if (!parsed) return fail(cliFailure(answer));

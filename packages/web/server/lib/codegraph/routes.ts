@@ -16,6 +16,8 @@ export type CodeGraphRouteDependencies = {
   runtimeInfo: () => CodeGraphRuntimeInfo;
   installer?: CodeGraphInstallRoutes;
   installState?: () => CodeGraphInstallInfo['state'];
+  refreshRuntime?: () => Promise<void>;
+  canAutoIndex?: () => Promise<boolean>;
 };
 
 const statusQuerySchema = z.object({ directory: z.string().trim().min(1) });
@@ -79,10 +81,11 @@ const sendInstallError = (res: JsonResponder, cause: unknown) => {
 
 export const registerCodeGraphRoutes = (
   app: Application,
-  { service, isKnownDirectory, runtimeInfo, installer, installState }: CodeGraphRouteDependencies,
+  { service, isKnownDirectory, runtimeInfo, installer, installState, refreshRuntime, canAutoIndex }: CodeGraphRouteDependencies,
 ) => {
   if (installer) {
-    app.get('/api/codegraph/runtime', (_req, res) => {
+    app.get('/api/codegraph/runtime', async (_req, res) => {
+      if (refreshRuntime) await refreshRuntime().catch(() => undefined);
       res.json(installer.info());
     });
 
@@ -118,7 +121,8 @@ export const registerCodeGraphRoutes = (
     if (!(await isKnownDirectory(directory))) return sendError(res, 404, 'unknown project directory');
     const current = await service.status(directory);
     const runtime = runtimeInfo();
-    const canIndex = runtime.found && runtime.node.supported && installState?.() !== 'installing';
+    const autoIndexAllowed = canAutoIndex ? await canAutoIndex().catch(() => false) : true;
+    const canIndex = autoIndexAllowed && runtime.found && runtime.node.supported && installState?.() !== 'installing';
     if (canIndex && current.resolution.kind === 'empty' && current.resolution.eligible && current.decision === null && current.phase === 'idle') {
       void service.index(directory, [current.resolution.base]).catch(() => {});
     }
@@ -155,7 +159,11 @@ export const registerCodeGraphRoutes = (
     const { directory, targets } = parsed.data;
     if (!(await isKnownDirectory(directory))) return sendError(res, 404, 'unknown project directory');
     if (!insideBase(directory, targets)) return sendError(res, 400, 'index targets must stay inside the project directory');
-    res.json(await service.index(directory, targets));
+    try {
+      res.json(await service.index(directory, targets));
+    } catch (error) {
+      sendError(res, 400, error instanceof Error ? error.message : 'index failed');
+    }
   });
 
   app.post('/api/codegraph/decision', async (req, res) => {
@@ -163,7 +171,11 @@ export const registerCodeGraphRoutes = (
     if (!parsed.success) return sendError(res, 400, 'decision must be indexed, skipped or dismissed');
     const { directory, decision } = parsed.data;
     if (!(await isKnownDirectory(directory))) return sendError(res, 404, 'unknown project directory');
-    await service.setDecision(directory, decision);
-    res.json(await service.status(directory));
+    try {
+      await service.setDecision(directory, decision);
+      res.json(await service.status(directory));
+    } catch (error) {
+      sendError(res, 400, error instanceof Error ? error.message : 'decision failed');
+    }
   });
 };

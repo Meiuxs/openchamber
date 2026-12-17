@@ -56,7 +56,10 @@ directory into place and rewrites `current.json`. Startup removes leftover
   refreshed, the CodeGraph guest service is stopped, and OpenCode is restarted.
   When OpenChamber does not own the OpenCode process (external or
   `OPENCHAMBER_SKIP_OPENCODE_START`), the settings row instead asks the user to
-  restart it.
+  restart it. `done` returns to `idle` after five seconds; a failed or cancelled
+  attempt stays visible with its error and log tail until the next install.
+  Uninstalling without naming a version removes every managed version, so an
+  older leftover copy cannot silently become active.
 
 ## Registries and enterprise mode
 
@@ -74,7 +77,9 @@ the public npm registry or a user `.npmrc`.
 CodeGraph itself only opens an existing `.codegraph/`; it never builds one. The
 order therefore mirrors the spec:
 
-1. nearest `.codegraph/` at or above the directory → use it;
+1. nearest `.codegraph/` containing `codegraph.db` at or above the directory →
+   use it; a bare `.codegraph/` directory without the database is not an index
+   (CodeGraph's own user data directory uses the same name);
 2. otherwise, if the directory is a Git repository or declares a workspace
    manifest, scan down (depth ≤ 4, ≤ 64 hits, skipping vendored folders):
    one hit is adopted, several become candidates, none leaves `empty` with
@@ -84,9 +89,18 @@ order therefore mirrors the spec:
    until the user picks them (`empty` carries `eligible: false`).
 
 Indexing a parent that already contains indexed children would create two
-disagreeing authoritative copies, which is why step 1 and step 2 never build.
-Reindex and cleanup accept any root the current resolution allows, including a
-root above the opened directory.
+disagreeing authoritative copies, which is why step 1 and step 2 never build,
+and why the prompt hides "Index the whole project" when every candidate is an
+already indexed subproject. Reindex and cleanup accept any root the current
+resolution allows, including a root above the opened directory. Indexing an
+already initialized target runs `codegraph index`; `codegraph init` is only used
+for a new target.
+
+Auto-indexing on status reads is gated by the `codegraphEnabled` setting, the
+enterprise `codegraph` policy, an available CLI, a supported Node runtime, and
+no running install. After a cleanup the project is left unindexed without being
+rebuilt immediately; the settings row offers "Build index" for an eligible
+project that has no index.
 
 ## Node runtime
 
@@ -95,7 +109,8 @@ binary. Under Electron this is `process.execPath` plus
 `ELECTRON_RUN_AS_NODE=1`; under the bun-hosted dev server it is `node` (or
 `OPENCHAMBER_NODE_BINARY`), because CodeGraph needs `node:sqlite`. When the host
 Node is unsupported (25+), the bundled `current/node` shipped by the CodeGraph
-installer is used if it falls inside the supported range.
+installer is used if it falls inside the supported range, as is the Node binary
+nested under the npm platform package (`@colbymchenry/codegraph-<platform>-<arch>`).
 
 ## Health and resources
 
@@ -103,6 +118,8 @@ installer is used if it falls inside the supported range.
 `index.reindexRecommended` and `index.builtWithVersion`. A failed probe keeps
 the last successful reading. The settings row warns above 2 GB of index size
 and offers a cleanup that deletes the index; it is rebuilt on the next index.
+Cleanup prefers `codegraph uninit --force` but deletes `.codegraph/` directly
+when the CLI is unavailable or its Node runtime is unsupported.
 
 ## Guest instructions and panel
 
@@ -132,4 +149,16 @@ shows a localized explanation instead of raw stderr.
 `codegraph-decisions.json` in the instance data directory records, per real
 path, whether the user already answered the prompt (`indexed`, `skipped`,
 `dismissed`). Closing the dialog without choosing only suppresses it for the
-session, so the question returns on the next open, matching the spec.
+session, so the question returns on the next open, matching the spec. A cleanup
+that leaves an eligible project without an index writes `dismissed` so the
+status read does not immediately rebuild it, and clears the decision when
+candidate subprojects remain so the chooser can return.
+
+### Why a bare `.codegraph` directory is not an index
+
+CodeGraph's user data directory is `~/.codegraph` on POSIX and holds daemons and
+telemetry, while a project index is `.codegraph/codegraph.db`. Treating any
+`.codegraph` directory as an indexed project made ordinary projects under the
+home directory resolve to the home directory as their index root, matching the
+upstream CLI's own `isInitialized` check by requiring `codegraph.db` avoids that
+false positive.

@@ -5,6 +5,7 @@ import path from 'node:path';
 
 import {
   CODEGRAPH_DIR_NAME,
+  CODEGRAPH_INDEX_DB_NAME,
   MAX_SUBPROJECT_CANDIDATES,
   MAX_SUBPROJECT_DEPTH,
   SUBPROJECT_SCAN_SKIP,
@@ -20,6 +21,14 @@ const isDirectory = async (target: string) => {
   }
 };
 
+const isFile = async (target: string) => {
+  try {
+    return (await fs.stat(target)).isFile();
+  } catch {
+    return false;
+  }
+};
+
 const isAnything = async (target: string) => {
   try {
     await fs.stat(target);
@@ -28,6 +37,11 @@ const isAnything = async (target: string) => {
     return false;
   }
 };
+
+export const isCodeGraphIndexRoot = async (directory: string): Promise<boolean> => (
+  (await isDirectory(path.join(directory, CODEGRAPH_DIR_NAME)))
+  && (await isFile(path.join(directory, CODEGRAPH_DIR_NAME, CODEGRAPH_INDEX_DB_NAME)))
+);
 
 const readDirectoryNames = async (target: string) => {
   try {
@@ -55,7 +69,7 @@ export const findNearestIndexRoot = async (directory: string, options: SearchBou
   const stopAt = options.stopAt ? canonicalPath(options.stopAt) : null;
   let current = start;
   for (;;) {
-    if (await isDirectory(path.join(current, CODEGRAPH_DIR_NAME))) return current;
+    if (await isCodeGraphIndexRoot(current)) return current;
     if (stopAt && current === stopAt) return null;
     if (current === root) return null;
     const parent = path.dirname(current);
@@ -66,7 +80,7 @@ export const findNearestIndexRoot = async (directory: string, options: SearchBou
 
 const hasWorkspaceManifest = async (directory: string) => {
   for (const manifest of WORKSPACE_MANIFESTS) {
-    if (await isAnything(path.join(directory, manifest))) return true;
+    if (await isFile(path.join(directory, manifest))) return true;
   }
   return false;
 };
@@ -85,7 +99,7 @@ const collectIndexedSubprojects = async (base: string) => {
       if (SUBPROJECT_SCAN_SKIP.has(name) || name.startsWith('.')) continue;
       const child = path.join(entry.directory, name);
       if (!(await isDirectory(child))) continue;
-      if (await isDirectory(path.join(child, CODEGRAPH_DIR_NAME))) {
+      if (await isCodeGraphIndexRoot(child)) {
         found.push(child);
         continue;
       }

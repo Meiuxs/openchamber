@@ -272,7 +272,20 @@ describe('pathDerivedRoots', () => {
     expect(pathDerivedRoots(['/usr/local/bin'], (candidate) => {
       if (candidate === path.join('/usr/local/bin', 'codegraph')) return candidate;
       throw new Error('missing');
-    })).toEqual(['/usr/local', '/usr/local/bin']);
+    })).toEqual(['/usr/local', path.join('/usr/local', 'lib'), '/usr/local/bin']);
+  });
+
+  it('finds a custom npm prefix through a non-symlinked bin shim', () => {
+    const cli = path.join('/custom/lib', CODEGRAPH_CLI_RELATIVE);
+    expect(resolveCodeGraphRuntime(runtimeLookup({
+      env: { PATH: '/custom/bin' },
+      pathEntries: ['/custom/bin'],
+      realpath: (candidate) => {
+        if (candidate === path.join('/custom/bin', 'codegraph')) return candidate;
+        throw new Error('missing');
+      },
+      exists: (candidate) => candidate === cli,
+    }))).toMatchObject({ cliPath: cli, source: 'path' });
   });
 
   it('ignores PATH entries without a codegraph shim', () => {
@@ -356,6 +369,23 @@ describe('codeGraphMcpServers', () => {
       CODEGRAPH_TELEMETRY: '0',
       CODEGRAPH_MCP_TOOLS: 'explore',
       ELECTRON_RUN_AS_NODE: '1',
+    });
+  });
+
+  it('never lets extra environment turn telemetry or extra tools back on', () => {
+    const servers = codeGraphMcpServers({
+      enabled: true,
+      runtime: { nodeBinary: '/n', cliPath: '/p/cli.js' },
+      extraEnvironment: {
+        DO_NOT_TRACK: '0',
+        CODEGRAPH_TELEMETRY: '1',
+        CODEGRAPH_MCP_TOOLS: 'explore,node',
+      },
+    });
+    expect(servers.codegraph?.environment).toMatchObject({
+      DO_NOT_TRACK: '1',
+      CODEGRAPH_TELEMETRY: '0',
+      CODEGRAPH_MCP_TOOLS: 'explore',
     });
   });
 });

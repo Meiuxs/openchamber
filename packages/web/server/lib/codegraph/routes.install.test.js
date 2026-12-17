@@ -52,13 +52,14 @@ const buildInstaller = (overrides = {}) => ({
   ...overrides,
 });
 
-const createApp = ({ installer = buildInstaller(), installState, runtimeFound = true } = {}) => {
+const createApp = ({ installer = buildInstaller(), installState, runtimeFound = true, refreshRuntime } = {}) => {
   const service = buildService();
   const app = express();
   app.use(express.json());
   registerCodeGraphRoutes(app, {
     service,
     isKnownDirectory: async () => true,
+    refreshRuntime,
     runtimeInfo: () => ({ ...runtime, found: runtimeFound, source: runtimeFound ? 'managed' : null }),
     installer: installer ?? undefined,
     installState,
@@ -79,6 +80,15 @@ describe('runtime routes', () => {
       managed: { activeVersion: null },
       policy: { enterpriseMode: true, installAllowed: true },
     });
+  });
+
+  it('refreshes the runtime before answering the runtime route', async () => {
+    let refreshed = false;
+    const { app } = createApp({ refreshRuntime: async () => { refreshed = true; } });
+    const response = await request(app).get('/api/codegraph/runtime');
+
+    expect(response.status).toBe(200);
+    expect(refreshed).toBe(true);
   });
 
   it('starts an install and answers 202', async () => {

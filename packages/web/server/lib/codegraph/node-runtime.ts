@@ -18,11 +18,16 @@ export type NodeRuntimeInput = {
 
 const executableName = (platform: NodeJS.Platform) => (platform === 'win32' ? 'node.exe' : 'node');
 
-const bundledCandidates = (roots: string[], platform: NodeJS.Platform, arch: string): string[] => roots.flatMap((root) => [
-  path.join(root, 'current', executableName(platform)),
-  path.join(root, 'current', 'bin', 'node'),
-  path.join(root, 'node_modules', '@colbymchenry', `codegraph-${platform}-${arch}`, executableName(platform)),
-]);
+const bundledCandidates = (roots: string[], platform: NodeJS.Platform, arch: string): string[] => roots.flatMap((root) => {
+  const executable = executableName(platform);
+  const platformPackage = `codegraph-${platform}-${arch}`;
+  return [
+    path.join(root, 'current', executable),
+    path.join(root, 'current', 'bin', 'node'),
+    path.join(root, 'node_modules', '@colbymchenry', platformPackage, executable),
+    path.join(root, 'node_modules', '@colbymchenry', 'codegraph', 'node_modules', '@colbymchenry', platformPackage, executable),
+  ];
+});
 
 export const resolveNodeRuntime = ({
   execPath,

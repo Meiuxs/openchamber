@@ -132,6 +132,25 @@ describe('code graph store', () => {
 
     await useCodeGraphStore.getState().reindex('/project', '/project');
 
+    expect(useCodeGraphStore.getState().actionError).toContain('nope');
     expect(useCodeGraphStore.getState().actionError).toContain('400');
+  });
+
+  test('refreshes cached project status when the runtime changes', async () => {
+    useCodeGraphStore.setState({ statusByDirectory: { '/project': status } });
+    const requested: string[] = [];
+    // SAFETY: the stub distinguishes status responses from the runtime payload.
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      requested.push(url);
+      const body = url.includes('/status') ? { ...status, phase: 'ready' } : payload;
+      return new Response(JSON.stringify(body), { status: 200, headers: { 'content-type': 'application/json' } });
+    }) as typeof fetch;
+
+    useCodeGraphStore.getState().applyRuntimeEvent(payload);
+    for (let index = 0; index < 10; index += 1) await Promise.resolve();
+
+    expect(requested.some((url) => url.includes('/api/codegraph/status'))).toBe(true);
+    expect(useCodeGraphStore.getState().statusByDirectory['/project']?.phase).toBe('ready');
   });
 });

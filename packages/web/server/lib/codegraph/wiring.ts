@@ -1,3 +1,4 @@
+import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFile } from 'node:child_process';
@@ -10,6 +11,7 @@ import { createCodeGraphRuntimeManager } from './runtime-manager.js';
 import { createNodeVersionProbe } from './node-probe.js';
 import { runCodeGraphCli } from './cli-run.js';
 import { probeIndexHealth } from './health.js';
+import { resolveInstallVersion } from './version.js';
 import { createCodeGraphService } from './service.js';
 import { createCodeGraphInstaller } from './install-service.js';
 import type { CodeGraphInstallerDeps } from './install-service.js';
@@ -41,17 +43,25 @@ export type CodeGraphWiring = {
   registerRoutes: (app: Application, isKnownDirectory: (directory: string) => Promise<boolean>) => void;
 };
 
+const canonicalPath = (target: string, pathModule: typeof import('node:path')) => {
+  try {
+    return pathModule.resolve(fs.realpathSync.native(target));
+  } catch {
+    return pathModule.resolve(target);
+  }
+};
+
 export const registerCodeGraphProjectRoutes = (
   wiring: CodeGraphWiring,
   app: Application,
-  { path, listConfiguredProjects }: {
+  { path: pathModule, listConfiguredProjects }: {
     path: typeof import('node:path');
     listConfiguredProjects: () => Promise<ReadonlyArray<{ path: string }>>;
   },
 ) => wiring.registerRoutes(app, async (directory) => {
-  const target = path.resolve(directory);
+  const target = canonicalPath(directory, pathModule);
   const projects = await listConfiguredProjects().catch(() => []);
-  return projects.some((project) => path.resolve(project.path) === target);
+  return projects.some((project) => canonicalPath(project.path, pathModule) === target);
 });
 
 const VERSION_PATTERN = /(\d+\.\d+\.\d+)/;
@@ -125,6 +135,7 @@ export const createCodeGraphWiring = ({
     }),
     probeVersion,
     registry: registryInfo,
+    recommendedVersion: () => resolveInstallVersion(process.env),
   });
 
   const run = async (args: string[], options: { cwd: string; env: NodeJS.ProcessEnv }) => {
@@ -238,6 +249,10 @@ export const createCodeGraphWiring = ({
       runtimeInfo: () => manager.current(),
       installer,
       installState: () => installer.info().install.state,
+      refreshRuntime: async () => {
+        await manager.refresh();
+      },
+      canAutoIndex: async () => readPolicy().codegraph && (await readSettings().catch(() => null))?.codegraphEnabled !== false,
     }),
   };
 };

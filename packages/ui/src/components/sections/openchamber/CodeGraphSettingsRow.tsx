@@ -16,6 +16,18 @@ const formatBytes = (bytes: number): string => {
 
 const CODEGRAPH_SIZE_WARN_BYTES = 2 * 1024 ** 3;
 
+const isVersionOlder = (version: string, target: string): boolean => {
+  const parts = version.split('.').map((part) => Number.parseInt(part, 10));
+  const floor = target.split('.').map((part) => Number.parseInt(part, 10));
+  for (let index = 0; index < 3; index += 1) {
+    const left = parts[index] ?? 0;
+    const right = floor[index] ?? 0;
+    if (!Number.isInteger(left) || !Number.isInteger(right)) return false;
+    if (left !== right) return left < right;
+  }
+  return false;
+};
+
 const installMessageKey = (
   reason: string | null | undefined,
   npmFound: boolean | null,
@@ -200,6 +212,7 @@ export const CodeGraphSettingsRowBody = ({
   actionError?: string | null;
 }) => {
   const { t } = useI18n();
+  const buildIndex = useCodeGraphStore((state) => state.index);
   if (!status) return null;
 
   const runtime = status.runtime;
@@ -211,6 +224,9 @@ export const CodeGraphSettingsRowBody = ({
       </div>
     );
   }
+
+  const buildRoot = status.resolution.kind === 'empty' && status.resolution.eligible ? status.resolution.base : null;
+  const canBuild = Boolean(buildRoot) && runtime.node.supported;
 
   const health = status.health;
   const oversizedSize = health?.sizeBytes != null && health.sizeBytes >= CODEGRAPH_SIZE_WARN_BYTES
@@ -229,7 +245,7 @@ export const CodeGraphSettingsRowBody = ({
       </p>
       {runtime.source === 'managed' ? (
         <CodeGraphManagedControl
-          upgradeAvailable={runtime.version !== null && runtime.version !== runtime.recommendedVersion}
+          upgradeAvailable={runtime.version !== null && isVersionOlder(runtime.version, runtime.recommendedVersion)}
         />
       ) : null}
       {runtime.node.supported ? null : (
@@ -254,6 +270,15 @@ export const CodeGraphSettingsRowBody = ({
       {health?.skippedFiles.length ? <p>{t('codegraph.index.skipped', { count: health.skippedFiles.length })}</p> : null}
       {health?.skippedFiles.length ? <p>{t('codegraph.index.skippedFiles', { files: health.skippedFiles.join(', ') })}</p> : null}
       {status.phase === 'indexing' ? <p>{t('codegraph.index.reindexing')}</p> : null}
+      {canBuild && buildRoot && status.phase !== 'indexing' ? (
+        <button
+          type="button"
+          className="typography-meta underline underline-offset-2"
+          onClick={() => { void buildIndex(status.directory, [buildRoot]); }}
+        >
+          {t('codegraph.index.build')}
+        </button>
+      ) : null}
       {onReindex && status.resolution.kind === 'indexed' && status.phase !== 'indexing' ? (
         <button
           type="button"

@@ -57,6 +57,7 @@ const setup = (overrides: {
   enterpriseMode?: () => boolean;
   verify?: (input: { cliPath: string; version: string }) => Promise<boolean>;
   runtime?: CodeGraphRuntimeInfo;
+  lifecycleResetMs?: number;
 } = {}) => {
   const dataDirectory = makeDataDir();
   const manager = {
@@ -65,20 +66,23 @@ const setup = (overrides: {
     refresh: vi.fn(async () => overrides.runtime ?? runtimeInfo()),
   };
   const onRuntimeChanged = vi.fn(async () => {});
-  const installer = createCodeGraphInstaller({
+  const installerDeps = {
     dataDirectory,
     manager,
     resolveNpm: overrides.resolveNpm ?? (() => ({ command: 'npm', prefixArgs: [], viaShell: false })),
-    registry: overrides.registry ?? (() => ({ url: 'https://mirror.example/', source: 'policy' })),
+    registry: overrides.registry ?? (() => ({ url: 'https://mirror.example/', source: 'policy' as const })),
     enterpriseMode: overrides.enterpriseMode ?? (() => true),
-    runner: overrides.runner ?? (async (input) => {
+    runner: overrides.runner ?? (async (input: NpmRunInput) => {
       installCli(stagingOf(input.args));
       input.onLine(mirrorLine);
       return { code: 0, cancelled: false, timedOut: false };
     }),
     verify: overrides.verify ?? (async () => true),
     onRuntimeChanged,
-  });
+  };
+  const installer = createCodeGraphInstaller(overrides.lifecycleResetMs === undefined
+    ? installerDeps
+    : { ...installerDeps, lifecycleResetMs: overrides.lifecycleResetMs });
   return { installer, manager, onRuntimeChanged, dataDirectory };
 };
 
@@ -151,20 +155,46 @@ describe('install', () => {
   });
 
   it('removes staging and reports cancellation', async () => {
-    const { installer, onRuntimeChanged, dataDirectory } = setup({
-      runner: (input) => new Promise((resolve) => {
-        const finish = () => resolve({ code: null, cancelled: true, timedOut: false });
-        if (input.signal?.aborted) return finish();
-        input.signal?.addEventListener('abort', finish, { once: true });
-      }),
-    });
+    vi.useFakeTimers();
+    try {
+      const { installer, onRuntimeChanged, dataDirectory } = setup({
+        lifecycleResetMs: 5,
+        runner: (input) => new Promise((resolve) => {
+          const finish = () => resolve({ code: null, cancelled: true, timedOut: false });
+          if (input.signal?.aborted) return finish();
+          input.signal?.addEventListener('abort', finish, { once: true });
+        }),
+      });
 
-    installer.install();
-    installer.cancel();
-    await vi.waitFor(() => expect(installer.info().install.state).toBe('cancelled'));
+      installer.install();
+      installer.cancel();
+      await vi.waitFor(() => expect(installer.info().install.state).toBe('cancelled'));
+      await vi.advanceTimersByTimeAsync(50);
 
-    expect(installedVersions(dataDirectory)).toEqual([]);
-    expect(onRuntimeChanged).not.toHaveBeenCalled();
+      expect(installer.info().install.state).toBe('cancelled');
+      expect(installedVersions(dataDirectory)).toEqual([]);
+      expect(onRuntimeChanged).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('keeps a failure visible instead of resetting it to idle', async () => {
+    vi.useFakeTimers();
+    try {
+      const { installer } = setup({
+        lifecycleResetMs: 5,
+        runner: async () => ({ code: 1, cancelled: false, timedOut: false }),
+      });
+
+      installer.install();
+      await vi.waitFor(() => expect(installer.info().install.state).toBe('failed'));
+      await vi.advanceTimersByTimeAsync(50);
+
+      expect(installer.info().install).toMatchObject({ state: 'failed', error: { code: 'npm-failed' } });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('rejects a second install while one is running', async () => {
@@ -211,6 +241,23 @@ describe('install', () => {
     expect(installedVersions(dataDirectory)).toEqual([]);
   });
 
+  it('remembers a foreign registry fetch even after the log tail rotates', async () => {
+    const { installer, dataDirectory } = setup({
+      runner: async (input) => {
+        installCli(stagingOf(input.args));
+        input.onLine('http fetch GET 200 https://registry.npmjs.org/@colbymchenry/codegraph 8ms');
+        for (let index = 0; index < 250; index += 1) input.onLine(`live log line ${index}`);
+        return { code: 0, cancelled: false, timedOut: false };
+      },
+    });
+
+    installer.install();
+    await vi.waitFor(() => expect(installer.info().install.state).toBe('failed'));
+
+    expect(installer.info().install.error?.code).toBe('registry-host-mismatch');
+    expect(installedVersions(dataDirectory)).toEqual([]);
+  });
+
   it('fails when the installed CLI does not report the target version', async () => {
     const { installer } = setup({ verify: async () => false });
 
@@ -242,6 +289,19 @@ describe('uninstall', () => {
 
     await expect(installer.uninstall('1.4.0')).rejects.toMatchObject({ code: 'not-managed' });
     expect(installedVersions(dataDirectory)).toEqual(['1.6.7']);
+  });
+
+  it('removes every managed version when no version is named', async () => {
+    const { installer, dataDirectory } = setup();
+    installer.install();
+    await vi.waitFor(() => expect(installer.info().install.state).toBe('done'));
+    const older = path.join(managedRoot(dataDirectory), 'versions', '1.6.5');
+    installCli(older);
+
+    const result = await installer.uninstall();
+
+    expect(result.managed).toEqual({ activeVersion: null, versions: [] });
+    expect(installedVersions(dataDirectory)).toEqual([]);
   });
 });
 

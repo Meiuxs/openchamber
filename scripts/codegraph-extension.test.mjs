@@ -173,6 +173,21 @@ describe('locateCodeGraph', () => {
       },
     )).toEqual({ nodeBinary: 'node', cliPath: npm });
   });
+
+  test('finds a custom npm prefix through a non-symlinked bin shim', () => {
+    const shim = path.join('/custom/bin', 'codegraph');
+    const npm = path.join('/custom/lib', 'node_modules', '@colbymchenry', 'codegraph', 'dist', 'bin', 'codegraph.js');
+    expect(locateCodeGraph(
+      'linux',
+      { PATH: '/custom/bin' },
+      '/home/u',
+      (candidate) => candidate === npm,
+      (candidate) => {
+        if (candidate === shim) return shim;
+        throw new Error('missing');
+      },
+    )).toEqual({ nodeBinary: 'node', cliPath: npm });
+  });
 });
 
 describe('managedInstallRoots', () => {
@@ -305,6 +320,7 @@ describe('codegraph extension service', () => {
       expect((await service.call('/status', { directory: 'relative/path' })).status).toBe(400);
       expect((await service.call('/nope', { directory })).status).toBe(404);
       expect((await service.call('/status', { directory: path.join(directory, 'missing') })).status).toBe(404);
+      expect((await service.call('/status', { directory: path.join(directory, 'package.json') })).status).toBe(404);
       expect((await service.call('/node', { directory })).status).toBe(400);
       expect((await service.call('/implementations', { directory })).status).toBe(400);
       expect((await service.call('/files', { directory, tests: 'weird' })).status).toBe(400);
@@ -352,6 +368,28 @@ describe('codegraph extension service', () => {
       expect(included.body.data).toHaveLength(2);
       expect(calls.at(-1)).toContain('--tests');
       expect(calls.at(-1)).not.toContain('--no-tests');
+    } finally {
+      await service.close();
+    }
+  });
+
+  test('gives impact the longer timeout while status and query stay short', async () => {
+    const directory = await fixture();
+    const timeouts = [];
+    const service = await start({
+      locate: fakeLocate,
+      run: async (command, args, timeoutMs) => {
+        timeouts.push({ command: args[0], timeoutMs });
+        return fakeRun(command, args);
+      },
+    });
+    try {
+      await service.call('/status', { directory });
+      await service.call('/query', { directory, search: 'add' });
+      await service.call('/impact', { directory, symbol: 'add' });
+      expect(timeouts.find((entry) => entry.command === 'status')?.timeoutMs).toBe(20_000);
+      expect(timeouts.find((entry) => entry.command === 'query')?.timeoutMs).toBe(20_000);
+      expect(timeouts.find((entry) => entry.command === 'impact')?.timeoutMs).toBe(60_000);
     } finally {
       await service.close();
     }

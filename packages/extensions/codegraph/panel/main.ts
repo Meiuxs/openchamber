@@ -1,18 +1,19 @@
 import { connectHost, type GuestProject, type HostReadyContext } from '@openchamber/sdk';
 import { GUEST_UI_LOOK_CSS, applyHostReady, mountButton, mountSearchField, mountSelect, mountTabs } from '@openchamber/sdk/ui';
-import { z } from 'zod';
 import { drawWires, wireLayer, type Wire } from './wires';
 import { PANEL_CSS } from './styles';
+import { createPanelCache, STATUS_TTL_MS, type IndexState } from './status-cache';
 
 import { COPY, copyFor, type Copy } from './copy';
 import {
   createLatestOnly, cyclesSchema, failureText, filesSchema, graphSchema, impactSchema, nodeSchema, querySchema, statusSchema,
-  type Availability, type Graph, type Hit, type Impact, type PanelView, type Selected, type SymbolNode, type TestsChoice, type View,
+  type Graph, type Hit, type Impact, type PanelView, type Selected, type SymbolNode, type TestsChoice, type View,
 } from './contracts';
 
 
 
 const host = connectHost();
+const cache = createPanelCache(host.storage);
 const root = document.querySelector<HTMLElement>('#root');
 if (!root) throw new Error('Missing root');
 root.className = 'cm';
@@ -36,52 +37,6 @@ let cycles: string[][] = [];
 let sourceLines: string[] = [];
 let sourceStart = 1;
 let testsChoice: TestsChoice = 'include';
-type IndexState = { availability: Availability; initialized: boolean; version: string | null; nodeCount: number; fileCount: number; reason: string | null };
-type StatusCacheEntry = { state: IndexState; at: number };
-const STATUS_TTL_MS = 5 * 60_000;
-const statusCache = new Map<string, StatusCacheEntry>();
-const statusStorageKey = (dir: string) => `status:${dir}`;
-const PROJECTS_STORAGE_KEY = 'projects';
-const cachedStatusSchema = z.object({
-  availability: z.enum(['ready', 'not-indexed', 'no-cli', 'node-unsupported']).optional(),
-  version: z.string().nullable().optional(),
-  initialized: z.boolean(),
-  nodeCount: z.number(),
-  fileCount: z.number(),
-  reason: z.string().nullable(),
-  at: z.number(),
-});
-const cachedProjectsSchema = z.array(z.object({ id: z.string(), name: z.string(), directory: z.string() }));
-
-const saveStatus = (dir: string, state: IndexState) => {
-  const entry = { state, at: Date.now() };
-  statusCache.set(dir, entry);
-  void host.storage.set(statusStorageKey(dir), { ...state, at: entry.at }).catch(() => {});
-};
-
-const hydrateStatus = async (dir: string): Promise<StatusCacheEntry | null> => {
-  const memory = statusCache.get(dir);
-  if (memory) return memory;
-  try {
-    const parsed = cachedStatusSchema.safeParse(await host.storage.get(statusStorageKey(dir)));
-    if (!parsed.success) return null;
-    const entry = {
-      state: {
-        availability: parsed.data.availability ?? (parsed.data.initialized ? 'ready' : 'not-indexed'),
-        version: parsed.data.version ?? null,
-        initialized: parsed.data.initialized,
-        nodeCount: parsed.data.nodeCount,
-        fileCount: parsed.data.fileCount,
-        reason: parsed.data.reason,
-      },
-      at: parsed.data.at,
-    };
-    statusCache.set(dir, entry);
-    return entry;
-  } catch {
-    return null;
-  }
-};
 
 let indexState: IndexState = { availability: 'not-indexed', initialized: false, version: null, nodeCount: 0, fileCount: 0, reason: null };
 let errorText: string | null = null;
@@ -176,50 +131,61 @@ const answerBody = async (path: string, params: Record<string, string>, at: stri
 
 const explain = (text: string | null): string | null => failureText(text, locale);
 
-const readStatus = async (dir: string): Promise<IndexState | null> => {
+type StatusRead = { state: IndexState | null; error: string | null };
+
+const readStatus = async (dir: string): Promise<StatusRead> => {
   let text: string | null = null;
   try {
     text = await answerBody('/status', {}, dir);
   } catch {
-    return null;
+    return { state: null, error: null };
   }
-  if (!text) return null;
+  if (!text) return { state: null, error: null };
   let parsed;
   try {
     parsed = statusSchema.safeParse(JSON.parse(text));
   } catch {
-    return null;
+    return { state: null, error: null };
   }
-  if (!parsed.success) return null;
+  if (!parsed.success) return { state: null, error: explain(text) ?? locale.failed };
   const initialized = parsed.data.data.initialized;
   return {
-    availability: parsed.data.data.availability ?? (initialized ? 'ready' : 'not-indexed'),
-    version: parsed.data.data.version ?? null,
-    initialized,
-    nodeCount: parsed.data.data.nodeCount ?? 0,
-    fileCount: parsed.data.data.fileCount ?? 0,
-    reason: parsed.data.data.reason ?? null,
+    state: {
+      availability: parsed.data.data.availability ?? (initialized ? 'ready' : 'not-indexed'),
+      version: parsed.data.data.version ?? null,
+      initialized,
+      nodeCount: parsed.data.data.nodeCount ?? 0,
+      fileCount: parsed.data.data.fileCount ?? 0,
+      reason: parsed.data.data.reason ?? null,
+    },
+    error: null,
   };
 };
 
 const queryRuns = createLatestOnly();
+const filesRuns = createLatestOnly();
+const cyclesRuns = createLatestOnly();
+const detailRuns = createLatestOnly();
+const loadRuns = createLatestOnly();
 
 const loadQuery = async (text: string) => {
+  const target = directory;
   const run = queryRuns.start();
+  const current = () => queryRuns.isCurrent(run) && target === directory;
   busy = true;
   errorText = null;
   render();
   try {
     const answer = await answerBody('/query', { search: text, limit: '20' });
-    if (!queryRuns.isCurrent(run)) return;
+    if (!current()) return;
     const parsed = answer ? querySchema.safeParse(JSON.parse(answer)) : null;
     hits = parsed?.success ? parsed.data.data : [];
     errorText = parsed?.success ? null : explain(answer);
   } catch {
-    if (!queryRuns.isCurrent(run)) return;
+    if (!current()) return;
     errorText = locale.failed;
   } finally {
-    if (queryRuns.isCurrent(run)) {
+    if (current()) {
       busy = false;
       render();
     }
@@ -227,41 +193,58 @@ const loadQuery = async (text: string) => {
 };
 
 const loadFiles = async () => {
+  const target = directory;
+  const run = filesRuns.start();
+  const current = () => filesRuns.isCurrent(run) && target === directory;
   busy = true;
   errorText = null;
   render();
   try {
     const params: Record<string, string> = cyclesSupported() ? { tests: testsChoice } : {};
     const answer = await answerBody('/files', params);
+    if (!current()) return;
     const parsed = answer ? filesSchema.safeParse(JSON.parse(answer)) : null;
     files = parsed?.success ? parsed.data.data : [];
     errorText = parsed?.success ? null : explain(answer);
   } catch {
+    if (!current()) return;
     errorText = locale.failed;
   } finally {
-    busy = false;
-    render();
+    if (current()) {
+      busy = false;
+      render();
+    }
   }
 };
 
 const loadCycles = async () => {
+  const target = directory;
+  const run = cyclesRuns.start();
+  const current = () => cyclesRuns.isCurrent(run) && target === directory;
   busy = true;
   errorText = null;
   render();
   try {
     const answer = await answerBody('/cycles', {});
+    if (!current()) return;
     const parsed = answer ? cyclesSchema.safeParse(JSON.parse(answer)) : null;
     cycles = parsed?.success ? parsed.data.data.cycles : [];
     errorText = parsed?.success ? null : explain(answer);
   } catch {
+    if (!current()) return;
     errorText = locale.failed;
   } finally {
-    busy = false;
-    render();
+    if (current()) {
+      busy = false;
+      render();
+    }
   }
 };
 
 const loadSymbol = async (pick: Selected) => {
+  const target = directory;
+  const run = detailRuns.start();
+  const current = () => detailRuns.isCurrent(run) && target === directory;
   selected = pick;
   graph = null;
   impact = null;
@@ -275,6 +258,7 @@ const loadSymbol = async (pick: Selected) => {
       answerBody('/impact', { symbol: pick.name }),
       answerBody('/node', { symbol: pick.name, file: pick.filePath }),
     ]);
+    if (!current()) return;
     const graphParsed = graphBody ? graphSchema.safeParse(JSON.parse(graphBody)) : null;
     const impactParsed = impactBody ? impactSchema.safeParse(JSON.parse(impactBody)) : null;
     const nodeParsed = nodeBody ? nodeSchema.safeParse(JSON.parse(nodeBody)) : null;
@@ -285,10 +269,13 @@ const loadSymbol = async (pick: Selected) => {
     sourceStart = nodeParsed?.success ? nodeParsed.data.data.node?.startLine ?? 1 : 1;
     errorText = graphParsed?.success ? null : explain(graphBody);
   } catch {
+    if (!current()) return;
     errorText = locale.failed;
   } finally {
-    busy = false;
-    render();
+    if (current()) {
+      busy = false;
+      render();
+    }
   }
 };
 
@@ -307,8 +294,11 @@ const loadPanelView = async (state: IndexState | null) => {
 
 const loadAll = async ({ force = false }: { force?: boolean } = {}) => {
   const target = directory;
-  const memory = target ? statusCache.get(target) : undefined;
+  const run = loadRuns.start();
+  const current = () => loadRuns.isCurrent(run) && target === directory;
+  const memory = target ? cache.memory(target) : undefined;
   if (memory) indexState = memory.state;
+  busy = false;
   statusLoading = !indexState.initialized;
   errorText = null;
   render();
@@ -319,42 +309,50 @@ const loadAll = async ({ force = false }: { force?: boolean } = {}) => {
   }
   try {
     if (!memory) {
-      const cached = await hydrateStatus(target);
-      if (target !== directory) return;
+      const cached = await cache.hydrateStatus(target);
+      if (!current()) return;
       if (cached) {
         indexState = cached.state;
         statusLoading = false;
         render();
       }
     }
-    const fresh = force ? null : statusCache.get(target);
+    const fresh = force ? null : cache.memory(target);
     if (fresh && Date.now() - fresh.at < STATUS_TTL_MS) {
       statusLoading = false;
       render();
       await loadPanelView(fresh.state);
       return;
     }
-    const state = await readStatus(target);
-    if (target !== directory) return;
-    if (state) {
-      indexState = state;
-      saveStatus(target, state);
+    const result = await readStatus(target);
+    if (!current()) return;
+    if (result.state) {
+      indexState = result.state;
+      cache.saveStatus(target, result.state);
       errorText = null;
     } else {
-      errorText = locale.slow;
+      errorText = result.error ?? locale.slow;
     }
-    await loadPanelView(state);
+    await loadPanelView(result.state);
   } catch {
+    if (!current()) return;
     errorText = locale.failed;
   } finally {
-    busy = false;
-    statusLoading = false;
-    render();
+    if (current()) {
+      busy = false;
+      statusLoading = false;
+      render();
+    }
   }
 };
 
+const normalizePath = (value: string) => value.replace(/\\/g, '/').replace(/\/+$/, '');
+const isWindowsPath = (value: string) => /^[A-Za-z]:[\\/]/.test(value) || value.startsWith('\\\\');
+
 const samePath = (left: string, right: string) => (
-  left.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase() === right.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase()
+  (isWindowsPath(left) || isWindowsPath(right))
+    ? normalizePath(left).toLowerCase() === normalizePath(right).toLowerCase()
+    : normalizePath(left) === normalizePath(right)
 );
 
 const projectSelect = mountSelect(filters, {
@@ -377,14 +375,22 @@ const switchDirectory = (next: string) => {
   cycles = [];
   sourceLines = [];
   query = '';
-  indexState = statusCache.get(next)?.state ?? { availability: 'not-indexed', initialized: false, version: null, nodeCount: 0, fileCount: 0, reason: null };
+  busy = false;
+  statusLoading = false;
+  errorText = null;
+  queryRuns.start();
+  filesRuns.start();
+  cyclesRuns.start();
+  detailRuns.start();
+  loadRuns.start();
+  indexState = cache.memory(next)?.state ?? { availability: 'not-indexed', initialized: false, version: null, nodeCount: 0, fileCount: 0, reason: null };
   search.update({ value: '' });
   render();
   void loadAll();
 };
 
 const loadProjects = async () => {
-  const cached = await hydrateProjects();
+  const cached = await cache.hydrateProjects();
   if (cached.length > 0) {
     projects = cached;
     render();
@@ -392,23 +398,17 @@ const loadProjects = async () => {
   try {
     const snapshot = await host.listProjects();
     projects = snapshot.projects;
-    void host.storage.set(PROJECTS_STORAGE_KEY, projects).catch(() => {});
+    cache.saveProjects(projects);
   } catch {
     if (cached.length === 0) projects = [];
   }
   const current = directory;
   const match = current ? projects.find((project) => samePath(project.directory, current)) : undefined;
-  directory = match?.directory ?? projects[0]?.directory ?? current;
-  render();
-  void loadAll();
-};
-
-const hydrateProjects = async (): Promise<GuestProject[]> => {
-  try {
-    const parsed = cachedProjectsSchema.safeParse(await host.storage.get(PROJECTS_STORAGE_KEY));
-    return parsed.success ? parsed.data : [];
-  } catch {
-    return [];
+  const next = current ? match?.directory ?? current : projects[0]?.directory ?? null;
+  if (next && next !== current) switchDirectory(next);
+  else {
+    render();
+    if (current) void loadAll();
   }
 };
 
@@ -712,7 +712,11 @@ const render = () => {
     ];
     panelTabs.update({ items, activeId: panelView });
   }
-  const options = projects.map((project) => ({ id: project.directory, label: project.name, hint: project.directory }));
+  const currentDirectory = directory;
+  const optionProjects = currentDirectory && !projects.some((project) => samePath(project.directory, currentDirectory))
+    ? [...projects, { id: currentDirectory, name: currentDirectory, directory: currentDirectory }]
+    : projects;
+  const options = optionProjects.map((project) => ({ id: project.directory, label: project.name, hint: project.directory }));
   projectSelect.update({ label: locale.project, placeholder: locale.project, options, value: directory, disabled: options.length === 0 });
   chip.textContent = indexState.initialized
     ? `${indexState.nodeCount} ${locale.symbols} · ${indexState.fileCount} ${locale.files}`
@@ -788,7 +792,8 @@ host.onReady((context: HostReadyContext) => {
   void loadProjects();
 });
 host.onDirectory((next) => {
-  const match = projects.find((project) => next !== null && samePath(project.directory, next));
-  if (match) switchDirectory(match.directory);
+  if (!next) return;
+  const match = projects.find((project) => samePath(project.directory, next));
+  switchDirectory(match?.directory ?? next);
 });
 render();

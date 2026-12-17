@@ -2,6 +2,7 @@ import * as React from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
+import { useCodeGraphInstallDialog } from '@/hooks/useCodeGraphInstallDialog';
 import { useI18n, type I18nKey } from '@/lib/i18n';
 import { useCodeGraphStore } from '@/stores/useCodeGraphStore';
 import type {
@@ -18,6 +19,7 @@ type CodeGraphInstallDialogBodyProps = {
   npm: CodeGraphNpmInfo | null;
   policy: CodeGraphPolicyInfo | null;
   now?: number;
+  actionError?: string | null;
   onStart?: () => void;
   onCancel?: () => void;
 };
@@ -79,11 +81,17 @@ export const CodeGraphInstallDialogBody = ({
   npm,
   policy,
   now = Date.now(),
+  actionError,
   onStart,
   onCancel,
 }: CodeGraphInstallDialogBodyProps) => {
   const { t } = useI18n();
   const state = install?.state ?? 'idle';
+  const actionErrorLine = actionError ? (
+    <p className="text-[0.8125rem] text-[var(--status-error)]">
+      {t('codegraph.actionFailed', { message: actionError })}
+    </p>
+  ) : null;
 
   if (policy?.reason === 'npm-missing' || (npm !== null && !npm.found)) {
     return (
@@ -103,6 +111,7 @@ export const CodeGraphInstallDialogBody = ({
     return (
       <div className="flex flex-col gap-3">
         <h2 className="typography-ui-label text-foreground">{t('codegraph.install.running')}</h2>
+        {actionErrorLine}
         <p className="text-[0.8125rem] text-muted-foreground">
           {t('codegraph.install.elapsed', { elapsed: formatElapsed(now - startedAt) })}
         </p>
@@ -118,7 +127,7 @@ export const CodeGraphInstallDialogBody = ({
     );
   }
 
-  if (state === 'failed') {
+  if (state === 'failed' || state === 'cancelled') {
     const version = install?.version ?? runtime?.recommendedVersion ?? '';
     const registry = runtime?.registry.url ?? t('codegraph.install.registryDefault');
     const described = describeInstallError(install?.error ?? null, { version, registry });
@@ -127,6 +136,7 @@ export const CodeGraphInstallDialogBody = ({
     return (
       <div className="flex flex-col gap-3">
         <h2 className="typography-ui-label text-foreground">{t('codegraph.install.confirmTitle')}</h2>
+        {actionErrorLine}
         <p className="text-[0.8125rem] text-[var(--status-error)]">
           {t('codegraph.install.failed', { message })}
         </p>
@@ -154,6 +164,7 @@ export const CodeGraphInstallDialogBody = ({
   return (
     <div className="flex flex-col gap-3">
       <h2 className="typography-ui-label text-foreground">{t('codegraph.install.confirmTitle')}</h2>
+      {actionErrorLine}
       <p className="text-[0.8125rem] text-muted-foreground">{t('codegraph.install.confirmBody', { version })}</p>
       {replacesExisting ? (
         <p className="text-[0.8125rem] text-muted-foreground">
@@ -175,8 +186,10 @@ export const CodeGraphInstallDialog = ({ open, onClose }: { open: boolean; onClo
   const install = useCodeGraphStore((state) => state.install);
   const npm = useCodeGraphStore((state) => state.npm);
   const policy = useCodeGraphStore((state) => state.policy);
+  const actionError = useCodeGraphStore((state) => state.actionError);
   const startInstall = useCodeGraphStore((state) => state.startInstall);
   const cancelInstall = useCodeGraphStore((state) => state.cancelInstall);
+  const now = useCodeGraphInstallDialog({ open, state: install?.state, onClose });
 
   return (
     <Dialog open={open} onOpenChange={(next: boolean) => { if (!next) onClose(); }}>
@@ -186,6 +199,8 @@ export const CodeGraphInstallDialog = ({ open, onClose }: { open: boolean; onClo
           install={install}
           npm={npm}
           policy={policy}
+          now={now}
+          actionError={actionError}
           onStart={() => { void startInstall(); }}
           onCancel={() => { void cancelInstall(); }}
         />

@@ -18,6 +18,7 @@ const materialize = async (root: string, tree: Tree) => {
     const target = path.join(root, name);
     if (value === 'dir') {
       await fs.mkdir(target, { recursive: true });
+      if (name === '.codegraph') await fs.writeFile(path.join(target, 'codegraph.db'), '');
     } else if (value === 'file') {
       await fs.writeFile(target, '');
     } else {
@@ -125,6 +126,13 @@ describe('resolveCodeGraphProject', () => {
       base: await fs.realpath(os.homedir()),
       reason: 'home',
     });
+  });
+
+  it('does not treat the CodeGraph data directory as a project index', async () => {
+    const root = await createFixture({ home: { '.codegraph': 'dir', work: { '.git': 'dir', api: { 'package.json': 'file' } } } });
+    await fs.rm(path.join(root, 'home', '.codegraph', 'codegraph.db'));
+    const result = await resolveCodeGraphProject(path.join(root, 'home', 'work'), { stopAt: root });
+    expect(result).toEqual({ kind: 'empty', base: await fs.realpath(path.join(root, 'home', 'work')), eligible: true });
   });
 
   it('does not let a machine-wide index leak in past the search boundary', async () => {

@@ -58,6 +58,8 @@ describe('codegraphInstructionText', () => {
 
     expect(text.length).toBeLessThanOrEqual(INSTRUCTIONS_MAX);
     expect(text.length).toBeGreaterThan(1000);
+    expect(text).toContain('projectPath');
+    expect(text).toContain('…');
   });
 });
 

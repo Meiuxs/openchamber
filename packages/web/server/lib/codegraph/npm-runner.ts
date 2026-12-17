@@ -114,6 +114,7 @@ export function runNpm({
       cwd,
       env,
       windowsHide: true,
+      detached: process.platform !== 'win32',
       stdio: ['ignore', 'pipe', 'pipe'],
     };
     if (npm.viaShell) spawnOptions.windowsVerbatimArguments = true;
@@ -142,14 +143,22 @@ export function runNpm({
     };
 
     const kill = () => {
-      if (!child.pid) return;
+      const pid = child.pid;
+      if (!pid) return;
       if (process.platform === 'win32') {
-        spawn('taskkill', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => {});
+        spawn('taskkill', ['/PID', String(pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' }).on('error', () => {});
         return;
       }
-      child.kill('SIGTERM');
+      const signalGroup = (signal: NodeJS.Signals) => {
+        try {
+          process.kill(-pid, signal);
+        } catch {
+          child.kill(signal);
+        }
+      };
+      signalGroup('SIGTERM');
       const escalate = setTimeout(() => {
-        if (!settled) child.kill('SIGKILL');
+        if (!settled) signalGroup('SIGKILL');
       }, 2_000);
       escalate.unref?.();
     };

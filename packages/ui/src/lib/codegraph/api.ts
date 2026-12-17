@@ -1,10 +1,24 @@
+import { z } from 'zod';
+
 import { runtimeFetch } from '../runtime-fetch';
 import type { CodeGraphDecision, CodeGraphRuntimePayload, CodeGraphStatus } from './types';
 
 const BASE_PATH = '/api/codegraph';
+const errorBodySchema = z.object({ error: z.object({ message: z.string() }) });
 
 const readJson = async <T>(response: Response): Promise<T> => {
-  if (!response.ok) throw new Error(`CodeGraph request failed: ${response.status}`);
+  if (!response.ok) {
+    let message: string | null = null;
+    try {
+      const parsed = errorBodySchema.safeParse(await response.json());
+      if (parsed.success) message = parsed.data.error.message.trim() || null;
+    } catch {
+      message = null;
+    }
+    const status = String(response.status);
+    const fallback = `CodeGraph request failed: ${status}`;
+    throw new Error(!message ? fallback : message.includes(status) ? message : `${message} (HTTP ${status})`);
+  }
   // SAFETY: each caller names the exact CodeGraphStatus shape these routes return.
   return await response.json() as T;
 };

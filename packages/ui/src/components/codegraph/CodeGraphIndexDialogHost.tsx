@@ -19,13 +19,29 @@ export const CodeGraphIndexDialogHost = () => {
   const { status, index, decide } = useCodeGraphProject(directory, enabled);
 
   const [dismissedFor, setDismissedFor] = React.useState<Record<string, boolean>>({});
-  const [selected, setSelected] = React.useState<string[]>([]);
+  const [selectedByDirectory, setSelectedByDirectory] = React.useState<Record<string, string[]>>({});
 
+  const directoryKey = directory ?? '';
+  const candidates = status?.resolution.kind === 'candidates' ? status.resolution.candidates : [];
+  const selected = (selectedByDirectory[directoryKey] ?? []).filter((path) => candidates.some((candidate) => candidate.path === path));
   const open = Boolean(enabled && directory && !dismissedFor[directory] && needsDecision(status));
 
+  const clearSelection = React.useCallback(() => {
+    setSelectedByDirectory((current) => {
+      if (!(directoryKey in current)) return current;
+      const next = { ...current };
+      delete next[directoryKey];
+      return next;
+    });
+  }, [directoryKey]);
+
   const toggle = React.useCallback((target: string) => {
-    setSelected((current) => (current.includes(target) ? current.filter((entry) => entry !== target) : [...current, target]));
-  }, []);
+    setSelectedByDirectory((current) => {
+      const existing = current[directoryKey] ?? [];
+      const updated = existing.includes(target) ? existing.filter((entry) => entry !== target) : [...existing, target];
+      return { ...current, [directoryKey]: updated };
+    });
+  }, [directoryKey]);
 
   const startIndex = React.useCallback((targets: string[]) => {
     if (!directory) return;
@@ -36,13 +52,14 @@ export const CodeGraphIndexDialogHost = () => {
     if (!directory) return;
     void decide(directory, decision);
     setDismissedFor((current) => ({ ...current, [directory]: true }));
-    setSelected([]);
-  }, [decide, directory]);
+    clearSelection();
+  }, [clearSelection, decide, directory]);
 
   const close = React.useCallback(() => {
     if (!directory) return;
     setDismissedFor((current) => ({ ...current, [directory]: true }));
-  }, [directory]);
+    clearSelection();
+  }, [clearSelection, directory]);
 
   return (
     <CodeGraphIndexDialog

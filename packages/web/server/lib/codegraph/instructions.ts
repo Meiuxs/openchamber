@@ -12,14 +12,24 @@ const resolveProject: Resolver = (directory) => resolveCodeGraphProject(director
 
 const bounded = (text: string) => (text.length <= INSTRUCTIONS_MAX ? text : `${text.slice(0, INSTRUCTIONS_MAX - 1)}…`);
 
-const render = (resolution: CodeGraphResolution): string => {
-  if (resolution.kind === 'candidates') {
-    return [
-      'CodeGraph indexes each subproject of this workspace separately:',
-      ...resolution.candidates.map((candidate) => `- ${candidate.relativePath}`),
-      'When you call codegraph_explore, pass projectPath with the absolute path of one of these subprojects so the tool reads its index.',
-    ].join('\n');
+const CANDIDATE_HEADER = 'CodeGraph indexes each subproject of this workspace separately:';
+const CANDIDATE_GUIDANCE = 'When you call codegraph_explore, pass projectPath with the absolute path of one of these subprojects so the tool reads its index.';
+
+const renderCandidates = (candidates: Array<{ relativePath: string }>): string => {
+  const lines = candidates.map((candidate) => `- ${candidate.relativePath}`);
+  const full = [CANDIDATE_HEADER, ...lines, CANDIDATE_GUIDANCE].join('\n');
+  if (full.length <= INSTRUCTIONS_MAX) return full;
+  const kept: string[] = [];
+  for (const line of lines) {
+    const next = [CANDIDATE_HEADER, ...kept, line, '…', CANDIDATE_GUIDANCE].join('\n');
+    if (next.length > INSTRUCTIONS_MAX) break;
+    kept.push(line);
   }
+  return bounded([CANDIDATE_HEADER, ...kept, '…', CANDIDATE_GUIDANCE].join('\n'));
+};
+
+const render = (resolution: CodeGraphResolution): string => {
+  if (resolution.kind === 'candidates') return renderCandidates(resolution.candidates);
   if (resolution.kind === 'indexed' && resolution.viaSubScan) {
     return `CodeGraph indexes this workspace at ${resolution.root} (a subproject of the opened directory). When you call codegraph_explore, pass projectPath="${resolution.root}" so the tool reads that index.`;
   }
@@ -55,5 +65,5 @@ export const createCodeGraphInstructions = ({
 export const withCodeGraphInstruction = (base: GuestInstruction[], guestId: string, text: string): GuestInstruction[] => {
   const existing = base.find((entry) => entry.guestId === guestId);
   if (!existing) return [...base, { guestId, text }];
-  return base.map((entry) => (entry.guestId === guestId ? { ...entry, text: `${entry.text}\n\n${text}` } : entry));
+  return base.map((entry) => (entry.guestId === guestId ? { ...entry, text: entry.text.trim() ? `${entry.text.trim()}\n\n${text}` : text } : entry));
 };

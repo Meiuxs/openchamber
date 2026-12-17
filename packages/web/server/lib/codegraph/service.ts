@@ -2,7 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 
 import { createCodeGraphDecisionStore } from './store.js';
-import { resolveCodeGraphProject } from './resolve.js';
+import { isCodeGraphIndexRoot, resolveCodeGraphProject } from './resolve.js';
 import type { CodeGraphDecision, CodeGraphIndexHealth, CodeGraphPhase, CodeGraphResolution, CodeGraphStatus } from './contracts.js';
 import type { CodeGraphRuntimeManager } from './runtime-manager.js';
 import { CODEGRAPH_HEALTH_TTL_MS } from './version.js';
@@ -147,17 +147,24 @@ export const createCodeGraphService = ({
       setPhase(directory, 'failed', 'CodeGraph CLI was not found on this machine.');
       return statusOf(directory);
     }
+    if (!runtimeInfo.node.supported) {
+      setPhase(directory, 'failed', 'CodeGraph needs Node.js 20–24. Install a supported Node.js or the managed CodeGraph copy.');
+      return statusOf(directory);
+    }
     setPhase(directory, 'indexing');
     for (const target of targets) {
-      const result = await run(['init', target, '--yes'], {
+      const alreadyIndexed = await isCodeGraphIndexRoot(target);
+      const command = alreadyIndexed ? ['index', target] : ['init', target, '--yes'];
+      const result = await run(command, {
         cwd: target,
         env: childEnvironment(),
       });
       if (result.code !== 0) {
         const tail = errorTail(result.stderr);
-        setPhase(directory, 'failed', tail || `codegraph init exited with code ${result.code ?? 'unknown'}`);
+        setPhase(directory, 'failed', tail || `codegraph ${alreadyIndexed ? 'index' : 'init'} exited with code ${result.code ?? 'unknown'}`);
         return statusOf(directory);
       }
+      healthCache.delete(canonical(target));
     }
     store.write(directory, 'indexed');
     setPhase(directory, 'ready');
@@ -173,8 +180,11 @@ export const createCodeGraphService = ({
       setPhase(resolvedDirectory, 'failed', 'CodeGraph CLI was not found on this machine.');
       return statusOf(resolvedDirectory);
     }
-    const indexDirectory = path.join(target, '.codegraph');
-    const alreadyIndexed = await fs.promises.stat(indexDirectory).then((stats) => stats.isDirectory()).catch(() => false);
+    if (!runtimeInfo.node.supported) {
+      setPhase(resolvedDirectory, 'failed', 'CodeGraph needs Node.js 20–24. Install a supported Node.js or the managed CodeGraph copy.');
+      return statusOf(resolvedDirectory);
+    }
+    const alreadyIndexed = await isCodeGraphIndexRoot(target);
     setPhase(resolvedDirectory, 'indexing');
     const result = await run(alreadyIndexed ? ['index', target] : ['init', target, '--yes'], {
       cwd: target,
@@ -191,27 +201,34 @@ export const createCodeGraphService = ({
     return statusOf(resolvedDirectory);
   };
 
-  const cleanup = async (directory: string, root: string): Promise<CodeGraphStatus> => {
+  const cleanupRoot = async (directory: string, root: string): Promise<CodeGraphStatus> => {
     const resolvedDirectory = canonical(directory);
     const target = await assertAllowedRoot(resolvedDirectory, root);
-    if (!runtime || !runtime.runtime()) {
-      throw new Error('CodeGraph CLI was not found on this machine.');
-    }
     const indexDirectory = path.join(target, '.codegraph');
-    const present = await fs.promises.stat(indexDirectory).then((stats) => stats.isDirectory()).catch(() => false);
+    const present = await isCodeGraphIndexRoot(target);
     if (!present) throw new Error('this root has no CodeGraph index');
 
-    const result = await run(['uninit', target, '--force'], { cwd: target, env: childEnvironment() });
-    if (result.code !== 0) {
-      if (!UNSUPPORTED_UNINIT.test(result.stderr)) {
-        const tail = errorTail(result.stderr);
-        setPhase(resolvedDirectory, 'failed', tail || `codegraph uninit exited with code ${result.code ?? 'unknown'}`);
-        return statusOf(resolvedDirectory);
+    const runtimeInfo = runtime ? await runtime.refresh() : null;
+    if (runtimeInfo?.found && runtimeInfo.node.supported && runtime?.runtime()) {
+      const result = await run(['uninit', target, '--force'], { cwd: target, env: childEnvironment() });
+      if (result.code !== 0) {
+        if (!UNSUPPORTED_UNINIT.test(result.stderr)) {
+          const tail = errorTail(result.stderr);
+          setPhase(resolvedDirectory, 'failed', tail || `codegraph uninit exited with code ${result.code ?? 'unknown'}`);
+          return statusOf(resolvedDirectory);
+        }
+        await fs.promises.rm(indexDirectory, { recursive: true, force: true });
       }
+    } else {
       await fs.promises.rm(indexDirectory, { recursive: true, force: true });
     }
 
     healthCache.delete(target);
+    const resolution = await resolve(resolvedDirectory);
+    if (resolution.kind !== 'indexed') {
+      if (resolution.kind === 'empty' && resolution.eligible) store.write(resolvedDirectory, 'dismissed');
+      else store.clear(resolvedDirectory);
+    }
     setPhase(resolvedDirectory, 'idle');
     return statusOf(resolvedDirectory);
   };
@@ -243,6 +260,15 @@ export const createCodeGraphService = ({
       inFlight.set(resolved, started);
       return started;
     },
-    cleanup,
+    cleanup: async (directory, root) => {
+      const resolved = canonical(directory);
+      const pending = inFlight.get(resolved);
+      if (pending) throw new Error('a CodeGraph index operation is already running for this project');
+      const started = cleanupRoot(resolved, root).finally(() => {
+        inFlight.delete(resolved);
+      });
+      inFlight.set(resolved, started);
+      return started;
+    },
   };
 };

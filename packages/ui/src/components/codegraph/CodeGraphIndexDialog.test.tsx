@@ -43,6 +43,27 @@ describe('CodeGraphIndexDialogBody', () => {
     expect(markup).not.toContain('No subdirectories');
   });
 
+  test('does not offer a parent index over already indexed subprojects', () => {
+    const markup = render({
+      directory: '/workspace',
+      resolution: {
+        kind: 'candidates',
+        base: '/workspace',
+        candidates: [
+          { path: '/workspace/api', relativePath: 'api', reason: 'indexed' },
+          { path: '/workspace/web', relativePath: 'web', reason: 'indexed' },
+        ],
+      },
+      phase: 'idle',
+      decision: null,
+      error: null,
+    });
+
+    expect(markup).toContain('api');
+    expect(markup).not.toContain('Index the whole project');
+    expect(markup).toContain('Index selected folders');
+  });
+
   test('says so when a non-Git project has no candidate subprojects', () => {
     const markup = render({
       directory: '/plain',

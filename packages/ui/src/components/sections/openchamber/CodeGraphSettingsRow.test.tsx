@@ -114,6 +114,28 @@ describe('CodeGraphSettingsRowBody', () => {
     expect(markup).not.toContain('Rebuild index');
   });
 
+  test('offers to build an index for an eligible project that has none', () => {
+    const markup = render(status({
+      directory: '/project',
+      resolution: { kind: 'empty', base: '/project', eligible: true },
+      phase: 'idle',
+      decision: 'dismissed',
+    }));
+
+    expect(markup).toContain('Build index');
+    expect(markup).not.toContain('Rebuild index');
+  });
+
+  test('does not offer to build an index when the Node runtime cannot run CodeGraph', () => {
+    const markup = render(status({
+      resolution: { kind: 'empty', base: '/project', eligible: true },
+      runtime: runtime({ node: { binary: '/n', version: '26.0.0', source: 'host', supported: false } }),
+      phase: 'idle',
+    }));
+
+    expect(markup).not.toContain('Build index');
+  });
+
   test('offers the install when no CLI was found', () => {
     const markup = render(status({ runtime: runtime({ found: false, source: null, version: null }) }));
 
@@ -153,6 +175,13 @@ describe('CodeGraphSettingsRowBody', () => {
     const markup = render(status({ runtime: runtime({ source: 'global' }) }));
 
     expect(markup).not.toContain('Uninstall CodeGraph');
+  });
+
+  test('does not offer an upgrade for a managed version newer than the recommended one', () => {
+    const markup = render(status({ runtime: runtime({ version: '1.6.8' }) }));
+
+    expect(markup).not.toContain('Upgrade CodeGraph');
+    expect(markup).toContain('Uninstall CodeGraph');
   });
 
   test('offers the managed copy when a global CLI is outdated', () => {

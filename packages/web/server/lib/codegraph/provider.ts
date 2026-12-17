@@ -136,7 +136,11 @@ export const pathDerivedRoots = (
         add(path.basename(prefix) === 'node_modules' ? path.dirname(prefix) : prefix);
         continue;
       }
-      if (path.basename(entry) === 'bin') add(path.dirname(entry));
+      if (path.basename(entry) === 'bin') {
+        const prefix = path.dirname(entry);
+        add(prefix);
+        add(path.join(prefix, 'lib'));
+      }
       add(entry);
     }
   }
@@ -229,11 +233,11 @@ export const codeGraphMcpServers = ({
       type: 'local',
       command: [runtime.nodeBinary, runtime.cliPath, 'serve', '--mcp'],
       environment: {
+        ...extraEnvironment,
         DO_NOT_TRACK: '1',
         CODEGRAPH_TELEMETRY: '0',
         CODEGRAPH_MCP_TOOLS: 'explore',
         CODEGRAPH_EXPLORE_MAX_CHARS: exploreMaxChars,
-        ...extraEnvironment,
       },
     },
   } satisfies CodeGraphMcpServers;

@@ -15,6 +15,7 @@ export type CodeGraphRuntimeManagerDeps = {
   resolveNode: (runtime: CodeGraphRuntime | null) => NodeRuntime;
   probeVersion: (runtime: CodeGraphRuntime) => Promise<string | null>;
   registry: () => CodeGraphRuntimeInfo['registry'];
+  recommendedVersion?: () => string;
   now?: () => number;
   ttlMs?: number;
 };
@@ -23,12 +24,12 @@ const DEFAULT_TTL_MS = 30_000;
 
 const idleNode = (): NodeRuntime => ({ binary: '', version: null, source: 'host', supported: false });
 
-const idleInfo = (registry: CodeGraphRuntimeInfo['registry']): CodeGraphRuntimeInfo => ({
+const idleInfo = (registry: CodeGraphRuntimeInfo['registry'], recommendedVersion: string): CodeGraphRuntimeInfo => ({
   found: false,
   source: null,
   version: null,
   minVersion: CODEGRAPH_MIN_VERSION,
-  recommendedVersion: CODEGRAPH_RECOMMENDED_VERSION,
+  recommendedVersion,
   outdated: false,
   node: idleNode(),
   registry,
@@ -46,10 +47,12 @@ export const createCodeGraphRuntimeManager = ({
   resolveNode,
   probeVersion,
   registry,
+  recommendedVersion,
   now = Date.now,
   ttlMs = DEFAULT_TTL_MS,
 }: CodeGraphRuntimeManagerDeps): CodeGraphRuntimeManager => {
-  let info = idleInfo(registry());
+  const recommended = () => recommendedVersion?.() ?? CODEGRAPH_RECOMMENDED_VERSION;
+  let info = idleInfo(registry(), recommended());
   let runtime: CodeGraphRuntime | null = null;
   let probedAt: number | null = null;
   let pending: Promise<CodeGraphRuntimeInfo> | null = null;
@@ -78,7 +81,7 @@ export const createCodeGraphRuntimeManager = ({
       source: base?.source ?? null,
       version,
       minVersion: CODEGRAPH_MIN_VERSION,
-      recommendedVersion: CODEGRAPH_RECOMMENDED_VERSION,
+      recommendedVersion: recommended(),
       outdated: isOutdatedCodeGraph(version),
       node,
       registry: registry(),

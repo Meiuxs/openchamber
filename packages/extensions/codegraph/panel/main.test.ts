@@ -163,6 +163,16 @@ describe('Code Map states', () => {
     expect(text()).toContain('Node 26.0.0');
   });
 
+  test('shows a CLI status failure instead of calling it a timeout', async () => {
+    serviceRoutes.set('/status', () => ({ ok: false, error: { code: 'cli-failed', message: 'database is locked' } }));
+
+    ready('/repo-broken');
+    await settle();
+
+    expect(text()).toContain('database is locked');
+    expect(text()).not.toContain('timed out');
+  });
+
   test('turns a missing index into the panel hint instead of the raw CLI text', async () => {
     serviceRoutes.set('/status', () => ({ ok: true, data: { availability: 'ready', initialized: true, version: '1.6.7', nodeCount: 1, fileCount: 1 } }));
     serviceRoutes.set('/query', () => ({ ok: false, error: { code: 'not-indexed', message: 'No .codegraph/ index exists here' } }));

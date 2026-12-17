@@ -192,13 +192,15 @@ export const createCodeGraphInstaller = ({
     failure = cause ? { code: cause.code, message: cause.message, reason: cause.reason } : null;
     finishedAt = now();
     if (resetTimer) clearTimeout(resetTimer);
-    resetTimer = setTimeout(() => {
-      if (state !== next) return;
-      state = 'idle';
-      jobId = null;
-      notify();
-    }, lifecycleResetMs);
-    resetTimer.unref?.();
+    if (next === 'done') {
+      resetTimer = setTimeout(() => {
+        if (state !== next) return;
+        state = 'idle';
+        jobId = null;
+        notify();
+      }, lifecycleResetMs);
+      resetTimer.unref?.();
+    }
     notify();
   };
 
@@ -210,7 +212,10 @@ export const createCodeGraphInstaller = ({
     const npmrc = path.join(staging, '.npmrc');
     next.NPM_CONFIG_USERCONFIG = npmrc;
     next.NPM_CONFIG_GLOBALCONFIG = npmrc;
+    next.npm_config_userconfig = npmrc;
+    next.npm_config_globalconfig = npmrc;
     if (registryUrl) next.NPM_CONFIG_REGISTRY = registryUrl;
+    if (registryUrl) next.npm_config_registry = registryUrl;
     next.npm_config_audit = 'false';
     next.npm_config_fund = 'false';
     next.npm_config_progress = 'false';
@@ -235,6 +240,7 @@ export const createCodeGraphInstaller = ({
       await fs.promises.mkdir(staging, { recursive: true });
       if (registryUrl) await fs.promises.writeFile(path.join(staging, '.npmrc'), buildIsolatedNpmrc(registryUrl));
 
+      let foreignRegistryHost = false;
       const result = await (runner ?? runNpm)({
         npm,
         args: [
@@ -245,14 +251,18 @@ export const createCodeGraphInstaller = ({
         cwd: staging,
         env: npmEnvironment(staging, registryUrl),
         timeoutMs: installTimeoutMs,
-        onLine: pushLine,
+        onLine: (line) => {
+          if (registryUrl && !assertRegistryHosts([line], registryUrl)) foreignRegistryHost = true;
+          pushLine(line);
+        },
         signal,
       });
 
       if (result.cancelled) throw new CodeGraphInstallError('cancelled', 'Installation was cancelled.');
       if (result.timedOut) throw new CodeGraphInstallError('install-timeout', 'npm did not finish in time.');
       if (result.code !== 0) throw new CodeGraphInstallError('npm-failed', `npm exited with code ${result.code ?? 'unknown'}.`);
-      if (registryUrl && !assertRegistryHosts(lines, registryUrl)) {
+      if (signal.aborted) throw new CodeGraphInstallError('cancelled', 'Installation was cancelled.');
+      if (registryUrl && (foreignRegistryHost || !assertRegistryHosts(lines, registryUrl))) {
         throw new CodeGraphInstallError('registry-host-mismatch', 'npm fetched from a host that is not the configured registry.');
       }
 
@@ -263,6 +273,7 @@ export const createCodeGraphInstaller = ({
       if (verify && !(await verify({ cliPath, version }))) {
         throw new CodeGraphInstallError('verify-failed', `The installed CodeGraph CLI did not report version ${version}.`);
       }
+      if (signal.aborted) throw new CodeGraphInstallError('cancelled', 'Installation was cancelled.');
 
       await fs.promises.rm(path.join(staging, '.npm-cache'), { recursive: true, force: true });
       await commitManagedInstall({ dataDirectory, staging, version });
@@ -329,12 +340,15 @@ export const createCodeGraphInstaller = ({
       throw new CodeGraphInstallError('install-in-progress', 'Wait for the running install to finish.');
     }
     const versions = listManagedVersions(dataDirectory);
-    const target = requested?.trim() || readManagedInstall(dataDirectory)?.version || null;
-    if (!target || !isExactVersion(target) || !versions.some((install) => install.version === target)) {
+    const requestedVersion = requested?.trim() || null;
+    const targets = requestedVersion
+      ? [requestedVersion]
+      : versions.map((install) => install.version);
+    if (targets.length === 0 || targets.some((version) => !isExactVersion(version) || !versions.some((install) => install.version === version))) {
       throw new CodeGraphInstallError('not-managed', 'Only a managed CodeGraph version can be removed.');
     }
 
-    await removeManagedVersion(dataDirectory, target);
+    for (const version of targets) await removeManagedVersion(dataDirectory, version);
     sizes.clear();
     const remaining = listManagedVersions(dataDirectory);
     if (remaining.length === 0) {

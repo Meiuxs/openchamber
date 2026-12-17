@@ -1,4 +1,5 @@
 export const CODEGRAPH_DIR_NAME = '.codegraph';
+export const CODEGRAPH_INDEX_DB_NAME = 'codegraph.db';
 
 export const WORKSPACE_MANIFESTS = [
   'package.json',

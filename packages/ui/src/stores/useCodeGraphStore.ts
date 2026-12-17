@@ -54,6 +54,25 @@ const runAction = async (set: StoreSet, action: () => Promise<void>): Promise<vo
   }
 };
 
+const runtimeSignature = (runtime: CodeGraphRuntimeInfo | null | undefined): string => (
+  runtime
+    ? JSON.stringify([
+      runtime.found,
+      runtime.source,
+      runtime.version,
+      runtime.minVersion,
+      runtime.recommendedVersion,
+      runtime.outdated,
+      runtime.node.binary,
+      runtime.node.version,
+      runtime.node.source,
+      runtime.node.supported,
+      runtime.registry.url,
+      runtime.registry.source,
+    ])
+    : ''
+);
+
 export const useCodeGraphStore = create<CodeGraphStore>((set, get) => ({
   statusByDirectory: {},
   runtime: null,
@@ -67,13 +86,19 @@ export const useCodeGraphStore = create<CodeGraphStore>((set, get) => ({
     statusByDirectory: { ...state.statusByDirectory, [status.directory]: status },
   })),
 
-  applyRuntimeEvent: (payload) => set({
-    runtime: payload.runtime,
-    install: payload.install,
-    npm: payload.npm,
-    managed: payload.managed,
-    policy: payload.policy,
-  }),
+  applyRuntimeEvent: (payload) => {
+    const runtimeChanged = runtimeSignature(get().runtime) !== runtimeSignature(payload.runtime);
+    set({
+      runtime: payload.runtime,
+      install: payload.install,
+      npm: payload.npm,
+      managed: payload.managed,
+      policy: payload.policy,
+    });
+    if (runtimeChanged) {
+      for (const directory of Object.keys(get().statusByDirectory)) void get().refresh(directory);
+    }
+  },
 
   refreshRuntime: async () => {
     try {
@@ -92,11 +117,7 @@ export const useCodeGraphStore = create<CodeGraphStore>((set, get) => ({
   },
 
   index: async (directory, targets) => {
-    try {
-      get().applyStatus(await requestCodeGraphIndex(directory, targets));
-    } catch {
-      return;
-    }
+    await runAction(set, async () => get().applyStatus(await requestCodeGraphIndex(directory, targets)));
   },
 
   reindex: async (directory, root) => {
@@ -129,6 +150,6 @@ export const useCodeGraphStore = create<CodeGraphStore>((set, get) => ({
   },
 
   decide: async (directory, decision) => {
-    get().applyStatus(await saveCodeGraphDecision(directory, decision));
+    await runAction(set, async () => get().applyStatus(await saveCodeGraphDecision(directory, decision)));
   },
 }));

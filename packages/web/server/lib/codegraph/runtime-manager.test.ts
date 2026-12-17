@@ -122,6 +122,18 @@ describe('createCodeGraphRuntimeManager', () => {
     expect(manager.runtime()).toBeNull();
   });
 
+  it('reports the configured install version as the recommended one', async () => {
+    const manager = createCodeGraphRuntimeManager({
+      resolve: () => runtime,
+      resolveNode: () => hostNode,
+      probeVersion: async () => '1.6.6',
+      registry: () => registry,
+      recommendedVersion: () => '1.6.6',
+    });
+
+    expect(await manager.refresh()).toMatchObject({ recommendedVersion: '1.6.6' });
+  });
+
   it('notifies subscribers only when the runtime meaningfully changes', async () => {
     let resolved: CodeGraphRuntime | null = null;
     const manager = createCodeGraphRuntimeManager({

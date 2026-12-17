@@ -12,7 +12,7 @@ const buildStatus = (directory) => ({
   error: null,
 });
 
-const createApp = ({ known = true, eligible = false, runtimeFound = true, service: override = null } = {}) => {
+const createApp = ({ known = true, eligible = false, runtimeFound = true, service: override = null, canAutoIndex } = {}) => {
   const service = override ?? {
     status: vi.fn(async (directory) => ({ ...buildStatus(directory), resolution: { kind: 'empty', base: directory, eligible } })),
     setDecision: vi.fn(async () => {}),
@@ -25,6 +25,7 @@ const createApp = ({ known = true, eligible = false, runtimeFound = true, servic
   registerCodeGraphRoutes(app, {
     service,
     isKnownDirectory: async () => known,
+    canAutoIndex,
     runtimeInfo: () => ({
       found: runtimeFound,
       source: runtimeFound ? 'managed' : null,
@@ -65,6 +66,13 @@ describe('codegraph routes', () => {
 
   it('does not auto-index when no CLI is available', async () => {
     const { app, service } = createApp({ eligible: true, runtimeFound: false });
+    const response = await statusOf(app, '/project');
+    expect(response.status).toBe(200);
+    expect(service.index).not.toHaveBeenCalled();
+  });
+
+  it('does not auto-index when CodeGraph is disabled by settings or policy', async () => {
+    const { app, service } = createApp({ eligible: true, canAutoIndex: async () => false });
     const response = await statusOf(app, '/project');
     expect(response.status).toBe(200);
     expect(service.index).not.toHaveBeenCalled();

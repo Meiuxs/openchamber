@@ -42,6 +42,25 @@ describe('resolveNodeRuntime', () => {
     });
   });
 
+  it('finds the Node shipped inside the npm platform package', () => {
+    const prefix = '/opt/cg/versions/1.6.7';
+    const bundled = path.join(prefix, 'node_modules', '@colbymchenry', 'codegraph', 'node_modules', '@colbymchenry', 'codegraph-linux-x64', 'node');
+    const versions = new Map([
+      ['/usr/bin/node', '26.1.0'],
+      [bundled, '22.14.0'],
+    ]);
+    expect(resolveNodeRuntime({
+      ...base,
+      codegraphRoots: [prefix],
+      probeVersion: (binary) => versions.get(binary) ?? null,
+    })).toEqual({
+      binary: bundled,
+      version: '22.14.0',
+      source: 'codegraph-bundled',
+      supported: true,
+    });
+  });
+
   it('runs the host Electron binary as Node when Electron probes itself', () => {
     const seen: Array<{ binary: string; env: NodeJS.ProcessEnv }> = [];
     resolveNodeRuntime({

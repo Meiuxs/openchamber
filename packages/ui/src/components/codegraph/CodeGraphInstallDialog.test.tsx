@@ -140,4 +140,24 @@ describe('CodeGraphInstallDialogBody', () => {
 
     expect(markup).toContain('will use its managed copy instead of the CodeGraph 1.6.0');
   });
+
+  test('shows a cancelled install with a way to start again', () => {
+    const markup = render({
+      install: install({
+        state: 'cancelled',
+        version: '1.6.7',
+        finishedAt: 1_000_000,
+        error: { code: 'cancelled', message: 'Installation was cancelled.' },
+      }),
+    });
+
+    expect(markup).toContain('The install was cancelled. Nothing was changed.');
+    expect(markup).toContain('Install');
+  });
+
+  test('shows an action error from the store', () => {
+    const markup = render({ actionError: 'Another CodeGraph install is already running.' });
+
+    expect(markup).toContain('Another CodeGraph install is already running.');
+  });
 });
