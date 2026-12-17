@@ -81,17 +81,20 @@ Usage:
   corpctl <system> <resource> create|update|delete --data JSON [--confirm | --dry-run]
                                    [--idempotency-key KEY] [--data-file FILE]
 
+Options accept both --name value and --name=value.
+
 Options:
-  --limit N            Page size, 1..200 (default 20)
-  --cursor C           Opaque pagination cursor
-  --fields a,b         Project response fields (sensitive keys are rejected)
-  --timeout S          Upstream timeout in seconds
-  --data JSON          Write body
-  --data-file FILE     Write body read from a JSON file
-  --idempotency-key K  Explicit idempotency key for writes
-  --dry-run            Preview a write without sending it
-  --confirm            Required to execute a write
+  --limit N            Page size, 1..200 (default 20); list/search only
+  --cursor C           Opaque pagination cursor; list/search only
+  --fields a,b         Project response fields; resource reads only
+  --timeout S          HTTP request timeout in seconds (default 30)
+  --data JSON          Write body; write commands only
+  --data-file FILE     Write body read from a JSON file; write commands only
+  --idempotency-key K  Explicit idempotency key; write commands only
+  --dry-run            Preview a write without sending it; write commands only
+  --confirm            Required to execute a write; write commands only
   --json               Emit JSON (already the default)
+  --force              init only: overwrite an existing registry (with backup)
   --template NAME      init template: default (static credentials) or sso
   --open               auth login only: open the verification URL in a browser
 
@@ -103,27 +106,14 @@ function nonEmpty(value) {
   return typeof value === 'string' && value.trim() !== '' ? value : null;
 }
 
-function resourceFor(system, resourceKey) {
-  const resources = system && system.resources;
-  if (resources && !Array.isArray(resources) && resources[resourceKey]) {
-    return resources[resourceKey];
-  }
-  if (Array.isArray(resources)) {
-    const match = resources.find((entry) => entry && entry.name === resourceKey);
-    if (match) return match;
-  }
-  throw new CorpctlError('SYSTEM_INVALID', 'Resource is not defined for this system', {
-    exitCode: EXIT_CODES.USAGE,
-  });
-}
-
 /**
- * Enforce resource/scope/confirmation preconditions before a credential is
- * resolved. A missing token must not mask `--confirm`, readOnly or scope
- * failures: those are the caller's contract, the token is only transport.
+ * Let an explicit `--timeout` override `auth.oidc.timeoutMs`. Without the flag
+ * the registry value (or the provider's 30 s default) stays in effect.
  */
-function checkWritePreconditions(system, resourceKey, options) {
-  assertWritePreconditions(system, resourceKey, options);
+function oidcConfig(system, timeoutOverrideMs) {
+  const oidc = system.auth.oidc;
+  if (timeoutOverrideMs === null || timeoutOverrideMs === undefined) return oidc;
+  return { ...oidc, timeoutMs: timeoutOverrideMs };
 }
 
 /**
@@ -293,7 +283,7 @@ function credentialFromToken(system, token, mode) {
  * `auth login` is not. When the IdP rotates refresh tokens, a concurrent
  * process may already have stored a newer one; that case is retried once.
  */
-async function refreshOidcCredential(system, { store, fetchImpl, now }) {
+async function refreshOidcCredential(system, { store, fetchImpl, now, timeoutOverrideMs = null }) {
   const stored = parseStoredCredential(store.get(system.id));
   if (stored === null) {
     throw authFailed(`No stored OIDC credential for system "${system.id}"; ${loginHint(system)}`);
@@ -304,7 +294,7 @@ async function refreshOidcCredential(system, { store, fetchImpl, now }) {
     );
   }
 
-  const provider = createOidcProvider(system.auth.oidc, { fetchImpl, now });
+  const provider = createOidcProvider(oidcConfig(system, timeoutOverrideMs), { fetchImpl, now });
 
   async function exchange(refreshToken) {
     try {
@@ -345,7 +335,7 @@ async function refreshOidcCredential(system, { store, fetchImpl, now }) {
  */
 async function resolveCredentialForRequest(
   system,
-  { env, store, fetchImpl, now, platform, home },
+  { env, store, fetchImpl, now, platform, home, timeoutOverrideMs = null },
 ) {
   const credential = resolveCredential(system, { env, store, platform, home });
   if (authTypeOf(system) !== 'oidc') return credential;
@@ -354,7 +344,12 @@ async function resolveCredentialForRequest(
   // resolveCredential already rejected an unusable blob; keep its result.
   if (stored === null || !isExpired(stored, now())) return credential;
 
-  const tokens = await refreshOidcCredential(system, { store, fetchImpl, now });
+  const tokens = await refreshOidcCredential(system, {
+    store,
+    fetchImpl,
+    now,
+    timeoutOverrideMs,
+  });
   return credentialFromToken(system, tokens.accessToken, credential.mode);
 }
 
@@ -365,13 +360,23 @@ async function resolveCredentialForRequest(
  * credential without a refresh token fails instead of starting a new device
  * flow, because a CLI invocation cannot ask the user for a code.
  */
-async function recoverAfterUnauthorized(system, { store, fetchImpl, now }) {
+async function recoverAfterUnauthorized(system, {
+  store,
+  fetchImpl,
+  now,
+  timeoutOverrideMs = null,
+}) {
   if (loginRenewsOnUnauthorized(system)) {
     const token = runConfiguredLogin(system);
     store.set(system.id, token);
     return credentialFromToken(system, token, 'keychain');
   }
-  const tokens = await refreshOidcCredential(system, { store, fetchImpl, now });
+  const tokens = await refreshOidcCredential(system, {
+    store,
+    fetchImpl,
+    now,
+    timeoutOverrideMs,
+  });
   return credentialFromToken(system, tokens.accessToken, 'keychain');
 }
 
@@ -530,7 +535,10 @@ async function readFirstLine(stream) {
   return buffer.replace(/\r$/, '').trim();
 }
 
-async function runAuth(command, { env, paths, stdin, stderr, fetchImpl, now, sleep, openUrl, state }) {
+async function runAuth(
+  command,
+  { env, paths, stdin, stderr, fetchImpl, now, sleep, openUrl, state, timeoutOverrideMs },
+) {
   const store = createStore(env, paths);
 
   if (command.action === 'status') {
@@ -555,7 +563,10 @@ async function runAuth(command, { env, paths, stdin, stderr, fetchImpl, now, sle
       // Discovery only: no device code, no credential, no browser. This is the
       // first check an operator runs after writing an OIDC entry.
       state.authMode = 'oidc';
-      const provider = createOidcProvider(system.auth.oidc, { fetchImpl, now });
+      const provider = createOidcProvider(oidcConfig(system, timeoutOverrideMs), {
+        fetchImpl,
+        now,
+      });
       return { system: system.id, mode: 'oidc', ok: true, ...(await provider.discover()) };
     }
 
@@ -596,7 +607,10 @@ async function runAuth(command, { env, paths, stdin, stderr, fetchImpl, now, sle
 
     if (type === 'oidc') {
       state.authMode = 'oidc';
-      const provider = createOidcProvider(system.auth.oidc, { fetchImpl, now });
+      const provider = createOidcProvider(oidcConfig(system, timeoutOverrideMs), {
+        fetchImpl,
+        now,
+      });
       const device = await provider.begin();
 
       // The user needs the URI and code before polling can ever succeed. The
@@ -659,6 +673,13 @@ async function runAuth(command, { env, paths, stdin, stderr, fetchImpl, now, sle
       );
     }
 
+    if (stdin && stdin.isTTY === true) {
+      const auth = system.auth && typeof system.auth === 'object' ? system.auth : {};
+      const scheme = String(auth.scheme ?? auth.header ?? 'Bearer').trim().toLowerCase();
+      const kind =
+        scheme === 'cookie' ? 'Cookie header' : scheme === 'basic' ? 'base64 user:password' : 'token';
+      stderr.write(`corpctl: reading the ${kind} for "${system.id}" from stdin\n`);
+    }
     const token = await readFirstLine(stdin);
     if (token === '') {
       throw new CorpctlError('USAGE', 'A token must be provided on stdin', {
@@ -700,7 +721,7 @@ function resolveWriteData(options) {
   }
 }
 
-async function runSystem(command, { env, paths, fetchImpl, now, state }) {
+async function runSystem(command, { env, paths, fetchImpl, now, state, timeoutOverrideMs }) {
   const registry = readRegistry(paths);
   const system = resolveSystem(registry, command.system);
   state.systemId = system.id;
@@ -721,11 +742,14 @@ async function runSystem(command, { env, paths, fetchImpl, now, state }) {
     now,
     platform: paths.platform,
     home: paths.home,
+    timeoutOverrideMs,
   });
   state.authMode = auditAuthMode(system, credential);
 
   const perform = (activeCredential) =>
-    createHttpAdapter(system, { fetchImpl, now, credential: activeCredential }).health();
+    createHttpAdapter(system, { fetchImpl, now, credential: activeCredential }).health({
+      timeoutMs: command.options.timeoutMs,
+    });
 
   const outcome = await performWithAuthRetry({
     system,
@@ -738,8 +762,7 @@ async function runSystem(command, { env, paths, fetchImpl, now, state }) {
         store,
         fetchImpl,
         now,
-        platform: paths.platform,
-        home: paths.home,
+        timeoutOverrideMs,
       }),
   });
 
@@ -748,7 +771,10 @@ async function runSystem(command, { env, paths, fetchImpl, now, state }) {
   return { data: outcome.data };
 }
 
-async function runResource(command, { env, paths, fetchImpl, now, audit, state }) {
+async function runResource(
+  command,
+  { env, paths, fetchImpl, now, audit, state, timeoutOverrideMs },
+) {
   const registry = readRegistry(paths);
   const system = resolveSystem(registry, command.system);
   state.systemId = system.id;
@@ -781,7 +807,7 @@ async function runResource(command, { env, paths, fetchImpl, now, audit, state }
 
     // readOnly/scope/--confirm are caller-contract errors and must win over a
     // missing credential: an unconfirmed write reports exit 6, not exit 3.
-    checkWritePreconditions(system, command.resource, {
+    assertWritePreconditions(system, command.resource, {
       verb: command.verb,
       confirm: options.confirm === true,
       dryRun: isDryRun,
@@ -798,6 +824,7 @@ async function runResource(command, { env, paths, fetchImpl, now, audit, state }
       now,
       platform: paths.platform,
       home: paths.home,
+      timeoutOverrideMs,
     });
     state.authMode = auditAuthMode(system, credential);
   }
@@ -836,10 +863,15 @@ async function runResource(command, { env, paths, fetchImpl, now, audit, state }
   // A POST may have been applied before the upstream answered 401, so it is
   // never replayed: `create` is always a POST, and an `update` configured with
   // `updateMethod: "POST"` carries the same duplicate-write risk.
-  const resourceConfig = system.resources[command.resource];
+  const resourceConfig = Object.hasOwn(system.resources, command.resource)
+    ? system.resources[command.resource]
+    : null;
+  const updateMethod =
+    typeof resourceConfig?.updateMethod === 'string'
+      ? resourceConfig.updateMethod.toUpperCase()
+      : null;
   const retryUnsafe =
-    command.verb === 'create' ||
-    (command.verb === 'update' && resourceConfig?.updateMethod === 'POST');
+    command.verb === 'create' || (command.verb === 'update' && updateMethod === 'POST');
 
   const outcome = await performWithAuthRetry({
     system,
@@ -853,8 +885,7 @@ async function runResource(command, { env, paths, fetchImpl, now, audit, state }
         store,
         fetchImpl,
         now,
-        platform: paths.platform,
-        home: paths.home,
+        timeoutOverrideMs,
       }),
   });
 
@@ -971,6 +1002,15 @@ export async function runCli(
 
   try {
     command = parseArgv(argv);
+    const timeoutOverrideMs =
+      Array.isArray(argv) &&
+      argv.some(
+        (token) =>
+          typeof token === 'string' &&
+          (token === '--timeout' || token.startsWith('--timeout=')),
+      )
+        ? command.options.timeoutMs
+        : null;
 
     if (command.kind === 'help') {
       stdout.write(HELP_TEXT);
@@ -1000,12 +1040,28 @@ export async function runCli(
           sleep,
           openUrl,
           state,
+          timeoutOverrideMs,
         }),
       };
     } else if (command.kind === 'system') {
-      result = await runSystem(command, { env, paths, fetchImpl, now, state });
+      result = await runSystem(command, {
+        env,
+        paths,
+        fetchImpl,
+        now,
+        state,
+        timeoutOverrideMs,
+      });
     } else if (command.kind === 'resource') {
-      result = await runResource(command, { env, paths, fetchImpl, now, audit, state });
+      result = await runResource(command, {
+        env,
+        paths,
+        fetchImpl,
+        now,
+        audit,
+        state,
+        timeoutOverrideMs,
+      });
     } else {
       throw new CorpctlError('USAGE', 'Unknown command', { exitCode: EXIT_CODES.USAGE });
     }

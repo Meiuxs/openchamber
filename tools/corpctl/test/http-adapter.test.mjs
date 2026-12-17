@@ -641,3 +641,36 @@ test('loopback detection ignores a trailing dot in the hostname', async () => {
   );
   assert.equal(calls, 0, 'loopback rejection must happen before any request');
 });
+
+test('health applies the request timeout', async () => {
+  const srv = await startServer((req, res) => {
+    setTimeout(() => {
+      res.setHeader('content-type', 'application/json');
+      res.end('{"status":"ok"}');
+    }, 400);
+  });
+  try {
+    const system = makeSystem(srv.baseUrl);
+    const adapter = createHttpAdapter(system, { credential: CREDENTIAL });
+
+    await assert.rejects(
+      () => adapter.health({ timeoutMs: 50 }),
+      (error) => error.code === 'TIMEOUT' && error.exitCode === 5 && error.retryable === true,
+    );
+    assert.equal(srv.requests.length, 1);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('resource lookup refuses inherited object properties', async () => {
+  const system = makeSystem('https://cmdb.invalid');
+  const adapter = createHttpAdapter(system, { credential: CREDENTIAL });
+
+  for (const name of ['constructor', 'toString', 'hasOwnProperty']) {
+    await assert.rejects(
+      () => adapter.list({ resource: name, limit: 5, timeoutMs: 1000 }),
+      (error) => error.code === 'SYSTEM_INVALID' && error.exitCode === 2,
+    );
+  }
+});

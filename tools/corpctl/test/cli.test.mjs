@@ -1378,3 +1378,115 @@ test('auth login refuses a non-http verification URI before opening it', async (
     await srv.close();
   }
 });
+
+test('system health honors --timeout instead of waiting for the default 30 seconds', async (t) => {
+  const sandbox = makeSandbox(t);
+  const srv = await startServer((request, res) => {
+    setTimeout(() => {
+      res.setHeader('content-type', 'application/json');
+      res.end('{"status":"ok"}');
+    }, 400);
+  });
+  try {
+    writeRegistry(sandbox, srv.baseUrl);
+    const stdout = { text: '', write(chunk) { this.text += chunk; } };
+    const stderr = { text: '', write(chunk) { this.text += chunk; } };
+    const code = await runCliDirect(['mock', 'health', '--timeout', '0.05'], {
+      env: sandboxEnv(sandbox, { CORPCTL_MOCK_TOKEN: TOKEN }),
+      stdout,
+      stderr,
+    });
+
+    assert.equal(code, 5, stderr.text);
+    const body = JSON.parse(stdout.text.trim());
+    assert.equal(body.error.code, 'TIMEOUT');
+    assert.equal(body.error.retryable, true);
+    assert.equal(srv.requests.length, 1);
+  } finally {
+    await srv.close();
+  }
+});
+
+test('auth probe honors an explicit --timeout for OIDC discovery', async (t) => {
+  const sandbox = makeSandbox(t);
+  writeRegistry(sandbox, 'https://example.invalid');
+  let aborted = false;
+  const fetchImpl = (url, init) =>
+    new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('mock did not abort')), 1000);
+      init.signal.addEventListener(
+        'abort',
+        () => {
+          aborted = true;
+          clearTimeout(timer);
+          reject(new Error('aborted'));
+        },
+        { once: true },
+      );
+    });
+  const stdout = { text: '', write(chunk) { this.text += chunk; } };
+  const stderr = { text: '', write(chunk) { this.text += chunk; } };
+
+  const code = await runCliDirect(['auth', 'probe', 'oidc', '--timeout=0.05'], {
+    env: sandboxEnv(sandbox),
+    stdout,
+    stderr,
+    fetchImpl,
+  });
+
+  assert.equal(code, 5, stderr.text);
+  assert.equal(aborted, true, 'the CLI timeout must reach the OIDC provider');
+  assert.equal(JSON.parse(stdout.text.trim()).error.code, 'UPSTREAM_ERROR');
+});
+
+test('interactive auth set writes a prompt to stderr without echoing the secret', async (t) => {
+  const sandbox = makeSandbox(t);
+  writeLocalRegistry(sandbox, 'authsys', { type: 'auto' });
+  const stdin = {
+    isTTY: true,
+    async *[Symbol.asyncIterator]() {
+      yield `${TOKEN}\n`;
+    },
+  };
+  const stdout = { text: '', write(chunk) { this.text += chunk; } };
+  const stderr = { text: '', write(chunk) { this.text += chunk; } };
+
+  const code = await runCliDirect(['auth', 'set', 'authsys'], {
+    env: sandboxEnv(sandbox),
+    stdin,
+    stdout,
+    stderr,
+  });
+
+  assert.equal(code, 0, stderr.text);
+  assert.match(stderr.text, /reading the token for "authsys" from stdin/);
+  assert.ok(!stderr.text.includes(TOKEN));
+  assert.ok(!stdout.text.includes(TOKEN));
+  assert.equal(JSON.parse(stdout.text.trim()).data.present, true);
+});
+
+test('delete --data forwards the JSON body upstream', async (t) => {
+  const sandbox = makeSandbox(t);
+  const srv = await startServer((request, res) => {
+    res.writeHead(204);
+    res.end();
+  });
+  try {
+    writeRegistry(sandbox, srv.baseUrl);
+    const result = await runCli(
+      ['mock', 'item', 'delete', '--id', 'a1', '--data', '{"reason":"stale"}', '--confirm'],
+      { env: sandboxEnv(sandbox, { CORPCTL_MOCK_TOKEN: TOKEN }) },
+    );
+
+    assert.equal(result.code, 0, result.stderr);
+    assert.equal(srv.requests.length, 1);
+    const [request] = srv.requests;
+    assert.equal(request.method, 'DELETE');
+    assert.equal(request.url, '/api/items/a1');
+    assert.equal(request.headers['content-type'], 'application/json');
+    assert.deepEqual(JSON.parse(request.body), { reason: 'stale' });
+    assert.equal(request.headers['idempotency-key'], parseEnvelope(result).data.idempotencyKey);
+  } finally {
+    await srv.close();
+  }
+});

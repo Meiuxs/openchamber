@@ -44,7 +44,7 @@ Then store the credential, using the command that matches the system's
 ```bash
 # auth.type: auto | keychain | env | exec
 corpctl auth set cmdb            # read the credential from stdin and store it in the OS credential store
-                                 # Bearer/Basic/PRIVATE-TOKEN: the token; Cookie: "SESSION=abc; csrftoken=xyz"
+                                 # Bearer/PRIVATE-TOKEN: the token; Basic: base64-encoded user:password; Cookie: "SESSION=abc; csrftoken=xyz"
 
 # auth.type: login | oidc
 corpctl auth probe cmdb          # check discovery or the login command without logging in
@@ -106,24 +106,27 @@ retry loop.
 
 ## Global options
 
+Every option accepts both `--name value` and `--name=value`.
+
 | Option | Description |
 | --- | --- |
-| `--limit <n>` | Page size, an integer from 1 to 200. Defaults to `20`. |
-| `--cursor <value>` | Opaque pagination cursor from a previous response. |
-| `--fields <a,b>` | Comma-separated response projection. Duplicates are removed. |
-| `--timeout <seconds>` | Per-request timeout in seconds. Defaults to `30`. |
-| `--data <json>` | Inline request body. Write commands only. |
+| `--limit <n>` | Page size, an integer from 1 to 200. Defaults to `20`. `list`/`search` only. |
+| `--cursor <value>` | Opaque pagination cursor from a previous response. `list`/`search` only. |
+| `--fields <a,b>` | Comma-separated response projection. Duplicates are removed. Resource reads only. |
+| `--timeout <seconds>` | HTTP request timeout in seconds. Defaults to `30`. Overrides `auth.oidc.timeoutMs` for OIDC calls. |
+| `--data <json>` | Inline request body. Write commands only; `delete` sends it as the request body. |
 | `--data-file <path>` | Request body read from a file. Write commands only. |
-| `--idempotency-key <value>` | Explicit idempotency key for a write. |
-| `--dry-run` | Preview a write without sending it. |
-| `--confirm` | Actually perform a write. |
+| `--idempotency-key <value>` | Explicit idempotency key for a write. Write commands only. |
+| `--dry-run` | Preview a write without sending it. Write commands only. |
+| `--confirm` | Actually perform a write. Write commands only. |
 | `--json` | Emit the JSON envelope. |
-| `--force` | Overwrite existing files during `init`. |
-| `--template default\|sso` | `init` template: static credentials or an OIDC/login example. |
+| `--force` | Overwrite existing files during `init`. `init` only. |
+| `--template default\|sso` | `init` template: static credentials or an OIDC/login example. `init` only. |
 | `--open` | `auth login` only: open the verification URL in the browser. |
 
 `--data` and `--data-file` are mutually exclusive. `--dry-run` and `--confirm`
-are mutually exclusive.
+are mutually exclusive. Options used outside their command scope are rejected
+with exit code `2` instead of being ignored.
 
 ## Exit codes
 

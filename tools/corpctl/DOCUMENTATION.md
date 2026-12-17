@@ -63,9 +63,11 @@ corpctl <system> <resource> list|get|search|create|update|delete [options]
 - `<system> health` checks connectivity and credentials for one system.
 - `<system> describe` lists the resources declared in the registry.
 - `auth set <system>` reads a single credential line from stdin — a bearer
-  token, a `user:password` pair for Basic, or the complete cookie string for
-  `auth.scheme: "Cookie"`. Credentials are never accepted as command-line
-  arguments.
+  token, the base64-encoded `user:password` value for Basic (it is sent
+  verbatim after `Basic `), or the complete cookie string for
+  `auth.scheme: "Cookie"`. When stdin is a terminal, a one-line prompt on
+  stderr says which shape is expected. Credentials are never accepted as
+  command-line arguments.
 - `auth login <system>` obtains a credential through the configured login flow.
   With `auth.type: "login"` it runs `auth.login.command` once and stores its
   trimmed stdout. With `auth.type: "oidc"` it starts the RFC 8628 device
@@ -135,14 +137,25 @@ Every descriptor includes an `options` object with these defaults:
 
 Parsing rules:
 
+- Every option accepts both `--name value` and `--name=value`. Boolean flags
+  reject an attached value (`--force=1` is a usage error).
 - Unknown `--name value` pairs are collected into `params` and become query or
   path parameters for resource commands.
 - An unknown bare `--name` is a usage error.
+- Options are scoped to the command that uses them: `--data`, `--data-file`,
+  `--dry-run`, `--confirm`, and `--idempotency-key` are write-only;
+  `--fields` is accepted only on resource reads (`list`, `get`, `search`);
+  `--limit` and `--cursor` only on `list` and `search`; `--force` only on
+  `init`; `--template` only on `init`; `--open` only on `auth login`. An
+  option outside its scope is a usage error instead of being ignored.
+- Extra positional arguments are rejected without echoing their value.
 - `--limit` must be an integer between `1` and `200`.
 - `--fields` is split on commas, trimmed, and deduplicated while preserving
   order.
 - `--timeout` is given in seconds and stored as milliseconds; it must be
-  greater than zero.
+  greater than zero. It applies to resource requests, `<system> health`, and
+  OIDC discovery/token/refresh calls. An explicit `--timeout` overrides
+  `auth.oidc.timeoutMs`; a `login` helper keeps its own `auth.login.timeoutMs`.
 - `--data` accepts inline JSON and is allowed only for `create`, `update`, and
   `delete` commands.
 - `--data` and `--data-file` are mutually exclusive.
@@ -222,6 +235,9 @@ code `1`. **Do not retry**: the upstream write may already have been applied.
 
 - `create`, `update`, and `delete` require `--confirm`. Without it the CLI
   exits with code `6` and sends no request.
+- `--data` / `--data-file` supply the JSON request body for a write. When
+  `delete` is given a body it is sent with the `DELETE` request; without one
+  the request has no body.
 - `--dry-run` returns the method, URL, redacted body, and idempotency key
   without sending a request.
 - A deterministic `Idempotency-Key` is derived from the system, resource, verb,

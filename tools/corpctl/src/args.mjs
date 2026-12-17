@@ -41,13 +41,20 @@ function parseData(raw) {
  * is not a known option for `scope` (the command word seen so far); those
  * names fall through to resource query parameters.
  */
-function applyOption(argv, index, name, options, scope) {
+function applyOption(argv, index, name, options, scope, inlineValue) {
+  const consumed = inlineValue === undefined ? 1 : 0;
   const takeValue = () => {
+    if (inlineValue !== undefined) return inlineValue;
     const value = argv[index + 1];
     if (value === undefined || value.startsWith('--')) {
       throw usage(`Option --${name} requires a value`);
     }
     return value;
+  };
+  const rejectInlineValue = () => {
+    if (inlineValue !== undefined) {
+      throw usage(`Option --${name} does not take a value`);
+    }
   };
 
   switch (name) {
@@ -57,11 +64,11 @@ function applyOption(argv, index, name, options, scope) {
         throw usage('Option --limit must be an integer between 1 and 200');
       }
       options.limit = limit;
-      return 1;
+      return consumed;
     }
     case 'cursor':
       options.cursor = takeValue();
-      return 1;
+      return consumed;
     case 'fields': {
       const fields = [];
       for (const field of takeValue().split(',')) {
@@ -72,7 +79,7 @@ function applyOption(argv, index, name, options, scope) {
         throw usage('Option --fields requires at least one field name');
       }
       options.fields = fields;
-      return 1;
+      return consumed;
     }
     case 'timeout': {
       const seconds = Number(takeValue());
@@ -80,27 +87,31 @@ function applyOption(argv, index, name, options, scope) {
         throw usage('Option --timeout must be a positive number of seconds');
       }
       options.timeoutMs = seconds * 1000;
-      return 1;
+      return consumed;
     }
     case 'data':
       options.data = parseData(takeValue());
-      return 1;
+      return consumed;
     case 'data-file':
       options.dataFile = takeValue();
-      return 1;
+      return consumed;
     case 'idempotency-key':
       options.idempotencyKey = takeValue();
-      return 1;
+      return consumed;
     case 'dry-run':
+      rejectInlineValue();
       options.dryRun = true;
       return 0;
     case 'confirm':
+      rejectInlineValue();
       options.confirm = true;
       return 0;
     case 'json':
+      rejectInlineValue();
       options.json = true;
       return 0;
     case 'force':
+      rejectInlineValue();
       options.force = true;
       return 0;
     case 'template': {
@@ -113,12 +124,13 @@ function applyOption(argv, index, name, options, scope) {
         throw usage(`Option --template must be one of ${[...INIT_TEMPLATES].join(', ')}`);
       }
       options.template = template;
-      return 1;
+      return consumed;
     }
     case 'open':
       // `--open` belongs to `auth login`; on other commands it is an ordinary
       // query parameter (for example `?open=true`).
       if (scope !== 'auth') return undefined;
+      rejectInlineValue();
       options.open = true;
       return 0;
     default:
@@ -133,10 +145,10 @@ function buildCommand(positionals, options, params) {
 
   const [first, second, third, ...rest] = positionals;
   if (rest.length > 0) {
-    // Never echo the extra token: `corpctl auth login cmdb "$TOKEN"` would
-    // otherwise print the token inside the usage error on stdout.
+    // Never echo the extra token: it can be a token pasted by mistake, and a
+    // usage error must not leak it to stdout or stderr.
     throw usage(
-      first === 'auth' ? 'Unexpected extra argument after an auth command' : `Unexpected argument: ${rest[0]}`,
+      first === 'auth' ? 'Unexpected extra argument after an auth command' : 'Unexpected extra argument',
     );
   }
 
@@ -196,22 +208,28 @@ export function parseArgv(argv) {
     if (token === '--version') return { kind: 'version', options };
 
     if (token.startsWith('--')) {
-      const name = token.slice(2);
+      const raw = token.slice(2);
+      if (raw === '') {
+        throw usage('Unknown option --');
+      }
+      const equals = raw.indexOf('=');
+      const name = equals === -1 ? raw : raw.slice(0, equals);
+      const inlineValue = equals === -1 ? undefined : raw.slice(equals + 1);
       if (name === '') {
         throw usage('Unknown option --');
       }
 
-      const consumed = applyOption(argv, index, name, options, positionals[0]);
+      const consumed = applyOption(argv, index, name, options, positionals[0], inlineValue);
       if (consumed !== undefined) {
         suppliedOptions.add(name);
         index += consumed;
         continue;
       }
 
-      const value = argv[index + 1];
-      if (typeof value === 'string' && !value.startsWith('-')) {
+      const value = inlineValue !== undefined ? inlineValue : argv[index + 1];
+      if (typeof value === 'string' && (inlineValue !== undefined || !value.startsWith('-'))) {
+        if (inlineValue === undefined) index += 1;
         params[name] = value;
-        index += 1;
         continue;
       }
 
@@ -222,13 +240,6 @@ export function parseArgv(argv) {
   }
 
   const command = buildCommand(positionals, options, params);
-
-  // `auth login` takes only the system id and `--open`; any other flag would
-  // be silently ignored.
-  if (command.kind === 'auth' && command.action === 'login') {
-    const unexpected = [...suppliedOptions].find((name) => name !== 'open');
-    if (unexpected !== undefined) throw usage(`Unexpected option --${unexpected}`);
-  }
 
   // `--template` selects the bundled init template and means nothing else.
   if (suppliedOptions.has('template') && command.kind !== 'init') {
@@ -243,9 +254,34 @@ export function parseArgv(argv) {
     throw usage(`Unknown option --${Object.keys(params)[0]}`);
   }
 
-  const isWriteCommand = command.kind === 'resource' && WRITE_VERBS.has(command.verb);
+  const isResource = command.kind === 'resource';
+  const isReadVerb =
+    isResource && (command.verb === 'list' || command.verb === 'get' || command.verb === 'search');
+  const isCollectionVerb = isResource && (command.verb === 'list' || command.verb === 'search');
+  const isWriteCommand = isResource && WRITE_VERBS.has(command.verb);
+
+  if (suppliedOptions.has('force') && command.kind !== 'init') {
+    throw usage('Option --force is only valid for init');
+  }
+
+  for (const name of ['dry-run', 'confirm', 'idempotency-key']) {
+    if (suppliedOptions.has(name) && !isWriteCommand) {
+      throw usage(`Option --${name} is only valid for write commands`);
+    }
+  }
+
   if (!isWriteCommand && (options.data !== null || options.dataFile !== null)) {
     throw usage('Options --data and --data-file are only valid for write commands');
+  }
+
+  if (suppliedOptions.has('fields') && !isReadVerb) {
+    throw usage('Option --fields is only valid for resource read commands');
+  }
+
+  for (const name of ['limit', 'cursor']) {
+    if (suppliedOptions.has(name) && !isCollectionVerb) {
+      throw usage(`Option --${name} is only valid for list and search commands`);
+    }
   }
 
   if (options.data !== null && options.dataFile !== null) {

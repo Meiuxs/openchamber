@@ -62,6 +62,8 @@ Options shared by resource commands:
 | `--data-file <path>` | Request body read from a file; write verbs only and mutually exclusive with `--data`. |
 | `--idempotency-key K` | Deterministic write key; otherwise `corpctl` derives one from the request. |
 
+Options accept both `--name value` and `--name=value`. Options are scoped to the command that uses them: write options are rejected on reads, `--limit`/`--cursor` only apply to `list`/`search`, `--fields` only to resource reads, `--force`/`--template` to `init`, and `--open` to `auth login`. An explicit `--timeout` overrides `auth.oidc.timeoutMs`; a login helper keeps its own `auth.login.timeoutMs`.
+
 Any remaining `--name value` pair becomes a resource parameter (used to fill placeholders such as `{id}`) or a query parameter passed to the upstream API. Read verbs reject `--data`.
 
 Typical flow: `corpctl health` first, then `corpctl <system> describe` to learn resources and scopes, then a bounded read. Writes always run `--dry-run` first and require explicit user confirmation before `--confirm`.
@@ -77,7 +79,7 @@ The full field-by-field contract, validation rules, and a complete JSON example 
 
 ### Credential header schemes
 
-`auth.scheme` (alias `auth.header`) accepts `Bearer` (default), `Basic`, `PRIVATE-TOKEN`, or `Cookie`. For a session-cookie system set `"auth": {"type": "auto", "scheme": "Cookie"}` and store the complete cookie string (`SESSION=abc; csrftoken=xyz`) with `corpctl auth set <system>`. The value is sent verbatim as the `Cookie` header and never printed. Cookie auth does **not** perform a login flow or obtain a CSRF token; when a write endpoint demands `X-CSRF-Token`, keep the system read-only or have the gateway inject that header.
+`auth.scheme` (alias `auth.header`) accepts `Bearer` (default), `Basic`, `PRIVATE-TOKEN`, or `Cookie`. For `Basic`, store the base64-encoded `user:password` value; it is sent verbatim after `Basic `. For a session-cookie system set `"auth": {"type": "auto", "scheme": "Cookie"}` and store the complete cookie string (`SESSION=abc; csrftoken=xyz`) with `corpctl auth set <system>`. The value is sent verbatim as the `Cookie` header and never printed. Cookie auth does **not** perform a login flow or obtain a CSRF token; when a write endpoint demands `X-CSRF-Token`, keep the system read-only or have the gateway inject that header.
 
 ### SSO systems
 

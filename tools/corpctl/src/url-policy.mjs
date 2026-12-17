@@ -15,8 +15,9 @@ function normalizeHostname(hostname) {
 }
 
 /**
- * Match the HTTP adapter's host policy exactly: loopback, unspecified and
- * link-local hosts (including IPv4-mapped IPv6 and trailing-dot forms).
+ * Host policy shared by registry validation, the HTTP adapter and the OIDC
+ * provider: loopback, unspecified and link-local hosts (including IPv4-mapped
+ * IPv6 and trailing-dot forms).
  */
 export function isLoopbackOrLinkLocalHost(hostname) {
   const host = normalizeHostname(hostname);

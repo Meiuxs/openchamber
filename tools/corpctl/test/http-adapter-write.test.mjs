@@ -637,3 +637,31 @@ test('write responses honor resource idField with body.id and params.id fallback
     await srv.close();
   }
 });
+
+test('delete sends an explicit JSON body to upstream', async () => {
+  const srv = await startServer((req, res) => {
+    res.statusCode = 204;
+    res.end();
+  });
+  try {
+    const system = makeSystem(srv.baseUrl);
+    const adapter = createHttpAdapter(system, { credential: CREDENTIAL });
+
+    const deleted = await adapter.delete({
+      resource: 'asset',
+      params: { id: 'a1' },
+      data: { reason: 'stale' },
+      confirm: true,
+    });
+
+    assert.equal(deleted.id, 'a1');
+    assert.equal(srv.requests.length, 1);
+    const [request] = srv.requests;
+    assert.equal(request.method, 'DELETE');
+    assert.equal(request.headers['content-type'], 'application/json');
+    assert.deepEqual(JSON.parse(request.body), { reason: 'stale' });
+    assert.equal(request.headers['idempotency-key'], deleted.idempotencyKey);
+  } finally {
+    await srv.close();
+  }
+});

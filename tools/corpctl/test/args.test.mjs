@@ -71,15 +71,18 @@ test('parses auth commands and init', () => {
   assert.equal(parseArgv(['init', '--template', 'sso']).options.template, 'sso');
 });
 
-test('parses auth login with only a system id', () => {
+test('parses auth login with its system id and valid global flags', () => {
   const parsed = parseArgv(['auth', 'login', 'cmdb']);
   assert.equal(parsed.kind, 'auth');
   assert.equal(parsed.action, 'login');
   assert.equal(parsed.system, 'cmdb');
 
   assert.throws(() => parseArgv(['auth', 'login', 'cmdb', 'extra']), isUsage);
-  assert.throws(() => parseArgv(['auth', 'login', 'cmdb', '--json']), isUsage);
   assert.equal(parseArgv(['auth', 'login', 'cmdb', '--open']).options.open, true);
+  assert.equal(parseArgv(['auth', 'login', 'cmdb', '--json']).options.json, true);
+  assert.equal(parseArgv(['auth', 'login', 'cmdb', '--timeout=5']).options.timeoutMs, 5000);
+  assert.throws(() => parseArgv(['auth', 'login', 'cmdb', '--limit', '5']), isUsage);
+  assert.throws(() => parseArgv(['auth', 'login', 'cmdb', '--dry-run']), isUsage);
 });
 
 test('auth set, status, delete, login, and probe all require a system', () => {
@@ -155,6 +158,56 @@ test('unknown --name value goes to params, unknown bare --name is a usage error'
     assert.match(error.message, /bogus/);
     return true;
   });
+});
+
+test('accepts --name=value for options and query params', () => {
+  const parsed = parseArgv([
+    'cmdb',
+    'asset',
+    'list',
+    '--limit=50',
+    '--fields=id,name',
+    '--timeout=1.5',
+    '--filter=owner=me',
+  ]);
+
+  assert.equal(parsed.options.limit, 50);
+  assert.deepEqual(parsed.options.fields, ['id', 'name']);
+  assert.equal(parsed.options.timeoutMs, 1500);
+  assert.equal(parsed.params.filter, 'owner=me');
+
+  const created = parseArgv(['cmdb', 'asset', 'create', '--data={"name":"x"}', '--confirm']);
+  assert.deepEqual(created.options.data, { name: 'x' });
+  assert.equal(created.options.confirm, true);
+
+  assert.throws(() => parseArgv(['cmdb', 'asset', 'list', '--dry-run=true']), isUsage);
+  assert.throws(() => parseArgv(['init', '--force=1']), isUsage);
+  assert.equal(parseArgv(['cmdb', 'asset', 'list', '--open=true']).params.open, 'true');
+});
+
+test('rejects options that are not valid for the command scope', () => {
+  for (const argv of [
+    ['health', '--force'],
+    ['cmdb', 'describe', '--force'],
+    ['cmdb', 'asset', 'list', '--confirm'],
+    ['cmdb', 'asset', 'list', '--dry-run'],
+    ['cmdb', 'asset', 'list', '--idempotency-key', 'k'],
+    ['auth', 'set', 'cmdb', '--dry-run'],
+    ['init', '--confirm'],
+    ['cmdb', 'asset', 'create', '--data', '{}', '--fields', 'id'],
+    ['cmdb', 'asset', 'get', '--id', 'a1', '--limit', '5'],
+    ['cmdb', 'asset', 'get', '--id', 'a1', '--cursor', 'c1'],
+    ['auth', 'status', 'cmdb', '--fields', 'id'],
+  ]) {
+    assert.throws(() => parseArgv(argv), isUsage, `expected USAGE for ${JSON.stringify(argv)}`);
+  }
+});
+
+test('extra positional arguments are not echoed into the usage error', () => {
+  assert.throws(
+    () => parseArgv(['cmdb', 'item', 'get', 'a1', 'SUPER-SECRET']),
+    (error) => isUsage(error) && !error.message.includes('SUPER-SECRET'),
+  );
 });
 
 test('rejects unknown commands and verbs', () => {

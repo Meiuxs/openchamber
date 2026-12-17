@@ -19,6 +19,7 @@ import { createHash } from 'node:crypto';
 
 import { CorpctlError, EXIT_CODES } from './errors.mjs';
 import { isSensitiveKey, redact } from './redact.mjs';
+import { isLoopbackOrLinkLocalHost } from './url-policy.mjs';
 
 const DEFAULT_LIMIT = 20;
 const MAX_LIMIT = 200;
@@ -152,11 +153,11 @@ export function createHttpAdapter(
     };
   }
 
-  async function health() {
+  async function health(input = {}) {
     const path = typeof system.healthPath === 'string' && system.healthPath ? system.healthPath : '/health';
     const url = buildUrl(path);
     const started = now();
-    await performRequest(url);
+    await performRequest(url, { timeoutMs: input.timeoutMs });
     return { status: 'ok', latencyMs: Math.max(0, now() - started) };
   }
 
@@ -328,7 +329,7 @@ export function createHttpAdapter(
       verb: 'delete',
       method: 'DELETE',
       pathTemplate,
-      includeBody: false,
+      includeBody: true,
     });
   }
 
@@ -608,7 +609,7 @@ function assertHostAllowed(url, allowLoopback) {
       exitCode: EXIT_CODES.UPSTREAM,
     });
   }
-  if (allowLoopback || !isLoopbackOrLinkLocal(url.hostname)) return;
+  if (allowLoopback || !isLoopbackOrLinkLocalHost(url.hostname)) return;
   throw loopbackError();
 }
 
@@ -616,28 +617,6 @@ function loopbackError() {
   return new CorpctlError('UPSTREAM_ERROR', 'Upstream host is not permitted by policy', {
     exitCode: EXIT_CODES.UPSTREAM,
   });
-}
-
-function isLoopbackOrLinkLocal(hostname) {
-  const host = String(hostname || '')
-    .toLowerCase()
-    .replace(/^\[|\]$/g, '')
-    .replace(/\.$/, '');
-  if (host === 'localhost' || host.endsWith('.localhost')) return true;
-  if (host === '::1' || host === '0:0:0:0:0:0:0:1' || host === '::') return true;
-  if (host.startsWith('::ffff:')) {
-    const mapped = host.slice('::ffff:'.length);
-    if (mapped.startsWith('127.') || mapped.startsWith('169.254.')) return true;
-    // URL normalizes IPv4-mapped addresses to hex, e.g. ::ffff:7f00:1.
-    if (/^7f[0-9a-f]{1,2}:/.test(mapped)) return true;
-    if (/^a9fe:/.test(mapped)) return true;
-  }
-  if (/^127\./.test(host)) return true;
-  if (/^169\.254\./.test(host)) return true;
-  if (host === '0.0.0.0') return true;
-  // fe80::/10 link-local IPv6 addresses.
-  if (/^fe[89ab][0-9a-f]?:/i.test(host)) return true;
-  return false;
 }
 
 function appendParams(url, source, { skip = null, mode = 'append' } = {}) {
@@ -728,7 +707,7 @@ function resolveResource(system, requested) {
   if (requested && typeof requested === 'object') return requested;
   if (typeof requested === 'string') {
     const resources = system.resources;
-    if (resources && !Array.isArray(resources) && resources[requested]) {
+    if (resources && !Array.isArray(resources) && Object.hasOwn(resources, requested)) {
       return resources[requested];
     }
     if (Array.isArray(resources)) {

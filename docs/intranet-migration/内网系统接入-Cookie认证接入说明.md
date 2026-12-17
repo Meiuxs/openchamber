@@ -85,7 +85,7 @@ corpctl auth set cmdb
 # 粘贴完整 Cookie 串（如 SESSION=...; csrftoken=...），再按一次回车
 ```
 
-`auth set` 不打印提示符，只从标准输入读第一行。凭据太长或不想让它进 shell 历史时，用管道：
+`auth set` 从标准输入读第一行；终端里只在 stderr 打印一行提示（提示粘贴 Cookie header）。凭据只写入操作系统凭据库，不会出现在命令输出里。凭据太长或不想让它进 shell 历史时，用管道：
 
 ```bash
 printf '%s\n' "$CMDB_COOKIE" | corpctl auth set cmdb
