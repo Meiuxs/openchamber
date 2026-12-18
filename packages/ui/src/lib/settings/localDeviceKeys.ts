@@ -40,4 +40,5 @@ export const LOCAL_DEVICE_KEYS = [
   'mobileKeepScreenAwake',
   'questionsInChat',
   'agentMemoryViewedAt',
+  'lastSelectedModelOrigin',
 ] as const;

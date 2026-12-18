@@ -77,6 +77,17 @@ Then run the focused tests for the fork features the merge touched. A merge that
 cleanly but drops a registration (a route, a settings field, an i18n fragment) still
 passes type-check; run the feature's own tests, not only the gate.
 
+For any merge touching host Git, GitLab, enterprise policy, or `corpctl`, run the
+intranet regression gate and work through
+[references/git-gitlab-intranet-checklist.md](references/git-gitlab-intranet-checklist.md):
+
+```sh
+node .agents/skills/upstream-merge/scripts/intranet-regression.mjs
+```
+
+This repository has no `origin` remote; pass the pre-merge `HEAD` explicitly:
+`bun run check:changed -- --base HEAD`.
+
 ## Landing
 
 - Merge commits go to `main`; push `main` to `fork`.

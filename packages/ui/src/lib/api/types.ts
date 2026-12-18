@@ -1,7 +1,7 @@
-import type { GitlabProjectIssueFields } from './gitlabProjectFields';
 import type { WorktreeMetadata } from '@/types/worktree';
 import type { NotificationPayload } from '@/lib/notifications/notificationShapes';
 import type { DesktopSettings } from '@/lib/settings/registry';
+import type { SettingsUpdatePayload } from './project-types';
 import type { GitIdentityProfile, GitIdentitySummary } from './git-identity';
 import type { GitPathUnavailableReason } from './git-path-diff';
 import type { GitWorktreeValidationResult } from './worktree-validation';
@@ -1124,7 +1124,7 @@ export interface GitAPI {
   configureTransportBinding?(intent: GitTransportBindingIntent): Promise<GitTransportBindingResult>;
   removeTransportBinding?(intent: GitTransportBindingRemovalIntent): Promise<GitTransportBindingRemovalResult>;
   configureAuxiliaryBinding?(intent: GitAuxiliaryBindingIntent): Promise<GitAuxiliaryBindingResult>;
-  listGitStashes(directory: string): Promise<{ stashes: GitStashEntry[] }>;
+  listGitStashes(directory: string): Promise<{ stashes: GitStashEntry[]; hashActions?: import('./gitStash').GitStashHashActions }>;
   countGitStashFiles(directory: string, refs: string[]): Promise<{ counts: Record<string, number> }>;
   stashGitChanges(directory: string, options?: { message?: string }): Promise<{ success: boolean; created: boolean; message: string; output: string }>;
   applyGitStash(directory: string, options: { ref: string }): Promise<{ success: boolean; ref: string }>;
@@ -1267,32 +1267,7 @@ export type FileContentSearchOutcome =
   | { status: 'invalid-pattern'; message: string }
   | { status: 'unavailable' };
 
-export interface ProjectEntry extends GitlabProjectIssueFields {
-  id: string;
-  path: string;
-  label?: string;
-  labelSource?: 'auto' | 'manual';
-  icon?: string | null;
-  iconImage?: {
-    mime: string;
-    updatedAt: number;
-    source: 'custom' | 'auto';
-  } | null;
-  iconBackground?: string | null;
-  color?: string | null;
-  defaultAgent?: string;
-  defaultModel?: string;
-  defaultVariant?: string;
-  addedAt?: number;
-  lastOpenedAt?: number;
-  sidebarCollapsed?: boolean;
-  /** Directory (relative to the project) holding the local issues files; null/absent uses the default. */
-  issuesDir?: string | null;
-  /** The issue auto-dispatch watcher runs for this project; absent means off. */
-  autoDispatchIssues?: boolean;
-  /** GitLab issue automation runs for this project; absent means off. */
-  autoDispatchGitlabIssues?: boolean;
-}
+export type { ProjectEntry, SettingsUpdatePayload } from './project-types';
 
 export type SettingsPayload = DesktopSettings;
 
@@ -1303,8 +1278,7 @@ export interface SettingsLoadResult {
 
 export interface SettingsAPI {
   load(): Promise<SettingsLoadResult>;
-  save(changes: Partial<SettingsPayload>, options?: { keepalive?: boolean }): Promise<SettingsPayload>;
-
+  save(changes: SettingsUpdatePayload, options?: { keepalive?: boolean }): Promise<SettingsPayload>;
   restartOpenCode?: () => Promise<{ restarted: boolean }>;
 }
 

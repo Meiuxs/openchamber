@@ -94,16 +94,18 @@ export const createForkRuntime = (options: ForkRuntimeOptions) => {
     return requestPath === '/api/db' || requestPath.startsWith('/api/db/');
   };
 
-  const guestInstructions = (base: GuestInstructions): GuestInstructions => ({
-    forDirectory: async (directory, guestIds) => {
-      const entries = await base.forDirectory(directory, guestIds);
+  const guestInstructions = <Base extends GuestInstructions>(base: Base): Base => {
+    const original = base.forDirectory.bind(base);
+    base.forDirectory = async (directory, guestIds) => {
+      const entries = await original(directory, guestIds);
       const read = instructions;
       if (!directory || !read || !guestIds.has(BUILTIN_CODEGRAPH_GUEST_ID)) return entries;
       const text = await read(directory);
       if (!text) return entries;
       return withCodeGraphInstruction(entries, BUILTIN_CODEGRAPH_GUEST_ID, text);
-    },
-  });
+    };
+    return base;
+  };
 
   const startIssueDispatch = (deps: IssueDispatchDeps) => {
     const dispatcher = createIssueDispatcher({ ...deps, logger: console });

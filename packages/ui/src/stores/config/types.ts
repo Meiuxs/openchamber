@@ -54,6 +54,9 @@ export type SetAgentOptions = {
     pick?: boolean;
 };
 
+export type VoiceProvider = 'browser' | 'local' | 'openai' | 'openai-compatible' | 'opencode' | 'say';
+export type SttProvider = 'local' | 'openai-compatible' | 'opencode';
+
 export interface ConfigStore {
 
     activeDirectoryKey: string;
@@ -103,8 +106,12 @@ export interface ConfigStore {
     settingsZenModel: string | undefined;
     settingsMessageStreamTransport: 'auto' | 'ws' | 'sse';
     logLevel: 'normal' | 'debug';
-    voiceProvider: 'browser' | 'local' | 'openai' | 'openai-compatible' | 'say';
-    setVoiceProvider: (provider: 'browser' | 'local' | 'openai' | 'openai-compatible' | 'say') => void;
+    voiceProvider: VoiceProvider;
+    setVoiceProvider: (provider: VoiceProvider) => void;
+    opencodeTtsModel: string;
+    opencodeTtsVoice: string;
+    setOpencodeTtsModel: (model: string, voice: string) => void;
+    setOpencodeTtsVoice: (voice: string) => void;
     speechRate: number;
     speechPitch: number;
     speechVolume: number;
@@ -122,7 +129,8 @@ export interface ConfigStore {
     openaiCompatibleKeyProvider: string | undefined;
     dictationEnabled: boolean;
     dictationAutoSend: boolean;
-    sttProvider: 'local' | 'openai-compatible';
+    sttProvider: SttProvider;
+    sttOpencodeModel: string;
     sttServerUrl: string;
     sttModel: string;
     sttEndpointPath: string;
@@ -156,7 +164,8 @@ export interface ConfigStore {
     setOpenaiCompatibleKeyProvider: (providerId: string) => void;
     setDictationEnabled: (enabled: boolean) => void;
     setDictationAutoSend: (enabled: boolean) => void;
-    setSttProvider: (provider: 'local' | 'openai-compatible') => void;
+    setSttProvider: (provider: SttProvider) => void;
+    setSttOpencodeModel: (model: string) => void;
     setSttServerUrl: (url: string) => void;
     setSttModel: (model: string) => void;
     setSttEndpointPath: (path: string) => void;

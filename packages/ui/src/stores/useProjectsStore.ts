@@ -3,12 +3,11 @@ import { devtools } from 'zustand/middleware';
 import { opencodeClient } from '@/lib/opencode/client';
 import { normalizePath } from '@/lib/pathNormalization';
 import { getRegisteredRuntimeAPIs } from '@/contexts/runtimeAPIRegistry';
-import type { ProjectEntry } from '@/lib/api/types';
+import type { ProjectEntry, SettingsUpdatePayload } from '@/lib/api/types';
 import type { DesktopSettings } from '@/lib/desktop';
-import { type SettingsSyncedDetail, updateDesktopSettings } from '@/lib/persistence';
+import { loadDesktopSettings, type SettingsSyncedDetail, updateDesktopSettings } from '@/lib/persistence';
 import { createProjectIdFromPath } from '@/lib/projectId';
 import { parseFiniteNumber, parseIntegerWithin, parseNonEmptyTrimmedString } from '@/lib/settings/parsers';
-import { applyGitlabProjectMeta } from '@/lib/settings/gitlabProjectMeta';
 import { getDeferredSafeStorage } from './utils/safeStorage';
 import { useDirectoryStore } from './useDirectoryStore';
 import { streamDebugEnabled } from '@/stores/utils/streamDebug';
@@ -24,6 +23,7 @@ import { z } from 'zod';
 import { requestOpenCodeTrust } from '@/lib/opencodeTrust';
 import { requestSessionProjectRegistration } from './session-project-request';
 import { registerLocalProjects } from '@/lib/locations/localProjectRoots';
+import { normalizeDefaultModel, normalizeIconBackground, sanitizeProjectIconImage, sanitizeProjectRecords } from './project-records';
 
 const pickAutoColor = (projects: ProjectEntry[]): string => {
   const colorKeys: string[] = [...COLOR_PRESETS];
@@ -54,6 +54,7 @@ interface VSCodeWorkspaceFolderConfig {
 
 interface ProjectsStore {
   hasServerSnapshot: boolean;
+  projectMembershipRevision: number;
   serverSnapshotFailed: boolean;
   projects: ProjectEntry[];
   activeProjectId: string | null;
@@ -162,34 +163,6 @@ const resolveTildePath = (value: string, homeDir?: string | null): string => {
   return trimmed;
 };
 
-const HEX_COLOR_PATTERN = /^#(?:[\da-fA-F]{3}|[\da-fA-F]{6})$/;
-
-const normalizeDefaultModel = (value: unknown): string | undefined => {
-  if (typeof value !== 'string') {
-    return undefined;
-  }
-  const trimmed = value.trim();
-  if (!trimmed) {
-    return undefined;
-  }
-  const separatorIndex = trimmed.indexOf('/');
-  if (separatorIndex <= 0 || separatorIndex >= trimmed.length - 1) {
-    return undefined;
-  }
-  return trimmed;
-};
-
-const normalizeIconBackground = (value: unknown): string | null => {
-  if (typeof value !== 'string') {
-    return null;
-  }
-  const trimmed = value.trim();
-  if (!trimmed) {
-    return null;
-  }
-  return HEX_COLOR_PATTERN.test(trimmed) ? trimmed.toLowerCase() : null;
-};
-
 const normalizeProjectPath = (value: string): string => {
   const trimmed = value.trim();
   if (!trimmed) {
@@ -209,45 +182,6 @@ const deriveProjectLabel = (path: string): string => {
   }
   const segments = normalized.split('/').filter(Boolean);
   return segments[segments.length - 1] || normalized;
-};
-
-const legacyAutoProjectLabel = (path: string): string => {
-  const derived = deriveProjectLabel(path);
-  return derived.replace(/[-_]/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
-};
-
-// A custom `issuesDir` must stay inside the project: relative on either
-// separator family, with no `..` segment. Win32 normalization trims
-// trailing whitespace and dot runs from each component, so `.. ` and
-// `.. .` resolve as `..` on Windows, while a dots-only segment (`....`)
-// stays a legal directory name. Anything else stores as null so the
-// scanner falls back to the project's default issues directory.
-const issuesDirEscapesProject = (value: string): boolean =>
-  /^[a-zA-Z]:[\\/]/.test(value)
-  || value.startsWith('/')
-  || value.startsWith('\\')
-  || value.split(/[\\/]/).some((segment) =>
-    segment === '..' || /^\.\.\s[\s.]*$/.test(segment));
-
-const sanitizeProjectIconImage = (value: unknown): ProjectEntry['iconImage'] | undefined => {
-  if (!value || typeof value !== 'object') {
-    return undefined;
-  }
-
-  const candidate = value as Record<string, unknown>;
-  const mime = typeof candidate.mime === 'string' ? candidate.mime.trim() : '';
-  const updatedAt = typeof candidate.updatedAt === 'number' && Number.isFinite(candidate.updatedAt)
-    ? Math.max(0, Math.round(candidate.updatedAt))
-    : 0;
-  const source = candidate.source === 'custom' || candidate.source === 'auto'
-    ? candidate.source
-    : null;
-
-  if (!mime || !updatedAt || !source) {
-    return undefined;
-  }
-
-  return { mime, updatedAt, source };
 };
 
 export const resolveUploadMime = (file: File): 'image/png' | 'image/jpeg' | 'image/svg+xml' | null => {
@@ -282,136 +216,6 @@ const readFileAsDataUrl = async (file: File): Promise<string> => {
   });
 };
 
-const sanitizeProjects = (value: unknown): ProjectEntry[] => {
-  if (!Array.isArray(value)) {
-    return [];
-  }
-
-  const result: ProjectEntry[] = [];
-  const seenIds = new Set<string>();
-  const seenPaths = new Set<string>();
-
-  for (const entry of value) {
-    if (!entry || typeof entry !== 'object') continue;
-    const candidate = entry as Record<string, unknown>;
-
-    const rawPath = typeof candidate.path === 'string' ? candidate.path.trim() : '';
-    if (!rawPath) continue;
-
-    const normalizedPath = normalizeProjectPath(rawPath);
-    if (!normalizedPath) continue;
-
-    const id = createProjectIdFromPath(normalizedPath);
-    if (!id) continue;
-
-    if (seenIds.has(id) || seenPaths.has(normalizedPath)) continue;
-    seenIds.add(id);
-    seenPaths.add(normalizedPath);
-
-    const project: ProjectEntry = {
-      id,
-      path: normalizedPath,
-    };
-
-    if (typeof candidate.label === 'string' && candidate.label.trim().length > 0) {
-      const storedLabel = candidate.label.trim();
-      const provenance = candidate.labelSource === 'manual' || candidate.labelSource === 'auto'
-        ? candidate.labelSource
-        : null;
-      const legacyAuto = provenance !== 'manual' && storedLabel === legacyAutoProjectLabel(normalizedPath);
-      project.label = legacyAuto ? deriveProjectLabel(normalizedPath) : storedLabel;
-      const labelSource = legacyAuto ? 'auto' : provenance;
-      if (labelSource) project.labelSource = labelSource;
-    }
-    if (typeof candidate.icon === 'string' && candidate.icon.trim().length > 0) {
-      project.icon = candidate.icon.trim();
-    }
-    if (candidate.iconImage === null) {
-      project.iconImage = null;
-    } else {
-      const iconImage = sanitizeProjectIconImage(candidate.iconImage);
-      if (iconImage) {
-        project.iconImage = iconImage;
-      }
-    }
-    if (typeof candidate.color === 'string' && candidate.color.trim().length > 0) {
-      project.color = candidate.color.trim();
-    }
-    const defaultAgent = parseNonEmptyTrimmedString(candidate.defaultAgent, {});
-    if (defaultAgent) {
-      project.defaultAgent = defaultAgent;
-    }
-    const defaultModel = normalizeDefaultModel(candidate.defaultModel);
-    if (defaultModel) {
-      project.defaultModel = defaultModel;
-      if (typeof candidate.defaultVariant === 'string' && candidate.defaultVariant.trim().length > 0) {
-        project.defaultVariant = candidate.defaultVariant.trim();
-      }
-    }
-    if (candidate.iconBackground === null) {
-      project.iconBackground = null;
-    } else {
-      const iconBackground = normalizeIconBackground(candidate.iconBackground);
-      if (iconBackground) {
-        project.iconBackground = iconBackground;
-      }
-    }
-    if (typeof candidate.addedAt === 'number' && Number.isFinite(candidate.addedAt) && candidate.addedAt >= 0) {
-      project.addedAt = candidate.addedAt;
-    }
-    if (typeof candidate.lastOpenedAt === 'number' && Number.isFinite(candidate.lastOpenedAt) && candidate.lastOpenedAt >= 0) {
-      project.lastOpenedAt = candidate.lastOpenedAt;
-    }
-    if (typeof candidate.sidebarCollapsed === 'boolean') {
-      project.sidebarCollapsed = candidate.sidebarCollapsed;
-    }
-    // Absent → key omitted (the scanner defaults to its own directory);
-    // present but invalid → null so a stale unsafe value never survives.
-    if (candidate.issuesDir !== undefined) {
-      const issuesDir = parseNonEmptyTrimmedString(candidate.issuesDir, {});
-      project.issuesDir = issuesDir && !issuesDirEscapesProject(issuesDir) ? issuesDir : null;
-    }
-    if (candidate.autoDispatchIssues === true) {
-      project.autoDispatchIssues = true;
-    }
-    if (candidate.autoDispatchGitlabIssues === true) {
-      project.autoDispatchGitlabIssues = true;
-    }
-    // Invalid values are kept so the settings page shows the error and the
-    // server keeps the project switched off; the form refuses to write them.
-    // The issue templates ride through the same sync, and this sanitizer is
-    // their only gate: dropping them here would erase every project's
-    // templates from disk on the next settings round-trip.
-    applyGitlabProjectMeta(candidate, project);
-
-    if (candidate.gitlabIssueTemplates !== undefined) {
-      // An entry without an id or a name is unusable and dropped instead of
-      // repaired; the body may be empty, which is how a person clears a
-      // built-in template.
-      const issueTemplateSchema = z.object({
-        id: z.string().trim().min(1),
-        name: z.string().trim().min(1),
-        kind: z.enum(['bug', 'feature']).nullable().catch(null),
-        body: z.string().catch(''),
-      });
-      const templates = Array.isArray(candidate.gitlabIssueTemplates)
-        ? candidate.gitlabIssueTemplates
-          .map((template) => {
-            const parsed = issueTemplateSchema.safeParse(template);
-            return parsed.success ? parsed.data : null;
-          })
-          .filter((entry) => entry !== null)
-        : [];
-      if (templates.length > 0) {
-        project.gitlabIssueTemplates = templates;
-      }
-    }
-    result.push(project);
-  }
-
-  return result;
-};
-
 const readPersistedProjects = (): ProjectEntry[] => {
   try {
     const raw = safeStorage.getItem(getProjectsStorageKey())
@@ -419,7 +223,7 @@ const readPersistedProjects = (): ProjectEntry[] => {
     if (!raw) {
       return [];
     }
-    return sanitizeProjects(JSON.parse(raw));
+    return sanitizeProjectRecords(JSON.parse(raw), normalizeProjectPath, deriveProjectLabel);
   } catch {
     return [];
   }
@@ -471,20 +275,44 @@ const cacheProjects = (projects: ProjectEntry[], activeProjectId: string | null)
   cacheActiveProjectId(activeProjectId);
 };
 
-const persistProjects = (projects: ProjectEntry[], activeProjectId: string | null, manualOrder?: string[]) => {
+const persistProjects = (
+  projects: ProjectEntry[],
+  activeProjectId: string | null,
+  manualOrder?: string[],
+  removal?: { ids: string[]; version: number },
+) => {
   cacheProjects(projects, activeProjectId);
-  if (manualOrder) {
-    persistManualProjectOrder(manualOrder);
+  if (manualOrder) persistManualProjectOrder(manualOrder);
+  const update: SettingsUpdatePayload = { projects, activeProjectId: activeProjectId ?? undefined };
+  if (removal) {
+    update.removedProjectIds = removal.ids;
+    update.projectRemovals = Object.fromEntries(removal.ids.map((id) => [id, removal.version]));
   }
-  void updateDesktopSettings({ projects, activeProjectId: activeProjectId ?? undefined });
+  return updateDesktopSettings(update);
 };
 
-const discoverIconsOnceSaved = async (get: () => ProjectsStore, entries: ProjectEntry[]) => {
-  const saved = await updateDesktopSettings({ projects: get().projects });
+const discoverIconsOnceSaved = async (get: () => ProjectsStore, entries: ProjectEntry[], projectMembershipRevision: number) => {
+  const { projects } = get();
+  const projectAdditions = Object.fromEntries(entries.map(({ id }) => [id, projectMembershipRevision]));
+  const saved = await updateDesktopSettings({ projects, projectAdditions });
   if (!saved.ok) return;
   for (const entry of entries) {
     await get().discoverProjectIcon(entry.id);
   }
+};
+
+let pendingProjectRemovals = new Map<string, ReturnType<typeof persistProjects>>();
+
+const readProjectAdditionRevision = async (ids: string[], get: () => ProjectsStore): Promise<number | null> => {
+  const runtime = getRuntimeKey();
+  const pending = pendingProjectRemovals;
+  const isCurrent = () => pending === pendingProjectRemovals && getRuntimeKey() === runtime;
+  const removals = ids.map((id) => pending.get(id)).filter((save) => save !== undefined);
+  await Promise.all(removals);
+  if (!isCurrent()) return null;
+  const settings = await loadDesktopSettings({ fresh: true });
+  if (!isCurrent()) return null;
+  return settings?.projectMembershipRevision ?? get().projectMembershipRevision;
 };
 
 const persistManualProjectOrder = (manualOrder: string[]) => {
@@ -670,6 +498,7 @@ export const useProjectsStore = create<ProjectsStore>()(
   devtools((set, get) => ({
     projects: effectiveInitialProjects,
     hasServerSnapshot: false,
+    projectMembershipRevision: 0,
     serverSnapshotFailed: false,
     activeProjectId: initialActiveProjectId,
     manualProjectOrder: readPersistedManualOrder(),
@@ -703,6 +532,7 @@ export const useProjectsStore = create<ProjectsStore>()(
       const { project, directory: answered } = z.object({
         project: z.object({
           id: z.string().min(1), path: z.string().min(1), label: z.string().optional(),
+          membershipVersion: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
           addedAt: z.number().optional(), lastOpenedAt: z.number().optional(),
         }),
         directory: z.string().min(1).optional(),
@@ -763,6 +593,13 @@ export const useProjectsStore = create<ProjectsStore>()(
       const requestedLabel = options?.label?.trim();
       const label = requestedLabel || deriveProjectLabel(normalizedPath);
       const id = createProjectIdFromPath(normalizedPath);
+      const revision = await readProjectAdditionRevision([id], get);
+      if (revision === null) return null;
+      const concurrent = get().projects.find((project) => project.id === id);
+      if (concurrent) {
+        get().setActiveProject(concurrent.id);
+        return concurrent;
+      }
       const entry: ProjectEntry = {
         id,
         path: normalizedPath,
@@ -781,7 +618,7 @@ export const useProjectsStore = create<ProjectsStore>()(
       }
 
       get().setActiveProject(entry.id);
-      void discoverIconsOnceSaved(get, [entry]);
+      void discoverIconsOnceSaved(get, [entry], revision);
       return entry;
     },
 
@@ -830,16 +667,21 @@ export const useProjectsStore = create<ProjectsStore>()(
         return [];
       }
 
-      const nextProjects = [...current.projects, ...entries];
+      const revision = await readProjectAdditionRevision(entries.map(({ id }) => id), get);
+      if (revision === null) return [];
+      const latest = get().projects;
+      const added = entries.filter(({ id }) => !latest.some((project) => project.id === id));
+      if (!added.length) return [];
+      const nextProjects = [...latest, ...added];
       set({ projects: nextProjects });
 
       if (streamDebugEnabled()) {
         console.info('[ProjectsStore] Added projects', entries);
       }
 
-      get().setActiveProject(entries[0].id);
-      void discoverIconsOnceSaved(get, entries);
-      return entries;
+      get().setActiveProject(added[0].id);
+      void discoverIconsOnceSaved(get, added, revision);
+      return added;
     },
 
     removeProject: (id: string) => {
@@ -857,7 +699,14 @@ export const useProjectsStore = create<ProjectsStore>()(
 
       const nextManualOrder = get().manualProjectOrder.filter((oid) => oid !== id);
       set({ projects: nextProjects, activeProjectId: nextActiveId, manualProjectOrder: nextManualOrder });
-      persistProjects(nextProjects, nextActiveId, nextManualOrder);
+      const removal = persistProjects(nextProjects, nextActiveId, nextManualOrder, {
+        ids: [...new Set(project ? [id, createProjectIdFromPath(project.path)] : [id])],
+        version: project?.membershipVersion ?? 0,
+      });
+      pendingProjectRemovals.set(id, removal);
+      void removal.finally(() => {
+        if (pendingProjectRemovals.get(id) === removal) pendingProjectRemovals.delete(id);
+      });
 
       if (project) {
         const normalizedPath = project.path.replace(/\\/g, '/').replace(/\/+$/, '') || '/';
@@ -1239,7 +1088,8 @@ export const useProjectsStore = create<ProjectsStore>()(
     },
 
     resetForRuntimeSwitch: () => {
-      set({ hasServerSnapshot: false, serverSnapshotFailed: false });
+      pendingProjectRemovals = new Map();
+      set({ hasServerSnapshot: false, serverSnapshotFailed: false, projectMembershipRevision: 0 });
       if (isVSCodeProjectsRuntime) {
         return;
       }
@@ -1256,7 +1106,7 @@ export const useProjectsStore = create<ProjectsStore>()(
         return;
       }
       const adoptActiveProject = options?.adoptActiveProject !== false;
-      const incomingProjects = sanitizeProjects(settings.projects ?? []);
+      const incomingProjects = sanitizeProjectRecords(settings.projects ?? [], normalizeProjectPath, deriveProjectLabel);
       const incomingActive = typeof settings.activeProjectId === 'string' && settings.activeProjectId.trim()
         ? settings.activeProjectId.trim()
         : null;
@@ -1264,6 +1114,9 @@ export const useProjectsStore = create<ProjectsStore>()(
       const current = get();
       const incomingIds = new Set(incomingProjects.map((p) => p.id));
       if (!current.hasServerSnapshot || current.serverSnapshotFailed) set({ hasServerSnapshot: true, serverSnapshotFailed: false });
+      if (current.projectMembershipRevision !== (settings.projectMembershipRevision ?? 0)) {
+        set({ projectMembershipRevision: settings.projectMembershipRevision ?? 0 });
+      }
 
       const nextActive = adoptActiveProject
         ? incomingActive

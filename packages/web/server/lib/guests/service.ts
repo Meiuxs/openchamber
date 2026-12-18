@@ -7,7 +7,9 @@ import path from 'node:path';
 import {
   GUEST_REQUEST_RESPONSE_MAX,
   GUEST_REQUEST_TIMEOUT_MS,
+  OPENCHAMBER_LOCALE_HEADER,
   isGuestRequestPath,
+  isOpenChamberLocale,
   serviceProvides,
 } from '@openchamber/sdk';
 
@@ -22,6 +24,7 @@ import {
 } from './service-registry.js';
 import { resolveServiceSocketEnv } from './sockets.js';
 import { guestDataDir } from './storage.js';
+import { waitForOrphanSweep } from '../opencode/managed-process-registry.js';
 import type { ChildProcess } from 'node:child_process';
 import type { ServiceContribution } from '@openchamber/sdk';
 import type { createGuestOpenCodeProvider } from './opencode-provider/index.js';
@@ -34,7 +37,7 @@ export const SERVICE_READY_TIMEOUT_MS = 15_000;
 const SERVICE_KILL_TIMEOUT_MS = 5_000;
 const SERVICE_HEALTH_PATH = '/health';
 const OPENCHAMBER_SERVICE_AUTH_HEADER = 'authorization';
-type ServiceHeaders = { Accept: string; authorization: string; 'Content-Type'?: string };
+type ServiceHeaders = { Accept: string; authorization: string; [OPENCHAMBER_LOCALE_HEADER]: string; 'Content-Type'?: string };
 
 type ServiceRuntime = {
   child: ChildProcess;
@@ -47,9 +50,11 @@ type ServiceRuntime = {
 };
 type HostLifecycle = {
   accepting: boolean;
+  stopping: AbortController;
   registryDir: string | null;
   extraEnv: GuestServiceExtraEnv | null;
   orphansReaped: Promise<void | Awaited<ReturnType<typeof reapOrphanedGuestServices>>>;
+  readSettings: () => Promise<{ locale?: unknown }>;
 };
 type ServiceStart = {
   guestId: string;
@@ -83,7 +88,8 @@ const runtimes = new Map<string, ServiceRuntime>();
 const startingByGuest = new Map<string, Promise<ServiceRuntime>>();
 const stoppingByGuest = new Map<string, Promise<void>>();
 
-let hostLifecycle: HostLifecycle = { accepting: true, registryDir: null, extraEnv: null, orphansReaped: Promise.resolve() };
+const noSettings = async () => ({});
+let hostLifecycle: HostLifecycle = { accepting: true, stopping: new AbortController(), registryDir: null, extraEnv: null, orphansReaped: Promise.resolve(), readSettings: noSettings };
 let openCodeProvider: ReturnType<typeof createGuestOpenCodeProvider> | null = null;
 
 export const configureGuestOpenCodeProvider = (provider: ReturnType<typeof createGuestOpenCodeProvider>) => {
@@ -94,26 +100,53 @@ export const configureGuestOpenCodeProvider = (provider: ReturnType<typeof creat
 export const beginGuestServiceHost = ({
   registryDir = null,
   extraEnv = null,
+  readSettings = noSettings,
+  orphanSignal,
 }: {
   registryDir?: string | null;
   extraEnv?: GuestServiceExtraEnv | null;
+  readSettings?: () => Promise<{ locale?: unknown }>;
+  orphanSignal?: AbortSignal | Promise<AbortSignal>;
 } = {}) => {
   if (runtimes.size || startingByGuest.size || stoppingByGuest.size) {
     throw new Error('Guest services must finish stopping before a new host starts.');
   }
   hostLifecycle.accepting = false;
+  hostLifecycle.stopping.abort();
+  const stopping = new AbortController();
   hostLifecycle = {
     accepting: true,
+    stopping,
     registryDir,
     extraEnv,
     orphansReaped: registryDir
-      ? reapOrphanedGuestServices(registryDir, { log: (message) => console.log(message) })
+      ? waitForOrphanSweep(stopping.signal, async () => {
+        const startupSignal = await orphanSignal;
+        const signal = startupSignal ? AbortSignal.any([startupSignal, stopping.signal]) : stopping.signal;
+        if (signal.aborted) return;
+        await reapOrphanedGuestServices(registryDir, { log: (message) => console.log(message), signal });
+      }, () => {})
       : Promise.resolve(),
+    readSettings,
   };
+};
+
+export const beginGuestServiceHostWithDeferredSweep = (options: Parameters<typeof beginGuestServiceHost>[0]) => {
+  let startSweep: (signal: AbortSignal) => void = () => {};
+  const orphanSignal = new Promise<AbortSignal>((resolve) => { startSweep = resolve; });
+  beginGuestServiceHost({ ...options, orphanSignal });
+  return startSweep;
+};
+
+export const readGuestServiceLocale = async (requested?: string): Promise<string> => {
+  if (isOpenChamberLocale(requested)) return requested;
+  const { locale: configured } = await hostLifecycle.readSettings().catch(() => ({ locale: undefined }));
+  return isOpenChamberLocale(configured) ? configured : 'en';
 };
 
 export const beginGuestServiceShutdown = () => {
   hostLifecycle.accepting = false;
+  hostLifecycle.stopping.abort();
   openCodeProvider?.revokeAll();
 };
 
@@ -372,11 +405,13 @@ export const stopAllGuestServices = async () => {
 const recordServiceProcess = (registryDir: string | null, child: ChildProcess, service: { guestId: string; token: string; entry: string }) => {
   const { pid } = child;
   if (!registryDir || pid === undefined || !Number.isInteger(pid)) return Promise.resolve();
-  const recorded = recordGuestService(registryDir, { pid, ...service });
+  const recorded = recordGuestService(registryDir, { pid, execPath: child.spawnfile, child, ...service });
   const exited = new Promise<number | null>((resolve) => {
     child.once('exit', resolve);
   });
-  return Promise.all([recorded, exited]).then(() => releaseGuestService(registryDir, pid));
+  return Promise.all([recorded, exited]).then(async ([filePath]) => {
+    if (filePath) await releaseGuestService(filePath);
+  });
 };
 
 const collectProcessOutput = (child: ChildProcess, maxChars = 2_000) => {
@@ -462,6 +497,7 @@ const startGuestService = async ({
     token,
     dataDir,
     callbackUrl: await hostCallbackUrl(),
+    locale: await readGuestServiceLocale(),
     socketEnv,
     extraEnv: lifecycle.extraEnv,
   });
@@ -592,6 +628,7 @@ export const openGuestServiceRequest = async ({
     throw new GuestServiceError('Request path must stay on the service.', 'BAD_PATH');
   }
   const epoch = stopEpochOf(guestId);
+  const locale = await readGuestServiceLocale(extraHeaders?.[OPENCHAMBER_LOCALE_HEADER]);
   const store = await readExtensionStore(persistPath);
   assertGuestHostActive(lifecycle);
   if (store.disabledGuests?.[guestId]) {
@@ -655,6 +692,7 @@ export const openGuestServiceRequest = async ({
     ...extraHeaders,
     Accept: accept,
     [OPENCHAMBER_SERVICE_AUTH_HEADER]: `Bearer ${runtime.token}`,
+    [OPENCHAMBER_LOCALE_HEADER]: locale,
   };
   if (body !== undefined && method !== 'GET') {
     headers['Content-Type'] = isString(body) ? 'application/json' : 'application/octet-stream';

@@ -33,6 +33,8 @@ const RULES = [
   { name: '--path-format=absolute', since: '2.31', pattern: /--path-format=absolute/g, allowed: {
     [file('git/status-layout.ts')]: 1,
     [file('git/worktree-type.ts')]: 2,
+    [file('git/network-operations.ts')]: 1,
+    [file('git/ignored-paths.ts')]: 2,
   } },
   { name: '--end-of-options', since: '2.24', pattern: /--end-of-options/g, allowed: {} },
   { name: '--pathspec-from-file', since: '2.25', pattern: /--pathspec-from-file/g, allowed: {} },

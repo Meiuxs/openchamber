@@ -21,7 +21,6 @@ export { hostTurnStart, type CatalogKind, type MessagePatch, type OpenchamberNot
 
 export const GLOBAL_EVENT_DIRECTORY = "global"
 
-
 const ZERO_TOKENS: TokenUsageInfo = { input: 0, output: 0, reasoning: 0, cache: { read: 0, write: 0 } }
 
 export const messageIdFromEvent = (eventID: string): string => eventID.replace(/^evt_/, "msg_")
@@ -67,7 +66,6 @@ const toolTransition = (sessionID: string, messageID: string, callID: string, tr
 const finiteExit = (exit: number | "Infinity" | "-Infinity" | "NaN" | undefined): number | undefined =>
   exit === "Infinity" || exit === "-Infinity" || exit === "NaN" ? undefined : exit
 
-
 export function translateWireEvent(event: OpenCodeEvent): SyncEvent[] {
   const wireSessionID = wireEventSessionID(event)
   if (wireSessionID) {
@@ -88,7 +86,6 @@ export function translateWireEvent(event: OpenCodeEvent): SyncEvent[] {
 
     case "installation.update-available":
       return [{ type: "installation.update-available", properties: { version: event.data.version } }]
-
 
     case "session.created": {
       const info: Session = compact({
@@ -681,6 +678,12 @@ export function translateWireEvent(event: OpenCodeEvent): SyncEvent[] {
       return []
     case "artifact.updated":
       return []
+    case "session.asset.added":
+    case "session.asset.updated":
+      if (event.data.asset.type !== "image") return []
+      return [{ type: "session.images.changed", properties: { sessionID: event.data.sessionID } }]
+    case "session.asset.removed":
+      return [{ type: "session.images.changed", properties: { sessionID: event.data.sessionID } }]
     case "experimental.job.updated": {
       const update = imageJobUpdate(event.data?.info)
       return update ? [{ type: "image.job.updated", properties: update }] : []
@@ -691,12 +694,9 @@ export function translateWireEvent(event: OpenCodeEvent): SyncEvent[] {
     case "tui.session.select":
     case "tui.toast.show":
       return []
-
-    default: {
-      const remaining: `rpc.${string}` | `experimental.space.${string}` | "experimental.push.updated" | "env_secret.updated" | "session.tool.durable" = event.type
-      void remaining
+    default:
+      void (event.type satisfies `rpc.${string}` | `experimental.space.${string}` | "experimental.push.updated" | "env_secret.updated" | "session.tool.durable")
       return []
-    }
   }
 }
 
@@ -719,6 +719,7 @@ export function syncEventSessionID(event: SyncEvent): string | undefined {
     case "session.deleted":
     case "session.forked":
     case "session.revert.committed":
+    case "session.images.changed":
     case "session.status":
     case "session.idle":
     case "session.error":

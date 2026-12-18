@@ -109,6 +109,7 @@ type MessageRowInputs = {
 type RowSettings = {
     isLastTurn: boolean;
     nextEntryFirstMessage?: ChatMessageEntry;
+    footerMovesOn?: boolean;
     sessionIsWorking: boolean;
     activeStreamingPhase?: StreamPhase | null;
 };
@@ -135,6 +136,7 @@ export const messageRowInputs = (turn: TurnRecord, state: TurnMessageState, mess
             hasTools: turn.hasTools,
             hasReasoning: turn.hasReasoning,
         };
+        if (isLastAssistant && settings.footerMovesOn) turnGroupingContext.footerMovesOn = true;
         if (shouldAttachFullTurnContext) Object.assign(turnGroupingContext, state.groupingBase);
     }
     return {

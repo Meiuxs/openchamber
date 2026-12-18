@@ -24,7 +24,7 @@ import { parseMarkdownBlocksWithMath } from './markdown/mathBlocks';
 import { remarkEmojiShortcodes } from './markdown/remarkEmojiShortcodes';
 import { remarkRepositoryReferences } from './markdown/remarkRepositoryReferences';
 import { remarkCodeReferences } from './markdown/remarkCodeReferences';
-import { fenceUiBlocks } from './uiBlocks/taggedBlocks';
+import { fenceReplyUiBlocks } from './uiBlocks/taggedBlocks';
 import { useProgramCheck } from './uiBlocks/useUiBlockComponent';
 import type { EmojiShortcodes } from '@/lib/emoji/shortcodes';
 import type { RepositoryLinkContext } from '@/lib/source-control/repositoryLinks';
@@ -338,7 +338,7 @@ export const MarkdownRenderer = React.memo(function MarkdownRenderer({
   const body = (
     <MarkdownContent
       key={identity}
-      content={variant === 'assistant' ? fenceUiBlocks(content) : content}
+      content={variant === 'assistant' ? fenceReplyUiBlocks(content) : content}
       singleTilde={false}
       mode={mode}
       mediaMode={variant === 'assistant' ? 'assistant' : 'local'}

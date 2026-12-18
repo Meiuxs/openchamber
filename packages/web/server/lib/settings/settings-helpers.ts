@@ -15,8 +15,10 @@ import { sshHostSchema } from '../spaces/places/ssh-host.js';
 import { customProviderIconsSchema, customProviderLogosSchema, sanitizeCustomProviderIcons, sanitizeCustomProviderLogos } from './provider-appearance-settings.js';
 export { customProviderIcon } from './provider-appearance-settings.js';
 import { sanitizeChatActivitySettings } from './settings-chat-activity.js';
+import { sanitizeSelectionQuickReplies } from './settings-selection-quick-replies.js';
 import { sanitizeOutboundProxySettings } from './settings-outbound-proxy.js';
 import { sanitizeDictationSettings } from './settings-dictation.js';
+import { sanitizeChatEnumSettings, type ChatEnumSettings } from './settings-chat-enums.js';
 import { sanitizeOcrSettings } from './settings-ocr.js';
 import { sanitizeRepositorySettings } from './settings-repository.js';
 import { normalizeGatewayList } from '../rate-gate/policy.js';
@@ -25,7 +27,9 @@ import { sanitizeMachineSettings } from './settings-machines.js';
 import { keepOmittedBuiltinSections, sanitizeSidebarSections, sanitizeSidebarSettings, type SidebarSection } from './settings-sidebar.js';
 import { sanitizeUsageDisplaySettings, type UsageDisplaySettings } from '../quota/usage-display-settings.js';
 import { sanitizeSessionWorkSettings, sessionWorkResponseFields } from './settings-session-work.js';
-import { keepOrderedSessionCostAmounts, sanitizeSessionLimitSettings } from './settings-session-limits.js';
+import { keepOrderedSessionCostAmounts, sanitizeSessionLimitSettings, type SessionGoalLimitSettings } from './settings-session-limits.js';
+import { mergePersistedProjects, withProjectMembership, type SettingsMergeOptions } from './settings-projects.js';
+import { removeMigratedAttachmentSettings, sanitizeAttachmentSaveMode, type AttachmentSettings } from './attachment-save-mode.js';
 
 const settingsDocumentSchema = z.looseObject({});
 export type SettingsDocument = z.infer<typeof settingsDocumentSchema>;
@@ -93,10 +97,6 @@ import {
   isInputHistoryScope,
 } from './input-history-scope.js';
 
-const largeTextPasteBehaviorSchema = z.string().trim().pipe(z.enum(['ask', 'attach', 'inline', 'inline-double-paste']));
-const documentAttachBehaviorSchema = z.string().trim().pipe(z.enum(['ask', 'save', 'convert']));
-const fileEditorKeymapSchema = z.string().trim().pipe(z.enum(['default', 'vim']));
-
 const ACCEPTED_BOOLEAN_KEYS = [
   'agentControlToolEnabled', 'agentScheduleToolEnabled', 'agentMemoryToolEnabled', 'agentMemoryDreamingEnabled',
   'agentKnowledgeToolEnabled', 'agentWorkflowToolEnabled', 'agentWorkflowAutoApprove', 'agentWorkflowAutoApproveLeads', 'agentNotifyToolEnabled',
@@ -112,18 +112,19 @@ type BooleanSettingsKey =
   | 'useSystemTheme' | 'workStatusPanelEnabled' | 'workStatusHiddenSectionsExplicit' | 'workStatusSectionOrderExplicit'
   | 'desktopLanAccessEnabled' | 'desktopKeepAwakeEnabled' | 'desktopMinimizeToTrayEnabled' | 'desktopMacMenuBarEnabled'
   | 'desktopLinuxNativeFrame' | 'messageSearchEnabled'
-  | 'sidebarKeepWorkInPlace' | 'sidebarKeepPinnedInPlace' | 'sidebarShowChatsSection' | 'sidebarShowWorkSection'
-  | 'sidebarShowPinnedSection' | 'sidebarDetailedZoneRows' | 'sidebarShowSubagentSessions' | 'sidebarWorktreeNameByBranch'
+  | 'sidebarKeepWorkInPlace' | 'sidebarKeepPinnedInPlace' | 'sidebarSplitByComputer' | 'sidebarShowChatsSection' | 'sidebarShowWorkSection'
+  | 'sidebarShowPinnedSection' | 'sidebarDetailedZoneRows' | 'sidebarShowSubagentSessions' | 'sidebarShowOtherMachines' | 'sidebarWorktreeNameByBranch'
   | 'draftStartersVisible' | 'draftStartersCraftGoalAdded' | 'draftStartersScheduleTaskAdded'
   | 'showReasoningTraces' | 'expandReasoningWhileStreaming'
   | 'codeBlockLineWrap' | 'tableCellWrap' | 'copyMessagesAsPlainText' | 'autoSaveEnabled' | 'fileEditorWrapLines'
   | 'confirmFileTreeMove' | 'layoutAnimations' | 'sidebarEdgePeekEnabled' | 'openLinksInBrowserPanel' | 'agentBrowserSharesLogins'
   | 'openTrackerLinksOnBoard' | 'diffWrapLines' | 'diffHideWhitespace' | 'allowPromptingSubagentSessions' | 'referencePreviewNewestFirst'
   | 'referencePreviewCollapseDescription'
-  | 'savePastedImagesAsFiles' | 'snippetPickerEnabled' | 'keepModelOnAgentSwitch' | 'showOpenCodeRestartConfirm' | 'sessionTabsEnabled' | 'sessionTabsPerWorkspace'
+  | 'snippetPickerEnabled' | 'keepModelOnAgentSwitch' | 'showOpenCodeRestartConfirm' | 'sessionTabsEnabled' | 'sessionTabsPerWorkspace'
   | 'terminalCloseOnExit' | 'terminalOpenOnProjectAction' | 'sessionRecapEnabled' | 'sessionSuggestionEnabled'
   | 'sessionWorkEnabled' | 'sessionWorkIncludesPinned' | 'sessionDoneHintEnabled' | 'sessionReviewOfferEnabled' | 'sessionGoalEnabled' | 'sessionGoalDefaultBudgetEnabled' | 'sessionCostAlertsEnabled'
   | 'collapsibleThinkingBlocks' | 'showTextJustificationActivity' | 'showDeletionDialog' | 'nativeNotificationsEnabled'
+  | 'suppressMobilePushWhileDesktopActive'
   | 'notifyOnSubtasks' | 'notifyOnCompletion' | 'notifyOnWorkDone' | 'notifyOnWaitingOnYou' | 'notifyOnPullRequests' | 'notifyOnError' | 'notifyOnQuestion'
   | 'summarizeLastMessage' | 'autoDeleteEnabled' | 'sessionRetentionOnlyArchived' | 'sessionRetentionIncludeInWork'
   | 'mergedWorktreeCleanupEnabled' | 'worktreeArchiveOnDoneEnabled' | 'smallModelUseDefault' | 'autoCreateWorktree'
@@ -154,7 +155,9 @@ export type SanitizedSettings = Partial<Record<BooleanSettingsKey, boolean>>
   & Partial<Record<ClearableStringSettingsKey, string | undefined>>
   & Partial<Record<NumberSettingsKey, number>>
   & Partial<Record<StringArraySettingsKey, string[]>>
-  & UsageDisplaySettings
+  & UsageDisplaySettings & AttachmentSettings
+  & ChatEnumSettings
+  & SessionGoalLimitSettings
   & {
     themeVariant?: 'light' | 'dark';
     inputHistoryScope?: 'session' | 'global';
@@ -168,13 +171,8 @@ export type SanitizedSettings = Partial<Record<BooleanSettingsKey, boolean>>
     sidebarSections?: SidebarSection[];
     sidebarPinLists?: { id: string; name: string }[];
     draftStarters?: { type: 'command' | 'skill'; name: string }[];
+    selectionQuickReplies?: { icon: string; prompt: string }[];
     fileTreeSide?: 'left' | 'right';
-    largeTextPasteBehavior?: 'ask' | 'attach' | 'inline' | 'inline-double-paste';
-    documentAttachBehavior?: 'ask' | 'save' | 'convert';
-    fileEditorKeymap?: 'default' | 'vim';
-    sessionGoalChecker?: 'classifier' | 'small-model';
-    sessionCostWarnThreshold?: number;
-    sessionCostCriticalThreshold?: number;
     notificationMode?: 'always' | 'hidden-only';
     notificationTemplates?: object;
     sessionRetentionAction?: 'archive' | 'delete';
@@ -209,7 +207,7 @@ export type SanitizedSettings = Partial<Record<BooleanSettingsKey, boolean>>
     usageCollapsedFamilies?: Record<string, string[]>;
     usageExpandedFamilies?: Record<string, string[]>;
     usageModelGroups?: Record<string, UsageModelGroups>;
-    sttProvider?: 'local' | 'openai-compatible';
+    sttProvider?: 'local' | 'openai-compatible' | 'opencode';
   };
 
 export const isMessageSearchEnabled = (settings: SettingsDocument | null | undefined) => settings?.messageSearchEnabled !== false;
@@ -544,11 +542,9 @@ export const createSettingsHelpers = (dependencies: SettingsHelpersDependencies)
     if (isSetMember(SIDEBAR_LIST_SESSION_GROUPING_VALUES, candidate.sidebarGrouping)) {
       result.sidebarGrouping = candidate.sidebarGrouping;
     }
-    if (isBoolean(candidate.sidebarKeepWorkInPlace)) {
-      result.sidebarKeepWorkInPlace = candidate.sidebarKeepWorkInPlace;
-    }
-    if (isBoolean(candidate.sidebarKeepPinnedInPlace)) {
-      result.sidebarKeepPinnedInPlace = candidate.sidebarKeepPinnedInPlace;
+    for (const key of ['sidebarKeepWorkInPlace', 'sidebarKeepPinnedInPlace', 'sidebarSplitByComputer'] as const) {
+      const value = candidate[key];
+      if (isBoolean(value)) result[key] = value;
     }
     if (isFiniteNumber(candidate.sidebarSessionBatchSize)) {
       result.sidebarSessionBatchSize = Math.max(3, Math.min(50, Math.round(candidate.sidebarSessionBatchSize)));
@@ -565,15 +561,12 @@ export const createSettingsHelpers = (dependencies: SettingsHelpersDependencies)
     if (isSetMember(SIDEBAR_PROJECT_SORT_ORDER_VALUES, candidate.sidebarProjectSortOrder)) {
       result.sidebarProjectSortOrder = candidate.sidebarProjectSortOrder;
     }
-    if (isBoolean(candidate.sidebarShowChatsSection)) {
-      result.sidebarShowChatsSection = candidate.sidebarShowChatsSection;
+    for (const key of [
+      'sidebarShowChatsSection', 'sidebarShowWorkSection', 'sidebarShowPinnedSection',
+      'sidebarDetailedZoneRows', 'sidebarShowSubagentSessions', 'sidebarShowOtherMachines',
+    ] as const) {
+      if (isBoolean(candidate[key])) result[key] = candidate[key];
     }
-    if (isBoolean(candidate.sidebarShowWorkSection)) {
-      result.sidebarShowWorkSection = candidate.sidebarShowWorkSection;
-    }
-    if (isBoolean(candidate.sidebarShowPinnedSection)) result.sidebarShowPinnedSection = candidate.sidebarShowPinnedSection;
-    if (isBoolean(candidate.sidebarDetailedZoneRows)) result.sidebarDetailedZoneRows = candidate.sidebarDetailedZoneRows;
-    if (isBoolean(candidate.sidebarShowSubagentSessions)) result.sidebarShowSubagentSessions = candidate.sidebarShowSubagentSessions;
     if (candidate.sidebarWorktreeNameByBranch === true || candidate.sidebarWorktreeNameByBranch === false) {
       result.sidebarWorktreeNameByBranch = candidate.sidebarWorktreeNameByBranch;
     }
@@ -613,7 +606,7 @@ export const createSettingsHelpers = (dependencies: SettingsHelpersDependencies)
     if (isBoolean(candidate.draftStartersScheduleTaskAdded)) {
       result.draftStartersScheduleTaskAdded = candidate.draftStartersScheduleTaskAdded;
     }
-
+    sanitizeSelectionQuickReplies(candidate, result);
 
     if (isString(candidate.uiFont) && candidate.uiFont.length > 0) {
       result.uiFont = candidate.uiFont;
@@ -660,10 +653,8 @@ export const createSettingsHelpers = (dependencies: SettingsHelpersDependencies)
     if (isBoolean(candidate.tableCellWrap)) {
       result.tableCellWrap = candidate.tableCellWrap;
     }
-    const selectionApprovalText = z.string().transform((value) => value.slice(0, 1000)).safeParse(candidate.selectionApprovalText);
-    if (selectionApprovalText.success) {
-      result.selectionApprovalText = selectionApprovalText.data;
-    }
+    const legacyApprovalText = z.string().transform((value) => value.slice(0, 1000)).safeParse(candidate.selectionApprovalText);
+    if (legacyApprovalText.success) result.selectionApprovalText = legacyApprovalText.data;
     if (isBoolean(candidate.copyMessagesAsPlainText)) {
       result.copyMessagesAsPlainText = candidate.copyMessagesAsPlainText;
     }
@@ -697,9 +688,7 @@ export const createSettingsHelpers = (dependencies: SettingsHelpersDependencies)
     if (isBoolean(candidate.allowPromptingSubagentSessions)) {
       result.allowPromptingSubagentSessions = candidate.allowPromptingSubagentSessions;
     }
-    if (candidate.savePastedImagesAsFiles === true || candidate.savePastedImagesAsFiles === false) {
-      result.savePastedImagesAsFiles = candidate.savePastedImagesAsFiles;
-    }
+    Object.assign(result, sanitizeAttachmentSaveMode(candidate));
     if (isBoolean(candidate.showOpenCodeRestartConfirm)) {
       result.showOpenCodeRestartConfirm = candidate.showOpenCodeRestartConfirm;
     }
@@ -715,12 +704,7 @@ export const createSettingsHelpers = (dependencies: SettingsHelpersDependencies)
     if (candidate.terminalOpenOnProjectAction === true || candidate.terminalOpenOnProjectAction === false) {
       result.terminalOpenOnProjectAction = candidate.terminalOpenOnProjectAction;
     }
-    const largeTextPasteBehavior = largeTextPasteBehaviorSchema.safeParse(candidate.largeTextPasteBehavior);
-    if (largeTextPasteBehavior.success) result.largeTextPasteBehavior = largeTextPasteBehavior.data;
-    const documentAttachBehavior = documentAttachBehaviorSchema.safeParse(candidate.documentAttachBehavior);
-    if (documentAttachBehavior.success) result.documentAttachBehavior = documentAttachBehavior.data;
-    const fileEditorKeymap = fileEditorKeymapSchema.safeParse(candidate.fileEditorKeymap);
-    if (fileEditorKeymap.success) result.fileEditorKeymap = fileEditorKeymap.data;
+    Object.assign(result, sanitizeChatEnumSettings(candidate));
     if (isString(candidate.fileEditorVimMappings)) {
       result.fileEditorVimMappings = candidate.fileEditorVimMappings.slice(0, 10_000);
     }
@@ -756,13 +740,11 @@ export const createSettingsHelpers = (dependencies: SettingsHelpersDependencies)
         result.notificationMode = mode;
       }
     }
-    if (isBoolean(candidate.notifyOnSubtasks)) {
-      result.notifyOnSubtasks = candidate.notifyOnSubtasks;
-    }
-    if (isBoolean(candidate.notifyOnCompletion)) {
-      result.notifyOnCompletion = candidate.notifyOnCompletion;
-    }
-    for (const key of ['notifyOnPullRequests', 'notifyOnWorkDone', 'notifyOnWaitingOnYou'] as const) {
+    const notificationFlags = [
+      'notifyOnSubtasks', 'notifyOnCompletion', 'notifyOnPullRequests',
+      'notifyOnWorkDone', 'notifyOnWaitingOnYou', 'suppressMobilePushWhileDesktopActive',
+    ] as const;
+    for (const key of notificationFlags) {
       if (isBoolean(candidate[key])) result[key] = candidate[key];
     }
     if (isBoolean(candidate.notifyOnError)) {
@@ -1278,28 +1260,21 @@ export const createSettingsHelpers = (dependencies: SettingsHelpersDependencies)
     return result;
   };
 
-  const mergePersistedSettings = (current: SettingsDocument, changes: SettingsDocument) => {
+  const mergePersistedSettings = (current: SettingsDocument, changes: SettingsDocument, options?: SettingsMergeOptions) => {
     const baseBookmarks = Array.isArray(changes.securityScopedBookmarks)
       ? changes.securityScopedBookmarks
-      : Array.isArray(current.securityScopedBookmarks)
-        ? current.securityScopedBookmarks
-        : [];
-
+      : (Array.isArray(current.securityScopedBookmarks) ? current.securityScopedBookmarks : []);
     const next: SettingsDocument = {
       ...current,
       ...changes,
-      securityScopedBookmarks: Array.from(
-        new Set(
-          baseBookmarks.filter((entry) => isString(entry) && entry.length > 0)
-        )
-      ),
+      securityScopedBookmarks: Array.from(new Set(baseBookmarks.filter((entry) => isString(entry) && entry.length > 0))),
     };
-
+    removeMigratedAttachmentSettings(next);
     if (Array.isArray(changes.sidebarSections) && Array.isArray(current.sidebarSections)) {
       next.sidebarSections = keepOmittedBuiltinSections(sanitizeSidebarSections(current.sidebarSections), changes.sidebarSections);
     }
+    mergePersistedProjects(current, next, changes, sanitizeProjects, options);
     keepOrderedSessionCostAmounts(current, next);
-
     return next;
   };
 
@@ -1334,7 +1309,7 @@ export const createSettingsHelpers = (dependencies: SettingsHelpersDependencies)
     }
 
     return {
-      ...withAgentPolicy(sanitized),
+      ...withProjectMembership(withAgentPolicy(sanitized), settings),
       ...dictationDefault,
       hasManagedRemoteTunnelToken,
       hasDesktopUiPassword,
@@ -1352,6 +1327,7 @@ export const createSettingsHelpers = (dependencies: SettingsHelpersDependencies)
       modelRateLimitWindowMinutes: sanitized.modelRateLimitWindowMinutes ?? 10,
       modelRateLimitGateways: sanitized.modelRateLimitGateways ?? '',
       messageSearchEnabled: isMessageSearchEnabled(sanitized),
+      suppressMobilePushWhileDesktopActive: sanitized.suppressMobilePushWhileDesktopActive ?? false,
       ...sessionWorkResponseFields(sanitized),
       securityScopedBookmarks: bookmarks,
       pinnedDirectories: normalizeStringArray(settings.pinnedDirectories),

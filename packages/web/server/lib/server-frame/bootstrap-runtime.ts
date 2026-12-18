@@ -1,7 +1,9 @@
 import { z } from 'zod';
+import type { Server } from 'node:http';
 import { directoryGate } from '../directory-reachability/gate.js';
 import { registerNotificationEmitRoutes } from '../notifications/emit-route.js';
 import { registerFreePortRoute } from './free-port-route.js';
+import { publishDockerHealthTarget } from './docker-health-target.js';
 import { registerAgentsOffRoute } from '../client-auth/agents-off-route.js';
 import { registerHubExchangeRoute } from '../client-auth/hub-exchange-route.js';
 import { registerHttpResponseDiagnostics } from './core-routes.js';
@@ -49,7 +51,7 @@ type BaseRoutesOptions =
   & Required<Omit<ServerStatusDependencies, 'express' | 'uiAuthController' | 'tunnelAuthController'>>
   & Required<Omit<AuthAndAccessDependencies, 'express' | 'uiAuthController' | 'clientRevoker' | 'verifyAccountGrant'>>
   & Pick<AuthAndAccessDependencies, 'clientRevoker' | 'verifyAccountGrant'>
-  & Required<Omit<CommonRequestDependencies, 'express'>>
+  & Required<Omit<CommonRequestDependencies, 'express' | 'authenticateBearerToken'>>
   & Required<Omit<Notifications, 'uiAuthController' | keyof SessionSnapshots>>
   & Required<Omit<OpenChamberRouteDependencies, 'desktopUpdater'>>
   & { desktopUpdater: OpenChamberRouteDependencies['desktopUpdater'] }
@@ -64,6 +66,13 @@ type BaseRoutesOptions =
     registerExternalBridgeRoutes?: (app: Application) => void;
     pluginNotificationEmitter: Parameters<typeof registerNotificationEmitRoutes>[1]['emitter'];
   };
+
+export const configureHttpServer = (server: Server, dockerHealthTarget: string | undefined) => {
+  const containerInstanceId = publishDockerHealthTarget(server, dockerHealthTarget);
+  server.keepAliveTimeout = 125_000;
+  server.headersTimeout = 126_000;
+  return containerInstanceId;
+};
 
 export const createBootstrapRuntime = (dependencies: BootstrapDependencies) => {
   const {
@@ -85,6 +94,7 @@ export const createBootstrapRuntime = (dependencies: BootstrapDependencies) => {
       openchamberVersion,
       runtimeName,
       serverStartedAt,
+      containerInstanceId,
       gracefulShutdown,
       isHubCaller,
       getHealthSnapshot,
@@ -160,12 +170,17 @@ export const createBootstrapRuntime = (dependencies: BootstrapDependencies) => {
       console.log('UI password protection enabled for browser sessions');
     }
 
+    registerCommonRequestMiddleware(app, {
+      express, verboseRequestLogs: options.verboseRequestLogs, skipBodyParsing,
+      authenticateBearerToken: remoteClientAuthRuntime.authenticateBearerToken,
+    });
+
     registerServerStatusRoutes(app, {
-      express,
       process,
       openchamberVersion,
       runtimeName,
       serverStartedAt,
+      containerInstanceId,
       gracefulShutdown,
       getHealthSnapshot,
       getServerId,
@@ -174,12 +189,6 @@ export const createBootstrapRuntime = (dependencies: BootstrapDependencies) => {
       tunnelAuthController,
       uiAuthController,
       readOpenCodeLoad,
-    });
-
-    registerCommonRequestMiddleware(app, {
-      express,
-      verboseRequestLogs: options.verboseRequestLogs,
-      skipBodyParsing,
     });
 
     registerAgentToolRoutes(app, { express, agentToolRuntime });

@@ -4,7 +4,6 @@ import { useSessionUIStore } from '@/sync/session-ui-store';
 import { ACTIVE_PROJECT_ACTION_LIFECYCLES, useTerminalStore } from '@/stores/useTerminalStore';
 import { Spinner } from '@/components/ui/spinner';
 import { useEffectiveDirectory } from '@/hooks/useEffectiveDirectory';
-import { readComposerDraftTarget } from '@/hooks/useComposerAddress';
 import { useDraftRemoteTarget } from '@/lib/locations/useDraftRemoteTarget';
 import { panelContentDirectory } from '@/lib/spaces/space-creation-requests';
 import { SpacePreparing } from '@/components/session/spaces/SpacePreparing';
@@ -15,15 +14,13 @@ import { CODE_FONT_OPTION_MAP, DEFAULT_MONO_FONT } from '@/lib/fontOptions';
 import { convertThemeToXterm } from '@/lib/terminalTheme';
 import { usePageColors } from '@/hooks/usePageColors';
 import { TerminalViewport, type TerminalController } from '@/components/terminal/TerminalViewport';
-import { focusChatInput } from '@/components/chat/composer/editor/dom';
+import { useTerminalWholeOutputActions } from '@/components/views/fork/terminalSelectionFork';
 import type { MonoFontOption } from '@/lib/fontOptions';
 import type { TerminalTheme } from '@/lib/terminalTheme';
 import { cn } from '@/lib/utils';
 import { useUIStore } from '@/stores/useUIStore';
 import { Button } from '@/components/ui/button';
 import { ButtonTooltip } from '@/components/ui/action-toolbar';
-import { toast } from '@/components/ui';
-import { copyTextToClipboard } from '@/lib/clipboard';
 import { ContextMenuItem, ContextMenuSeparator } from '@/components/ui/context-menu';
 import { TerminalTabRenameDialog } from '@/components/terminal/TerminalTabRenameDialog';
 import { TerminalTabsBar } from '@/components/terminal/TerminalTabsBar';
@@ -36,7 +33,6 @@ import { extractProxiedPorts, extractTerminalPreviewUrl, isTerminalPreviewUrlAva
 import { reachesDevServersThroughTunnel } from '@/lib/browser/devTunnel';
 import { useI18n } from '@/lib/i18n';
 import { PROJECT_ACTION_ICONS } from '@/lib/projectActions';
-import { useInlineCommentDraftStore } from '@/stores/useInlineCommentDraftStore';
 import { applyTerminalModifier, terminalControlCharacter, terminalSequenceForKey, type TerminalModifier as Modifier, type TerminalQuickKey as MobileKey } from '@/lib/terminalInput';
 import { formatShortcutForDisplay } from '@/lib/shortcuts';
 import { observeTerminalSessions } from '@/lib/terminalSessionObserver';
@@ -46,6 +42,7 @@ import { useZoneSurfaceDragOut } from '@/components/layout/zoneSurfaceDragContex
 import { useZoneInteractive } from '@/components/layout/zoneInteractiveContext';
 import { ZoneMoveMenuItems } from '@/components/layout/ZoneMoveMenuItems';
 import { registerCloseTabTarget } from '@/lib/closeTabTarget';
+import { useTerminalSelectionForChat } from '@/hooks/useTerminalSelectionForChat';
 
 type TerminalViewProps = {
     visible?: boolean;
@@ -155,8 +152,6 @@ export const TerminalView: React.FC<TerminalViewProps> = ({ visible, directory, 
     const appendToBuffer = useTerminalStore((s) => s.appendToBuffer);
     const replaceBuffer = useTerminalStore((s) => s.replaceBuffer);
     const setTabPreviewUrl = useTerminalStore((s) => s.setTabPreviewUrl);
-    const addContextDraft = useInlineCommentDraftStore((s) => s.addDraft);
-
     const openContextPreview = useUIStore((state) => state.openContextPreview);
 
     const activeTabId = React.useMemo(() => {
@@ -831,64 +826,11 @@ export const TerminalView: React.FC<TerminalViewProps> = ({ visible, directory, 
         disconnectStream();
     }, [createTab, disconnectStream, terminalDirectory, setActiveTab]);
 
-    const handleAttachSelection = React.useCallback(() => {
-        const controller = terminalControllerRef.current;
-        if (!controller) return;
-        let selection = controller.getSelection();
-        let wholeOutput = false;
-        if (!selection) {
-            // No selection reads as "everything the terminal shows": the core
-            // selects all, yields the text, and no selection is left behind.
-            const whole = controller.getEntireBufferText()?.trimEnd() ?? null;
-            if (!whole) {
-                toast.info(t('terminalView.toast.emptyTerminal'));
-                return;
-            }
-            wholeOutput = true;
-            selection = { text: whole, startLine: 1, endLine: whole.split('\n').length };
-        }
-        const target = readComposerDraftTarget(contextDirectory);
-        if (!target || !activeTab) return;
-        const draftId = addContextDraft(target, {
-            source: 'terminal',
-            fileLabel: activeTab.label,
-            startLine: selection.startLine,
-            endLine: selection.endLine,
-            code: selection.text,
-            language: '',
-            terminalId: activeTab.terminalSessionId ?? activeTab.id,
-            text: '',
-        });
-        if (!draftId && selection.text.trim()) {
-            toast.error(t('inlineComment.toast.noRoom'));
-            return;
-        }
-        if (wholeOutput) toast.success(t('terminalView.toast.wholeOutputAttached'));
-        queueMicrotask(focusChatInput);
-    }, [activeTab, addContextDraft, contextDirectory, t]);
-
-    const handleCopySelection = React.useCallback(() => {
-        const controller = terminalControllerRef.current;
-        if (!controller) return;
-        let text = controller.getSelection()?.text ?? null;
-        let wholeOutput = false;
-        if (!text) {
-            const whole = controller.getEntireBufferText()?.trimEnd() ?? null;
-            if (!whole) {
-                toast.info(t('terminalView.toast.emptyTerminal'));
-                return;
-            }
-            text = whole;
-            wholeOutput = true;
-        }
-        void copyTextToClipboard(text).then((result) => {
-            if (result.ok) {
-                toast.success(t(wholeOutput ? 'terminalView.toast.wholeOutputCopied' : 'terminalView.toast.selectionCopied'));
-            } else {
-                toast.error(t('terminalView.toast.copyFailed'));
-            }
-        });
-    }, [t]);
+    const { handleAttachSelection, handleCopySelection } = useTerminalWholeOutputActions({
+        controllerRef: terminalControllerRef,
+        contextDirectory,
+        activeTab,
+    });
 
     const handlePasteClipboard = React.useCallback(() => {
         void terminalControllerRef.current?.pasteClipboard();
@@ -896,14 +838,14 @@ export const TerminalView: React.FC<TerminalViewProps> = ({ visible, directory, 
 
     const handleSelectTab = React.useCallback(
         (tabId: string) => {
-            if (!terminalDirectory) return;
+            if (!terminalDirectory || tabId === activeTabId) return;
             setActiveTab(terminalDirectory, tabId);
             setConnectionError(null);
             setIsFatalError(false);
             setIsReconnectPending(false);
             disconnectStream();
         },
-        [disconnectStream, terminalDirectory, setActiveTab]
+        [activeTabId, disconnectStream, terminalDirectory, setActiveTab]
     );
 
     const handleCloseTab = React.useCallback(
@@ -921,6 +863,8 @@ export const TerminalView: React.FC<TerminalViewProps> = ({ visible, directory, 
         if (!enableTabs || !isTerminalVisible || !activeTabId) return;
         return registerCloseTabTarget(() => handleCloseTabRef.current(activeTabId), rootRef);
     }, [activeTabId, enableTabs, isTerminalVisible]);
+
+    useTerminalSelectionForChat({ rootRef, controllerRef: terminalControllerRef, contextDirectory, activeTab });
 
     const handleReorderTab = React.useCallback(
         (tabId: string, overTabId: string) => {

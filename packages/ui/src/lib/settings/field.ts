@@ -24,6 +24,7 @@ export type SettingsFieldSpec<T> = {
   ui?: SettingsUiBinding<T>;
   perSurface?: true;
   surfaces?: readonly SettingsSurface[];
+  defaultOnRead?: true;
   adopt?: 'bootstrap-only';
   derived?: true;
   secret?: true;

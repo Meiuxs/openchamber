@@ -3,6 +3,7 @@ import type { ContextPartMetadata } from "@/lib/messages/contextParts"
 import { opencodeClient } from "@/lib/opencode/client"
 import type { AttachedFile } from "@/stores/types/sessionTypes"
 import { useConfigStore } from "@/stores/useConfigStore"
+import { useUIStore } from "@/stores/useUIStore"
 import { getAttachmentInputModality, isPathNoteDataUrl, PATH_NOTE_MEDIA_TYPE, savedCopyNoteId, savedFileNoteText, type AttachmentInputModality } from "./attachment-files"
 import { runAttachmentOcr } from "@/lib/ocr/attachmentOcr"
 
@@ -11,10 +12,13 @@ type FilePart = { mime: string; url: string; filename: string }
 export class AttachmentPathSaveError extends Error {
   readonly filenames: string[]
 
-  constructor(filenames: string[]) {
-    super(`Could not save ${filenames.join(", ")} for a model that cannot read these attachments`)
+  readonly toastKey: "chat.chatInput.toast.imageCopySaveFailed" | "chat.chatInput.toast.textModelImageSaveFailed"
+
+  constructor(filenames: string[], saveAll: boolean) {
+    super(`Could not save ${filenames.join(", ")} for the agent to open`)
     this.name = "AttachmentPathSaveError"
     this.filenames = filenames
+    this.toastKey = saveAll ? "chat.chatInput.toast.imageCopySaveFailed" : "chat.chatInput.toast.textModelImageSaveFailed"
   }
 }
 
@@ -60,14 +64,15 @@ type Delivery = "file" | "path" | "file-and-path"
 
 type SavedCopy = { path: string; text: string }
 
-const deliveryOf = (file: FilePart, supported: Set<string> | null): Delivery => {
+const deliveryOf = (file: FilePart, supported: Set<string> | null, saveAll: boolean): Delivery => {
   if (isPathNoteDataUrl(file.url)) return "file"
   const modality = inputModality(file)
   if (!modality) return isUnreadableBinary(file) ? "path" : "file"
   const listed = supported !== null && supported.has(modality)
   if ((modality === "audio" || modality === "video") && listed) return "file-and-path"
   if (modality !== "text" && !isDeliverableMedia(file)) return "path"
-  return supported !== null && !listed ? "path" : "file"
+  if (supported !== null && !listed) return "path"
+  return saveAll && file.url.startsWith("data:") ? "file-and-path" : "file"
 }
 
 export const decodeDataUrl = (url: string): Uint8Array | null => {
@@ -134,9 +139,10 @@ const partsForModel = async <T extends FilePart>(
     : state.assumeTextOnlyForUnknownModels
       ? new Set(["text"])
       : null
+  const saveAllAttachmentsAsFiles = useUIStore.getState().attachmentSaveMode === "all"
   const noted = new Set(files.filter((file) => isPathNoteDataUrl(file.url)).map((file) => attachmentBasename(file.filename)))
   const deliveries = files.map((file) => {
-    const delivery = deliveryOf(file, supported)
+    const delivery = deliveryOf(file, supported, saveAllAttachmentsAsFiles)
     return delivery === "file-and-path" && noted.has(attachmentBasename(file.filename)) ? "file" : delivery
   })
   const paths = await Promise.all(files.map((file, index) => (
@@ -145,7 +151,7 @@ const partsForModel = async <T extends FilePart>(
   const failed = files.flatMap((file, index) => (
     deliveries[index] !== "file" && paths[index] === null ? [attachmentBasename(file.filename)] : []
   ))
-  if (failed.length > 0) throw new AttachmentPathSaveError(failed)
+  if (failed.length > 0) throw new AttachmentPathSaveError(failed, saveAllAttachmentsAsFiles)
   await runAttachmentOcr(files, paths, isCurrentRuntime, options)
   return files.map((file, index) => {
     const path = paths[index]

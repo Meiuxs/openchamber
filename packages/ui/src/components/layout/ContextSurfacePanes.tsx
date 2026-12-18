@@ -56,11 +56,12 @@ import { ZonePane } from './ZonePane';
 import { guestPaneVisibility } from './guestPaneVisibility';
 import { PauseClock } from '@/components/ui/pause-clock';
 
-const GitView = lazyWithChunkRecovery(() => import('@/components/views/GitView').then((m) => ({ default: m.GitView })));
-const WalkthroughView = lazyWithChunkRecovery(() => import('@/components/views/walkthrough/WalkthroughView').then((m) => ({ default: m.WalkthroughView })));
-const DiffView = lazyWithChunkRecovery(() => import('@/components/views/DiffView').then((m) => ({ default: m.DiffView })));
-const FilesView = lazyWithChunkRecovery(() => import('@/components/views/FilesView').then((m) => ({ default: m.FilesView })));
-const GuestPanelContent = lazyWithChunkRecovery(() => import('./GuestPanelContent').then((module) => ({ default: module.GuestPanelContent })));
+const GitView = React.memo(lazyWithChunkRecovery(() => import('@/components/views/GitView').then((m) => ({ default: m.GitView }))));
+const WalkthroughView = React.memo(lazyWithChunkRecovery(() => import('@/components/views/walkthrough/WalkthroughView').then((m) => ({ default: m.WalkthroughView }))));
+const DiffView = React.memo(lazyWithChunkRecovery(() => import('@/components/views/DiffView').then((m) => ({ default: m.DiffView }))));
+const FilesView = React.memo(lazyWithChunkRecovery(() => import('@/components/views/FilesView').then((m) => ({ default: m.FilesView }))));
+const GuestPanelContent = React.memo(lazyWithChunkRecovery(() => import('./GuestPanelContent').then((module) => ({ default: module.GuestPanelContent }))));
+const MemoTerminalView = React.memo(TerminalView);
 
 type PanelBrowserTab = {
   directory: string;
@@ -386,6 +387,11 @@ export const ContextSurfacePanes: React.FC = () => {
     return dockings;
   }, [guests]);
 
+  const terminalTabId = terminalTab?.id ?? null;
+  const handleLastTerminalTabClosed = React.useCallback(() => {
+    if (directoryKey && terminalTabId) closeContextPanelTab(directoryKey, terminalTabId);
+  }, [closeContextPanelTab, directoryKey, terminalTabId]);
+
   const terminalZoneOfPlacement = terminalZone.zone;
   const terminalDragOut = React.useCallback((isOutside: (point: { x: number; y: number }) => boolean) => {
     const gesture = startZoneDragGesture({ mode: 'terminal', label: t('layout.mainTab.terminal'), from: terminalZoneOfPlacement }, isOutside);
@@ -548,10 +554,10 @@ export const ContextSurfacePanes: React.FC = () => {
         >
           <ContextPanelHeaderSlotProvider value={headerSlotFor(terminalZone.zone, terminalZone.activeTab?.mode === 'terminal')}>
             <ZoneSurfaceDragContext.Provider value={terminalDragOut}>
-              {folderGonePane && !terminalTab.targetDirectory ? folderGonePane : <TerminalView
+              {folderGonePane && !terminalTab.targetDirectory ? folderGonePane : <MemoTerminalView
                 visible={terminalZone.isOpen && terminalZone.activeTab?.mode === 'terminal'}
                 directory={terminalTab.targetDirectory}
-                onLastTabClosed={() => { if (directoryKey) closeContextPanelTab(directoryKey, terminalTab.id); }}
+                onLastTabClosed={handleLastTerminalTabClosed}
               />}
             </ZoneSurfaceDragContext.Provider>
           </ContextPanelHeaderSlotProvider>
@@ -610,7 +616,7 @@ export const ContextSurfacePanes: React.FC = () => {
             inert={paneVisibility.inert}
           >
             <React.Suspense fallback={null}>
-              <GuestPanelContent mode={tab.mode} sharedSurface={sharedSurface} docking={docking ?? null} surfaceMounted={surfaceMounted} panelOpen={Boolean(panelState && getZoneView(panelState, pluginZone.zone).isOpen) || isZoneDisplaced(directoryKey, pluginZone.zone)} />
+              <GuestPanelContent mode={tab.mode} sharedSurface={sharedSurface} docking={docking ?? null} surfaceMounted={surfaceMounted} machinePageShown={shown && !contentHidden(pluginZone.zone)} panelOpen={Boolean(panelState && getZoneView(panelState, pluginZone.zone).isOpen) || isZoneDisplaced(directoryKey, pluginZone.zone)} pinnedDirectory={tab.targetDirectory ?? undefined} pinnedSessionId={tab.targetSessionId ?? undefined} />
             </React.Suspense>
           </ZonePane>
         );

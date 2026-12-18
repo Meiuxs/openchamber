@@ -1,4 +1,4 @@
-import { OPENCHAMBER_HOST_CALLBACK_URL, OPENCHAMBER_SERVICE_DATA_DIR } from '@openchamber/sdk';
+import { OPENCHAMBER_HOST_CALLBACK_URL, OPENCHAMBER_LOCALE_ENV, OPENCHAMBER_SERVICE_DATA_DIR } from '@openchamber/sdk';
 
 import { isString } from '../guests/input-guards.js';
 import { SERVICE_TOKEN_ENV } from '../guests/service-registry.js';
@@ -9,6 +9,7 @@ const RESERVED_SERVICE_ENV_NAMES = new Set([
   'OPENCHAMBER_SERVICE_PORT',
   SERVICE_TOKEN_ENV,
   OPENCHAMBER_SERVICE_DATA_DIR,
+  OPENCHAMBER_LOCALE_ENV,
   OPENCHAMBER_HOST_CALLBACK_URL,
   'OPENCHAMBER_SERVICE_SOCKETS',
   'ELECTRON_RUN_AS_NODE',
@@ -21,6 +22,7 @@ export const buildGuestServiceEnv = ({
   token,
   dataDir,
   callbackUrl,
+  locale = 'en',
   socketEnv = {},
   extraEnv = null,
 }: {
@@ -30,6 +32,7 @@ export const buildGuestServiceEnv = ({
   token: string;
   dataDir: string;
   callbackUrl: string;
+  locale?: string;
   socketEnv?: Record<string, string>;
   extraEnv?: GuestServiceExtraEnv | null;
 }): NodeJS.ProcessEnv => {
@@ -42,6 +45,7 @@ export const buildGuestServiceEnv = ({
   env.OPENCHAMBER_SERVICE_PORT = String(port);
   env[SERVICE_TOKEN_ENV] = token;
   env[OPENCHAMBER_SERVICE_DATA_DIR] = dataDir;
+  env[OPENCHAMBER_LOCALE_ENV] = locale;
   env.ELECTRON_RUN_AS_NODE = '1';
   if (Object.keys(socketEnv).length > 0) {
     env.OPENCHAMBER_SERVICE_SOCKETS = JSON.stringify(socketEnv);

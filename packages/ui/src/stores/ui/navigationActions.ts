@@ -1,3 +1,4 @@
+import { clearGuestPageDirtyForGuest, guardGuestPageLeave } from '@/lib/guests/page-dirty';
 import { isMobileSurfaceRuntime } from '@/lib/runtimeSurface';
 import { createInitialAutomationWorkbenchMemory } from './initialState';
 import type { UIStore, UIStoreSlice } from './types';
@@ -51,6 +52,7 @@ export const createNavigationActions: UIStoreSlice<
   | 'setAutomationWorkbenchMemory'
   | 'setGitlabIssueDialogProjectId'
   | 'setOpenGuestPage'
+  | 'forceCloseGuestPage'
   | 'closeMainSurfaces'
   | 'setSettingsDialogOpen'
   | 'setNewWorktreeDialogOpen'
@@ -179,52 +181,84 @@ export const createNavigationActions: UIStoreSlice<
   },
 
   setScheduledTasksDialogOpen: (open) => {
-    set(open
-      ? { isScheduledTasksDialogOpen: true, isArchivePageOpen: false, isIntegrationsCatalogOpen: false, isUsageStatsPageOpen: false, isSourceBoardOpen: false, isOverviewOpen: false, worktreesPageProjectId: null, spacesPageProjectId: null, gitlabRunsPageProjectId: null, runOverviewKey: null, openGuestPageId: null }
-      : { isScheduledTasksDialogOpen: false });
+    if (!open) {
+      set({ isScheduledTasksDialogOpen: false });
+      return;
+    }
+    guardGuestPageLeave(() => {
+      set({ isScheduledTasksDialogOpen: true, isArchivePageOpen: false, isIntegrationsCatalogOpen: false, isUsageStatsPageOpen: false, isSourceBoardOpen: false, isOverviewOpen: false, worktreesPageProjectId: null, spacesPageProjectId: null, gitlabRunsPageProjectId: null, runOverviewKey: null, openGuestPageId: null });
+    });
   },
 
   setArchivePageOpen: (open) => {
-    set(open
-      ? { isArchivePageOpen: true, archivePageOpenCount: get().archivePageOpenCount + 1, isUsageStatsPageOpen: false, isIntegrationsCatalogOpen: false, isSourceBoardOpen: false, isOverviewOpen: false, isScheduledTasksDialogOpen: false, worktreesPageProjectId: null, spacesPageProjectId: null, gitlabRunsPageProjectId: null, runOverviewKey: null, openGuestPageId: null }
-      : { isArchivePageOpen: false });
+    if (!open) {
+      set({ isArchivePageOpen: false });
+      return;
+    }
+    guardGuestPageLeave(() => {
+      set({ isArchivePageOpen: true, archivePageOpenCount: get().archivePageOpenCount + 1, isUsageStatsPageOpen: false, isIntegrationsCatalogOpen: false, isSourceBoardOpen: false, isOverviewOpen: false, isScheduledTasksDialogOpen: false, worktreesPageProjectId: null, spacesPageProjectId: null, gitlabRunsPageProjectId: null, runOverviewKey: null, openGuestPageId: null });
+    });
   },
 
   setIntegrationsCatalogOpen: (open) => {
-    set(open
-      ? { isIntegrationsCatalogOpen: true, isArchivePageOpen: false, isUsageStatsPageOpen: false, isSourceBoardOpen: false, isOverviewOpen: false, isScheduledTasksDialogOpen: false, worktreesPageProjectId: null, spacesPageProjectId: null, gitlabRunsPageProjectId: null, runOverviewKey: null, openGuestPageId: null }
-      : { isIntegrationsCatalogOpen: false });
+    if (!open) {
+      set({ isIntegrationsCatalogOpen: false });
+      return;
+    }
+    guardGuestPageLeave(() => {
+      set({ isIntegrationsCatalogOpen: true, isArchivePageOpen: false, isUsageStatsPageOpen: false, isSourceBoardOpen: false, isOverviewOpen: false, isScheduledTasksDialogOpen: false, worktreesPageProjectId: null, spacesPageProjectId: null, gitlabRunsPageProjectId: null, runOverviewKey: null, openGuestPageId: null });
+    });
   },
 
   setUsageStatsPageOpen: (open) => {
-    set(open
-      ? { isUsageStatsPageOpen: true, isSourceBoardOpen: false, isOverviewOpen: false, isArchivePageOpen: false, isIntegrationsCatalogOpen: false, isScheduledTasksDialogOpen: false, worktreesPageProjectId: null, spacesPageProjectId: null, gitlabRunsPageProjectId: null, runOverviewKey: null, openGuestPageId: null }
-      : { isUsageStatsPageOpen: false });
+    if (!open) {
+      set({ isUsageStatsPageOpen: false });
+      return;
+    }
+    guardGuestPageLeave(() => {
+      set({ isUsageStatsPageOpen: true, isSourceBoardOpen: false, isOverviewOpen: false, isArchivePageOpen: false, isIntegrationsCatalogOpen: false, isScheduledTasksDialogOpen: false, worktreesPageProjectId: null, spacesPageProjectId: null, gitlabRunsPageProjectId: null, runOverviewKey: null, openGuestPageId: null });
+    });
   },
 
   setSourceBoardOpen: (open) => {
-    set(open
-      ? { isSourceBoardOpen: true, isOverviewOpen: false, isUsageStatsPageOpen: false, isArchivePageOpen: false, isIntegrationsCatalogOpen: false, isScheduledTasksDialogOpen: false, worktreesPageProjectId: null, spacesPageProjectId: null, gitlabRunsPageProjectId: null, runOverviewKey: null, openGuestPageId: null }
-      : { isSourceBoardOpen: false });
+    if (!open) {
+      set({ isSourceBoardOpen: false });
+      return;
+    }
+    guardGuestPageLeave(() => {
+      set({ isSourceBoardOpen: true, isOverviewOpen: false, isUsageStatsPageOpen: false, isArchivePageOpen: false, isIntegrationsCatalogOpen: false, isScheduledTasksDialogOpen: false, worktreesPageProjectId: null, spacesPageProjectId: null, gitlabRunsPageProjectId: null, runOverviewKey: null, openGuestPageId: null });
+    });
   },
 
   setOverviewOpen: (open) => {
     if (open && !get().overviewFeatureAvailable) return;
-    set(open
-      ? { isOverviewOpen: true, isSourceBoardOpen: false, isUsageStatsPageOpen: false, isArchivePageOpen: false, isIntegrationsCatalogOpen: false, isScheduledTasksDialogOpen: false, worktreesPageProjectId: null, spacesPageProjectId: null, gitlabRunsPageProjectId: null, runOverviewKey: null, openGuestPageId: null }
-      : { isOverviewOpen: false });
+    if (!open) {
+      set({ isOverviewOpen: false });
+      return;
+    }
+    guardGuestPageLeave(() => {
+      set({ isOverviewOpen: true, isSourceBoardOpen: false, isUsageStatsPageOpen: false, isArchivePageOpen: false, isIntegrationsCatalogOpen: false, isScheduledTasksDialogOpen: false, worktreesPageProjectId: null, spacesPageProjectId: null, gitlabRunsPageProjectId: null, runOverviewKey: null, openGuestPageId: null });
+    });
   },
 
   setWorktreesPageProjectId: (projectId) => {
-    set(projectId
-      ? { worktreesPageProjectId: projectId, spacesPageProjectId: null, gitlabRunsPageProjectId: null, isScheduledTasksDialogOpen: false, isArchivePageOpen: false, isIntegrationsCatalogOpen: false, isUsageStatsPageOpen: false, isSourceBoardOpen: false, isOverviewOpen: false, runOverviewKey: null, openGuestPageId: null }
-      : { worktreesPageProjectId: null });
+    if (!projectId) {
+      set({ worktreesPageProjectId: null });
+      return;
+    }
+    guardGuestPageLeave(() => {
+      set({ worktreesPageProjectId: projectId, spacesPageProjectId: null, gitlabRunsPageProjectId: null, isScheduledTasksDialogOpen: false, isArchivePageOpen: false, isIntegrationsCatalogOpen: false, isUsageStatsPageOpen: false, isSourceBoardOpen: false, isOverviewOpen: false, runOverviewKey: null, openGuestPageId: null });
+    });
   },
 
   setSpacesPageProjectId: (projectId) => {
-    set(projectId
-      ? { spacesPageProjectId: projectId, worktreesPageProjectId: null, gitlabRunsPageProjectId: null, isScheduledTasksDialogOpen: false, isArchivePageOpen: false, isIntegrationsCatalogOpen: false, isUsageStatsPageOpen: false, isSourceBoardOpen: false, isOverviewOpen: false, runOverviewKey: null, openGuestPageId: null }
-      : { spacesPageProjectId: null });
+    if (!projectId) {
+      set({ spacesPageProjectId: null });
+      return;
+    }
+    guardGuestPageLeave(() => {
+      set({ spacesPageProjectId: projectId, worktreesPageProjectId: null, gitlabRunsPageProjectId: null, isScheduledTasksDialogOpen: false, isArchivePageOpen: false, isIntegrationsCatalogOpen: false, isUsageStatsPageOpen: false, isSourceBoardOpen: false, isOverviewOpen: false, runOverviewKey: null, openGuestPageId: null });
+    });
   },
 
   setGitlabIssueDialogProjectId: (projectId) => {
@@ -239,7 +273,7 @@ export const createNavigationActions: UIStoreSlice<
       ? options.selectedKey
       : (scopeChanged ? null : memory.selectedKey);
     const tab = options?.tab ?? memory.tab;
-    set({
+    guardGuestPageLeave(() => set({
       gitlabRunsPageProjectId: scope,
       automationWorkbenchMemory: {
         ...memory,
@@ -258,7 +292,7 @@ export const createNavigationActions: UIStoreSlice<
       isOverviewOpen: false,
       runOverviewKey: null,
       openGuestPageId: null,
-    });
+    }));
   },
 
   closeAutomationWorkbench: (options) => {
@@ -291,8 +325,25 @@ export const createNavigationActions: UIStoreSlice<
   },
 
   setOpenGuestPage: (id) => {
-    set(id ? { openGuestPageId: id, isScheduledTasksDialogOpen: false, isArchivePageOpen: false, isIntegrationsCatalogOpen: false, isUsageStatsPageOpen: false, isSourceBoardOpen: false, isOverviewOpen: false, worktreesPageProjectId: null, spacesPageProjectId: null, gitlabRunsPageProjectId: null, runOverviewKey: null }
-      : { openGuestPageId: null });
+    const current = get().openGuestPageId;
+    if (current === id) return;
+    const apply = () => {
+      set(id ? { openGuestPageId: id, isScheduledTasksDialogOpen: false, isArchivePageOpen: false, isIntegrationsCatalogOpen: false, isUsageStatsPageOpen: false, isSourceBoardOpen: false, isOverviewOpen: false, worktreesPageProjectId: null, spacesPageProjectId: null, gitlabRunsPageProjectId: null, runOverviewKey: null }
+        : { openGuestPageId: null });
+    };
+    if (current !== null) {
+      guardGuestPageLeave(apply);
+      return;
+    }
+    apply();
+  },
+
+  forceCloseGuestPage: (expectedId) => {
+    const current = get().openGuestPageId;
+    if (!current) return;
+    if (expectedId !== undefined && current !== expectedId) return;
+    clearGuestPageDirtyForGuest(current);
+    set({ openGuestPageId: null });
   },
 
   closeMainSurfaces: () => {
@@ -300,19 +351,26 @@ export const createNavigationActions: UIStoreSlice<
     if (!state.isScheduledTasksDialogOpen && !state.isArchivePageOpen && !state.isIntegrationsCatalogOpen && !state.isUsageStatsPageOpen && !state.isSourceBoardOpen && !state.isOverviewOpen && !state.worktreesPageProjectId && !state.spacesPageProjectId && !state.gitlabRunsPageProjectId && !state.runOverviewKey && !state.openGuestPageId) {
       return;
     }
-    set({
-      isScheduledTasksDialogOpen: false,
-      isArchivePageOpen: false,
-      isIntegrationsCatalogOpen: false,
-      isUsageStatsPageOpen: false,
-      isSourceBoardOpen: false,
-      isOverviewOpen: false,
-      worktreesPageProjectId: null,
-      spacesPageProjectId: null,
-      gitlabRunsPageProjectId: null,
-      runOverviewKey: null,
-      openGuestPageId: null,
-    });
+    const apply = () => {
+      set({
+        isScheduledTasksDialogOpen: false,
+        isArchivePageOpen: false,
+        isIntegrationsCatalogOpen: false,
+        isUsageStatsPageOpen: false,
+        isSourceBoardOpen: false,
+        isOverviewOpen: false,
+        worktreesPageProjectId: null,
+        spacesPageProjectId: null,
+        gitlabRunsPageProjectId: null,
+        runOverviewKey: null,
+        openGuestPageId: null,
+      });
+    };
+    if (state.openGuestPageId !== null) {
+      guardGuestPageLeave(apply);
+      return;
+    }
+    apply();
   },
 
   setSettingsDialogOpen: (open) => {
@@ -389,9 +447,13 @@ export const createNavigationActions: UIStoreSlice<
   },
 
   setRunOverviewKey: (runKey) => {
-    set(runKey
-      ? { runOverviewKey: runKey, isSessionSwitcherOpen: false, isScheduledTasksDialogOpen: false, isArchivePageOpen: false, isIntegrationsCatalogOpen: false, isUsageStatsPageOpen: false, isSourceBoardOpen: false, isOverviewOpen: false, worktreesPageProjectId: null, spacesPageProjectId: null, gitlabRunsPageProjectId: null, openGuestPageId: null }
-      : { runOverviewKey: null });
+    if (!runKey) {
+      set({ runOverviewKey: null });
+      return;
+    }
+    guardGuestPageLeave(() => {
+      set({ runOverviewKey: runKey, isSessionSwitcherOpen: false, isScheduledTasksDialogOpen: false, isArchivePageOpen: false, isIntegrationsCatalogOpen: false, isUsageStatsPageOpen: false, isSourceBoardOpen: false, isOverviewOpen: false, worktreesPageProjectId: null, spacesPageProjectId: null, gitlabRunsPageProjectId: null, openGuestPageId: null });
+    });
   },
 
   requestParallelComposer: (prompt = '', options) => {

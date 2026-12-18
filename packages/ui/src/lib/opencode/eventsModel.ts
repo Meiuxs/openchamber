@@ -97,6 +97,7 @@ export type SyncEvent =
   | { type: "shell.started"; properties: { shell: RunningShell } }
   | { type: "shell.ended"; properties: { shellID: string; end: ShellEnd; endedAt: number } }
   | { type: "image.job.updated"; properties: ImageJobUpdate }
+  | { type: "session.images.changed"; properties: { sessionID: string } }
   | { type: "vcs.branch.updated"; properties: { branch?: string } }
   | { type: "filesystem.changed"; properties: { file: string } }
   | { type: "mcp.status.changed"; properties: { server: string } }

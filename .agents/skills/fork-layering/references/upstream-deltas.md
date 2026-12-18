@@ -60,6 +60,7 @@ fork-owned and needs no seam.
 | `packages/ui/src/components/chat/work-status/WorkStatusContextSection.tsx` | 6+/5- | `lib/trackers/fork/linkedTrackerLook.ts` |
 | `packages/ui/src/components/chat/work-status/WorkStatusPrimaryGroup.tsx` | 31+/78- | `components/chat/work-status/fork/` (branch comparison, worktree binding, changed-file list, recent commits, change-request row and its own binding-backed status load, project heading actions and the freshness note) |
 | `packages/ui/src/components/views/git/UnifiedReviewScopeView.tsx` | 4+/0- | `lib/work-status/fork/useCommitFocus.ts`, `lib/work-status/fork/commitFocus.ts` (a recent-commit click focuses that commit in the panel) |
+| `packages/ui/src/components/views/TerminalView.tsx` | 7+/12- | `components/views/fork/terminalSelectionFork.ts` (whole-output attach and copy actions) |
 | `packages/ui/src/components/chat/composer/submit/slashCommands.ts` | 5+/0- | `submit/fork/slashCommandsFork.ts` |
 | `packages/ui/src/lib/settings/registry.ts` | 11+/128- | `settings/forkRegistry.ts`, `settings/field.ts` |
 | `packages/ui/src/lib/settings/parsers.ts` | 3+/1- | `settings/forkParsers.ts`, `settings/forkProjectSettings.ts` |
@@ -78,6 +79,7 @@ fork-owned and needs no seam.
 | `packages/web/server/lib/guests/service.ts` | 21+/16- | `lib/fork/guest-service-fork.ts` |
 | `packages/web/server/lib/git/service.ts` | 121+/49- | `lib/fork/git-status-cache.ts`, `lib/fork/git-worktree-dependencies.ts`, `lib/fork/git-stash-files.ts` (the stash file count) |
 | `packages/vscode/src/gitService.ts` | 4+/4- | `lib/fork/git-stash-files.ts` (import and one call in `countGitStashFiles`) |
+| `packages/vscode/src/skillsCatalog.ts` | 17+/11- | Upstream modification: Git 2.20 sparse-checkout fallback and injectable `gitRunner` for legacy-Git tests; the fallback cannot move out of the clone checkout flow |
 | `packages/ui/src/components/references/ReferencePreview.tsx` | 59+/35- | `references/fork/trackerPreview.ts`, `references/fork/trackerPreviewParts.tsx`, `references/fork/ChangeSummary.tsx` |
 | `packages/ui/src/components/references/useAttachReferences.ts` | 5+/22- | `references/fork/referenceResolveDeps.ts`, `references/fork/nestedRepositories.ts` |
 | `packages/ui/src/components/references/ReferencePickerDialog.tsx` | 23+/6- | `references/fork/useNestedReferenceScope.tsx`, `references/fork/ReferenceAcrossForkNote.tsx`, `references/fork/repositoryScope.ts` |

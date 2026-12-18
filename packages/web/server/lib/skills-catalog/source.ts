@@ -60,7 +60,7 @@ function parseSkillRepoBase(input: JsonValue | undefined, options: SourceOptions
   if (!raw) {
     return { ok: false, error: { kind: 'invalidSource', message: 'Repository source is required' } };
   }
-  const explicitSubpath = isSourceString(options.subpath) && options.subpath.trim() ? options.subpath.trim() : null;
+  const explicitSubpath = isSourceString(options.subpath) && options.subpath ? options.subpath : null;
 
   const transport = readSkillRepoTransport(raw, options);
   if (!transport.ok) return transport;
