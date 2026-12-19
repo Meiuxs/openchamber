@@ -1295,6 +1295,8 @@ describe('settings registry gate', () => {
     ocrMaxTextChars: 500,
     ocrConcurrency: 2,
     machinePreviewDomain: 'preview.example',
+    worktreeDirectory: '/home/testuser/worktrees',
+    worktreePerProjectFolder: true,
   };
 
   it('accepts a valid value for every persistable registry key (no server-side drift)', () => {

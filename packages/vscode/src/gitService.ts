@@ -9,6 +9,8 @@ import { execGit as executeGit, startInteractiveGit } from './bridge-git-process
 import { createStashOperations } from '../../web/server/lib/git/stash.js';
 import { readWorktreeDirectorySetting } from '../../web/server/lib/opencode/config-files.js';
 import { stashFileCounts } from '../../web/server/lib/fork/git-stash-files.js';
+import { configureWorktreeLocationSettings, resolveOpenChamberWorktreeRoot } from '../../web/server/lib/fork/worktree-location.js';
+import { readSettingsForBridge } from './bridge-settings-runtime';
 import { listWorktreeRows } from './gitWorktreeRows';
 import { createWorktreeRegistry } from '../../web/server/lib/git/worktree-registry.js';
 import { readIsLinkedWorktree } from '../../web/server/lib/git/worktree-type.js';
@@ -1145,13 +1147,16 @@ const resolveWorktreeProjectContext = async (
   const legacyWorktreeRoot = path.join(getOpenCodeDataPath(), 'worktree', projectID);
   let configuredWorktreeRoot: string | null = null;
   try {
-    configuredWorktreeRoot = readWorktreeDirectorySetting(primaryWorktree);
+    configuredWorktreeRoot = await resolveOpenChamberWorktreeRoot({ primaryWorktree });
+    if (!configuredWorktreeRoot) {
+      configuredWorktreeRoot = readWorktreeDirectorySetting(primaryWorktree);
+    }
   } catch (error) {
     if (!tolerateWorktreeRootConfigError) {
       throw error;
     }
     console.warn(
-      '[GitService] Failed to read OpenCode worktree.directory; using the data-dir worktree root:',
+      '[GitService] Failed to read the configured worktree folder; using the data-dir worktree root:',
       error instanceof Error ? error.message : String(error),
     );
   }
@@ -1159,6 +1164,8 @@ const resolveWorktreeProjectContext = async (
 
   return { projectID, requestedDirectory: directoryPath, sandbox, primaryWorktree, worktreeRoot, legacyWorktreeRoot };
 };
+
+configureWorktreeLocationSettings({ readSettings: () => readSettingsForBridge() });
 
 const listWorktreeEntries = worktreeRegistry.list;
 

@@ -2352,6 +2352,9 @@ async function main(options: WebUiServerOptions = {}) {
       onStatusChange: (directory) => broadcastOpenChamberUiEvent({ type: 'openchamber:codegraph-status', properties: { directory } }),
       broadcastUiEvent: (event) => broadcastOpenChamberUiEvent(event),
     },
+    worktreeLocation: {
+      readSettings: () => readSettingsFromDiskMigrated(),
+    },
   });
   rateGateRuntime = forkServer.rateGateRuntime;
   managedConfigRuntime = createManagedConfigRuntime({

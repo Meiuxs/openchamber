@@ -38,7 +38,7 @@ fork-owned and needs no seam.
 
 | File | Upstream delta after | Fork module |
 |---|---|---|
-| `packages/web/server/runtime.ts` | 76+/31- | `packages/web/server/lib/fork/runtime.ts` |
+| `packages/web/server/runtime.ts` | 83+/31- | `packages/web/server/lib/fork/runtime.ts` |
 | `packages/web/server/lib/server-frame/feature-routes-runtime.ts` | 30+/0- | `lib/fork/routes.ts` (databases and branch comparison), `lib/fork/source-control-cache.ts`, `lib/fork/gitlab-issue-runtime.ts` |
 | `packages/web/server/lib/opencode/mcp.ts` | 22+/6- | `lib/fork/managed-mcp.ts` (five call points) |
 | `packages/web/server/lib/settings/settings-normalization-runtime.ts` | 17+/0- | `lib/fork/settings-normalization.ts` |
@@ -74,12 +74,13 @@ fork-owned and needs no seam.
 | `packages/ui/src/components/sections/openchamber/ChatSettings.tsx` | 3+/0- | `sections/openchamber/fork/ChatImageOcrSection.tsx` |
 | `packages/ui/src/components/sections/openchamber/AboutSettings.tsx` | 3+/0- | `sections/openchamber/fork/AboutDiagnosticsSection.tsx` |
 | `packages/ui/src/components/sections/openchamber/GitSettings.tsx` | 0 | `sections/openchamber/fork/GitForkSections.tsx`, rendered by `OpenChamberPage` and `GitPage` |
+| `packages/ui/src/components/sections/openchamber/OpenChamberPage.tsx` | 16+/1- | `sections/openchamber/fork/GitForkSections.tsx`, `sections/openchamber/fork/WorktreeLocationSection.tsx`, `sections/openchamber/fork/ChatImageOcrSection.tsx`, `sections/openchamber/fork/AboutDiagnosticsSection.tsx` (fork sections and one conditional) |
 | `packages/ui/src/components/sections/openchamber/SourceControlAccountList.tsx` | 6+/113- | `sections/openchamber/fork/SourceControlAccountListFork.tsx` (fork replaces the whole component; the upstream file is the wrapper) |
 | `packages/ui/src/lib/i18n/messages/*.ts` (17 locales) | 3-5+/1-4- | `fork.i18n.ts` aggregates all `*.i18n.ts` fragments into one import and one `...forkI18n['<locale>']` spread per dictionary (gl 5+/4-, it 4+/2-, en 3+/2-). en drops the closing `as const` so the declaration emit stays under TypeScript's type-size limit, leaving values as `string` while `I18nKey` stays the literal key union |
 | `packages/web/server/lib/guests/clone.ts` | 43+/11- | `lib/fork/guest-clone-trust.ts` |
 | `packages/web/server/lib/guests/service.ts` | 21+/16- | `lib/fork/guest-service-fork.ts` |
-| `packages/web/server/lib/git/service.ts` | 91+/46- | `lib/fork/git-status-cache.ts`, `lib/fork/git-worktree-dependencies.ts`, `lib/fork/git-worktree-process.ts`, `lib/fork/git-rebase-conflict.ts`, `lib/fork/git-compat.ts`, `lib/fork/git-stash-files.ts` |
-| `packages/vscode/src/gitService.ts` | 4+/4- | `lib/fork/git-stash-files.ts` (import and one call in `countGitStashFiles`) |
+| `packages/web/server/lib/git/service.ts` | 104+/56- | `lib/fork/git-status-cache.ts`, `lib/fork/git-worktree-dependencies.ts`, `lib/fork/git-worktree-process.ts`, `lib/fork/git-rebase-conflict.ts`, `lib/fork/git-compat.ts`, `lib/fork/git-stash-files.ts`, `lib/fork/worktree-location.ts` |
+| `packages/vscode/src/gitService.ts` | 22+/30- | `lib/fork/git-stash-files.ts` (stash counts), `lib/fork/worktree-location.ts` (worktree folder settings) |
 | `packages/vscode/src/skillsCatalog.ts` | 17+/11- | Upstream modification: Git 2.20 sparse-checkout fallback and injectable `gitRunner` for legacy-Git tests; the fallback cannot move out of the clone checkout flow |
 | `packages/ui/src/components/references/ReferencePreview.tsx` | 59+/35- | `references/fork/trackerPreview.ts`, `references/fork/trackerPreviewParts.tsx`, `references/fork/ChangeSummary.tsx` |
 | `packages/ui/src/components/references/useAttachReferences.ts` | 5+/22- | `references/fork/referenceResolveDeps.ts`, `references/fork/nestedRepositories.ts` |
@@ -156,7 +157,7 @@ Server, private features with self-contained blocks:
   `extraEnv` type contract and the one call into `guest-service-fork.ts`.
 - `lib/enterprise-mode.ts` (238+/9-) — the intranet policy schema. Upstream modification: the
   policy type and loader are the extension point; moving fields out would fork the loader.
-- `lib/settings/settings-helpers.ts` (58+/41-) — the settings-key unions already live in the
+- `lib/settings/settings-helpers.ts` (56+/41-) — the settings-key unions already live in the
   fork-only `settings-keys.ts`, and the fork sanitizers in fork-only `settings-ocr.ts` /
   `settings-repository.ts` / `managed-plugin-settings.ts`. What remains in the upstream file
   is the merging itself (one call per fork section inside `sanitizeSettings`), which is an

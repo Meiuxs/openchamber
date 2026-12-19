@@ -13,6 +13,7 @@ import { isUserAction } from '../environment/refresh-scope.js';
 import { normalizeGitOutputPath } from './output-path.js';
 import { resolveSshAuthSock } from './ssh-auth-sock.js';
 import { configureProjectStartCommandSource } from '../opencode/project-start-command.js';
+import { configureWorktreeLocationSettings } from '../fork/worktree-location.js';
 
 import {
   buildGitEnv,
@@ -4759,6 +4760,31 @@ describe('createWorktree with OpenCode worktree.directory', () => {
       worktreeName: 'absolute-tree',
     });
     expect(fs.realpathSync(created.path)).toBe(fs.realpathSync(path.join(target, 'absolute-tree')));
+  }));
+
+  it('prefers the OpenChamber worktree folder over OpenCode worktree.directory', withDataHome(async () => {
+    if (!canRunGit()) return;
+
+    const repo = initRepo();
+    const openCodeTarget = createTempDir();
+    const openChamberTarget = createTempDir();
+    fs.writeFileSync(
+      path.join(repo, 'opencode.json'),
+      JSON.stringify({ worktree: { directory: openCodeTarget } }),
+    );
+    configureWorktreeLocationSettings({
+      readSettings: () => ({ worktreeDirectory: openChamberTarget, worktreePerProjectFolder: false }),
+    });
+    try {
+      const created = await createWorktree(repo, {
+        mode: 'new',
+        branchName: 'openchamber/openchamber-folder-tree',
+        worktreeName: 'openchamber-folder-tree',
+      });
+      expect(fs.realpathSync(created.path)).toBe(fs.realpathSync(path.join(openChamberTarget, 'openchamber-folder-tree')));
+    } finally {
+      configureWorktreeLocationSettings({ readSettings: () => ({}) });
+    }
   }));
 
   it('falls back to the data-dir folder when the setting is unset', withDataHome(async (dataHome) => {

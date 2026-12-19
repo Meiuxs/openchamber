@@ -26,6 +26,13 @@ export const FORK_GIT_SCAN_DEPTH_SEARCH_ITEMS: readonly SettingsSearchItem[] = [
     keywords: ['nested', 'subdirectory', 'repository', 'issues', 'pull requests'],
     isAvailable: (ctx) => ctx.isWeb && !ctx.isDesktop && !ctx.isMobile,
   },
+  {
+    id: 'sessions.worktree-location',
+    page: 'sessions',
+    titleKey: 'settings.openchamber.worktreeLocation.title',
+    descriptionKey: 'settings.openchamber.worktreeLocation.info',
+    keywords: ['worktree', 'directory', 'folder', 'location', 'path', 'shared', 'subfolder'],
+  },
 ];
 
 export const FORK_GIT_INSECURE_ORIGINS_SEARCH_ITEMS: readonly SettingsSearchItem[] = [

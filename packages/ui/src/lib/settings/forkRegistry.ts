@@ -15,6 +15,8 @@ import {
 
 export const FORK_SETTINGS = {
   artifactsDirectory: field({ scope: 'instance', parse: parseTrimmedString }),
+  worktreeDirectory: field({ scope: 'instance', parse: parseTrimmedStringUpTo(4096) }),
+  worktreePerProjectFolder: field({ scope: 'instance', parse: parseBoolean }),
 
   codegraphEnabled: field({ scope: 'instance', parse: parseBoolean, ui: uiStore('codegraphEnabled', (v) => useUIStore.getState().setCodegraphEnabled(v)) }),
 

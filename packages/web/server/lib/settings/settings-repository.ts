@@ -25,4 +25,7 @@ export const sanitizeRepositorySettings = (candidate: SettingsDocument, result: 
     const registry = normalizeNpmRegistry(candidate.npmRegistry.trim());
     if (registry !== null) result.npmRegistry = registry;
   }
+  if (isString(candidate.worktreeDirectory)) {
+    result.worktreeDirectory = candidate.worktreeDirectory.trim().slice(0, 4096);
+  }
 };

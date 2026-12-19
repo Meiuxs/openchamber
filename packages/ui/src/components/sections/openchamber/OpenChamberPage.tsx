@@ -10,6 +10,7 @@ import { DefaultsSettings, SessionContextSettings } from './DefaultsSettings';
 import { RateGateSettings } from './RateGateSettings';
 import { GitSettings } from './GitSettings';
 import { GitDiscoverySection, GitInsecureOriginsSection } from './fork/GitForkSections';
+import { WorktreeLocationSection } from './fork/WorktreeLocationSection';
 import { NotificationSettings } from './NotificationSettings';
 import { VoiceSettings } from './VoiceSettings';
 import { TunnelSettings } from './TunnelSettings';
@@ -167,6 +168,7 @@ const SessionsSectionContent: React.FC<{ runtimeEndpointEpoch: number }> = ({ ru
             <SessionWorkSettings />
             <SessionCostSettings />
             <SessionRetentionSettings />
+            <WorktreeLocationSection />
             {!isVSCodeRuntime() && <FinishedWorktreesSettings />}
             <SessionContextSettings key={`context-${runtimeEndpointEpoch}`} />
         </>

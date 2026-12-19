@@ -1078,6 +1078,12 @@
     "artifactsDirectory": {
       "scope": "instance"
     },
+    "worktreeDirectory": {
+      "scope": "instance"
+    },
+    "worktreePerProjectFolder": {
+      "scope": "instance"
+    },
     "codegraphEnabled": {
       "scope": "instance"
     },

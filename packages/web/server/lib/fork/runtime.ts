@@ -7,6 +7,7 @@ import { setGuestConfigurationNote } from '../guests/catalog.js';
 import { stopGuestService } from '../guests/service.js';
 import { createIssueDispatcher } from '../local/dispatcher.js';
 import { createServerRateGateRuntime } from '../rate-gate/server-runtime.js';
+import { configureWorktreeLocationSettings } from './worktree-location.js';
 
 export const BUILTIN_CODEGRAPH_GUEST_ID = 'openchamber-builtin-codegraph';
 
@@ -62,11 +63,13 @@ export const createForkRuntime = (options: ForkRuntimeOptions) => {
     refreshTimer.unref?.();
   };
 
-  const startServer = ({ instanceDir, rateGate, codeGraph: codeGraphDeps }: {
+  const startServer = ({ instanceDir, rateGate, codeGraph: codeGraphDeps, worktreeLocation }: {
     instanceDir: string;
     rateGate: RateGateDeps;
     codeGraph: CodeGraphDeps;
+    worktreeLocation: Parameters<typeof configureWorktreeLocationSettings>[0];
   }) => {
+    configureWorktreeLocationSettings(worktreeLocation);
     const rateGateRuntime = createServerRateGateRuntime({ ...rateGate, instanceDir });
     const wiring = createCodeGraphWiring({
       moduleDirectory: options.moduleDirectory,

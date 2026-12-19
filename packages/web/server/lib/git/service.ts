@@ -34,6 +34,7 @@ import { assertWorktreeRemovable } from './worktree-safety.js';
 import { addUntrackedPathsIntentToAdd } from '../fork/git-compat.js';
 import { spawnWorktreeStartCommand } from '../fork/git-worktree-process.js';
 import { resolveActiveRebaseHead } from '../fork/git-rebase-conflict.js';
+import { resolveOpenChamberWorktreeRoot } from '../fork/worktree-location.js';
 import { WORKTREE_BUSY_MESSAGE, WORKTREE_BUSY_RETRY_DELAYS_MS, createGitWorktreeRemoval, isWorktreeBusyError } from './worktree-git-removal.js';
 import { createWorktreeSnapshots, type WorktreeState } from './worktree-snapshot.js';
 import {
@@ -1625,15 +1626,18 @@ const resolveWorktreeProjectContext = async (directory: string, options: { toler
   const primaryWorktree = derivePrimaryWorktreeRootFromGitDir(commonDir) || sandbox;
   const projectID = await ensureOpenCodeProjectId(primaryWorktree);
   const legacyWorktreeRoot = path.join(getOpenCodeDataPath(), 'worktree', projectID);
-  let configuredWorktreeRoot = null;
+  let configuredWorktreeRoot: string | null = null;
   try {
-    configuredWorktreeRoot = readWorktreeDirectorySetting(primaryWorktree);
+    configuredWorktreeRoot = await resolveOpenChamberWorktreeRoot({ primaryWorktree });
+    if (!configuredWorktreeRoot) {
+      configuredWorktreeRoot = readWorktreeDirectorySetting(primaryWorktree);
+    }
   } catch (error) {
     if (!tolerateWorktreeRootConfigError) {
       throw error;
     }
     console.warn(
-      'Failed to read OpenCode worktree.directory; using the data-dir worktree root:',
+      'Failed to read the configured worktree folder; using the data-dir worktree root:',
       error instanceof Error ? error.message : String(error),
     );
   }

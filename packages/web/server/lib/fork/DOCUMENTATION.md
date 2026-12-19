@@ -34,6 +34,7 @@ the behavior itself.
 | `git-compat.ts` | The Git 2.20 compatibility layer: capability probe per binary, argument rewrites, the retry safety net at the central Git spawn boundaries, and batched `add --intent-to-add` for untracked paths where `--pathspec-from-file` is unavailable |
 | `git-stash-files.ts` | A stash's changed-file count on any Git version: per ref, the tracked diff plus the untracked files in the stash's third parent instead of the Git 2.32 `--include-untracked`, and the bounded batch both hosts call |
 | `git-rebase-conflict.ts` | Resolving the active rebase head from `rebase-merge`/`rebase-apply` without the Git 2.22 `REBASE_HEAD` pseudo-ref |
+| `worktree-location.ts` | Resolving the worktree root from OpenChamber's `worktreeDirectory` and `worktreePerProjectFolder` settings before OpenCode's `worktree.directory` and the data-dir default |
 
 ## Invariants
 
@@ -110,6 +111,10 @@ creates its `getStatus`/`invalidateStatusCache` pair through `createCachedStatus
 `source-control-cache.ts` shares that instance. The reason the queue invalidates even though a write can leave
 `.git/index` untouched (clean and hunk reversal change the working tree) is recorded
 here rather than as a comment.
+
+### Why the worktree location is a fork module
+
+OpenChamber's worktree folder setting has to win over OpenCode's `worktree.directory` on both the web server and the VS Code extension, while leaving OpenCode's value and the data-dir folder as fallbacks. Keeping resolution in one module gives both hosts the same relative, home-relative, absolute, and per-repository subfolder rules. Relative paths stay inside each repository; a shared absolute folder gets a repository-named subfolder unless the user turns that off. The settings reader is injected so tests and the web server never read a developer machine's settings file, and the VS Code host plugs in its bridge settings reader.
 
 ### Why worktree start and rebase fallback are fork modules
 
