@@ -2100,6 +2100,7 @@ export const dict = {
   'voice.chat.mute': 'Silenciar',
   'voice.chat.resume': 'Retomar',
   'voice.chat.end': 'Rematar',
+  'voice.chat.switchHere': 'Falar aquí',
   "chat.dictation.start": "Iniciar o ditado",
   "chat.dictation.overlayAria": "Ditado",
   "chat.dictation.downloadingModel": "Descargando o modelo de voz...",
