@@ -36,6 +36,7 @@ Os dispositivos pareados por [Conectar um Dispositivo](/pt-br/connect-devices/) 
 - Se você precisa de uma URL pública, prefira um [túnel](/pt-br/tunnels/) ou uma rede privada (como uma VPN) a abrir uma porta para a internet.
 - Se você colocar o OpenChamber atrás do seu próprio servidor HTTPS, veja [Reverse Proxy](/pt-br/reverse-proxy/).
 
+{/* openchamber-fork:security:ocr:start */}
 ## Reconhecimento de texto em imagens
 
 Alguns modelos da intranet não leem imagens de jeito nenhum. Se o modelo escolhido não aceita imagens, o OpenChamber salva a imagem no disco e entrega ao modelo apenas o caminho, para o envio funcionar em vez de falhar. Se o OCR estiver ativado nas configurações do OpenChamber, o OpenChamber também envia a imagem ao serviço de OCR configurado e acrescenta o texto reconhecido à mensagem, para um modelo só de texto conseguir ler uma captura de tela. Isso vem desativado por padrão.
@@ -47,6 +48,7 @@ Alguns modelos da intranet não leem imagens de jeito nenhum. Se o modelo escolh
 
 Imagens que o modelo escolhido consegue ler vão para o modelo como antes e não passam pelo OCR.
 
+{/* openchamber-fork:security:ocr:end */}
 ## Modo empresarial
 
 Se a sua equipe só pode enviar o conteúdo das conversas aos provedores de modelos que você configurou no OpenCode, ative o modo empresarial. Há dois jeitos de fazer isso, e qualquer um deles basta.
@@ -128,6 +130,7 @@ O OpenChamber vem com alguns catálogos públicos de skills (Anthropic, OpenAI, 
 
 As configurações passam a oferecer só os catálogos que as pessoas adicionam, e o OpenChamber não carrega um embutido nem se for pedido diretamente. Não há variável de ambiente para isso, porque o usuário pode defini-las.
 
+{/* openchamber-fork:security:intranet:start */}
 ### Permitir origens Git em HTTP simples
 
 Ao conectar um serviço de hospedagem Git (GitLab, Gitea, Gerrit, Forgejo), o OpenChamber exige HTTPS, porque um token enviado em HTTP simples pode ser lido por qualquer pessoa na rede. Um host de intranet sem HTTPS pode ser liberado no arquivo de política. Funciona com ou sem o modo empresarial. Cada pessoa também pode permitir suas próprias origens em Settings → Git: enquanto o modo empresarial estiver desativado, a lista dela se soma à do arquivo; e, quando o modo estiver ativado, ela é ignorada.
@@ -190,6 +193,7 @@ O seletor de modelos lê os tamanhos de contexto e os preços de `https://models
 - Quando a lista não está vazia, ela substitui os catálogos embutidos, estejam eles ocultos ou não.
 - Uma entrada que o arquivo não consiga ler invalida o arquivo de política inteiro, e aí nenhum catálogo é oferecido.
 - Não há variável de ambiente para isso.
+{/* openchamber-fork:security:intranet:end */}
 ### Impedir que o servidor do desktop rode em segundo plano
 
 O app de desktop mantém o servidor rodando depois que as pessoas saem dele, para que agentes, agendamentos e acesso remoto continuem. Para parar o servidor sempre que o app fechar, desative isso no arquivo de política. Funciona com ou sem o modo empresarial.
@@ -279,10 +283,14 @@ Para conferir se funcionou, abra Configurações → Provedores: um aviso de mod
 
 - A configuração de proxy de saída fica indisponível. O servidor usa o proxy do seu ambiente de inicialização.
 - Os provedores de modelos vêm só da sua configuração do OpenCode. Conectar um provedor, entrar em um, renovar uma sessão, adicionar uma chave ou criar um provedor personalizado fica desativado no OpenChamber; remover ou trocar contas que já existem continua funcionando. Isso só fecha a entrada pelo app; a trava em si é a política do OpenCode descrita abaixo. Entrar em um servidor MCP da sua configuração do OpenCode continua funcionando, porque isso chega a esse servidor e não a um provedor de modelos.
+{/* openchamber-fork:security:sourceControl:start */}
 - Os cartões de controle de código mostram apenas instâncias que uma conta já tornou conhecidas. Um padrão integrado como `gitlab.com` não aparece como linha vazia; você ainda pode adicionar uma instância em **Adicionar instância**.
+{/* openchamber-fork:security:sourceControl:end */}
 - Os [Provedores de classificação (Jev)](/pt-br/classification-providers/) ficam desativados, inclusive um endpoint personalizado que alguém digite nas Configurações. A rede de segurança e o Auto não são oferecidos, e as sessões em andamento não recebem a dica "parece concluído". Para usar o Jev pela sua própria infraestrutura, fixe um endpoint com `jev` no arquivo de política ou com `OPENCHAMBER_JEV_URL` (mais `OPENCHAMBER_JEV_MODEL`, `OPENCHAMBER_JEV_API_KEY` se ele precisar, e `format: "decisions"` / `OPENCHAMBER_JEV_FORMAT=decisions` para um gateway `/v1/decisions`). Ele passa a ser o padrão, ainda dá para desativá-lo e nada mais pode ser escolhido.
+{/* openchamber-fork:security:voice:start */}
 - A leitura em voz alta pela OpenAI fica desativada. Um servidor próprio de fala ou de transcrição precisa rodar na mesma máquina. Vozes locais e modelos locais de ditado continuam funcionando.
 - A entrada de voz fica desativada por padrão no modo empresa. Você pode ativá-la nas Configurações.
+{/* openchamber-fork:security:voice:end */}
 - A leitura em voz alta pela OpenAI fica desativada. Um servidor próprio de fala ou de transcrição precisa rodar na mesma máquina. Vozes locais e modelos locais de ditado continuam funcionando. A fonte OpenCode de fala e transcrição fica desativada no modo empresarial.
 - As notificações push para celulares e navegadores levam só um título genérico como "Agent response is ready", sem o texto da mensagem nem o nome da sessão. As notificações do desktop ficam na sua máquina e mantêm o texto completo.
 - As verificações de atualização continuam rodando, então as correções de segurança ainda chegam até você, mas elas nunca reportam uso, nem mesmo o ID de instalação anônimo.

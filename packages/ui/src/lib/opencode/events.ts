@@ -1,23 +1,89 @@
-
+import type { OpenchamberNotification } from "@/lib/notifications/notificationShapes"
 import type { OpenCodeEvent } from "@opencode/client"
-import { z } from "zod"
-import { isEphemeralGenerationMetadata } from "@/lib/sessionEphemeralMetadata"
-import { subscribeRuntimeEndpointWillChange } from "@/lib/runtime-switch"
+import type { WorkflowRun } from "@/lib/workflows/model"
+import { withForkWireEventFilter, type ForkSyncEvent, type MessagePatch, type SessionPatch, type ToolTransition } from "./fork/eventsFork"
+export type { MessagePatch, SessionPatch, ToolTransition } from "./fork/eventsFork"
 import {
   compact,
   partIds,
+  type FormRequest,
+  type Message,
   type Part,
+  type PermissionRequest,
   type Session,
+  type SessionStatus,
+  type SessionOutcome,
+  type StructuredError,
   type TokenUsageInfo,
 } from "./model"
 import { projectInboxMessage, sessionParentID, structuredErrorText, toolAttachments, toolOutputText } from "./projection"
-import { imageJobUpdate } from "./background-image"
-import { runningShellFromWire, type ShellEnd } from "./background-shell"
+import { runningShellFromWire, type RunningShell, type ShellEnd } from "./background-shell"
+import { imageJobUpdate, type ImageJobUpdate } from "./background-image"
+import type { CatalogKind } from "./catalog-kind"
+export type { CatalogKind } from "./catalog-kind"
 
+export type SessionTurnStart = { at: number; source: "host" | "live" }
 
-import { type MessagePatch, type RoutedSyncEvent, type SessionPatch, type SyncEvent, type ToolTransition } from "./eventsModel"
+export const hostTurnStart = (startedAt: number, hostNow: number): SessionTurnStart => ({
+  at: Date.now() - Math.max(0, hostNow - startedAt),
+  source: "host",
+})
 
-export { hostTurnStart, type CatalogKind, type MessagePatch, type OpenchamberNotification, type SessionPatch, type SessionTurnStart, type SyncEvent, type ToolTransition } from "./eventsModel"
+export type SyncEvent =
+  | { type: "server.connected"; properties: Record<never, never> }
+  | { type: "installation.update-available"; properties: { version: string } }
+  | { type: "session.created"; properties: { info: Session } }
+  | { type: "session.patched"; properties: { sessionID: string; patch: SessionPatch } }
+  | { type: "session.deleted"; properties: { sessionID: string } }
+  // external: https://github.com/anomalyco/opencode/tree/v2.3.0/packages/core/src/session Fork events carry IDs without a session.created event; sync fetches the fork record.
+  | { type: "session.forked"; properties: { sessionID: string; parentID: string } }
+  // external: https://github.com/anomalyco/opencode/tree/v2.3.0/packages/core/src/session Committing a revert removes the boundary and later messages without message.removed events.
+  | { type: "session.revert.committed"; properties: { sessionID: string; to: string } }
+  | { type: "session.status"; properties: { sessionID: string; status: SessionStatus; turnStart?: SessionTurnStart } }
+  | { type: "session.idle"; properties: { sessionID: string; outcome?: SessionOutcome } }
+  | { type: "session.error"; properties: { sessionID: string; error: StructuredError } }
+  | { type: "message.updated"; properties: { info: Message } }
+  | { type: "message.patched"; properties: { sessionID: string; messageID: string; patch: MessagePatch } }
+  | { type: "message.removed"; properties: { sessionID: string; messageID: string } }
+  | { type: "message.part.updated"; properties: { sessionID: string; part: Part } }
+  | { type: "message.part.delta"; properties: { sessionID: string; messageID: string; partID: string; field: "text" | "raw"; delta: string } }
+  | { type: "message.tool.transition"; properties: { sessionID: string; messageID: string; partID: string; transition: ToolTransition } }
+  | { type: "message.parts.replaced"; properties: { sessionID: string; messageID: string; parts: Part[]; whilePending?: true } }
+  | { type: "message.compaction.delta"; properties: { sessionID: string; delta: string } }
+  | { type: "permission.asked"; properties: PermissionRequest }
+  | { type: "permission.replied"; properties: { sessionID: string; requestID: string } }
+  | { type: "form.created"; properties: { form: FormRequest } }
+  | {
+    type: "form.settled"
+    properties: {
+      sessionID: string
+      formID: string
+      disposition?: "replied" | "cancelled"
+    }
+  }
+  | { type: "shell.started"; properties: { shell: RunningShell } }
+  | { type: "shell.ended"; properties: { shellID: string; end: ShellEnd; endedAt: number } }
+  | { type: "image.job.updated"; properties: ImageJobUpdate }
+  | { type: "session.images.changed"; properties: { sessionID: string } }
+  | { type: "vcs.branch.updated"; properties: { branch?: string } }
+  | { type: "filesystem.changed"; properties: { file: string } }
+  | { type: "mcp.status.changed"; properties: { server: string } }
+  | { type: "catalog.updated"; properties: { kind: CatalogKind } }
+  | { type: "location.shutdown"; properties: Record<never, never> }
+  | { type: "openchamber.notification"; properties: OpenchamberNotification }
+  | { type: "openchamber.page-waiting"; properties: { sessionID: string; directory: string | null; page: { id: string; title: string } } }
+  | { type: "openchamber.page-settled"; properties: { sessionID: string; pageID: string } }
+  | { type: "openchamber.session-assist"; properties: { sessionID: string; directory: string | null; pending: boolean } }
+  | { type: "openchamber.workflow-run"; properties: { run: WorkflowRun } }
+  | { type: "openchamber.workflow-run-removed"; properties: { runId: string; parentSessionId: string | null } }
+  | ForkSyncEvent
+
+export type { OpenchamberNotification }
+
+export type RoutedSyncEvent = {
+  directory: string
+  event: SyncEvent
+}
 
 export const GLOBAL_EVENT_DIRECTORY = "global"
 
@@ -26,22 +92,6 @@ const ZERO_TOKENS: TokenUsageInfo = { input: 0, output: 0, reasoning: 0, cache: 
 export const messageIdFromEvent = (eventID: string): string => eventID.replace(/^evt_/, "msg_")
 
 const eventDirectory = (event: OpenCodeEvent): string => event.location?.directory ?? GLOBAL_EVENT_DIRECTORY
-
-const ephemeralGenerationIDs = new Set<string>()
-subscribeRuntimeEndpointWillChange(() => ephemeralGenerationIDs.clear())
-
-export const isKnownEphemeralGenerationSession = (sessionID: string | null | undefined): boolean => (
-  sessionID !== null && sessionID !== undefined && ephemeralGenerationIDs.has(sessionID)
-)
-
-const wireEventSessionIDSchema = z.object({
-  data: z.object({ sessionID: z.string().optional().catch(undefined) }).optional().catch(undefined),
-})
-
-const wireEventSessionID = (event: OpenCodeEvent): string | undefined => {
-  const parsed = wireEventSessionIDSchema.safeParse(event)
-  return parsed.success ? parsed.data.data?.sessionID : undefined
-}
 
 const sessionEvent = (sessionID: string, patch: SessionPatch): SyncEvent => ({
   type: "session.patched",
@@ -66,20 +116,7 @@ const toolTransition = (sessionID: string, messageID: string, callID: string, tr
 const finiteExit = (exit: number | "Infinity" | "-Infinity" | "NaN" | undefined): number | undefined =>
   exit === "Infinity" || exit === "-Infinity" || exit === "NaN" ? undefined : exit
 
-export function translateWireEvent(event: OpenCodeEvent): SyncEvent[] {
-  const wireSessionID = wireEventSessionID(event)
-  if (wireSessionID) {
-    if (event.type === "session.created") {
-      if (isEphemeralGenerationMetadata(event.data.metadata)) {
-        ephemeralGenerationIDs.add(wireSessionID)
-        return []
-      }
-    } else if (event.type === "session.deleted") {
-      ephemeralGenerationIDs.delete(wireSessionID)
-    } else if (ephemeralGenerationIDs.has(wireSessionID)) {
-      return []
-    }
-  }
+export const translateWireEvent = withForkWireEventFilter((event: OpenCodeEvent): SyncEvent[] => {
   switch (event.type) {
     case "server.connected":
       return [{ type: "server.connected", properties: {} }]
@@ -639,14 +676,10 @@ export function translateWireEvent(event: OpenCodeEvent): SyncEvent[] {
       // external: https://github.com/anomalyco/opencode/tree/v2.4.3/packages/core/src A status-only connection change publishes integration.updated alone.
       return [{ type: "catalog.updated", properties: { kind: "integration" } }]
     case "session.inbox.delivery.changed":
-      return []
     case "installation.updated":
-      return []
     case "models-dev.refreshed":
     case "reference.updated":
-      return []
     case "mcp.resources.changed":
-      return []
     case "experimental.mcp.event":
       return []
     case "filesystem.changed":
@@ -675,7 +708,6 @@ export function translateWireEvent(event: OpenCodeEvent): SyncEvent[] {
     case "persistent-pty.added":
     case "persistent-pty.removed":
     case "persistent-pty.updated":
-      return []
     case "artifact.updated":
       return []
     case "session.asset.added":
@@ -698,7 +730,7 @@ export function translateWireEvent(event: OpenCodeEvent): SyncEvent[] {
       void (event.type satisfies `rpc.${string}` | `experimental.space.${string}` | "experimental.push.updated" | "env_secret.updated" | "session.tool.durable")
       return []
   }
-}
+})
 
 export function routeWireEvent(event: OpenCodeEvent): RoutedSyncEvent[] {
   const directory = eventDirectory(event)

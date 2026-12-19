@@ -50,6 +50,8 @@ const steps = [
   ], path.join(REPO_ROOT, 'packages/web')],
   ['VS Code legacy Git skills catalog', bun, ['test', 'src/skillsCatalog.legacy-git.test.js'], path.join(REPO_ROOT, 'packages/vscode')],
   ['corpctl intranet CLI', node, ['--test', ...corpctlTests], path.join(REPO_ROOT, 'tools/corpctl')],
+  ['Docs fork sections in sync', node, ['scripts/docs/sync-fork-sections.mjs', '--check']],
+  ['Docs validation', node, ['scripts/docs/validate-docs.mjs']],
 ];
 
 let failed = 0;

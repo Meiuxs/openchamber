@@ -36,6 +36,7 @@ Passkey'ler geçerli parolaya bağlıdır. Parolayı değiştirir ya da kaldır�
 - Bir genel URL gerekiyorsa, internete bir port açmak yerine bir [tunnel](/tr/tunnels/) ya da özel ağ, örneğin VPN, kullanın.
 - OpenChamber'ı kendi HTTPS sunucunuzun arkasına koyuyorsanız [Reverse Proxy](/tr/reverse-proxy/) sayfasına bakın.
 
+{/* openchamber-fork:security:ocr:start */}
 ## Görsellerdeki metni tanıma
 
 İntranetteki bazı modeller görselleri hiç okuyamaz. Seçtiğiniz model görsel girdisi kabul etmiyorsa OpenChamber görseli diske kaydeder ve modele yalnızca yolunu verir; böylece gönderim başarısız olmak yerine çalışır. OpenChamber ayarlarında OCR açıksa OpenChamber görseli yapılandırdığınız OCR hizmetine de gönderir ve tanınan metni iletiye ekler; böylece yalnızca metin kullanan bir model ekran görüntüsünü okuyabilir. Bu varsayılan olarak kapalıdır.
@@ -47,6 +48,7 @@ Passkey'ler geçerli parolaya bağlıdır. Parolayı değiştirir ya da kaldır�
 
 Seçtiğiniz modelin okuyabildiği görseller eskisi gibi modele gider ve OCR'dan geçmez.
 
+{/* openchamber-fork:security:ocr:end */}
 ## Kurumsal mod
 
 Ekibiniz konuşma içeriğini yalnızca OpenCode'da yapılandırdığınız model sağlayıcılarına gönderebiliyorsa, kurumsal modu açın. Bunun iki yolu var ve biri yeterli.
@@ -128,6 +130,7 @@ OpenChamber birkaç herkese açık skill kataloğuyla gelir (Anthropic, OpenAI, 
 
 Ayarlar bundan sonra yalnızca kişilerin kendi eklediği katalogları sunar ve OpenChamber doğrudan istense bile yerleşik bir kataloğu yüklemez. Kullanıcı bunları kendisi ayarlayabildiği için bunun bir ortam değişkeni yoktur.
 
+{/* openchamber-fork:security:intranet:start */}
 ### Düz HTTP Git kaynaklarına izin verin
 
 Bir Git barındırma hizmeti (GitLab, Gitea, Gerrit, Forgejo) bağlanırken OpenChamber HTTPS ister; çünkü düz HTTP üzerinden gönderilen bir belirteci ağdaki herkes okuyabilir. HTTPS'i olmayan bir intranet sunucusu ilke dosyasında izinli gösterilebilir. Kurumsal mod açık ya da kapalı, fark etmez. Kullanıcılar Settings → Git üzerinden kendi kaynaklarını da izinli gösterebilir: kurumsal mod kapalıyken bu liste, dosyadaki listeye eklenir; mod açıldığında ise tümüyle yok sayılır.
@@ -190,6 +193,7 @@ Model seçici, bağlam boyutlarını ve fiyatları `https://models.dev/api.json`
 - Liste boş olmadığında, yerleşik katalogları — gizli olsunlar ya da olmasın — değiştirir.
 - Dosyanın okuyamadığı bir madde tüm ilke dosyasını geçersiz kılar; o durumda hiçbir katalog sunulmaz.
 - Bunun için bir ortam değişkeni yoktur.
+{/* openchamber-fork:security:intranet:end */}
 ### Masaüstü sunucusunun arka planda çalışmasını engelleme
 
 Masaüstü uygulaması kapatıldıktan sonra sunucusunu çalışır durumda bırakır; böylece ajanlar, zamanlanmış görevler ve uzaktan erişim devam eder. Sunucunun uygulamayla birlikte durması için bunu ilke dosyasında kapatın. Kurumsal mod açık olsun ya da olmasın çalışır.
@@ -279,10 +283,14 @@ environment:
 
 - Giden bağlantılar için vekil sunucu ayarı kullanılamaz. Sunucu, başlatma ortamında tanımlanan vekil sunucuyu kullanır.
 - Model sağlayıcıları yalnızca OpenCode yapılandırmanızdan gelir. OpenChamber'da sağlayıcı bağlamak, bir sağlayıcıda oturum açmak, oturumu yenilemek, anahtar eklemek ya da özel sağlayıcı oluşturmak kapalıdır; var olan hesapları kaldırmak veya aralarında geçiş yapmak çalışmaya devam eder. Bu yalnızca uygulama üzerinden girişi kapatır; asıl kilit aşağıda anlatılan OpenCode politikasıdır. OpenCode yapılandırmanızdaki bir MCP sunucusunda oturum açmak çalışmaya devam eder, çünkü bu bir model sağlayıcısına değil o sunucuya ulaşır.
+{/* openchamber-fork:security:sourceControl:start */}
 - Kaynak denetimi kartları yalnızca bir hesabın önceden bildirdiği örnekleri gösterir. `gitlab.com` gibi yerleşik bir varsayılan boş satır olarak görünmez; **Örnek ekle** ile örnek eklemeye devam edebilirsiniz.
+{/* openchamber-fork:security:sourceControl:end */}
 - [Sınıflandırma sağlayıcıları (Jev)](/tr/classification-providers/) kapalı kalır; birinin Ayarlar'a yazdığı özel bir uç nokta da buna dahildir. Güvenlik ağı ve Auto sunulmaz, devam eden oturumlarda "tamamlanmış görünüyor" ipucu da çıkmaz. Jev'i kendi altyapınız üzerinden kullanmak için politika dosyasındaki `jev` ile ya da `OPENCHAMBER_JEV_URL` ile bir uç nokta sabitleyin (ayrıca `OPENCHAMBER_JEV_MODEL`, gerekiyorsa `OPENCHAMBER_JEV_API_KEY` ve `/v1/decisions` ağ geçidi için `format: "decisions"` veya `OPENCHAMBER_JEV_FORMAT=decisions`). Bu uç nokta varsayılan olur, yine de kapatılabilir ve başka bir şey seçilemez.
+{/* openchamber-fork:security:voice:start */}
 - OpenAI üzerinden sesli okuma kapalıdır. Özel bir konuşma sentezi ya da transkripsiyon sunucusu aynı makinede çalışmalıdır. Yerel sesler ve yerel dikte modelleri çalışmaya devam eder.
 - Kurumsal modda sesli giriş varsayılan olarak kapalıdır. Ayarlar'dan açabilirsiniz.
+{/* openchamber-fork:security:voice:end */}
 - OpenAI üzerinden sesli okuma kapalıdır. Özel bir konuşma sentezi ya da transkripsiyon sunucusu aynı makinede çalışmalıdır. Yerel sesler ve yerel dikte modelleri çalışmaya devam eder. OpenCode konuşma sentezi ve transkripsiyon kaynağı kurumsal modda kapalıdır.
 - Telefonlara ve tarayıcılara giden push bildirimleri yalnızca "Agent response is ready" gibi genel bir başlık taşır; mesaj metni ya da oturum adı içermez. Masaüstü bildirimleri makinenizde kalır ve metnin tamamını korur.
 - Güncelleme kontrolleri çalışmaya devam eder, böylece güvenlik düzeltmeleri size ulaşmaya devam eder; ama kullanım bilgisi asla bildirilmez, anonim kurulum kimliği bile gönderilmez.

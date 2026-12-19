@@ -12,6 +12,8 @@ groups go through `get()` so they use the current state and actions.
 `contextTabs.ts` normalizes tab identities and targets. `contextPanelState.ts`
 owns directory-panel transformations and saved-panel sanitization.
 Neighbouring stores still own terminal state and the files view's open paths.
+`fork/navigationActionsFork.ts` owns fork-only navigation actions and wraps the
+store's `set` to clear the GitLab runs page on surface transitions.
 
 ## Invariants
 

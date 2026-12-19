@@ -41,7 +41,7 @@ import { machineUsageI18n } from './machine-usage.i18n';
 import { openCodeProxyI18n } from './opencode-proxy.i18n';
 import { workStatusAccountsI18n } from './work-status-accounts.i18n';
 import { compactionSettingsI18n } from './compaction-settings.i18n';
-import { rateGateI18n } from './rate-gate.i18n';
+import { forkI18n } from './fork.i18n';
 import { usageAccountSourceI18n } from './usage-account-source.i18n';
 import { heapSnapshotI18n } from './heap-snapshot.i18n';
 import { consoleBudgetsI18n } from './console-budgets.i18n';
@@ -60,7 +60,6 @@ import { opencodeToolOutputI18n } from './opencode-tool-output.i18n';
 import { agentStatusI18n } from './agent-status.i18n';
 import { androidWidgetsI18n } from './android-widgets.i18n';
 import { selectionApprovalI18n } from './selection-approval.i18n';
-import { promptEnhancementI18n } from './prompt-enhancement.i18n';
 import { pendingSteerI18n } from './pending-steer.i18n';
 import { snippetsI18n } from './snippets.i18n';
 import { sidebarWorkI18n } from './sidebar-work.i18n';
@@ -77,7 +76,6 @@ import { omniSearchI18n } from './omni-search.i18n';
 import { overviewI18n } from './overview.i18n';
 import { isolatedSpacesI18n } from './isolated-spaces.i18n';
 import { sourceBoardI18n } from './source-board.i18n';
-import { repositoryBindingsI18n } from './repository-bindings.i18n';
 import { stacksI18n } from './stacks.i18n';
 import { prReviewI18n } from './pr-review.i18n';
 import { changeReviewI18n } from './change-review.i18n';
@@ -87,15 +85,9 @@ import { environmentI18n } from './environment.i18n';
 import { projectRepositoryI18n } from './project-repository.i18n';
 import { providersI18n } from './providers.i18n';
 import { mcpGridI18n } from './mcp-grid.i18n';
-import { dbBindingsI18n } from './db-bindings.i18n';
-import { sqlExecuteI18n } from './sql-execute.i18n';
 import { pluginsGridI18n } from './plugins-grid.i18n';
 import { integrationsCatalogI18n } from './integrations-catalog.i18n';
 import { diffFindI18n } from './diff-find.i18n';
-import { codegraphI18n } from './codegraph.i18n';
-import { gitlabIssueI18n } from './gitlab-issue.i18n';
-import { gitlabRunsI18n } from './gitlab-runs.i18n';
-import { forkUiI18n } from './fork-ui.i18n';
 import { diffReviewedI18n } from './diff-reviewed.i18n';
 import { gitRepositoriesI18n } from './git-repositories.i18n';
 import { contextWindowI18n } from './context-window.i18n';
@@ -292,7 +284,7 @@ export const dict = {
   ...openCodeProxyI18n.it,
   ...workStatusAccountsI18n.it,
   ...compactionSettingsI18n.it,
-  ...rateGateI18n.it,
+  ...forkI18n['it'],
   ...usageAccountSourceI18n.it,
   ...heapSnapshotI18n.it,
   ...consoleBudgetsI18n.it,
@@ -311,7 +303,6 @@ export const dict = {
   ...agentStatusI18n.it,
   ...androidWidgetsI18n.it,
   ...snippetsI18n.it,
-  ...promptEnhancementI18n.it,
   ...sidebarWorkI18n.it,
   ...machinesInWindowI18n.it,
   ...machineDelegationI18n.it,
@@ -326,7 +317,6 @@ export const dict = {
   ...overviewI18n.it,
   ...isolatedSpacesI18n.it,
   ...sourceBoardI18n.it,
-  ...repositoryBindingsI18n.it,
   ...stacksI18n.it,
   ...prReviewI18n.it,
   ...changeReviewI18n.it,
@@ -336,15 +326,9 @@ export const dict = {
   ...projectRepositoryI18n.it,
   ...providersI18n.it,
   ...mcpGridI18n.it,
-  ...dbBindingsI18n.it,
-  ...sqlExecuteI18n.it,
   ...pluginsGridI18n.it,
   ...integrationsCatalogI18n['it'],
   ...diffFindI18n['it'],
-  ...codegraphI18n['it'],
-  ...gitlabIssueI18n['it'],
-  ...gitlabRunsI18n['it'],
-  ...forkUiI18n['it'],
   ...diffReviewedI18n['it'],
   ...gitRepositoriesI18n['it'],
   ...contextWindowI18n['it'],

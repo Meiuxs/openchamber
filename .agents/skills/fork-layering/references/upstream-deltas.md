@@ -61,23 +61,24 @@ fork-owned and needs no seam.
 | `packages/ui/src/components/chat/work-status/WorkStatusPrimaryGroup.tsx` | 31+/78- | `components/chat/work-status/fork/` (branch comparison, worktree binding, changed-file list, recent commits, change-request row and its own binding-backed status load, project heading actions and the freshness note) |
 | `packages/ui/src/components/views/git/UnifiedReviewScopeView.tsx` | 4+/0- | `lib/work-status/fork/useCommitFocus.ts`, `lib/work-status/fork/commitFocus.ts` (a recent-commit click focuses that commit in the panel) |
 | `packages/ui/src/components/views/TerminalView.tsx` | 7+/12- | `components/views/fork/terminalSelectionFork.ts` (whole-output attach and copy actions) |
+| `packages/ui/src/stores/ui/navigationActions.ts` | 10+/3- | `stores/ui/fork/navigationActionsFork.ts` (fork action keys/implementations and `createForkNavigationSet`, which clears `gitlabRunsPageProjectId` on surface transitions) |
 | `packages/ui/src/components/chat/composer/submit/slashCommands.ts` | 5+/0- | `submit/fork/slashCommandsFork.ts` |
 | `packages/ui/src/lib/settings/registry.ts` | 11+/128- | `settings/forkRegistry.ts`, `settings/field.ts` |
 | `packages/ui/src/lib/settings/parsers.ts` | 3+/1- | `settings/forkParsers.ts`, `settings/forkProjectSettings.ts` |
 | `packages/ui/src/lib/settings/search.ts` | 5+/0- | `settings/forkSearchItems.ts` |
 | `packages/ui/src/lib/magicPrompts.ts` | 10+/1- | `magicPromptsFork.ts` |
+| `packages/ui/src/lib/opencode/events.ts` | 5+/41- | `lib/opencode/fork/eventsFork.ts` (fork sync event union, ephemeral-generation filter wrapper, and the extracted `SessionPatch`/`MessagePatch`/`ToolTransition` declarations that keep this over-800-line upstream file under the size gate) |
+| `packages/ui/src/lib/opencode/client.ts` | 23+/17- | `lib/ocr/clientOcr.ts` (OCR request), `lib/opencode/fork/sessionPageFork.ts` (ephemeral session filtering and hidden count) |
 | `packages/ui/src/lib/router/parseRoute.ts` | 18+/0- | `lib/router/referenceLink.ts` (existing) |
 | `packages/ui/src/sync/model-attachment-paths.ts` | 28+/5- | `lib/ocr/attachmentOcr.ts` |
 | `packages/ui/src/components/sections/openchamber/ChatSettings.tsx` | 3+/0- | `sections/openchamber/fork/ChatImageOcrSection.tsx` |
 | `packages/ui/src/components/sections/openchamber/AboutSettings.tsx` | 3+/0- | `sections/openchamber/fork/AboutDiagnosticsSection.tsx` |
 | `packages/ui/src/components/sections/openchamber/GitSettings.tsx` | 0 | `sections/openchamber/fork/GitForkSections.tsx`, rendered by `OpenChamberPage` and `GitPage` |
 | `packages/ui/src/components/sections/openchamber/SourceControlAccountList.tsx` | 6+/113- | `sections/openchamber/fork/SourceControlAccountListFork.tsx` (fork replaces the whole component; the upstream file is the wrapper) |
-| `packages/ui/src/lib/i18n/messages/gl.ts` | 21+/3- | `*.i18n.ts` fragments |
-| `packages/ui/src/lib/i18n/messages/it.ts` | 20+/1- | `*.i18n.ts` fragments |
-| `packages/ui/src/lib/i18n/messages/en.ts` | 18+/1- | `*.i18n.ts` fragments; the closing `as const` is dropped so the declaration emit stays under TypeScript's type-size limit with the fork fragments, which leaves dictionary values as `string` while `I18nKey` stays the literal key union |
+| `packages/ui/src/lib/i18n/messages/*.ts` (17 locales) | 3-5+/1-4- | `fork.i18n.ts` aggregates all `*.i18n.ts` fragments into one import and one `...forkI18n['<locale>']` spread per dictionary (gl 5+/4-, it 4+/2-, en 3+/2-). en drops the closing `as const` so the declaration emit stays under TypeScript's type-size limit, leaving values as `string` while `I18nKey` stays the literal key union |
 | `packages/web/server/lib/guests/clone.ts` | 43+/11- | `lib/fork/guest-clone-trust.ts` |
 | `packages/web/server/lib/guests/service.ts` | 21+/16- | `lib/fork/guest-service-fork.ts` |
-| `packages/web/server/lib/git/service.ts` | 121+/49- | `lib/fork/git-status-cache.ts`, `lib/fork/git-worktree-dependencies.ts`, `lib/fork/git-stash-files.ts` (the stash file count) |
+| `packages/web/server/lib/git/service.ts` | 91+/46- | `lib/fork/git-status-cache.ts`, `lib/fork/git-worktree-dependencies.ts`, `lib/fork/git-worktree-process.ts`, `lib/fork/git-rebase-conflict.ts`, `lib/fork/git-compat.ts`, `lib/fork/git-stash-files.ts` |
 | `packages/vscode/src/gitService.ts` | 4+/4- | `lib/fork/git-stash-files.ts` (import and one call in `countGitStashFiles`) |
 | `packages/vscode/src/skillsCatalog.ts` | 17+/11- | Upstream modification: Git 2.20 sparse-checkout fallback and injectable `gitRunner` for legacy-Git tests; the fallback cannot move out of the clone checkout flow |
 | `packages/ui/src/components/references/ReferencePreview.tsx` | 59+/35- | `references/fork/trackerPreview.ts`, `references/fork/trackerPreviewParts.tsx`, `references/fork/ChangeSummary.tsx` |
@@ -92,6 +93,8 @@ fork-owned and needs no seam.
 | `packages/ui/src/components/references/listBackedReferences.ts` | 3+/2- | `references/fork/referenceDetail.ts` |
 | `packages/ui/src/components/references/ReferencePickerRow.tsx` | 2+/0- | `references/fork/TrackerBlockedMarker.tsx` |
 | `packages/ui/src/components/references/TrackerItemMeta.tsx` | 0 | reverted; its field rows live in `references/fork/trackerPreviewParts.tsx` |
+
+`packages/docs/content/docs/**/security.mdx` (12 locales) carries only `openchamber-fork:security:<slot>` markers around fork sections; `node scripts/docs/sync-fork-sections.mjs` generates them from the single source `packages/docs/fork/security-sections.json` and `--check` fails on drift. Docs/tests.
 
 `registry.ts` keeps a deliberate relocation (`field.ts`); `parseRoute.ts` keeps only the
 `reference` route parameter and its parse; the rest of its old delta was fork-added comments
@@ -126,14 +129,14 @@ Server, private features with self-contained blocks:
   git-directory scan-depth option. Candidate: lift the routes into
   `lib/fork/fs-open-with-routes.ts` together with their two spawn helpers, if a later pass
   can carry the closure values (`spawn`, `resolveWorkspaceTarget`) as parameters.
-- `lib/git/service.ts` (121+/49-) — status caching and the shared-dependency link are
-  seamed (table above). What remains is deliberate: the Git 2.20 argument compatibility
-  changes are one-line substitutions inside upstream functions (`resolveRepositoryGitPaths`,
+- `lib/git/service.ts` (91+/46-) — status caching, the shared-dependency link, worktree
+  spawn, untracked intent-to-add batching, and the active-rebase head are seamed (table
+  above). What remains is deliberate: the Git 2.20 argument compatibility changes are
+  one-line substitutions inside upstream functions (`resolveRepositoryGitPaths`,
   `getRangeFileVersions`, `canonicalizeWorktreeState`, `commitShowArgs`, `getLog`, the
-  working-tree range index pass, the stash file count), the Windows `cmd /d /s /c` spawn is a replacement of
-  upstream's spawn block, `reuseNodeModules` is threaded through upstream's worktree
-  signatures, and the rebase-directory fallback sits inside `getConflictDetails`'s
-  merge/rebase branch. Revert and unstage keep their `checkout`/`reset` fallback next to
+  working-tree range index pass), `reuseNodeModules` is threaded through upstream's
+  worktree signatures, and a few inline compatibility guards keep upstream control flow.
+  Revert and unstage keep their `checkout`/`reset` fallback next to
   `git.raw(['restore', ...])`: simple-git reaches the compatibility layer through
   `spawnGit` only under Node, and Bun cannot install that loader hook, so the fallback is
   what runs there on Git 2.20. The files added after the JS→TS migration carry the same kind
@@ -165,15 +168,13 @@ UI, fork features with self-contained blocks:
   automation-runs sidebar entry and its one toggle call into the existing store
   action. Integration point: the entry has no upstream equivalent to extend.
 - `components/sourceBoard/*` (324+170+118+89) — fork board features inside upstream files.
-- `stores/useProjectsStore.ts` (193), `stores/ui/navigationActions.ts` (90) — state
-  additions. `navigationActions` is upstream modification: every surface that opens also
-  closes the GitLab runs page, so the fork field appears at the tail of nine long `set`
-  objects that upstream edits; a wrapper around `set` would have to know which branch is
-  the open one, which costs more than the nine tails. `useProjectsStore` adds fork project
-  fields to the store shape — a type contract with its actions alongside.
-- `lib/opencode/client.ts` (259), `lib/opencode/events.ts` (151), `sync/event-reducer.ts` (79)
-  — core protocol changes. Treat as upstream modification until a dedicated review proves
-  an extension point.
+- `stores/useProjectsStore.ts` (142) — state additions: the store adds fork project
+  fields to the store shape, a type contract with its actions alongside.
+- `sync/event-reducer.ts` — core protocol changes. Treat as upstream modification until a
+  dedicated review proves an extension point. `stores/ui/navigationActions.ts` (10+/3-),
+  `lib/opencode/client.ts` (23+/17-), and `lib/opencode/events.ts` (5+/41-) are seamed
+  (table above); the client still carries upstream-side OCR method plumbing and request
+  form-controls that stay as upstream modifications.
 
 ## Known non-extractable
 

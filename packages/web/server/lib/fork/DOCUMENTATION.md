@@ -28,10 +28,12 @@ the behavior itself.
 | `source-control-cache.ts` | Invalidating a directory's cached source-control status when a turn settles |
 | `guest-clone-trust.ts` | The enterprise install-trust model for guest Git/ZIP sources: the strict public-host and allowlisted-origin checks, the address pinning `http.curloptResolve` needs, and the strict SSH host rule |
 | `guest-service-fork.ts` | Building a guest service's environment, including the fork's extra environment entries and the handshake names they may never replace |
-| `git-status-cache.ts` | The fork's opt-in cached status read, its directory signature, and invalidation |
+| `git-status-cache.ts` | The fork's opt-in cached status read, its directory signature, invalidation, and `createCachedStatus` wrapper the service uses to expose `getStatus`/`invalidateStatusCache` |
 | `git-worktree-dependencies.ts` | Linking a checkout's `node_modules` into a worktree and unlinking it before removal |
-| `git-compat.ts` | The Git 2.20 compatibility layer: capability probe per binary, argument rewrites, and the retry safety net at the central Git spawn boundaries |
+| `git-worktree-process.ts` | Spawning the worktree start script through the platform shell (`cmd /d /s /c` on Windows, `bash -lc` elsewhere) |
+| `git-compat.ts` | The Git 2.20 compatibility layer: capability probe per binary, argument rewrites, the retry safety net at the central Git spawn boundaries, and batched `add --intent-to-add` for untracked paths where `--pathspec-from-file` is unavailable |
 | `git-stash-files.ts` | A stash's changed-file count on any Git version: per ref, the tracked diff plus the untracked files in the stash's third parent instead of the Git 2.32 `--include-untracked`, and the bounded batch both hosts call |
+| `git-rebase-conflict.ts` | Resolving the active rebase head from `rebase-merge`/`rebase-apply` without the Git 2.22 `REBASE_HEAD` pseudo-ref |
 
 ## Invariants
 
@@ -104,10 +106,19 @@ The cache is a fork performance feature: the multi-directory batch routes opt in
 mutates the index clears the entry. Keeping the signature, key and invalidation in
 `git/service.ts` put fork state in upstream's hottest file. The module owns the cache
 instance; `service.ts` calls it at `getStatus` and after the index mutation queue, and
-keeps a one-line `invalidateStatusCache` wrapper because `source-control-cache.ts`
-shares that instance. The reason the queue invalidates even though a write can leave
+creates its `getStatus`/`invalidateStatusCache` pair through `createCachedStatus` so
+`source-control-cache.ts` shares that instance. The reason the queue invalidates even though a write can leave
 `.git/index` untouched (clean and hunk reversal change the working tree) is recorded
 here rather than as a comment.
+
+### Why worktree start and rebase fallback are fork modules
+
+The Windows `cmd /d /s /c` spawn and the `rebase-merge`/`rebase-apply` head fallback
+are Git 2.20 and platform compatibility details inside upstream functions. Keeping them
+in `git-worktree-process.ts` and `git-rebase-conflict.ts` leaves `git/service.ts` with
+one call each, so upstream changes to the bootstrap and conflict flows stay upstream's.
+The untracked additions use batched `git add --intent-to-add -- <paths>` in
+`git-compat.ts` because `--pathspec-from-file`/`--pathspec-file-nul` need Git 2.25.
 
 ### Why the worktree dependency link is a fork module
 

@@ -36,6 +36,7 @@ Les appareils associés via [Connecter un appareil](/fr/connect-devices/) s’au
 - S’il vous faut une URL publique, préférez un [tunnel](/fr/tunnels/) ou un réseau privé (comme un VPN) plutôt que d’ouvrir un port sur internet.
 - Si vous placez OpenChamber derrière votre propre serveur HTTPS, consultez [Reverse proxy](/fr/reverse-proxy/).
 
+{/* openchamber-fork:security:ocr:start */}
 ## Reconnaissance de texte dans les images
 
 Certains modèles d’intranet ne savent pas lire les images du tout. Si le modèle choisi n’accepte pas d’image, OpenChamber enregistre l’image sur le disque et ne transmet que son chemin au modèle, pour que l’envoi aboutisse au lieu d’échouer. Si l’OCR est activé dans les paramètres OpenChamber, OpenChamber envoie aussi l’image au service OCR configuré et ajoute le texte reconnu au message, pour qu’un modèle texte seul puisse lire une capture d’écran. C’est désactivé par défaut.
@@ -47,6 +48,7 @@ Certains modèles d’intranet ne savent pas lire les images du tout. Si le mod�
 
 Les images que le modèle choisi sait lire partent vers le modèle comme avant et ne passent pas par l’OCR.
 
+{/* openchamber-fork:security:ocr:end */}
 ## Mode entreprise
 
 Si votre équipe ne peut envoyer le contenu des conversations qu’aux fournisseurs de modèles configurés dans OpenCode, activez le mode entreprise. Il y a deux façons de le faire, et une seule suffit.
@@ -128,6 +130,7 @@ OpenChamber est livré avec quelques catalogues de skills publics (Anthropic, Op
 
 Les réglages ne proposent alors que les catalogues ajoutés par les utilisateurs, et OpenChamber ne charge aucun catalogue intégré, même sur demande directe. Il n’y a pas de variable d’environnement pour cela, car un utilisateur peut les définir lui-même.
 
+{/* openchamber-fork:security:intranet:start */}
 ### Autoriser des origines Git en HTTP simple
 
 Lors de la connexion d’un hébergeur Git (GitLab, Gitea, Gerrit, Forgejo), OpenChamber exige du HTTPS, car un jeton envoyé en HTTP simple peut être lu par n’importe qui sur le réseau. Une machine d’intranet sans HTTPS peut être autorisée dans le fichier de stratégie. Cela fonctionne avec ou sans le mode entreprise. Chacun peut aussi autoriser ses propres origines dans Settings → Git : tant que le mode entreprise est désactivé, sa liste s’ajoute à celle du fichier ; une fois le mode activé, elle est ignorée.
@@ -190,6 +193,7 @@ Le sélecteur de modèles lit les tailles de contexte et les prix depuis `https:
 - Quand la liste n’est pas vide, elle remplace les catalogues intégrés, qu’ils soient masqués ou non.
 - Une entrée que le fichier ne sait pas lire rend tout le fichier de stratégie invalide, et alors aucun catalogue n’est proposé.
 - Il n’y a pas de variable d’environnement pour cela.
+{/* openchamber-fork:security:intranet:end */}
 ### Empêcher le serveur de bureau de tourner en arrière-plan
 
 L'app de bureau laisse son serveur tourner après la fermeture, pour que les agents, les tâches planifiées et l'accès à distance continuent. Pour arrêter le serveur à chaque fermeture de l'app, désactivez-le dans le fichier de politique. Cela fonctionne avec ou sans le mode entreprise.
@@ -279,10 +283,14 @@ Pour vérifier que ça a marché, ouvrez Paramètres → Fournisseurs : un avis 
 
 - Le réglage du proxy sortant est indisponible. Le serveur utilise le proxy de son environnement de démarrage.
 - Les fournisseurs de modèles viennent uniquement de votre configuration OpenCode. Connecter un fournisseur, s’y identifier, renouveler une connexion, ajouter une clé ou créer un fournisseur personnalisé est désactivé dans OpenChamber ; supprimer ou changer de compte existant fonctionne toujours. Cela ferme seulement l’accès par l’application ; le verrou lui-même, c’est la politique OpenCode décrite plus bas. Se connecter à un serveur MCP de votre configuration OpenCode fonctionne toujours, car cela atteint ce serveur et non un fournisseur de modèles.
+{/* openchamber-fork:security:sourceControl:start */}
 - Les cartes de gestion des sources n’affichent que les instances déjà connues par un compte. Une valeur intégrée comme `gitlab.com` n’apparaît pas comme ligne vide ; vous pouvez toujours ajouter une instance avec **Ajouter une instance**.
+{/* openchamber-fork:security:sourceControl:end */}
 - Les [Fournisseurs de classification (Jev)](/fr/classification-providers/) restent désactivés, y compris un point de terminaison personnalisé que quelqu’un saisit dans les Paramètres. Le filet de sécurité et Auto ne sont pas proposés, et les sessions en cours ne reçoivent pas l’indication « semble terminé ». Pour utiliser Jev via votre propre infrastructure, fixez un point de terminaison avec `jev` dans le fichier de politique, ou avec `OPENCHAMBER_JEV_URL` (plus `OPENCHAMBER_JEV_MODEL`, `OPENCHAMBER_JEV_API_KEY` s’il en faut une, et `format: "decisions"` / `OPENCHAMBER_JEV_FORMAT=decisions` pour une passerelle `/v1/decisions`). Il devient le choix par défaut, on peut toujours le désactiver, et rien d’autre ne peut être choisi.
+{/* openchamber-fork:security:voice:start */}
 - La lecture à voix haute via OpenAI est désactivée. Un serveur personnalisé de synthèse vocale ou de transcription doit tourner sur la même machine. Les voix locales et les modèles de dictée locaux continuent de fonctionner.
 - La saisie vocale est désactivée par défaut en mode entreprise. Vous pouvez l'activer dans les Paramètres.
+{/* openchamber-fork:security:voice:end */}
 - La lecture à voix haute via OpenAI est désactivée. Un serveur personnalisé de synthèse vocale ou de transcription doit tourner sur la même machine. Les voix locales et les modèles de dictée locaux continuent de fonctionner. La source OpenCode pour la synthèse vocale et la transcription est désactivée en mode entreprise.
 - Les notifications push vers les téléphones et les navigateurs ne portent qu’un titre générique comme « Agent response is ready », sans texte de message ni nom de session. Les notifications de bureau restent sur votre machine et gardent le texte complet.
 - Les vérifications de mises à jour continuent, pour que les correctifs de sécurité vous parviennent toujours, mais elles ne transmettent jamais de données d’utilisation, pas même l’identifiant d’installation anonyme.

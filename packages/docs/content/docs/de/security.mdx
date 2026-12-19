@@ -36,6 +36,7 @@ Geräte, die über [Ein Gerät verbinden](/de/connect-devices/) gekoppelt werden
 - Wenn Sie eine öffentliche URL brauchen, verwenden Sie lieber einen [Tunnel](/de/tunnels/) oder ein privates Netzwerk (z. B. VPN), statt einen Port ins Internet zu öffnen.
 - Wenn Sie OpenChamber hinter Ihrem eigenen HTTPS-Server betreiben, sehen Sie sich [Reverse Proxy](/de/reverse-proxy/) an.
 
+{/* openchamber-fork:security:ocr:start */}
 ## Texterkennung in Bildern
 
 Manche Modelle im Intranet können Bilder gar nicht lesen. Hat das gewählte Modell keine Bildeingabe, speichert OpenChamber das Bild auf der Festplatte und übergibt dem Modell nur den Pfad, damit das Senden nicht fehlschlägt. Ist die OCR in den OpenChamber-Einstellungen aktiviert, schickt OpenChamber das Bild zusätzlich an den eingestellten OCR-Dienst und hängt den erkannten Text an die Nachricht, sodass ein reines Textmodell einen Screenshot lesen kann. Standardmäßig ist das aus.
@@ -47,6 +48,7 @@ Manche Modelle im Intranet können Bilder gar nicht lesen. Hat das gewählte Mod
 
 Bilder, die das gewählte Modell lesen kann, gehen wie bisher an das Modell und laufen nicht durch OCR.
 
+{/* openchamber-fork:security:ocr:end */}
 ## Enterprise-Modus
 
 Wenn Ihr Team Gesprächsinhalte nur an die Modellanbieter senden darf, die Sie in OpenCode konfiguriert haben, schalten Sie den Enterprise-Modus ein. Dafür gibt es zwei Wege, und einer davon reicht.
@@ -128,6 +130,7 @@ OpenChamber bringt einige öffentliche Skill-Kataloge mit (Anthropic, OpenAI, Cu
 
 Die Einstellungen bieten dann nur Kataloge an, die Personen selbst hinzufügen, und OpenChamber lädt keinen integrierten, auch nicht auf direkte Anfrage. Eine Umgebungsvariable gibt es dafür nicht, da Nutzer diese selbst setzen können.
 
+{/* openchamber-fork:security:intranet:start */}
 ### Plain-HTTP-Herkünfte für Git erlauben
 
 Beim Verbinden eines Git-Hosting-Dienstes (GitLab, Gitea, Gerrit, Forgejo) verlangt OpenChamber HTTPS, weil ein über plain HTTP gesendetes Token von jedem im Netz mitgelesen werden kann. Ein Intranet-Rechner ohne HTTPS lässt sich in der Policy-Datei erlauben. Das funktioniert mit und ohne Enterprise-Modus. Nutzer können in **Einstellungen → Git** auch eigene Herkünfte zulassen: Solange der Enterprise-Modus aus ist, wird ihre Liste der Liste in der Policy-Datei hinzugefügt; ist der Modus an, wird sie ignoriert.
@@ -190,6 +193,7 @@ Die Modellauswahl liest Kontextgrößen und Preise aus `https://models.dev/api.j
 - Ist die Liste nicht leer, ersetzt sie die integrierten Kataloge, ganz gleich, ob diese ausgeblendet sind.
 - Ein Eintrag, den die Datei nicht lesen kann, macht die gesamte Policy-Datei ungültig, und dann wird gar kein Katalog angeboten.
 - Eine Umgebungsvariable gibt es dafür nicht.
+{/* openchamber-fork:security:intranet:end */}
 ### Den Desktop-Server nicht im Hintergrund laufen lassen
 
 Die Desktop-App lässt ihren Server weiterlaufen, wenn man sie beendet, damit Agenten, Zeitpläne und der Fernzugriff weiterarbeiten. Damit der Server mit der App endet, schalte das in der Richtliniendatei ab. Das funktioniert mit und ohne Enterprise-Modus.
@@ -279,10 +283,14 @@ Zur Kontrolle öffnen Sie Einstellungen → Anbieter: Oben erscheint ein Hinweis
 
 - Die Einstellung für ausgehende Proxys ist nicht verfügbar. Der Server verwendet den Proxy aus seiner Startumgebung.
 - Modellanbieter kommen nur aus Ihrer OpenCode-Konfiguration. Einen Anbieter verbinden, sich bei einem anmelden, eine Anmeldung erneuern, einen Schlüssel hinzufügen oder einen eigenen Anbieter anlegen ist in OpenChamber ausgeschaltet; bestehende Konten entfernen oder wechseln funktioniert weiter. Das schließt nur den Weg über die App; die eigentliche Sperre ist die unten beschriebene OpenCode-Richtlinie. Die Anmeldung bei einem MCP-Server aus Ihrer OpenCode-Konfiguration funktioniert weiter, denn sie erreicht diesen Server und keinen Modellanbieter.
+{/* openchamber-fork:security:sourceControl:start */}
 - Quellenverwaltungskarten zeigen nur Instanzen, die bereits ein Konto bekannt gemacht hat. Eine integrierte Voreinstellung wie `gitlab.com` erscheint nicht als leere Zeile; über **Instanz hinzufügen** können Sie weiterhin eine Instanz ergänzen.
+{/* openchamber-fork:security:sourceControl:end */}
 - [Klassifizierungsanbieter (Jev)](/de/classification-providers/) bleiben aus, auch ein eigener Endpunkt, den jemand in den Einstellungen einträgt. Sicherheitsnetz und Auto werden nicht angeboten, und Sitzungen in Arbeit bekommen keinen Hinweis „scheint erledigt“. Um Jev über Ihre eigene Infrastruktur zu nutzen, legen Sie einen Endpunkt mit `jev` in der Richtliniendatei oder mit `OPENCHAMBER_JEV_URL` fest (dazu `OPENCHAMBER_JEV_MODEL`, `OPENCHAMBER_JEV_API_KEY` falls benötigt, und `format: "decisions"` bzw. `OPENCHAMBER_JEV_FORMAT=decisions` für ein `/v1/decisions`-Gateway). Er wird zur Voreinstellung, lässt sich weiterhin ausschalten, und etwas anderes kann nicht gewählt werden.
+{/* openchamber-fork:security:voice:start */}
 - Vorlesen über OpenAI ist aus. Ein eigener Server für Sprachausgabe oder Transkription muss auf demselben Rechner laufen. Lokale Stimmen und lokale Diktiermodelle funktionieren weiter.
 - Spracheingabe ist im Enterprise-Modus standardmäßig aus. Sie können sie in den Einstellungen aktivieren.
+{/* openchamber-fork:security:voice:end */}
 - Vorlesen über OpenAI ist aus. Ein eigener Server für Sprachausgabe oder Transkription muss auf demselben Rechner laufen. Lokale Stimmen und lokale Diktiermodelle funktionieren weiter. Die OpenCode-Quelle für Sprachausgabe und Transkription ist im Enterprise-Modus ausgeschaltet.
 - Push-Benachrichtigungen an Telefone und Browser enthalten nur einen allgemeinen Titel wie „Agent response is ready“, ohne Nachrichtentext oder Sitzungsnamen. Desktop-Benachrichtigungen bleiben auf Ihrem Rechner und behalten den vollständigen Text.
 - Update-Prüfungen laufen weiter, damit Sicherheitsfixes Sie weiterhin erreichen, aber sie melden nie Nutzungsdaten, nicht einmal die anonyme Installations-ID.

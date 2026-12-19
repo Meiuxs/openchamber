@@ -238,3 +238,12 @@ export const runGitCompatOrThrow = async <Result>(
     return run(legacy);
   }
 };
+
+type RawGit = { raw(args: string[]): Promise<string> };
+
+export const addUntrackedPathsIntentToAdd = async (git: RawGit, untracked: string): Promise<void> => {
+  const paths = untracked.split('\0').filter(Boolean);
+  for (let index = 0; index < paths.length; index += 128) {
+    await git.raw(['add', '--intent-to-add', '--', ...paths.slice(index, index + 128)]);
+  }
+};

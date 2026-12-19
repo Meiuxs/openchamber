@@ -36,6 +36,7 @@ Apparaten die via [Een apparaat verbinden](/nl/connect-devices/) zijn gekoppeld,
 - Hebt u een openbare URL nodig, kies dan liever een [tunnel](/nl/tunnels/) of een privénetwerk zoals een VPN dan een rechtstreeks geopende internetpoort.
 - Gebruikt u een eigen HTTPS-server vóór OpenChamber, zie [Reverse proxy](/nl/reverse-proxy/).
 
+{/* openchamber-fork:security:ocr:start */}
 ## Tekstherkenning in afbeeldingen
 
 Sommige modellen op een intranet kunnen helemaal geen afbeeldingen lezen. Heeft het gekozen model geen afbeeldingsinvoer, dan slaat OpenChamber de afbeelding op schijf op en geeft het model alleen het pad, zodat verzenden lukt in plaats van mislukt. Staat OCR aan in de OpenChamber-instellingen, dan stuurt OpenChamber de afbeelding ook naar de ingestelde OCR-dienst en voegt de herkende tekst aan het bericht toe, zodat een tekstmodel een schermafbeelding kan lezen. Dit staat standaard uit.
@@ -47,6 +48,7 @@ Sommige modellen op een intranet kunnen helemaal geen afbeeldingen lezen. Heeft 
 
 Afbeeldingen die het gekozen model wel kan lezen, gaan zoals voorheen naar het model en gaan niet door OCR.
 
+{/* openchamber-fork:security:ocr:end */}
 ## Enterprise-modus
 
 Als uw team gespreksinhoud alleen naar de modelproviders uit uw OpenCode-configuratie mag sturen, schakel dan de enterprise-modus in. Dat kan op twee manieren. Eén daarvan is voldoende.
@@ -128,6 +130,7 @@ OpenChamber wordt geleverd met een paar openbare skillcatalogi (Anthropic, OpenA
 
 Instellingen biedt dan alleen catalogi aan die mensen zelf toevoegen, en OpenChamber laadt geen ingebouwde, ook niet op direct verzoek. Hier is geen omgevingsvariabele voor, omdat een gebruiker die zelf kan instellen.
 
+{/* openchamber-fork:security:intranet:start */}
 ### Plain-http-herkomsten voor Git toestaan
 
 Bij het verbinden van een Git-hostingdienst (GitLab, Gitea, Gerrit, Forgejo) eist OpenChamber HTTPS, omdat een token over plain-http door iedereen op het netwerk kan worden meegelezen. Een intranethost zonder HTTPS kan in het beleidsbestand worden toegestaan. Dit werkt met en zonder enterprise-modus. Iedereen kan ook zelf herkomsten toestaan in Settings → Git: zolang de enterprise-modus uit staat, wordt hun lijst aan die van het bestand toegevoegd; staat de modus aan, dan wordt ze genegeerd.
@@ -190,6 +193,7 @@ De modelkiezer leest contextgroottes en prijzen uit `https://models.dev/api.json
 - Zodra de lijst niet leeg is, vervangt hij de ingebouwde catalogi, of die nu verborgen zijn of niet.
 - Eén invoer die het bestand niet kan lezen, maakt het hele beleidsbestand ongeldig, en dan wordt er überhaupt geen catalogus aangeboden.
 - Een omgevingsvariabele hiervoor is er niet.
+{/* openchamber-fork:security:intranet:end */}
 ### De desktopserver niet op de achtergrond laten draaien
 
 De desktop-app laat zijn server doorlopen nadat je hem stopt, zodat agents, planningen en externe toegang doorgaan. Zet dit uit in het beleidsbestand om de server te laten stoppen zodra de app stopt. Dit werkt met en zonder enterprise-modus.
@@ -279,10 +283,14 @@ Open Instellingen → Providers om te controleren of het werkt: bovenaan verschi
 
 - De instelling voor de uitgaande proxy is niet beschikbaar. De server gebruikt de proxy uit zijn opstartomgeving.
 - Modelproviders komen alleen uit uw OpenCode-configuratie. Providers verbinden, aanmelden, een aanmelding vernieuwen, sleutels toevoegen en aangepaste providers aanmaken zijn uitgeschakeld in OpenChamber. Bestaande accounts verwijderen of ertussen wisselen blijft mogelijk. Dit sluit alleen de toegang via de app af. De eigenlijke beperking wordt afgedwongen door het hieronder beschreven OpenCode-beleid. Aanmelden bij een MCP-server uit uw OpenCode-configuratie blijft werken, want dat bereikt die server en geen modelprovider.
+{/* openchamber-fork:security:sourceControl:start */}
 - Bronbeheerkaarten tonen alleen instanties die al door een account bekend zijn gemaakt. Een ingebouwde standaard zoals `gitlab.com` verschijnt niet als lege rij; u kunt nog steeds een instantie toevoegen via **Instantie toevoegen**.
+{/* openchamber-fork:security:sourceControl:end */}
 - [Classificatieproviders en Jev](/nl/classification-providers/) blijven uit, ook een aangepast adres dat iemand in Instellingen invoert. Het vangnet en Auto worden niet aangeboden en sessies in uitvoering krijgen geen aanwijzing dat het werk afgerond lijkt. Leg voor Jev via uw eigen infrastructuur een adres vast met `jev` in het beleidsbestand of met `OPENCHAMBER_JEV_URL`, plus `OPENCHAMBER_JEV_MODEL`, zo nodig `OPENCHAMBER_JEV_API_KEY`, en `format: "decisions"` of `OPENCHAMBER_JEV_FORMAT=decisions` voor een `/v1/decisions`-gateway. Dit wordt de standaard. Gebruikers kunnen Jev nog uitschakelen, maar geen andere bron kiezen.
+{/* openchamber-fork:security:voice:start */}
 - Voorlezen via OpenAI staat uit. Een aangepaste spraak- of transcriptieserver moet op dezelfde computer draaien. Lokale stemmen en lokale dicteermodellen blijven werken.
 - Spraakinvoer staat standaard uit in de enterprise-modus. U kunt het inschakelen in Instellingen.
+{/* openchamber-fork:security:voice:end */}
 - Voorlezen via OpenAI staat uit. Een aangepaste spraak- of transcriptieserver moet op dezelfde computer draaien. Lokale stemmen en lokale dicteermodellen blijven werken. De OpenCode-bron voor spraak en transcriptie staat uit in enterprisemodus.
 - Pushmeldingen naar telefoons en browsers bevatten alleen een algemene titel, zoals 'Antwoord van de agent is klaar', zonder berichttekst of sessienaam. Desktopmeldingen blijven op uw computer en behouden de volledige tekst.
 - Updatecontroles blijven werken, zodat beveiligingsupdates u bereiken, maar versturen nooit gebruiksgegevens, zelfs geen anonieme installatie-ID.

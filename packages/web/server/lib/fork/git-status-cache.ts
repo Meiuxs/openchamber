@@ -73,3 +73,19 @@ export const createStatusCache = <Status>({ normalizeDirectory }: { normalizeDir
     },
   };
 };
+
+type CachedStatusOptions = { mode?: string | undefined; cache?: boolean };
+
+export const createCachedStatus = <Status>(
+  readStatus: (directory: string, options: { mode?: string | undefined }) => Promise<Status>,
+  normalizeDirectory: (directory: string) => string,
+) => {
+  const cache = createStatusCache<Status>({ normalizeDirectory });
+  const getStatus = (directory: string, options: CachedStatusOptions = {}) => cache.read({
+    directory: normalizeDirectory(directory),
+    lightMode: options.mode === 'light',
+    cache: options.cache === true,
+    run: () => readStatus(directory, options),
+  });
+  return { getStatus, invalidateStatusCache: (directory?: string) => cache.invalidate(directory) };
+};

@@ -1,6 +1,6 @@
 import { clearGuestPageDirtyForGuest, guardGuestPageLeave } from '@/lib/guests/page-dirty';
 import { isMobileSurfaceRuntime } from '@/lib/runtimeSurface';
-import { createInitialAutomationWorkbenchMemory } from './initialState';
+import { createForkNavigationActions, createForkNavigationSet, type ForkNavigationActionKeys } from './fork/navigationActionsFork';
 import type { UIStore, UIStoreSlice } from './types';
 
 export const isChatCoveredByPage = (state: UIStore): boolean => state.runOverviewKey !== null || (!isMobileSurfaceRuntime() && (
@@ -46,11 +46,7 @@ export const createNavigationActions: UIStoreSlice<
   | 'setOverviewOpen'
   | 'setWorktreesPageProjectId'
   | 'setSpacesPageProjectId'
-  | 'openAutomationWorkbench'
-  | 'closeAutomationWorkbench'
-  | 'setAutomationWorkbenchScope'
-  | 'setAutomationWorkbenchMemory'
-  | 'setGitlabIssueDialogProjectId'
+  | ForkNavigationActionKeys
   | 'setOpenGuestPage'
   | 'forceCloseGuestPage'
   | 'closeMainSurfaces'
@@ -78,7 +74,9 @@ export const createNavigationActions: UIStoreSlice<
   | 'setImagePreviewOpen'
   | 'viewPagerPage'
   | 'setViewPagerPage'
-> = (set, get) => ({
+> = (rawSet, get) => {
+  const set = createForkNavigationSet(rawSet);
+  return {
   toggleExpandedInput: () => {
     set((state) => ({ isExpandedInput: !state.isExpandedInput }));
   },
@@ -186,7 +184,7 @@ export const createNavigationActions: UIStoreSlice<
       return;
     }
     guardGuestPageLeave(() => {
-      set({ isScheduledTasksDialogOpen: true, isArchivePageOpen: false, isIntegrationsCatalogOpen: false, isUsageStatsPageOpen: false, isSourceBoardOpen: false, isOverviewOpen: false, worktreesPageProjectId: null, spacesPageProjectId: null, gitlabRunsPageProjectId: null, runOverviewKey: null, openGuestPageId: null });
+      set({ isScheduledTasksDialogOpen: true, isArchivePageOpen: false, isIntegrationsCatalogOpen: false, isUsageStatsPageOpen: false, isSourceBoardOpen: false, isOverviewOpen: false, worktreesPageProjectId: null, spacesPageProjectId: null, runOverviewKey: null, openGuestPageId: null });
     });
   },
 
@@ -196,7 +194,7 @@ export const createNavigationActions: UIStoreSlice<
       return;
     }
     guardGuestPageLeave(() => {
-      set({ isArchivePageOpen: true, archivePageOpenCount: get().archivePageOpenCount + 1, isUsageStatsPageOpen: false, isIntegrationsCatalogOpen: false, isSourceBoardOpen: false, isOverviewOpen: false, isScheduledTasksDialogOpen: false, worktreesPageProjectId: null, spacesPageProjectId: null, gitlabRunsPageProjectId: null, runOverviewKey: null, openGuestPageId: null });
+      set({ isArchivePageOpen: true, archivePageOpenCount: get().archivePageOpenCount + 1, isUsageStatsPageOpen: false, isIntegrationsCatalogOpen: false, isSourceBoardOpen: false, isOverviewOpen: false, isScheduledTasksDialogOpen: false, worktreesPageProjectId: null, spacesPageProjectId: null, runOverviewKey: null, openGuestPageId: null });
     });
   },
 
@@ -206,7 +204,7 @@ export const createNavigationActions: UIStoreSlice<
       return;
     }
     guardGuestPageLeave(() => {
-      set({ isIntegrationsCatalogOpen: true, isArchivePageOpen: false, isUsageStatsPageOpen: false, isSourceBoardOpen: false, isOverviewOpen: false, isScheduledTasksDialogOpen: false, worktreesPageProjectId: null, spacesPageProjectId: null, gitlabRunsPageProjectId: null, runOverviewKey: null, openGuestPageId: null });
+      set({ isIntegrationsCatalogOpen: true, isArchivePageOpen: false, isUsageStatsPageOpen: false, isSourceBoardOpen: false, isOverviewOpen: false, isScheduledTasksDialogOpen: false, worktreesPageProjectId: null, spacesPageProjectId: null, runOverviewKey: null, openGuestPageId: null });
     });
   },
 
@@ -216,7 +214,7 @@ export const createNavigationActions: UIStoreSlice<
       return;
     }
     guardGuestPageLeave(() => {
-      set({ isUsageStatsPageOpen: true, isSourceBoardOpen: false, isOverviewOpen: false, isArchivePageOpen: false, isIntegrationsCatalogOpen: false, isScheduledTasksDialogOpen: false, worktreesPageProjectId: null, spacesPageProjectId: null, gitlabRunsPageProjectId: null, runOverviewKey: null, openGuestPageId: null });
+      set({ isUsageStatsPageOpen: true, isSourceBoardOpen: false, isOverviewOpen: false, isArchivePageOpen: false, isIntegrationsCatalogOpen: false, isScheduledTasksDialogOpen: false, worktreesPageProjectId: null, spacesPageProjectId: null, runOverviewKey: null, openGuestPageId: null });
     });
   },
 
@@ -226,7 +224,7 @@ export const createNavigationActions: UIStoreSlice<
       return;
     }
     guardGuestPageLeave(() => {
-      set({ isSourceBoardOpen: true, isOverviewOpen: false, isUsageStatsPageOpen: false, isArchivePageOpen: false, isIntegrationsCatalogOpen: false, isScheduledTasksDialogOpen: false, worktreesPageProjectId: null, spacesPageProjectId: null, gitlabRunsPageProjectId: null, runOverviewKey: null, openGuestPageId: null });
+      set({ isSourceBoardOpen: true, isOverviewOpen: false, isUsageStatsPageOpen: false, isArchivePageOpen: false, isIntegrationsCatalogOpen: false, isScheduledTasksDialogOpen: false, worktreesPageProjectId: null, spacesPageProjectId: null, runOverviewKey: null, openGuestPageId: null });
     });
   },
 
@@ -237,7 +235,7 @@ export const createNavigationActions: UIStoreSlice<
       return;
     }
     guardGuestPageLeave(() => {
-      set({ isOverviewOpen: true, isSourceBoardOpen: false, isUsageStatsPageOpen: false, isArchivePageOpen: false, isIntegrationsCatalogOpen: false, isScheduledTasksDialogOpen: false, worktreesPageProjectId: null, spacesPageProjectId: null, gitlabRunsPageProjectId: null, runOverviewKey: null, openGuestPageId: null });
+      set({ isOverviewOpen: true, isSourceBoardOpen: false, isUsageStatsPageOpen: false, isArchivePageOpen: false, isIntegrationsCatalogOpen: false, isScheduledTasksDialogOpen: false, worktreesPageProjectId: null, spacesPageProjectId: null, runOverviewKey: null, openGuestPageId: null });
     });
   },
 
@@ -247,7 +245,7 @@ export const createNavigationActions: UIStoreSlice<
       return;
     }
     guardGuestPageLeave(() => {
-      set({ worktreesPageProjectId: projectId, spacesPageProjectId: null, gitlabRunsPageProjectId: null, isScheduledTasksDialogOpen: false, isArchivePageOpen: false, isIntegrationsCatalogOpen: false, isUsageStatsPageOpen: false, isSourceBoardOpen: false, isOverviewOpen: false, runOverviewKey: null, openGuestPageId: null });
+      set({ worktreesPageProjectId: projectId, spacesPageProjectId: null, isScheduledTasksDialogOpen: false, isArchivePageOpen: false, isIntegrationsCatalogOpen: false, isUsageStatsPageOpen: false, isSourceBoardOpen: false, isOverviewOpen: false, runOverviewKey: null, openGuestPageId: null });
     });
   },
 
@@ -257,78 +255,17 @@ export const createNavigationActions: UIStoreSlice<
       return;
     }
     guardGuestPageLeave(() => {
-      set({ spacesPageProjectId: projectId, worktreesPageProjectId: null, gitlabRunsPageProjectId: null, isScheduledTasksDialogOpen: false, isArchivePageOpen: false, isIntegrationsCatalogOpen: false, isUsageStatsPageOpen: false, isSourceBoardOpen: false, isOverviewOpen: false, runOverviewKey: null, openGuestPageId: null });
+      set({ spacesPageProjectId: projectId, worktreesPageProjectId: null, isScheduledTasksDialogOpen: false, isArchivePageOpen: false, isIntegrationsCatalogOpen: false, isUsageStatsPageOpen: false, isSourceBoardOpen: false, isOverviewOpen: false, runOverviewKey: null, openGuestPageId: null });
     });
   },
 
-  setGitlabIssueDialogProjectId: (projectId) => {
-    set({ gitlabIssueDialogProjectId: projectId });
-  },
-
-  openAutomationWorkbench: (options) => {
-    const memory = get().automationWorkbenchMemory;
-    const scope = options?.scope ?? memory.lastScope ?? '__all__';
-    const scopeChanged = options?.scope !== undefined && options.scope !== memory.lastScope;
-    const selectedKey = options?.selectedKey !== undefined
-      ? options.selectedKey
-      : (scopeChanged ? null : memory.selectedKey);
-    const tab = options?.tab ?? memory.tab;
-    guardGuestPageLeave(() => set({
-      gitlabRunsPageProjectId: scope,
-      automationWorkbenchMemory: {
-        ...memory,
-        tab,
-        lastScope: scope,
-        lastProjectId: scope === '__all__' ? memory.lastProjectId : scope,
-        selectedKey,
-      },
-      spacesPageProjectId: null,
-      worktreesPageProjectId: null,
-      isScheduledTasksDialogOpen: false,
-      isArchivePageOpen: false,
-      isIntegrationsCatalogOpen: false,
-      isUsageStatsPageOpen: false,
-      isSourceBoardOpen: false,
-      isOverviewOpen: false,
-      runOverviewKey: null,
-      openGuestPageId: null,
-    }));
-  },
-
-  closeAutomationWorkbench: (options) => {
-    if (get().gitlabRunsPageProjectId === null) return;
-    if (options?.clearMemory === false) {
-      set({ gitlabRunsPageProjectId: null });
-      return;
-    }
-    set({
-      gitlabRunsPageProjectId: null,
-      automationWorkbenchMemory: createInitialAutomationWorkbenchMemory(),
-    });
-  },
-
-  setAutomationWorkbenchScope: (scope) => {
-    const memory = get().automationWorkbenchMemory;
-    set({
-      gitlabRunsPageProjectId: scope,
-      automationWorkbenchMemory: {
-        ...memory,
-        lastScope: scope,
-        lastProjectId: scope === '__all__' ? memory.lastProjectId : scope,
-        selectedKey: null,
-      },
-    });
-  },
-
-  setAutomationWorkbenchMemory: (patch) => {
-    set((state) => ({ automationWorkbenchMemory: { ...state.automationWorkbenchMemory, ...patch } }));
-  },
+  ...createForkNavigationActions(set, get),
 
   setOpenGuestPage: (id) => {
     const current = get().openGuestPageId;
     if (current === id) return;
     const apply = () => {
-      set(id ? { openGuestPageId: id, isScheduledTasksDialogOpen: false, isArchivePageOpen: false, isIntegrationsCatalogOpen: false, isUsageStatsPageOpen: false, isSourceBoardOpen: false, isOverviewOpen: false, worktreesPageProjectId: null, spacesPageProjectId: null, gitlabRunsPageProjectId: null, runOverviewKey: null }
+      set(id ? { openGuestPageId: id, isScheduledTasksDialogOpen: false, isArchivePageOpen: false, isIntegrationsCatalogOpen: false, isUsageStatsPageOpen: false, isSourceBoardOpen: false, isOverviewOpen: false, worktreesPageProjectId: null, spacesPageProjectId: null, runOverviewKey: null }
         : { openGuestPageId: null });
     };
     if (current !== null) {
@@ -361,7 +298,6 @@ export const createNavigationActions: UIStoreSlice<
         isOverviewOpen: false,
         worktreesPageProjectId: null,
         spacesPageProjectId: null,
-        gitlabRunsPageProjectId: null,
         runOverviewKey: null,
         openGuestPageId: null,
       });
@@ -452,7 +388,7 @@ export const createNavigationActions: UIStoreSlice<
       return;
     }
     guardGuestPageLeave(() => {
-      set({ runOverviewKey: runKey, isSessionSwitcherOpen: false, isScheduledTasksDialogOpen: false, isArchivePageOpen: false, isIntegrationsCatalogOpen: false, isUsageStatsPageOpen: false, isSourceBoardOpen: false, isOverviewOpen: false, worktreesPageProjectId: null, spacesPageProjectId: null, gitlabRunsPageProjectId: null, openGuestPageId: null });
+      set({ runOverviewKey: runKey, isSessionSwitcherOpen: false, isScheduledTasksDialogOpen: false, isArchivePageOpen: false, isIntegrationsCatalogOpen: false, isUsageStatsPageOpen: false, isSourceBoardOpen: false, isOverviewOpen: false, worktreesPageProjectId: null, spacesPageProjectId: null, openGuestPageId: null });
     });
   },
 
@@ -490,4 +426,5 @@ export const createNavigationActions: UIStoreSlice<
     set({ viewPagerPage: page });
     set({ isSessionSwitcherOpen: page === 'left' });
   },
-});
+  };
+};

@@ -36,6 +36,7 @@ Urządzenia sparowane przez [Połącz urządzenie](/pl/connect-devices/) uwierzy
 - Jeśli potrzebujesz publicznego adresu URL, preferuj [tunel](/pl/tunnels/) lub sieć prywatną (jak VPN) zamiast otwierania portu do internetu.
 - Jeśli umieszczasz OpenChamber za własnym serwerem HTTPS, zobacz [Reverse Proxy](/pl/reverse-proxy/).
 
+{/* openchamber-fork:security:ocr:start */}
 ## Rozpoznawanie tekstu na obrazach
 
 Niektóre modele w intranecie w ogóle nie czytają obrazów. Gdy wybrany model nie przyjmuje obrazów, OpenChamber zapisuje obraz na dysku i przekazuje modelowi tylko jego ścieżkę, aby wysyłka się udała, zamiast kończyć błędem. Jeśli OCR jest włączony w ustawieniach OpenChamber, OpenChamber wysyła obraz także do skonfigurowanej usługi OCR i dołącza rozpoznany tekst do wiadomości, dzięki czemu model tekstowy może odczytać zrzut ekranu. Domyślnie jest to wyłączone.
@@ -47,6 +48,7 @@ Niektóre modele w intranecie w ogóle nie czytają obrazów. Gdy wybrany model 
 
 Obrazy, które wybrany model potrafi czytać, trafiają do modelu jak dotąd i nie przechodzą przez OCR.
 
+{/* openchamber-fork:security:ocr:end */}
 ## Tryb enterprise
 
 Jeśli Twój zespół może wysyłać treść rozmów tylko do dostawców modeli skonfigurowanych w OpenCode, włącz tryb enterprise. Są na to dwa sposoby i wystarczy jeden z nich.
@@ -128,6 +130,7 @@ OpenChamber ma kilka publicznych katalogów skilli (Anthropic, OpenAI, Cursor, M
 
 Ustawienia pokażą wtedy tylko katalogi dodane przez użytkowników, a OpenChamber nie wczyta wbudowanego nawet na bezpośrednie żądanie. Nie ma do tego zmiennej środowiskowej, bo użytkownik może je ustawić sam.
 
+{/* openchamber-fork:security:intranet:start */}
 ### Zezwalaj na źródła Git przez plain HTTP
 
 Przy łączeniu hostingu Git (GitLab, Gitea, Gerrit, Forgejo) OpenChamber wymaga HTTPS, bo token wysłany plain HTTP może przeczytać każdy w sieci. Host intranetu bez HTTPS można wpisać w pliku zasad. Działa z trybem enterprise i bez niego. Każdy użytkownik może też sam wpisywać źródła w Settings → Git: gdy tryb enterprise jest wyłączony, jego lista jest dodawana do listy z pliku; po włączeniu trybu jest ignorowana.
@@ -190,6 +193,7 @@ Selektor modeli czyta rozmiary kontekstu i ceny z `https://models.dev/api.json`.
 - Gdy lista nie jest pusta, zastępuje wbudowane katalogi, niezależnie od tego, czy są ukryte.
 - Wpis, którego plik nie potrafi odczytać, unieważnia cały plik zasad, a wtedy żaden katalog nie jest oferowany.
 - Nie ma do tego zmiennej środowiskowej.
+{/* openchamber-fork:security:intranet:end */}
 ### Wyłączenie działania serwera desktopowego w tle
 
 Aplikacja desktopowa zostawia działający serwer po zamknięciu, żeby agenci, zaplanowane zadania i dostęp zdalny pracowały dalej. Aby serwer kończył pracę razem z aplikacją, wyłącz to w pliku zasad. Działa to z trybem enterprise i bez niego.
@@ -279,10 +283,14 @@ environment:
 
 - Ustawienie proxy wychodzącego jest niedostępne. Serwer używa proxy z konfiguracji środowiska uruchomieniowego.
 - Dostawcy modeli pochodzą wyłącznie z Twojej konfiguracji OpenCode. Podłączanie dostawcy, logowanie się do niego, odnawianie logowania, dodawanie klucza i tworzenie własnego dostawcy są w OpenChamber wyłączone; usuwanie i przełączanie istniejących kont działa dalej. To zamyka tylko drogę przez aplikację; właściwą blokadą jest polityka OpenCode opisana niżej. Logowanie do serwera MCP z Twojej konfiguracji OpenCode działa dalej, bo łączy z tym serwerem, a nie z dostawcą modeli.
+{/* openchamber-fork:security:sourceControl:start */}
 - Karty kontroli źródła pokazują tylko instancje już znane z konta. Wbudowana wartość domyślna, taka jak `gitlab.com`, nie jest wyświetlana jako pusty wiersz; instancję można dodać przez **Dodaj instancję**.
+{/* openchamber-fork:security:sourceControl:end */}
 - [Dostawcy klasyfikacji (Jev)](/pl/classification-providers/) pozostają wyłączeni, łącznie z własnym endpointem wpisanym przez kogoś w Ustawieniach. Siatka bezpieczeństwa i Auto nie są oferowane, a sesje w toku nie dostają wskazówki „wygląda na skończoną”. Aby korzystać z Jev przez własną infrastrukturę, przypnij endpoint kluczem `jev` w pliku polityki albo zmienną `OPENCHAMBER_JEV_URL` (plus `OPENCHAMBER_JEV_MODEL`, `OPENCHAMBER_JEV_API_KEY` jeśli jest potrzebny, oraz `format: "decisions"` / `OPENCHAMBER_JEV_FORMAT=decisions` dla bramki `/v1/decisions`). Staje się on domyślny, nadal można go wyłączyć, a niczego innego nie da się wybrać.
+{/* openchamber-fork:security:voice:start */}
 - Odczytywanie na głos przez OpenAI jest wyłączone. Własny serwer syntezy mowy lub transkrypcji musi działać na tej samej maszynie. Lokalne głosy i lokalne modele dyktowania działają dalej.
 - W trybie enterprise wprowadzanie głosem jest domyślnie wyłączone. Można je włączyć w Ustawieniach.
+{/* openchamber-fork:security:voice:end */}
 - Odczytywanie na głos przez OpenAI jest wyłączone. Własny serwer syntezy mowy lub transkrypcji musi działać na tej samej maszynie. Lokalne głosy i lokalne modele dyktowania działają dalej. Źródło OpenCode do syntezy mowy i transkrypcji jest wyłączone w trybie enterprise.
 - Powiadomienia push na telefony i do przeglądarek niosą tylko ogólny tytuł, taki jak "Agent response is ready", bez treści wiadomości i nazwy sesji. Powiadomienia na desktopie zostają na Twojej maszynie i zachowują pełny tekst.
 - Sprawdzanie aktualizacji działa dalej, więc poprawki bezpieczeństwa nadal do Ciebie trafiają, ale nigdy nie raportuje użycia, nawet anonimowego identyfikatora instalacji.

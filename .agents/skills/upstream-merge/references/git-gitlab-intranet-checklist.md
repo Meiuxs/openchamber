@@ -36,6 +36,9 @@ It runs:
   `guests/service-env.test.js`, `gitlab`, `gitlab-issues`, `enterprise-mode.test.js`.
 - `packages/vscode`: `bun test src/skillsCatalog.legacy-git.test.js`.
 - `tools/corpctl`: all `test/*.test.mjs` files.
+- `node scripts/docs/sync-fork-sections.mjs --check` — verifies the 12 localized
+  `security.mdx` fork sections match `packages/docs/fork/security-sections.json`.
+- `node scripts/docs/validate-docs.mjs` — validates docs frontmatter, sidebar and links.
 
 Then run the normal merge gate:
 
@@ -61,7 +64,12 @@ commit. This repository has no `origin` remote, so the script's default
 - [ ] Every `package.json` keeps the fork version; `bun.lock` was regenerated with
       `git checkout --theirs bun.lock` then `bun install`, not hand-merged.
 - [ ] Security docs and locale dictionaries keep both upstream and fork content.
-      Fork locale keys stay in `*.i18n.ts` fragments, not inline in `*.ts` dictionaries.
+      Fork locale keys stay in `*.i18n.ts` fragments aggregated by `fork.i18n.ts`, with
+      one import and one `...forkI18n['<locale>']` spread in each locale dictionary.
+      Fork security-doc content is generated from `packages/docs/fork/security-sections.json`:
+      after resolving `security.mdx` conflicts, run
+      `node scripts/docs/sync-fork-sections.mjs` to restore marked sections and
+      `node scripts/fork-deltas.mjs --check --base HEAD` / docs sync `--check`.
 - [ ] `packages/web/server/lib/settings/settings-keys.ts` includes every upstream setting
       key the fork settings helpers reference.
 - [ ] Any new upstream-owned file change with fork code is recorded in
@@ -88,6 +96,11 @@ commit. This repository has no `origin` remote, so the script's default
       its legacy-Git test passes.
 - [ ] Under Bun, simple-git does not pass through the module hook; revert/unstage and
       other Git 2.20 fallbacks remain in the service path.
+- [ ] Untracked paths enter the index through batched `git add --intent-to-add -- <paths>`
+      in `lib/fork/git-compat.ts`, not `--pathspec-from-file`; `git/service.ts` resolves an
+      active rebase head through `lib/fork/git-rebase-conflict.ts` (`rebase-merge`/
+      `rebase-apply`), not the 2.22 `REBASE_HEAD` ref; worktree start scripts spawn through
+      `lib/fork/git-worktree-process.ts`.
 
 ## GitLab intranet
 
@@ -125,8 +138,13 @@ not prove a registration survived.
 - [ ] Runtime seams: `lib/fork/runtime.ts` wraps `guestInstructions` in place and keeps
       CodeGraph guest instructions; guest service env includes locale, callback URL, and
       extra env (`guests/service-env.test.js`).
-- [ ] GitLab runs navigation resets `gitlabRunsPageProjectId`; CommandPalette keeps the
-      GitLab issue/runs commands; project records keep fork fields and membership.
+- [ ] GitLab runs navigation resets `gitlabRunsPageProjectId` (via
+      `createForkNavigationSet` in `stores/ui/fork/navigationActionsFork.ts`); CommandPalette
+      keeps the GitLab issue/runs commands; project records keep fork fields and membership.
+- [ ] Status cache, worktree dependency link, worktree process spawn, active-rebase head,
+      untracked intent-to-add batching, stash file count, and OCR/session-page/event forks
+      still run through their fork modules; focused `git/service.test.js` and
+      `opencode` tests pass.
 - [ ] Managed MCP/plugin config keeps both upstream extension-plugin handling and fork
       managed MCP entries.
 - [ ] Markdown renderer/link, slash commands, Terminal whole-output attach, small-model
@@ -142,4 +160,8 @@ than hiding them:
 - `guests/install.test.js`: zip and git-source uninstall cases leave the copy on Windows.
 - `git/stash.test.js`: two `stashPop` line-ending assertions see CRLF.
 - `git/service.test.js` and `gitlab` suites may report path/symlink/timeout environment
-  failures; compare with the pre-merge baseline before calling one a regression.
+  failures; compare with the pre-merge baseline before calling one a regression. In the
+  full `service.test.js` file, the pathspec-mode `vi.stubEnv` cases can leave
+  `GIT_*_PATHSPECS` variables set for later fixtures on Windows
+  (`global 'glob' and 'noglob' pathspec settings are incompatible`); run the affected
+  groups with `-t` to verify a change independently.

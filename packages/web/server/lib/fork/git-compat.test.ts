@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   adaptGitArgs,
+  addUntrackedPathsIntentToAdd,
   adaptSpawnArgs,
   capabilitiesOf,
   knownGitCapabilities,
@@ -158,5 +159,31 @@ describe('Git compatibility retry', () => {
       ['restore', '--', 'a.ts'],
       ['checkout', '--', 'a.ts'],
     ]);
+  });
+});
+
+describe('Git untracked intent-to-add batching', () => {
+  it('splits NUL-separated paths into batches without --pathspec-from-file', async () => {
+    const calls: string[][] = [];
+    const git = {
+      raw: async (args: string[]) => {
+        calls.push(args);
+        return '';
+      },
+    };
+    const paths = Array.from({ length: 129 }, (_, index) => `new-${index}.txt`);
+    await addUntrackedPathsIntentToAdd(git, `${paths.join('\0')}\0`);
+
+    expect(calls).toEqual([
+      ['add', '--intent-to-add', '--', ...paths.slice(0, 128)],
+      ['add', '--intent-to-add', '--', ...paths.slice(128)],
+    ]);
+    expect(calls.flat()).not.toContain('--pathspec-from-file');
+  });
+
+  it('runs no Git command for an empty untracked list', async () => {
+    const calls: string[][] = [];
+    await addUntrackedPathsIntentToAdd({ raw: async (args: string[]) => { calls.push(args); return ''; } }, '');
+    expect(calls).toEqual([]);
   });
 });

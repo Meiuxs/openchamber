@@ -1,5 +1,12 @@
 # OpenCode adapter
 
+Fork-specific opencode seams live in `fork/`: `fork/eventsFork.ts` extends the sync event
+union with the auto-accept permission events and filters ephemeral-generation events;
+`fork/sessionPageFork.ts` removes ephemeral sessions from a page and adds them to
+`hiddenCount`. The extracted `SessionPatch`/`MessagePatch`/`ToolTransition` types also live
+in `fork/eventsFork.ts` so `events.ts` stays under the 800-line gate. The OCR request
+helper lives in `../ocr/clientOcr.ts`.
+
 ## Ownership
 
 This module owns official OpenCode SDK calls and translation from wire records

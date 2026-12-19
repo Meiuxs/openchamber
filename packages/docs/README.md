@@ -10,6 +10,9 @@ This package is the source-of-truth for OpenChamber public docs content.
 - `sidebar.config.json` - docs navigation structure for Starlight sidebar
 - `CONTRIBUTING.md` - authoring guide for adding pages, sections, and translations
 - `DEPLOYMENT.md` - release/manual packaging and sync trigger model
+- `fork/security-sections.json` - fork-owned additions to the localized Security pages,
+  generated into `security.mdx` between `openchamber-fork:security:<slot>` MDX markers
+  by `node scripts/docs/sync-fork-sections.mjs` (`--check` in CI/gates)
 
 ## Local validation
 
@@ -24,6 +27,13 @@ This validates:
 - frontmatter (`title`, `description`) exists for every MDX page
 - sidebar links resolve to existing MDX routes
 - root-relative links in page bodies (`[text](/page/)`, `href="/page/"`) resolve to existing MDX routes
+
+## Fork Security sections
+
+After an upstream merge overwrites or conflicts in a localized `security.mdx`, run
+`node scripts/docs/sync-fork-sections.mjs` from the repo root to restore the fork sections.
+`node scripts/docs/sync-fork-sections.mjs --check` verifies the markers and content match
+the single source.
 
 ## Deployment model
 

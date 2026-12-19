@@ -29,7 +29,7 @@ import { clearOpenCodeTrustPause, forgetOpenCodeTrustDeclines, isDeliberateOpenC
 import { isRelayModeActive } from "@/lib/relay/runtime-tunnel"
 import { traitsOf } from "@/lib/locations/traits"
 import { isSpaceDirectoryStopped, spaceProjectDirectoryOf } from "@/lib/spaces/spaces-store"
-import { sessionPageHiddenCountSchema, sessionPageMarksSchema, type SessionListOptions, type SessionPage } from "./session-page"
+import { sessionPageMarksSchema, type SessionListOptions, type SessionPage } from "./session-page"
 export type { SessionListOptions, SessionPage } from "./session-page"
 import { captureRuntimeInstance, getRuntimeKey } from "@/lib/runtime-switch"
 import { getRegisteredRuntimeAPIs } from "@/contexts/runtimeAPIRegistry"
@@ -71,9 +71,10 @@ import { subagentCancellationNote } from "./subagent-run"
 import { toJsonRecord } from "./json"
 import { projectProviderCatalog, type ProviderCatalog } from "./provider-catalog"
 import { readMessageThroughAncestors } from "./message-ownership"
-import { isEphemeralGenerationSession } from "@/lib/sessionEphemeralMetadata"
 import { isEventStreamUrl, isUsageStatsUrl, requestMethodOf, requestUrlOf, toOpencodeClientRoot } from "./requestHelpers"
 import { readRevertRestorePaths } from "./revert-restore-paths"
+import { requestImageText } from "@/lib/ocr/clientOcr"
+import { withForkSessionPage } from "./fork/sessionPageFork"
 import {
   mergeConfigDocuments,
   projectAgent,
@@ -502,15 +503,6 @@ const fsHomeResponseSchema = z.object({
   canonicalLegacyChatsRoot: fsAbsolutePathSchema.optional(),
 })
 
-const ocrResponseSchema = z.object({
-  text: z.string(),
-  engine: z.string().optional(),
-  truncated: z.boolean().optional(),
-  characters: z.number().int().nonnegative().optional(),
-})
-
-const ocrRefusalSchema = z.object({ code: z.string().optional() })
-
 export type SyntheticContextInput = {
   id?: string
   text: string
@@ -896,18 +888,12 @@ class OpencodeService {
     }
     const marks = options.global ? sessionPageMarksSchema.safeParse(response).data : undefined
     const projected = response.data.map(projectSession)
-    const visible = rootsOnly ? projected.filter((session) => !isWindowedChildSession(session) || Boolean(session.time?.archived)) : projected
-    const sessions = visible.filter((session) => !isEphemeralGenerationSession(session))
-    const hiddenCountResult = sessionPageHiddenCountSchema.safeParse(response)
-    const upstreamHidden = hiddenCountResult.success ? hiddenCountResult.data.hiddenCount ?? 0 : 0
-    const hiddenCount = upstreamHidden + (visible.length - sessions.length)
     const page: SessionPage = {
-      sessions,
+      sessions: rootsOnly ? projected.filter((session) => !isWindowedChildSession(session) || Boolean(session.time?.archived)) : projected,
       cursor: pageCursor(response.cursor),
       ...marks,
     }
-    if (hiddenCount > 0) page.hiddenCount = hiddenCount
-    return page
+    return withForkSessionPage(response, page)
   }
 
   async listSessions(directory?: string | null): Promise<Session[]> {
@@ -1797,9 +1783,7 @@ class OpencodeService {
     const key = effectiveDirectory ?? ""
 
     const existing = this.listAgentsInFlight.get(key)
-    if (existing) {
-      return existing
-    }
+    if (existing) return existing
 
     const request = call("agent.list", () => readFolderAgents(this.clientFor(effectiveDirectory), captureRuntimeInstance()).then((agents) => agents.map(projectAgent)))
 
@@ -1921,31 +1905,7 @@ class OpencodeService {
     input: { mimeType: string; data: string; languages?: string[] },
     options?: { isCurrentRuntime?: () => boolean },
   ): Promise<{ text: string; engine: string; truncated: boolean; characters: number } | null> {
-    if (options?.isCurrentRuntime && !options.isCurrentRuntime()) {
-      throw new Error("The image was not read because the runtime changed.")
-    }
-    const response = await runtimeFetch("/api/openchamber/ocr", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(input),
-    })
-    if (response.status === 503 || response.status === 403) {
-      const refusal = ocrRefusalSchema.safeParse(await response.json().catch(() => null))
-      if (refusal.success && (refusal.data.code === "ocr_disabled" || refusal.data.code === "enterprise_mode")) {
-        return null
-      }
-      if (response.status === 403) throw new Error("OCR request was denied")
-      throw new Error("The OCR service is unavailable")
-    }
-    if (!response.ok) throw new Error(`OCR request failed with status ${response.status}`)
-    const parsed = ocrResponseSchema.safeParse(await response.json().catch(() => null))
-    if (!parsed.success) throw new Error("OCR response was not understood")
-    return {
-      text: parsed.data.text,
-      engine: parsed.data.engine ?? "http",
-      truncated: parsed.data.truncated === true,
-      characters: parsed.data.characters ?? parsed.data.text.length,
-    }
+    return requestImageText(input, options)
   }
 
   async createDirectory(

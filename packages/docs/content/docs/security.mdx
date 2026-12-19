@@ -36,6 +36,7 @@ Devices paired through [Connect a Device](/connect-devices/) authenticate with t
 - If you need a public URL, prefer a [tunnel](/tunnels/) or a private network (like a VPN) over opening a port to the internet.
 - If you put OpenChamber behind your own HTTPS server, see [Reverse Proxy](/reverse-proxy/).
 
+{/* openchamber-fork:security:ocr:start */}
 ## Image text recognition
 
 Some models on an intranet can't read images at all. When the model you picked has no image input, OpenChamber saves the image on disk and hands the model its path, so the send still works instead of failing. If OCR is turned on in the OpenChamber settings, OpenChamber also sends the image to the OCR service you configured and adds the recognized text to the message, so a text-only model can read a screenshot. This is off by default.
@@ -47,6 +48,7 @@ Some models on an intranet can't read images at all. When the model you picked h
 
 Images the chosen model can read are sent to the model as before and are not passed through OCR.
 
+{/* openchamber-fork:security:ocr:end */}
 ## Enterprise mode
 
 If your team may only send conversation content to the model providers you configured in OpenCode, turn on enterprise mode. There are two ways, and either one is enough.
@@ -128,6 +130,7 @@ OpenChamber ships with a few public skills catalogs (Anthropic, OpenAI, Cursor, 
 
 Settings then offers only the catalogs people add themselves, and OpenChamber won't load a built-in one even if asked directly. There's no environment variable for this, since a user can set those themselves.
 
+{/* openchamber-fork:security:intranet:start */}
 ### Allow plain-HTTP Git origins
 
 OpenChamber asks for HTTPS when you connect a Git hosting provider (GitLab, Gitea, Gerrit, Forgejo), because a token sent over plain HTTP can be read by anyone on the network. An intranet host with no HTTPS can be allowed in the policy file. This works with or without enterprise mode. People can also allow origins themselves in Settings → Git: while enterprise mode is off, their list is added to the file's, and once the mode is on, it is ignored.
@@ -190,6 +193,7 @@ The model picker reads context sizes and prices from `https://models.dev/api.jso
 - When the list isn't empty it replaces the built-in catalogs, whether or not they are hidden.
 - An entry the file can't read makes the whole policy file invalid, and then no catalog is offered at all.
 - There's no environment variable for this.
+{/* openchamber-fork:security:intranet:end */}
 ### Keep the desktop server from running in the background
 
 The desktop app keeps its server running after people quit it, so agents, schedules and remote access go on. To stop the server whenever the app quits, turn this off in the policy file. This works with or without enterprise mode.
@@ -279,10 +283,14 @@ To check it worked, open Settings → Providers: an Enterprise mode notice with 
 
 - The outbound proxy setting is unavailable. The server uses the proxy from its launch environment.
 - Model providers come only from your OpenCode config. Connecting a provider, signing in to one, renewing a sign-in, adding a key or creating a custom provider is turned off in OpenChamber; removing or switching accounts that already exist still works. This only closes the way in through the app; the lock itself is the OpenCode policy described below. Signing in to an MCP server from your OpenCode config still works, since it reaches that server and not a model provider.
+{/* openchamber-fork:security:sourceControl:start */}
 - Source control cards show only instances an account has already made known. A built-in default such as `gitlab.com` is not shown as an empty row; you can still add an instance under **Add instance**.
+{/* openchamber-fork:security:sourceControl:end */}
 - [Classification providers (Jev)](/classification-providers/) stay off, including a custom endpoint someone types in Settings. The safety net and Auto aren't offered, and sessions in work get no "looks done" hint. To use Jev through your own infrastructure, pin an endpoint with `jev` in the policy file, or with `OPENCHAMBER_JEV_URL` (plus `OPENCHAMBER_JEV_MODEL`, `OPENCHAMBER_JEV_API_KEY` if it needs one, and `format: "decisions"` / `OPENCHAMBER_JEV_FORMAT=decisions` for a `/v1/decisions` gateway). It becomes the default, people can still turn it off, and nothing else can be picked.
+{/* openchamber-fork:security:voice:start */}
 - Read-aloud through OpenAI is off. A custom speech or transcription server has to run on the same machine. Local voices and local dictation models keep working.
 - Voice input is off by default in enterprise mode. People can turn it on in Settings.
+{/* openchamber-fork:security:voice:end */}
 - Read-aloud through OpenAI is off. A custom speech or transcription server has to run on the same machine. Local voices and local dictation models keep working. The OpenCode speech and transcription source is off in enterprise mode.
 - Push notifications to phones and browsers carry only a generic title like "Agent response is ready", with no message text or session name. Desktop notifications stay on your machine and keep the full text.
 - Update checks keep running, so security fixes still reach you, but they never report usage, not even the anonymous install ID.

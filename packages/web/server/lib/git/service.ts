@@ -2,7 +2,7 @@ import { createGitPathError, expandDirectoryEntries, GIT_PATH_IS_NESTED_REPOSITO
 import { z } from 'zod';
 import { simpleGit } from './simple-git-loader.js';
 import { createSerialRefresh } from './serial-refresh.js';
-import { createStatusCache } from '../fork/git-status-cache.js';
+import { createCachedStatus } from '../fork/git-status-cache.js';
 import { linkCheckoutDependencies, unlinkCheckoutDependencies } from '../fork/git-worktree-dependencies.js';
 import { requestedRevertScopeSchema, resolveRevertScope, unstageForRevert } from './revert-scope.js';
 import { assertReadableCommittedSide, hasIndexEntry, readIndexEntries, restoreIndexEntries, unstageIndexEntries, type IndexEntrySnapshot } from './index-snapshot.js';
@@ -31,6 +31,9 @@ import { createWorktreeRegistry } from './worktree-registry.js';
 import { markCreateCommand, readCreateCommand, removeWithCreateCommandLock } from './create-command-lock.js';
 import { createSubmoduleArchive } from './worktree-archive-submodules.js';
 import { assertWorktreeRemovable } from './worktree-safety.js';
+import { addUntrackedPathsIntentToAdd } from '../fork/git-compat.js';
+import { spawnWorktreeStartCommand } from '../fork/git-worktree-process.js';
+import { resolveActiveRebaseHead } from '../fork/git-rebase-conflict.js';
 import { WORKTREE_BUSY_MESSAGE, WORKTREE_BUSY_RETRY_DELAYS_MS, createGitWorktreeRemoval, isWorktreeBusyError } from './worktree-git-removal.js';
 import { createWorktreeSnapshots, type WorktreeState } from './worktree-snapshot.js';
 import {
@@ -1778,23 +1781,8 @@ const runWorktreeStartCommand = async (directory: string, command: string | unde
     return { success: false, message: `${text} was cancelled` };
   }
 
-  const windows = process.platform === 'win32';
   return new Promise<StartCommandResult>((resolve) => {
-    const child = windows
-      ? spawn('cmd', ['/d', '/s', '/c', `"${text}"`], {
-        cwd: directory,
-        env,
-        windowsHide: true,
-        windowsVerbatimArguments: true,
-        stdio: ['ignore', 'pipe', 'pipe'],
-      })
-      : spawn('bash', ['-lc', text], {
-        cwd: directory,
-        env,
-        windowsHide: true,
-        detached: true,
-        stdio: ['ignore', 'pipe', 'pipe'],
-      });
+    const child = spawnWorktreeStartCommand({ text, directory, env });
     const output = { stdout: '', stderr: '' };
     let stopReason: string | null = null;
     const stop = (reason: string) => {
@@ -2616,27 +2604,24 @@ const expandUntrackedDirectories = async (repoRoot: string, files: FileStatusRes
 const MAX_CONCURRENT_STATUS_READS = 4;
 const statusRefresh = createSerialRefresh<{ lightMode: boolean }, Awaited<ReturnType<typeof readStatus>>>({ maxConcurrent: MAX_CONCURRENT_STATUS_READS });
 
-const statusCache = createStatusCache<Awaited<ReturnType<typeof readStatus>>>({ normalizeDirectory: normalizeDirectoryPath });
-
-export const invalidateStatusCache = (directory?: string) => statusCache.invalidate(directory);
-
-export async function getStatus(directory: string, options: { mode?: string | undefined; cache?: boolean } = {}) {
+async function getStatusUncached(directory: string, options: { mode?: string | undefined } = {}) {
   const normalizedDirectory = normalizeDirectoryPath(directory);
   if (!isPrimitiveString(normalizedDirectory) || !normalizedDirectory.trim()) {
     throw new Error('directory is required');
   }
   const lightMode = options.mode === 'light';
-  return statusCache.read({
-    directory: normalizedDirectory,
-    lightMode,
-    cache: options.cache === true,
-    run: () => statusRefresh.run(
-      normalizedDirectory,
-      { lightMode },
-      (requests) => readStatus(normalizedDirectory, requests.every((request) => request.lightMode)),
-    ),
-  });
+  return statusRefresh.run(
+    normalizedDirectory,
+    { lightMode },
+    (requests) => readStatus(normalizedDirectory, requests.every((request) => request.lightMode)),
+  );
 }
+
+const statusCache = createCachedStatus(getStatusUncached, normalizeDirectoryPath);
+
+export const invalidateStatusCache = statusCache.invalidateStatusCache;
+
+export const getStatus = statusCache.getStatus;
 
 export async function getTrackingBranch(directory: string) {
   const normalizedDirectory = normalizeDirectoryPath(directory);
@@ -3187,10 +3172,7 @@ async function runWorkingTreeRangeDiff(context: RepositoryGitContext, baseRef: s
     const comparisonGit = await createGit(repoRoot, {
       extraEnv: { GIT_INDEX_FILE: temporaryIndex, GIT_LITERAL_PATHSPECS: '1' },
     });
-    const untrackedPaths = untracked.split('\0').filter(Boolean);
-    for (let index = 0; index < untrackedPaths.length; index += 128) {
-      await comparisonGit.raw(['add', '--intent-to-add', '--', ...untrackedPaths.slice(index, index + 128)]);
-    }
+    await addUntrackedPathsIntentToAdd(comparisonGit, untracked);
     return await readDiff(comparisonGit);
   } finally {
     await fsp.rm(temporaryDirectory, { recursive: true, force: true });
@@ -7009,19 +6991,10 @@ export async function getConflictDetails(directory: string) {
         operation = 'rebase';
         headInfo = `REBASE_HEAD: ${rebaseHead}`;
       } else {
-        const [rebaseMergeDir, rebaseApplyDir] = await Promise.all([
-          resolveGitInternalPath(repoRoot, git, 'rebase-merge').catch(() => ''),
-          resolveGitInternalPath(repoRoot, git, 'rebase-apply').catch(() => ''),
-        ]);
-        const activeRebaseDir = [rebaseMergeDir, rebaseApplyDir].find((dir) => dir && fs.existsSync(dir));
-        if (activeRebaseDir) {
+        const fallbackHead = await resolveActiveRebaseHead(repoRoot, git, resolveGitInternalPath);
+        if (fallbackHead !== null) {
           operation = 'rebase';
-          const stoppedSha = await fsp.readFile(path.join(activeRebaseDir, 'stopped-sha'), 'utf8')
-            .catch(() => fsp.readFile(path.join(activeRebaseDir, 'original-commit'), 'utf8'))
-            .catch(() => '');
-          if (stoppedSha.trim()) {
-            headInfo = `REBASE_HEAD: ${stoppedSha.trim()}`;
-          }
+          if (fallbackHead) headInfo = `REBASE_HEAD: ${fallbackHead}`;
         }
       }
     }

@@ -130,4 +130,24 @@ describe('automation workbench store', () => {
     expect(useUIStore.getState().isArchivePageOpen).toBe(false);
     expect(useUIStore.getState().gitlabRunsPageProjectId).toBe('__all__');
   });
+
+  test('switching to another main surface clears the GitLab runs page', () => {
+    const store = useUIStore.getState();
+    store.openAutomationWorkbench({ scope: 'p1' });
+    expect(useUIStore.getState().gitlabRunsPageProjectId).toBe('p1');
+
+    store.setWorktreesPageProjectId('p2');
+    expect(useUIStore.getState().worktreesPageProjectId).toBe('p2');
+    expect(useUIStore.getState().gitlabRunsPageProjectId).toBeNull();
+
+    store.openAutomationWorkbench({ scope: 'p2' });
+    store.setSpacesPageProjectId('p3');
+    expect(useUIStore.getState().spacesPageProjectId).toBe('p3');
+    expect(useUIStore.getState().gitlabRunsPageProjectId).toBeNull();
+
+    store.openAutomationWorkbench({ scope: 'p3' });
+    store.setOpenGuestPage('guest-1');
+    expect(useUIStore.getState().openGuestPageId).toBe('guest-1');
+    expect(useUIStore.getState().gitlabRunsPageProjectId).toBeNull();
+  });
 });
