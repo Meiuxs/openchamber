@@ -8,9 +8,11 @@ import {
 import type { AuthCredential } from '../source-control/auth-storage.js';
 import type { SettingsProject } from '../settings/settings-normalization-runtime.js';
 import type { JsonObject, JsonValue } from '../shared/json-values.js';
+import { normalizeIssuePriority, normalizeIssueSource, splitImpactModules } from './template-schema.js';
 
 export { isValidBranchPrefix, isValidGitRefName };
 export { parseAcceptanceCriteria } from './review-policy.js';
+export { TemplateError, parseIssueTemplate } from './template-schema.js';
 
 export const hashIssueBody = (description: string | null | undefined): string => (
   createHash('sha256').update(String(description ?? '')).digest('hex')
@@ -29,16 +31,6 @@ type PageRequest = { perPage: number; page: number; showExpanded: true };
 const isJsonRecord = (value: unknown): value is JsonObject => isPlainObject(value);
 const isInteger = (value: unknown): value is number => Number.isInteger(value);
 const readRecord = (value: Reply): JsonObject => isJsonRecord(value) ? value : {};
-
-export class TemplateError extends Error {
-  reason: string;
-
-  constructor(reason: string, message: string) {
-    super(message);
-    this.name = 'TemplateError';
-    this.reason = reason;
-  }
-}
 
 export const slugifyIssueTitle = (title: JsonValue | null | undefined) => String(title ?? '')
   .toLowerCase()
@@ -59,32 +51,27 @@ export const matchReusableBranch = (branches: JsonValue | null | undefined, pref
     .find((name) => isString(name) && (name === wanted || name.startsWith(`${wanted}-`))) ?? null;
 };
 
-export const parseIssueTemplate = (issue: JsonObject | null | undefined) => {
-  const description = String(issue?.description ?? '');
-  const typeMatch = /^\s*类型:\s*(.*)$/m.exec(description);
-  const kind = typeMatch?.[1]?.trim();
-  if (kind !== 'bug' && kind !== 'feature') {
-    throw new TemplateError('invalid-template', 'The issue template type line is missing or invalid');
-  }
-  const targetMatch = /^\s*目标分支:\s*(.*)$/m.exec(description);
-  let targetBranch = '';
-  if (targetMatch) {
-    const raw = targetMatch[1]?.trim() ?? '';
-    const backticked = /^`([^`]*)`$/.exec(raw);
-    targetBranch = (backticked ? (backticked[1] ?? '') : raw).trim();
-    if (targetBranch && !isValidGitRefName(targetBranch)) {
-      throw new TemplateError('branch-missing', `Target branch is not a valid ref: ${targetBranch}`);
-    }
-  }
-  return { kind, targetBranch };
-};
-
-export const buildIssueDescription = ({ kind, targetBranch, description }: {
+export const buildIssueDescription = ({
+  kind, targetBranch, description, source, priority, impactModules,
+}: {
   kind: string;
   targetBranch?: string | null | undefined;
   description?: string | null | undefined;
+  source?: string | null | undefined;
+  priority?: string | null | undefined;
+  impactModules?: string | string[] | null | undefined;
 }) => {
-  const header = `类型: ${kind}\n目标分支: \`${isString(targetBranch) ? targetBranch.trim() : ''}\``;
+  const lines = [
+    `类型: ${kind}`,
+    `目标分支: \`${isString(targetBranch) ? targetBranch.trim() : ''}\``,
+  ];
+  const normalizedSource = normalizeIssueSource(source);
+  if (normalizedSource && normalizedSource !== 'external') lines.push(`来源: ${normalizedSource}`);
+  const normalizedPriority = normalizeIssuePriority(priority);
+  if (normalizedPriority) lines.push(`优先级: ${normalizedPriority}`);
+  const modules = splitImpactModules(impactModules);
+  if (modules.length > 0) lines.push(`影响模块: ${modules.join(', ')}`);
+  const header = lines.join('\n');
   const body = isString(description) ? description.trim() : '';
   return body ? `${header}\n\n${body}` : header;
 };

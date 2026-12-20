@@ -121,6 +121,30 @@ export const claimIssue = async (
     return false;
   }
 
+  const templateFields: Pick<RunEntry, 'source' | 'priority' | 'impactModules' | 'outOfScope'> = {
+    source: template.source,
+    priority: template.priority,
+    impactModules: template.impactModules,
+    outOfScope: template.outOfScope || null,
+  };
+  if (template.missingSections.length > 0) {
+    await context.api.addLabels(context.projectId, asIid(fresh.iid), ['ai-blocked']).catch(() => {});
+    const missing = template.missingSections.map((section) => `\`${section}\``).join('、');
+    await context.api.postNote(
+      context.projectId,
+      asIid(fresh.iid),
+      `自动化已暂停，原因：\`invalid-template\`。模板缺少必填小节：${missing}。请按 issue 模板补齐后重新添加 \`ai-ready\`。`,
+    ).catch(() => {});
+    await ledger.put({
+      ...baseEntry,
+      ...templateFields,
+      kind: template.kind,
+      blockedReason: BLOCKED_REASONS.INVALID_TEMPLATE,
+      lastError: `Missing required sections: ${template.missingSections.join(', ')}`,
+    });
+    return false;
+  }
+
   const targetBranch = template.targetBranch || asText(context.defaultBranch);
   try {
     await context.api.showBranch(context.projectId, targetBranch);
@@ -133,6 +157,7 @@ export const claimIssue = async (
     ).catch(() => {});
     await ledger.put({
       ...baseEntry,
+      ...templateFields,
       kind: template.kind,
       targetBranch,
       blockedReason: BLOCKED_REASONS.BRANCH_MISSING,
@@ -154,6 +179,7 @@ export const claimIssue = async (
     ).catch(() => {});
     await ledger.put({
       ...baseEntry,
+      ...templateFields,
       kind: template.kind,
       targetBranch,
       phase: PHASES.BLOCKED,
@@ -177,6 +203,7 @@ export const claimIssue = async (
     await context.api.postNote(context.projectId, asIid(fresh.iid), credentialNote).catch(() => {});
     await ledger.put({
       ...baseEntry,
+      ...templateFields,
       kind: template.kind,
       targetBranch,
       actorUserId: triggerer?.userId ?? null,
@@ -195,6 +222,7 @@ export const claimIssue = async (
   );
   const entry: RunEntry = {
     ...baseEntry,
+    ...templateFields,
     kind: template.kind,
     phase: PHASES.CLAIMED,
     targetBranch,

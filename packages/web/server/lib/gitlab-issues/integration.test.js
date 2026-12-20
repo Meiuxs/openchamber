@@ -13,6 +13,8 @@ import { createGitlabIssueLedger } from './ledger.js';
 
 const INSTANCE = 'https://gitlab.example.com';
 const NOW = Date.parse('2026-11-12T10:00:00.000Z');
+const BUG_DESCRIPTION = "类型: bug\n目标分支: ``\n\n## 现象\nlogin hangs\n\n## 复现步骤\n1. open login\n\n## 期望结果\nthe request times out\n\n## 实际结果\nrequest hangs\n\n## 环境\nmain@abc123";
+const FEATURE_DESCRIPTION = "类型: feature\n目标分支: ``\n\n## 背景\nneed login\n\n## 期望行为\nlogin keeps session\n\n## 验收标准\n- the request times out\n\n## 不做的范围\n- no redesign";
 const dirs = [];
 
 const paged = (data) => async () => ({ data, paginationInfo: { next: null } });
@@ -20,9 +22,10 @@ const paged = (data) => async () => ({ data, paginationInfo: { next: null } });
 const evidenceJson = '```json\n{"rootCause":"missing timeout","changes":"added timeout","verification":[{"command":"bun test","result":"pass"}],"risks":"none"}\n```';
 const triageValidJson = '```json\n{"verdict":"valid","summary":"the timeout is unbounded","acceptance":["the request times out"]}\n```';
 const triageNotAnIssueJson = '```json\n{"verdict":"not-an-issue","summary":"by design","evidence":"src/login.js:40 returns early"}\n```';
-const reviewApproveJson = '```json\n{"verdict":"approve","summary":"fix matches the report","findings":[],"impact":{"modules":"login","business":"login works","compatibility":"none","rollback":"revert the branch","testScope":"login flow"}}\n```';
+const testerImpactJson = '"affectedFeatures":[{"feature":"login flow","impact":"direct / high","change":"login keeps the session","verify":"login then reload"}],"regressionScope":"logout and token refresh","testScenarios":[{"scenario":"login then reload","steps":"submit a valid account and reload","expected":"still logged in","data":"test account"}]';
+const reviewApproveJson = `\`\`\`json\n{"verdict":"approve","summary":"fix matches the report","findings":[],"impact":{"modules":"login","business":"login works","compatibility":"none","rollback":"revert the branch","testScope":"login flow",${testerImpactJson}}}\n\`\`\``;
 const recheckApproveJson = '```json\n{"verdict":"approve","summary":"the fix stands on its own","findings":[]}\n```';
-const axisApproveJson = '```json\n{"verdict":"approve","summary":"both axes pass","findings":[],"acceptance":[{"criterion":"the request times out","status":"met","evidence":"login.test.js:40"}],"ruleConflicts":[],"impact":{"modules":"login","business":"login works","compatibility":"none","rollback":"revert the branch","testScope":"login flow"}}\n```';
+const axisApproveJson = `\`\`\`json\n{"verdict":"approve","summary":"both axes pass","findings":[],"acceptance":[{"criterion":"the request times out","status":"met","evidence":"login.test.js:40"}],"ruleConflicts":[],"impact":{"modules":"login","business":"login works","compatibility":"none","rollback":"revert the branch","testScope":"login flow",${testerImpactJson}}}\n\`\`\``;
 const planJson = '```json\n{"files":["src/login.js"],"dataFlow":"add timeout","verification":"bun test","risks":"none","outOfScope":"no ui"}\n```';
 
 async function createFixture() {
@@ -33,7 +36,7 @@ async function createFixture() {
     issue: {
       iid: 17,
       title: 'Fix login',
-      description: '类型: bug\n目标分支: ``',
+      description: BUG_DESCRIPTION,
       state: 'opened',
       labels: ['ai-ready'],
     },
@@ -293,7 +296,7 @@ describe('GitLab issue automation integration', () => {
 
   it('takes a feature issue through plan approval into a merge request', async () => {
     const { dispatcher, ledger, state } = await createFixture();
-    state.issue.description = '类型: feature\n目标分支: ``';
+    state.issue.description = FEATURE_DESCRIPTION;
 
     await dispatcher.tick();
     await dispatcher.tick();

@@ -156,7 +156,14 @@ reviewEscalations?: number;
     "business": "...",
     "compatibility": "...",
     "rollback": "...",
-    "testScope": "..."
+    "testScope": "...",
+    "affectedFeatures": [
+      { "feature": "业务功能或场景", "impact": "影响程度与方式", "change": "用户可见变化", "verify": "验证要点" }
+    ],
+    "regressionScope": "需要回归的范围",
+    "testScenarios": [
+      { "scenario": "场景名称", "steps": "前置条件与操作步骤", "expected": "预期结果", "data": "测试数据（不适用可省略或写无）" }
+    ]
   }
 }
 ```
@@ -164,7 +171,7 @@ reviewEscalations?: number;
 - `category` 取 `standards`、`security`、`correctness`、`compatibility`。
 - 质量轴固定检查四组：规范、安全、正确性、兼容与性能。
 - 安全组至少覆盖输入校验、鉴权、注入、路径穿越、密钥、依赖变更、危险命令。
-- approve 必须带完整 `impact`。
+- approve 必须带完整 `impact`，含 `affectedFeatures`（非空数组）、`regressionScope`（非空字符串）、`testScenarios`（非空数组）；缺项或空值由解析器拒绝，旧台账缺少这些字段时渲染跳过对应小节。
 - 规则类 finding 必须带 `ruleId`；没有 `ruleId` 的规则类 finding 由解析器拒绝。
 - 直接矛盾不塞进普通 finding，走 `ruleConflicts`。每条冲突列出两个以上规则 id，run 阻塞为 `rule-conflict`。
 

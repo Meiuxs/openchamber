@@ -27,6 +27,7 @@ import {
   buildAcceptanceChecklist, parseAcceptanceCriteria,
 } from './review-policy.js';
 import type { InjectableGitlabIssueApi } from './gitlab.js';
+import { buildIssueContract } from './template-schema.js';
 import { withBotNoteMarker } from './bot-notes.js';
 import { createGitlabIssueLedger, ledgerKey } from './ledger.js';
 import type {
@@ -210,10 +211,11 @@ const readIssueComments = (notes: JsonObject[]): FeedbackLine[] => (Array.isArra
   })
   .filter((item) => item.text.trim().length > 0);
 
-const issueInputFor = (issue: JsonObject | null | undefined, comments: FeedbackLine[] | null) => ({
+const issueInputFor = (issue: JsonObject | null | undefined, comments: FeedbackLine[] | null, run?: RunEntry | null) => ({
   title: isString(issue?.title) ? issue.title : null,
   description: isString(issue?.description) ? issue.description : null,
   comments,
+  contract: buildIssueContract(run, issue),
 });
 
 export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies) {
@@ -788,11 +790,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
     });
     const text = stage === 'triage'
       ? buildTriagePrompt({
-        issue: {
-          title: isString(issue?.title) ? issue.title : null,
-          description: isString(issue?.description) ? issue.description : null,
-          comments: issueComments,
-        },
+        issue: issueInputFor(issue, issueComments, run),
         iid: run.iid,
         projectPath: run.worktreePath ?? '',
         actorLogin: asText(actor.user.login),
@@ -800,12 +798,12 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
       })
       : stage === 'plan'
         ? buildPlanPrompt({
-          issue: issueInputFor(issue, issueComments),
+          issue: issueInputFor(issue, issueComments, run),
           iid: run.iid, projectPath: run.worktreePath ?? '', actorLogin: asText(actor.user.login),
         })
         : stage === 'review'
         ? buildReviewPrompt({
-          issue: issueInputFor(issue, issueComments),
+          issue: issueInputFor(issue, issueComments, run),
           iid: run.iid,
           projectPath: run.worktreePath ?? '',
           actorLogin: asText(actor.user.login),
@@ -815,7 +813,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
         })
         : stage === 'recheck'
         ? buildRecheckPrompt({
-          issue: issueInputFor(issue, issueComments),
+          issue: issueInputFor(issue, issueComments, run),
           iid: run.iid,
           projectPath: run.worktreePath ?? '',
           actorLogin: asText(actor.user.login),
@@ -826,7 +824,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
         : stage === 'review-requirements' || stage === 'review-quality' || stage === 'review-both'
         ? (() => {
           const input = {
-            issue: issueInputFor(issue, issueComments),
+            issue: issueInputFor(issue, issueComments, run),
             iid: run.iid,
             projectPath: run.worktreePath ?? '',
             actorLogin: asText(actor.user.login),
@@ -845,7 +843,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
         : stage === 'report' ? buildReportPrompt(run, context)
           : stage === 'feedback'
           ? buildFeedbackPrompt({
-            issue,
+            issue: issueInputFor(issue, null, run),
             iid: run.iid,
             projectPath: run.worktreePath ?? '',
             actorLogin: asText(actor.user.login),
@@ -857,7 +855,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
             maxRounds: FEEDBACK_MAX_ROUNDS,
           })
           : buildImplementPrompt({
-          issue: issueInputFor(issue, issueComments),
+          issue: issueInputFor(issue, issueComments, run),
           iid: run.iid,
           projectPath: run.worktreePath ?? '',
           actorLogin: asText(actor.user.login),
@@ -989,7 +987,7 @@ export function createGitlabIssueDispatcher(dependencies: DispatcherDependencies
       triage,
       reviewTierHint: triage.reviewTierHint ?? null,
       reviewRiskSignals: triage.reviewRiskSignals ?? [],
-      acceptanceChecklist: buildAcceptanceChecklist([...(triage.acceptance ?? []), ...fromBody]),
+      acceptanceChecklist: buildAcceptanceChecklist(fromBody.length > 0 ? fromBody : (triage.acceptance ?? [])),
       sessionId: null,
       attempts: 0,
     });

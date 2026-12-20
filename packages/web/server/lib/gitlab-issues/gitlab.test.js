@@ -11,8 +11,8 @@ const issue = (description) => ({ description });
 
 describe('GitLab issue template parsing', () => {
   it('reads bug and feature from the template line', () => {
-    expect(parseIssueTemplate(issue('类型: bug\n目标分支: ``'))).toEqual({ kind: 'bug', targetBranch: '' });
-    expect(parseIssueTemplate(issue('类型: feature\n目标分支: `release/2.8`'))).toEqual({ kind: 'feature', targetBranch: 'release/2.8' });
+    expect(parseIssueTemplate(issue('类型: bug\n目标分支: ``'))).toMatchObject({ kind: 'bug', targetBranch: '' });
+    expect(parseIssueTemplate(issue('类型: feature\n目标分支: `release/2.8`'))).toMatchObject({ kind: 'feature', targetBranch: 'release/2.8' });
   });
 
   it('blocks a missing or unknown type', () => {
@@ -24,6 +24,68 @@ describe('GitLab issue template parsing', () => {
   it('treats a missing target line as the default branch and an empty backtick value as default', () => {
     expect(parseIssueTemplate(issue('类型: bug')).targetBranch).toBe('');
     expect(parseIssueTemplate(issue('类型: bug\n目标分支:')).targetBranch).toBe('');
+  });
+
+  it('parses the optional header fields, sections, acceptance, scope and review rules', () => {
+    const description = [
+      '类型: bug', '目标分支: main', '来源: internal', '优先级: p1', '影响模块: packages/ui, packages/web', '',
+      '## 现象', 'login hangs', '',
+      '## 复现步骤', '1. open login', '',
+      '## 期望结果', 'the request returns', '',
+      '## 验收标准', '- AC-1 login succeeds', '- AC-2 failure is shown', '',
+      '## 实际结果', 'request hangs', '',
+      '## 环境', 'web, main@abc123', '',
+      '## 证据', 'log excerpt', '',
+      '## 影响模块与范围', '- login flow', '',
+      '## 不做的范围', '- no UI redesign', '',
+      '## 验证要求', 'bun test', '',
+      '## 交付要求', 'update docs', '',
+      '## 审查要求', '- do not change API shape',
+    ].join('\n');
+    const parsed = parseIssueTemplate(issue(description));
+    expect(parsed).toMatchObject({
+      kind: 'bug',
+      targetBranch: 'main',
+      source: 'internal',
+      priority: 'P1',
+      impactModules: ['packages/ui', 'packages/web', 'login flow'],
+      acceptanceCriteria: ['AC-1 login succeeds', 'AC-2 failure is shown'],
+      outOfScope: '- no UI redesign',
+      reviewRules: '- do not change API shape',
+      missingSections: [],
+    });
+    expect(parsed.sections['现象']).toBe('login hangs');
+  });
+
+  it('reports missing sections per source and accepts a bare target branch', () => {
+    const external = parseIssueTemplate(issue('类型: bug\n目标分支: release/2.8'));
+    expect(external.targetBranch).toBe('release/2.8');
+    expect(external.source).toBe('external');
+    expect(external.priority).toBeNull();
+    expect(external.missingSections).toEqual(['现象', '复现步骤', '期望结果', '实际结果', '环境']);
+
+    const placeholder = parseIssueTemplate(issue([
+      '类型: bug', '目标分支: ``', '',
+      '## 现象', 'login hangs', '',
+      '## 复现步骤', '待补充', '',
+      '## 期望结果', 'returns', '',
+      '## 实际结果', 'hangs', '',
+      '## 环境', 'web',
+    ].join('\n')));
+    expect(placeholder.missingSections).toEqual(['复现步骤']);
+
+    const internal = parseIssueTemplate(issue([
+      '类型: bug', '目标分支: ``', '来源: internal', '',
+      '## 现象', 'x', '## 复现步骤', 'x', '## 期望结果', 'x', '## 实际结果', 'x', '## 环境', 'x',
+    ].join('\n')));
+    expect(internal.missingSections).toContain('证据');
+    expect(internal.missingSections).toContain('验收标准');
+    expect(internal.missingSections).toContain('交付要求');
+  });
+
+  it('rejects an unknown source or priority', () => {
+    expect(() => parseIssueTemplate(issue('类型: bug\n来源: robot'))).toThrow(TemplateError);
+    expect(() => parseIssueTemplate(issue('类型: bug\n优先级: P9'))).toThrow(TemplateError);
   });
 });
 

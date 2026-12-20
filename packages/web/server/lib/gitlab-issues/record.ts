@@ -168,6 +168,9 @@ const renderHeader = (run: RunEntry): string | null => {
   const rows = [
     headerRow('项目', run.projectPath),
     headerRow('类型', run.kind),
+    headerRow('来源', run.source),
+    headerRow('优先级', run.priority),
+    headerRow('影响模块', Array.isArray(run.impactModules) && run.impactModules.length > 0 ? run.impactModules.join('、') : null),
     headerRow('阶段', run.phase),
     headerRow('目标分支', run.targetBranch),
     headerRow('源分支', run.branch),
@@ -184,6 +187,7 @@ const renderHeader = (run: RunEntry): string | null => {
 
 const renderSummary = (run: RunEntry): string | null => {
   const lines: string[] = [];
+  pushLabeled(lines, '不做的范围', run.outOfScope);
   if (run.triage) {
     const { verdict, summary } = run.triage;
     if (isFilled(verdict) || isFilled(summary)) {
@@ -300,6 +304,17 @@ const renderImpactHistory = (history: ReviewHistoryEntry[]): string[] => {
     if (isFilled(impact.testScope)) parts.push(`测试范围 ${escapeMarkdownText(impact.testScope)}`);
     if (isFilled(impact.business)) parts.push(`业务影响 ${escapeMarkdownText(impact.business)}`);
     if (isFilled(impact.rollback)) parts.push(`回滚方式 ${escapeMarkdownText(impact.rollback)}`);
+    const features = Array.isArray(impact.affectedFeatures) ? impact.affectedFeatures : [];
+    const featureNames = features
+      .map((item) => (isString(item?.feature) ? item.feature.trim() : ''))
+      .filter(Boolean);
+    if (featureNames.length > 0) parts.push(`受影响功能 ${escapeMarkdownText(featureNames.join('、'))}`);
+    if (isFilled(impact.regressionScope)) parts.push(`回归范围 ${escapeMarkdownText(impact.regressionScope)}`);
+    const scenarios = Array.isArray(impact.testScenarios) ? impact.testScenarios : [];
+    const scenarioNames = scenarios
+      .map((item) => (isString(item?.scenario) ? item.scenario.trim() : ''))
+      .filter(Boolean);
+    if (scenarioNames.length > 0) parts.push(`测试场景 ${escapeMarkdownText(scenarioNames.join('、'))}`);
     if (parts.length > 0) {
       lines.push(`- 第 ${entry.round} 轮（${escapeMarkdownText(entry.kind)}）：${parts.join('；')}`);
     }

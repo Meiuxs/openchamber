@@ -26,10 +26,16 @@ export const buildMrDescription = (run: RunEntry) => {
     run.evidence?.migration ? `**迁移与回滚**：${run.evidence.migration}` : '',
     run.evidence?.limitations ? `**风险与已知限制**：${run.evidence.limitations}` : '',
   ].filter(Boolean);
+  const scope = [
+    run.priority ? `**优先级**：${run.priority}` : '',
+    Array.isArray(run.impactModules) && run.impactModules.length > 0 ? `**影响模块**：${run.impactModules.join('、')}` : '',
+    run.outOfScope ? `**不做的范围**：${run.outOfScope}` : '',
+  ].filter(Boolean);
   return [
     '## 关联 issue',
     '',
     `Closes #${run.iid}`,
+    ...(scope.length ? ['', ...scope] : []),
     '',
     '## 根因',
     '',

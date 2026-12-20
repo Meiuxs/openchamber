@@ -27,6 +27,7 @@ export const gitlabIssueI18n = {
     'gitlabIssue.error.notGitlab': 'This project is not connected to GitLab.',
     'gitlabIssue.error.botUnusable': 'The bot account is no longer valid. Reconnect it in Settings.',
     'gitlabIssue.error.requestFailed': 'GitLab refused the request.',
+    'gitlabIssue.error.missingSections': 'Fill the required sections: {sections}',
     'gitlabIssue.error.generic': 'The issue could not be created.',
   },
   de: {
@@ -56,6 +57,7 @@ export const gitlabIssueI18n = {
     'gitlabIssue.error.notGitlab': 'Dieses Projekt ist nicht mit GitLab verbunden.',
     'gitlabIssue.error.botUnusable': 'Das Bot-Konto ist nicht mehr gültig. Verbinde es erneut in den Einstellungen.',
     'gitlabIssue.error.requestFailed': 'GitLab hat die Anfrage abgelehnt.',
+    'gitlabIssue.error.missingSections': 'Fülle die erforderlichen Abschnitte aus: {sections}',
     'gitlabIssue.error.generic': 'Das Issue konnte nicht erstellt werden.',
   },
   fr: {
@@ -85,6 +87,7 @@ export const gitlabIssueI18n = {
     'gitlabIssue.error.notGitlab': "Ce projet n'est pas connecté à GitLab.",
     'gitlabIssue.error.botUnusable': "Le compte bot n'est plus valide. Reconnectez-le dans les paramètres.",
     'gitlabIssue.error.requestFailed': 'GitLab a refusé la requête.',
+    'gitlabIssue.error.missingSections': 'Remplissez les sections obligatoires : {sections}',
     'gitlabIssue.error.generic': "Le ticket n'a pas pu être créé.",
   },
   nl: {
@@ -114,6 +117,7 @@ export const gitlabIssueI18n = {
     'gitlabIssue.error.notGitlab': 'Dit project is niet verbonden met GitLab.',
     'gitlabIssue.error.botUnusable': 'Het botaccount is niet meer geldig. Verbind het opnieuw in de instellingen.',
     'gitlabIssue.error.requestFailed': 'GitLab weigerde het verzoek.',
+    'gitlabIssue.error.missingSections': 'Vul de verplichte secties in: {sections}',
     'gitlabIssue.error.generic': 'Het issue kon niet worden aangemaakt.',
   },
   es: {
@@ -143,6 +147,7 @@ export const gitlabIssueI18n = {
     'gitlabIssue.error.notGitlab': 'Este proyecto no está conectado a GitLab.',
     'gitlabIssue.error.botUnusable': 'La cuenta bot ya no es válida. Vuelve a conectarla en Ajustes.',
     'gitlabIssue.error.requestFailed': 'GitLab rechazó la solicitud.',
+    'gitlabIssue.error.missingSections': 'Completa las secciones obligatorias: {sections}',
     'gitlabIssue.error.generic': 'No se pudo crear la incidencia.',
   },
   ja: {
@@ -172,6 +177,7 @@ export const gitlabIssueI18n = {
     'gitlabIssue.error.notGitlab': 'このプロジェクトは GitLab に接続されていません。',
     'gitlabIssue.error.botUnusable': 'ボットアカウントが無効になりました。設定で再接続してください。',
     'gitlabIssue.error.requestFailed': 'GitLab がリクエストを拒否しました。',
+    'gitlabIssue.error.missingSections': '必須セクションを入力してください: {sections}',
     'gitlabIssue.error.generic': 'イシューを作成できませんでした。',
   },
   'pt-BR': {
@@ -201,6 +207,7 @@ export const gitlabIssueI18n = {
     'gitlabIssue.error.notGitlab': 'Este projeto não está conectado ao GitLab.',
     'gitlabIssue.error.botUnusable': 'A conta bot não é mais válida. Reconecte-a nas configurações.',
     'gitlabIssue.error.requestFailed': 'O GitLab recusou a solicitação.',
+    'gitlabIssue.error.missingSections': 'Preencha as seções obrigatórias: {sections}',
     'gitlabIssue.error.generic': 'Não foi possível criar a issue.',
   },
   uk: {
@@ -230,6 +237,7 @@ export const gitlabIssueI18n = {
     'gitlabIssue.error.notGitlab': 'Цей проєкт не підключено до GitLab.',
     'gitlabIssue.error.botUnusable': 'Бот-акаунт більше недійсний. Підключіть його знову в налаштуваннях.',
     'gitlabIssue.error.requestFailed': 'GitLab відхилив запит.',
+    'gitlabIssue.error.missingSections': 'Заповніть обов\'язкові розділи: {sections}',
     'gitlabIssue.error.generic': 'Не вдалося створити задачу.',
   },
   ko: {
@@ -259,6 +267,7 @@ export const gitlabIssueI18n = {
     'gitlabIssue.error.notGitlab': '이 프로젝트는 GitLab에 연결되어 있지 않습니다.',
     'gitlabIssue.error.botUnusable': '봇 계정이 더 이상 유효하지 않습니다. 설정에서 다시 연결하세요.',
     'gitlabIssue.error.requestFailed': 'GitLab이 요청을 거부했습니다.',
+    'gitlabIssue.error.missingSections': '필수 섹션을 입력하세요: {sections}',
     'gitlabIssue.error.generic': '이슈를 만들 수 없습니다.',
   },
   pl: {
@@ -288,6 +297,7 @@ export const gitlabIssueI18n = {
     'gitlabIssue.error.notGitlab': 'Ten projekt nie jest połączony z GitLabem.',
     'gitlabIssue.error.botUnusable': 'Konto bota nie jest już ważne. Połącz je ponownie w ustawieniach.',
     'gitlabIssue.error.requestFailed': 'GitLab odrzucił żądanie.',
+    'gitlabIssue.error.missingSections': 'Uzupełnij wymagane sekcje: {sections}',
     'gitlabIssue.error.generic': 'Nie udało się utworzyć zgłoszenia.',
   },
   'zh-CN': {
@@ -317,6 +327,7 @@ export const gitlabIssueI18n = {
     'gitlabIssue.error.notGitlab': '这个项目没有连接 GitLab。',
     'gitlabIssue.error.botUnusable': '机器人账号已失效，请在设置里重新连接。',
     'gitlabIssue.error.requestFailed': 'GitLab 拒绝了请求。',
+    'gitlabIssue.error.missingSections': '请填写必填小节：{sections}',
     'gitlabIssue.error.generic': '议题创建失败。',
   },
   'zh-TW': {
@@ -346,6 +357,7 @@ export const gitlabIssueI18n = {
     'gitlabIssue.error.notGitlab': '這個專案沒有連接 GitLab。',
     'gitlabIssue.error.botUnusable': '機器人帳號已失效，請在設定裡重新連接。',
     'gitlabIssue.error.requestFailed': 'GitLab 拒絕了請求。',
+    'gitlabIssue.error.missingSections': '請填寫必填小節：{sections}',
     'gitlabIssue.error.generic': '議題建立失敗。',
   },
   tr: {
@@ -375,6 +387,7 @@ export const gitlabIssueI18n = {
     'gitlabIssue.error.notGitlab': "Bu proje GitLab'a bağlı değil.",
     'gitlabIssue.error.botUnusable': 'Bot hesabı artık geçerli değil. Ayarlardan yeniden bağlayın.',
     'gitlabIssue.error.requestFailed': 'GitLab isteği reddetti.',
+    'gitlabIssue.error.missingSections': 'Zorunlu bölümleri doldurun: {sections}',
     'gitlabIssue.error.generic': 'Sorun oluşturulamadı.',
   },
   ar: {
@@ -404,6 +417,7 @@ export const gitlabIssueI18n = {
     'gitlabIssue.error.notGitlab': 'هذا المشروع غير متصل بـ GitLab.',
     'gitlabIssue.error.botUnusable': 'حساب الروبوت لم يعد صالحًا. أعد ربطه في الإعدادات.',
     'gitlabIssue.error.requestFailed': 'رفض GitLab الطلب.',
+    'gitlabIssue.error.missingSections': 'املأ الأقسام المطلوبة: {sections}',
     'gitlabIssue.error.generic': 'تعذر إنشاء المشكلة.',
   },
   he: {
@@ -433,6 +447,7 @@ export const gitlabIssueI18n = {
     'gitlabIssue.error.notGitlab': 'הפרויקט הזה אינו מחובר ל-GitLab.',
     'gitlabIssue.error.botUnusable': 'חשבון הבוט אינו תקף עוד. חברו אותו מחדש בהגדרות.',
     'gitlabIssue.error.requestFailed': 'GitLab דחה את הבקשה.',
+    'gitlabIssue.error.missingSections': 'מלאו את הסעיפים הנדרשים: {sections}',
     'gitlabIssue.error.generic': 'לא ניתן היה ליצור את הבעיה.',
   },
   it: {
@@ -462,6 +477,7 @@ export const gitlabIssueI18n = {
     'gitlabIssue.error.notGitlab': 'This project is not connected to GitLab.',
     'gitlabIssue.error.botUnusable': 'The bot account is no longer valid. Reconnect it in Settings.',
     'gitlabIssue.error.requestFailed': 'GitLab refused the request.',
+    'gitlabIssue.error.missingSections': 'Compila le sezioni obbligatorie: {sections}',
     'gitlabIssue.error.generic': 'The issue could not be created.',
   },
   gl: {
@@ -491,6 +507,7 @@ export const gitlabIssueI18n = {
     'gitlabIssue.error.notGitlab': 'This project is not connected to GitLab.',
     'gitlabIssue.error.botUnusable': 'The bot account is no longer valid. Reconnect it in Settings.',
     'gitlabIssue.error.requestFailed': 'GitLab refused the request.',
+    'gitlabIssue.error.missingSections': 'Enche as seccións obrigatorias: {sections}',
     'gitlabIssue.error.generic': 'The issue could not be created.',
   },
 };

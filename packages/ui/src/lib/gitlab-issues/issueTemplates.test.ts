@@ -1,8 +1,10 @@
 import { describe, expect, test } from 'bun:test';
+import { readFileSync } from 'node:fs';
 
 import {
   BUILTIN_ISSUE_TEMPLATES,
   builtinIssueTemplateDefaults,
+  missingIssueSections,
   resolveIssueTemplates,
   toStoredIssueTemplates,
   type BuiltinIssueTemplateNameKey,
@@ -21,6 +23,39 @@ describe('issue templates', () => {
       expect(template.body).not.toContain('目标分支:');
       expect(template.body.startsWith('## ')).toBe(true);
     }
+  });
+
+  test('built-in bodies stay in sync with the shared template docs', () => {
+    const normalize = (text: string) => text
+      .replace(/<!--[\s\S]*?-->/g, '')
+      .replace(/\r\n?/g, '\n')
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .join('\n');
+    const docBody = (name: string) => normalize(readFileSync(
+      new URL(`../../../../../docs/gitlab-issue-templates/${name}`, import.meta.url), 'utf8',
+    ).replace(/^\s*(类型|目标分支):.*$/gm, ''));
+    expect(normalize(BUILTIN_ISSUE_TEMPLATES[0].body)).toBe(docBody('Bug.md'));
+    expect(normalize(BUILTIN_ISSUE_TEMPLATES[1].body)).toBe(docBody('Feature.md'));
+  });
+
+  test('missingIssueSections lists required sections that are absent or placeholders', () => {
+    expect(missingIssueSections('bug', '')).toEqual(['现象', '复现步骤', '期望结果', '实际结果', '环境']);
+    expect(missingIssueSections('bug', BUILTIN_ISSUE_TEMPLATES[0].body))
+      .toEqual(['现象', '复现步骤', '期望结果', '实际结果', '环境']);
+    expect(missingIssueSections('feature', [
+      '## 背景', 'need login', '', '## 期望行为', 'login works', '',
+      '## 验收标准', '待补充', '', '## 不做的范围', '无',
+    ].join('\n'))).toEqual(['验收标准']);
+    expect(missingIssueSections('bug', [
+      '## 现象', 'login hangs', '', '## 复现步骤', '1. open login', '',
+      '## 期望结果', 'login succeeds', '', '## 实际结果', 'login hangs', '', '## 环境', 'web',
+    ].join('\n'))).toEqual([]);
+    expect(missingIssueSections('feature', [
+      '## 背景（现状）', 'need login', '', '## 期望行为', 'login works', '',
+      '## 验收标准', '- AC-1 login succeeds', '', '## 不做的范围', '- no redesign',
+    ].join('\n'))).toEqual([]);
   });
 
   test('a project without stored templates offers both built-ins', () => {
