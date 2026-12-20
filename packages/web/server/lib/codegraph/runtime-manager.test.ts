@@ -134,6 +134,26 @@ describe('createCodeGraphRuntimeManager', () => {
     expect(await manager.refresh()).toMatchObject({ recommendedVersion: '1.6.6' });
   });
 
+  it('reports a user MCP conflict and notifies when it appears', async () => {
+    let conflict = false;
+    const manager = createCodeGraphRuntimeManager({
+      resolve: () => runtime,
+      resolveNode: () => hostNode,
+      probeVersion: async () => '1.6.7',
+      registry: () => registry,
+      userMcpConflict: async () => conflict,
+    });
+    let notifications = 0;
+    const first = await manager.refresh();
+    expect(first.userMcpConflict).toBeUndefined();
+    manager.subscribe(() => { notifications += 1; });
+
+    conflict = true;
+    manager.invalidate();
+    expect((await manager.refresh()).userMcpConflict).toBe(true);
+    expect(notifications).toBe(1);
+  });
+
   it('notifies subscribers only when the runtime meaningfully changes', async () => {
     let resolved: CodeGraphRuntime | null = null;
     const manager = createCodeGraphRuntimeManager({

@@ -16,6 +16,8 @@ export const setManagedMcpConfigPath = (filePath: string | null) => {
   managedConfigPath = filePath;
 };
 
+export const getManagedMcpConfigPath = () => managedConfigPath;
+
 const managedConfigSchema = z.object({
   mcp: z.object({ servers: z.record(z.string(), z.unknown()) }).optional(),
 });

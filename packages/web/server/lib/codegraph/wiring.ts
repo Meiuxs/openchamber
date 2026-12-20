@@ -23,6 +23,7 @@ import type { CodeGraphRegistryInfo, CodeGraphRuntimePayload } from './contracts
 import type { CodeGraphRuntime } from './provider.js';
 import type { CodeGraphMcpServers } from './provider.js';
 import type { Application } from '../shared/http-contracts.js';
+import { hasUserCodeGraphMcp, projectDirectoriesFromSettings } from './mcp-conflict.js';
 
 const execFileAsync = promisify(execFile);
 const CODEGRAPH_RUN_TIMEOUT_MS = 10 * 60_000;
@@ -30,7 +31,7 @@ const CODEGRAPH_RUN_TIMEOUT_MS = 10 * 60_000;
 export type CodeGraphWiringDeps = {
   moduleDirectory: string;
   dataDirectory: string;
-  readSettings: () => Promise<{ codegraphEnabled?: unknown } | null>;
+  readSettings: () => Promise<{ codegraphEnabled?: unknown; projects?: unknown } | null>;
   readPolicy: () => { codegraph: boolean };
   onStatusChange: (directory: string) => void;
   broadcastUiEvent?: (event: { type: string; properties: object }) => void | Promise<void>;
@@ -122,6 +123,11 @@ export const createCodeGraphWiring = ({
     return { url: info.url, source: info.source, required: enterpriseMode };
   };
 
+  const userMcpConflict = async () => {
+    const settings = await readSettings().catch(() => null);
+    return hasUserCodeGraphMcp({ projectDirectories: projectDirectoriesFromSettings(settings) });
+  };
+
   const manager = createCodeGraphRuntimeManager({
     resolve,
     resolveNode: (runtime) => resolveNodeRuntime({
@@ -135,6 +141,7 @@ export const createCodeGraphWiring = ({
     }),
     probeVersion,
     registry: registryInfo,
+    userMcpConflict,
     recommendedVersion: () => resolveInstallVersion(process.env),
   });
 
@@ -217,10 +224,14 @@ export const createCodeGraphWiring = ({
   return {
     mcpServers: async () => {
       const settings = await readSettings().catch(() => null);
+      const info = await manager.refresh();
+      const conflict = await hasUserCodeGraphMcp({ projectDirectories: projectDirectoriesFromSettings(settings) });
       return codeGraphMcpServers({
         enabled: readPolicy().codegraph && settings?.codegraphEnabled !== false,
         runtime: manager.runtime(),
         extraEnvironment,
+        nodeSupported: info.found && info.node.supported,
+        userServerConfigured: conflict,
       });
     },
     serviceEnv: () => {

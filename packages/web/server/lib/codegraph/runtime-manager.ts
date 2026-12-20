@@ -15,6 +15,7 @@ export type CodeGraphRuntimeManagerDeps = {
   resolveNode: (runtime: CodeGraphRuntime | null) => NodeRuntime;
   probeVersion: (runtime: CodeGraphRuntime) => Promise<string | null>;
   registry: () => CodeGraphRuntimeInfo['registry'];
+  userMcpConflict?: () => Promise<boolean>;
   recommendedVersion?: () => string;
   now?: () => number;
   ttlMs?: number;
@@ -40,6 +41,7 @@ const signatureOf = (info: CodeGraphRuntimeInfo) => [
   info.source ?? '',
   info.version ?? '',
   info.node.supported ? '1' : '0',
+  info.userMcpConflict ? '1' : '0',
 ].join('|');
 
 export const createCodeGraphRuntimeManager = ({
@@ -47,6 +49,7 @@ export const createCodeGraphRuntimeManager = ({
   resolveNode,
   probeVersion,
   registry,
+  userMcpConflict,
   recommendedVersion,
   now = Date.now,
   ttlMs = DEFAULT_TTL_MS,
@@ -75,8 +78,11 @@ export const createCodeGraphRuntimeManager = ({
         version = null;
       }
     }
+    const conflict = userMcpConflict
+      ? await userMcpConflict().catch(() => false)
+      : false;
     probedAt = now();
-    return {
+    const next: CodeGraphRuntimeInfo = {
       found: base !== null,
       source: base?.source ?? null,
       version,
@@ -86,6 +92,8 @@ export const createCodeGraphRuntimeManager = ({
       node,
       registry: registry(),
     };
+    if (conflict) next.userMcpConflict = true;
+    return next;
   };
 
   const refresh = async (): Promise<CodeGraphRuntimeInfo> => {

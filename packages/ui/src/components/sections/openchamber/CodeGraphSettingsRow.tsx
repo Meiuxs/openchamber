@@ -248,6 +248,15 @@ export const CodeGraphSettingsRowBody = ({
           upgradeAvailable={runtime.version !== null && isVersionOlder(runtime.version, runtime.recommendedVersion)}
         />
       ) : null}
+      {runtime.userMcpConflict ? <p>{t('codegraph.runtime.userMcpConflict')}</p> : null}
+      {status.resolution.kind === 'indexed' ? (
+        <p>
+          {t('codegraph.index.root', {
+            root: status.resolution.root,
+            source: t(`codegraph.index.source.${status.resolution.source ?? (status.resolution.viaSubScan ? 'subproject' : 'direct')}`),
+          })}
+        </p>
+      ) : null}
       {runtime.node.supported ? null : (
         <p className="text-destructive">{t('codegraph.runtime.nodeUnsupported', { version: runtime.node.version ?? '—' })}</p>
       )}

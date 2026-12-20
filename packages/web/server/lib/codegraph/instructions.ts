@@ -15,8 +15,8 @@ const bounded = (text: string) => (text.length <= INSTRUCTIONS_MAX ? text : `${t
 const CANDIDATE_HEADER = 'CodeGraph indexes each subproject of this workspace separately:';
 const CANDIDATE_GUIDANCE = 'When you call codegraph_explore, pass projectPath with the absolute path of one of these subprojects so the tool reads its index.';
 
-const renderCandidates = (candidates: Array<{ relativePath: string }>): string => {
-  const lines = candidates.map((candidate) => `- ${candidate.relativePath}`);
+const renderCandidates = (candidates: Array<{ path: string }>): string => {
+  const lines = candidates.map((candidate) => `- ${candidate.path}`);
   const full = [CANDIDATE_HEADER, ...lines, CANDIDATE_GUIDANCE].join('\n');
   if (full.length <= INSTRUCTIONS_MAX) return full;
   const kept: string[] = [];
@@ -52,11 +52,18 @@ export const createCodeGraphInstructions = ({
   ttlMs?: number;
 }) => {
   const cache = new Map<string, { at: number; text: Promise<string> }>();
+  const CACHE_LIMIT = 256;
   const text = (directory: string): Promise<string> => {
     const cached = cache.get(directory);
     if (cached && Date.now() - cached.at < ttlMs) return cached.text;
     const answer = codegraphInstructionText(directory, resolve);
+    cache.delete(directory);
     cache.set(directory, { at: Date.now(), text: answer });
+    while (cache.size > CACHE_LIMIT) {
+      const oldest = cache.keys().next();
+      if (oldest.done) break;
+      cache.delete(oldest.value);
+    }
     return answer;
   };
   return { text };

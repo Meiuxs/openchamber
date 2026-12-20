@@ -29,7 +29,15 @@ and the desktop build for no gain, so the CLI is located at runtime, in order:
    desktop launch inherited a shorter `PATH`.
 
 When none exists, `codeGraphMcpServers` returns `{}` so OpenCode never sees a
-server that cannot start; the settings row offers the install instead.
+server that cannot start; the settings row offers the install instead. The
+managed MCP entry is also withheld while the resolved Node runtime is outside
+the supported range, because the CLI would exit immediately.
+
+If the user already defined an MCP server named `codegraph` in their user
+config (`OPENCODE_CONFIG_DIR`), `OPENCODE_CONFIG`, or a configured project
+config, OpenChamber yields: it does not inject its own entry, keeps the user's
+server untouched, and shows a notice in the settings row instead of silently
+hiding it.
 
 ## Managed install
 
@@ -77,30 +85,75 @@ the public npm registry or a user `.npmrc`.
 CodeGraph itself only opens an existing `.codegraph/`; it never builds one. The
 order therefore mirrors the spec:
 
-1. nearest `.codegraph/` containing `codegraph.db` at or above the directory →
-   use it; a bare `.codegraph/` directory without the database is not an index
+The data directory name honors a valid `CODEGRAPH_DIR` override using the same
+rules as the CLI (a single plain path segment; invalid values fall back to
+`.codegraph`). An index root must contain `codegraph.db` and must not contain
+the `.openchamber-incomplete` marker written before a build, so a crashed or
+failed build never resolves as an index. A marker left behind is recoverable:
+the next index run moves the partial data directory aside and rebuilds fresh.
+
+Decision order:
+
+1. nearest index at or above the directory → use it (`source: direct` for the
+   opened directory itself, `source: ancestor` for a parent). The upward walk
+   stops at the enclosing Git repository root so an index outside the repository
+   cannot leak in; a bare data directory without the database is not an index
    (CodeGraph's own user data directory uses the same name);
 2. otherwise, if the directory is a Git repository or declares a workspace
    manifest, scan down (depth ≤ 4, ≤ 64 hits, skipping vendored folders):
-   one hit is adopted, several become candidates, none leaves `empty` with
-   `eligible: true` — the server then indexes the directory itself;
-3. otherwise (plain folder) no index is scanned for. Only direct child
-   directories that declare a project manifest are listed, and nothing is built
-   until the user picks them (`empty` carries `eligible: false`).
+   one hit is adopted (`source: subproject`), several become candidates, none
+   leaves `empty` with `eligible: true` — the server then indexes the directory
+   itself;
+3. otherwise (plain folder) direct child directories are listed when they are
+   already indexed (`reason: indexed`) or declare a project manifest
+   (`reason: manifest`), and nothing is built until the user picks them
+   (`empty` carries `eligible: false`).
 
 Indexing a parent that already contains indexed children would create two
 disagreeing authoritative copies, which is why step 1 and step 2 never build,
-and why the prompt hides "Index the whole project" when every candidate is an
-already indexed subproject. Reindex and cleanup accept any root the current
-resolution allows, including a root above the opened directory. Indexing an
-already initialized target runs `codegraph index`; `codegraph init` is only used
-for a new target.
+and why the prompt hides "Index the whole project" as soon as any candidate is
+an already indexed subproject. Reindex and cleanup accept any root the current
+resolution allows, including a root above the opened directory.
+
+## Index, reindex, cleanup and locking
+
+Indexing targets and reindexing use only non-destructive operations:
+
+- `reindex` first tries `codegraph sync <root> --quiet` for an existing healthy
+  index. If sync fails, or the target is new/partial, it falls back to a fresh
+  build.
+- A fresh build (`index` on new or already indexed targets) stops the shared
+  project daemon (verified through its socket hello, so a recycled PID is never
+  signalled), renames any existing data directory to a hidden
+  `.codegraph-openchamber-backup-*` sibling skipped by the CLI scanner, writes
+  the incomplete marker, and runs `codegraph init <root> --yes`. On success the
+  marker and backup are removed; on any non-zero exit, spawn error or timeout
+  the partial directory is deleted and the backup renamed back into place. The
+  previous working database is therefore never deleted before the new one is
+  complete.
+- A CLI timeout terminates the whole child process tree (`taskkill /T /F` on
+  Windows, the process group on POSIX) so no orphaned indexer keeps writing.
+- Cleanup also stops the daemon before `codegraph uninit --force` (or direct
+  removal when the CLI/Node runtime is unavailable), which avoids Windows file
+  locks on the database.
+- A cross-process lock file under `<dataDir>/codegraph-locks/`, keyed by a hash
+  of the canonical project root, serializes index/reindex/cleanup across server
+  processes and across different opened directories that resolve to the same
+  root. In-process same-directory requests share the pending promise; a busy
+  root returns a clear "already running" error. Locks left by a dead process or
+  older than 30 minutes are reclaimed.
+
+Status responses echo the caller's directory spelling as `directory` while
+decisions, phases and locks stay keyed by the canonical real path. On Windows
+the UI normalizes separators and case when selecting cached status and matching
+`codegraph-status` events, so `D:/project` and `D:\project` address one entry.
 
 Auto-indexing on status reads is gated by the `codegraphEnabled` setting, the
 enterprise `codegraph` policy, an available CLI, a supported Node runtime, and
 no running install. After a cleanup the project is left unindexed without being
 rebuilt immediately; the settings row offers "Build index" for an eligible
-project that has no index.
+project that has no index. A user `skipped` decision is never overwritten when
+a background index finishes.
 
 ## Node runtime
 
@@ -116,16 +169,20 @@ nested under the npm platform package (`@colbymchenry/codegraph-<platform>-<arch
 
 `health.ts` runs `codegraph status --json <root>` and reads `index.stale` /
 `index.reindexRecommended` and `index.builtWithVersion`. A failed probe keeps
-the last successful reading. The settings row warns above 2 GB of index size
-and offers a cleanup that deletes the index; it is rebuilt on the next index.
-Cleanup prefers `codegraph uninit --force` but deletes `.codegraph/` directly
-when the CLI is unavailable or its Node runtime is unsupported.
+the last successful reading. The settings row shows the actual index root and
+whether it is the project itself, a parent project, or a subproject, and warns
+above 2 GB of index size with a cleanup action. Health readings are capped in
+memory (256 roots, 60 s TTL). Cleanup prefers `codegraph uninit --force` after
+stopping the daemon, and deletes the data directory (honoring `CODEGRAPH_DIR`)
+directly when the CLI is unavailable or its Node runtime is unsupported.
 
 ## Guest instructions and panel
 
 When a workspace is indexed, or a subproject of the opened directory is, the
 CodeGraph guest receives an instruction naming the absolute `projectPath` to
-pass to `codegraph_explore`. Candidate workspaces list their subprojects.
+pass to `codegraph_explore`. Candidate workspaces list their subprojects by
+absolute path, bounded to the instruction size limit; the instruction cache is
+capped in memory (256 directories, 10 s TTL).
 
 The panel (`extensions/codegraph`) talks to the CLI through the guest service:
 status, search, files, cycles, call graph, impact, and symbol source. Every
@@ -152,7 +209,10 @@ path, whether the user already answered the prompt (`indexed`, `skipped`,
 session, so the question returns on the next open, matching the spec. A cleanup
 that leaves an eligible project without an index writes `dismissed` so the
 status read does not immediately rebuild it, and clears the decision when
-candidate subprojects remain so the chooser can return.
+candidate subprojects remain so the chooser can return. A background index
+completion does not replace a `skipped` decision. Writes are synchronous
+read-modify-write with atomic rename per process; concurrent processes are
+last-writer-wins (index operations on one root are serialized by the root lock).
 
 ### Why a bare `.codegraph` directory is not an index
 
