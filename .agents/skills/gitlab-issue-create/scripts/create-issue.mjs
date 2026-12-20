@@ -1,21 +1,13 @@
-/**
- * Create a GitLab issue for OpenChamber's GitLab issue automation.
- *
- * The body starts with the two machine-readable lines the dispatcher parses:
- *
- *   类型: bug|feature
- *   目标分支: `release/2.8`   (empty backticks mean the project default)
- *
- * The token is read from GITLAB_TOKEN and never printed. Use --dry-run to
- * inspect the exact body and requests without calling the API.
- */
-
 import { readFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 const USAGE = `Usage:
   GITLAB_TOKEN=<pat> node create-issue.mjs \\
     --instance https://gitlab.example.com --project group/repo \\
     --kind bug|feature --title "..." \\
+    [--source external|internal|automation] [--priority P0|P1|P2|P3] \\
+    [--impact-modules packages/ui,packages/web] \\
     [--target-branch release/2.8] [--body-file issue.md] \\
     [--label need-triage] [--ai-ready] [--dry-run] [--json]
 
@@ -24,6 +16,10 @@ Environment:
   GITLAB_URL     default for --instance
 
 Options:
+  --source       issue source, default external; internal and automation require
+                 the stricter internal sections
+  --priority     optional priority P0, P1, P2 or P3
+  --impact-modules  comma-separated modules or paths for the header
   --ai-ready     after creating the issue, add the ai-ready label so the
                  token's account becomes the automation triggerer
   --label NAME   label to apply at creation; repeatable
@@ -31,18 +27,49 @@ Options:
   --json         print one JSON object instead of a sentence`;
 
 const KINDS = new Set(['bug', 'feature']);
+const SOURCES = new Set(['external', 'internal', 'automation']);
+const PRIORITIES = new Set(['P0', 'P1', 'P2', 'P3']);
 
-const SECTIONS = {
-  bug: ['现象', '复现步骤', '期望结果', '实际结果', '环境', '证据', '影响范围', '可能根因（可选）'],
-  feature: ['背景', '期望行为', '验收标准', '不做的范围', '依赖与风险'],
+const EXTERNAL_SECTIONS = {
+  bug: ['现象', '复现步骤', '期望结果', '验收标准', '实际结果', '环境', '证据', '影响范围', '可能根因（可选）', '审查要求'],
+  feature: ['背景', '期望行为', '验收标准', '不做的范围', '使用方式与环境', '附件或参考', '依赖与风险', '审查要求'],
 };
+
+const INTERNAL_SECTIONS = {
+  bug: ['现象', '复现步骤', '期望结果', '实际结果', '环境', '证据', '影响模块与范围', '验收标准', '不做的范围', '验证要求', '交付要求', '审查要求'],
+  feature: ['背景与目标', '现状', '期望行为', '验收标准', '不做的范围', '影响模块与约束', '依赖与风险', '验证要求', '交付要求', '审查要求'],
+};
+
+const REQUIRED_SECTIONS = {
+  external: {
+    bug: ['现象', '复现步骤', '期望结果', '实际结果', '环境'],
+    feature: ['背景', '期望行为', '验收标准', '不做的范围'],
+  },
+  internal: {
+    bug: ['现象', '复现步骤', '期望结果', '实际结果', '环境', '证据', '影响模块与范围', '验收标准', '不做的范围', '验证要求', '交付要求'],
+    feature: ['背景与目标', '现状', '期望行为', '验收标准', '不做的范围', '影响模块与约束', '依赖与风险', '验证要求', '交付要求'],
+  },
+};
+
+REQUIRED_SECTIONS.automation = REQUIRED_SECTIONS.internal;
+INTERNAL_SECTIONS.automation = INTERNAL_SECTIONS.internal;
+
+const SECTION_ALIASES = {
+  背景与目标: ['背景与目标', '背景'],
+  影响模块与范围: ['影响模块与范围', '影响模块'],
+  影响模块与约束: ['影响模块与约束', '影响模块'],
+};
+
+export const sectionsFor = (kind, source = 'external') => (
+  source === 'external' ? EXTERNAL_SECTIONS[kind] : INTERNAL_SECTIONS[kind]
+);
 
 const fail = (message) => {
   process.stderr.write(`${message}\n`);
   process.exit(1);
 };
 
-const parseArgs = (argv) => {
+export const parseArgs = (argv) => {
   const parsed = { labels: [], aiReady: false, dryRun: false, json: false };
   for (let index = 0; index < argv.length; index += 1) {
     const arg = argv[index];
@@ -59,6 +86,9 @@ const parseArgs = (argv) => {
     else if (arg === '--project') parsed.project = value();
     else if (arg === '--kind') parsed.kind = value();
     else if (arg === '--title') parsed.title = value();
+    else if (arg === '--source') parsed.source = value();
+    else if (arg === '--priority') parsed.priority = value();
+    else if (arg === '--impact-modules') parsed.impactModules = value();
     else if (arg === '--target-branch') parsed.targetBranch = value();
     else if (arg === '--body-file') parsed.bodyFile = value();
     else if (arg === '--label') parsed.labels.push(value());
@@ -101,22 +131,94 @@ const validateTargetBranch = (branch) => {
   return text;
 };
 
-const buildBody = ({ kind, targetBranch, body }) => {
-  const header = [
-    '<!-- OpenChamber 自动化读取下面两行，请保留格式；目标分支留空表示项目默认分支。 -->',
-    '',
-    `类型: ${kind}`,
-    '',
-    `目标分支: ${targetBranch ? `\`${targetBranch}\`` : '``'}`,
-  ].join('\n');
+const normalizeSource = (source) => {
+  const value = String(source ?? 'external').trim().toLowerCase() || 'external';
+  if (!SOURCES.has(value)) fail('--source must be external, internal or automation');
+  return value;
+};
+
+const normalizePriority = (priority) => {
+  const value = String(priority ?? '').trim().toUpperCase();
+  if (!value) return '';
+  if (!PRIORITIES.has(value)) fail('--priority must be P0, P1, P2 or P3');
+  return value;
+};
+
+const normalizeImpactModules = (value) => Array.from(new Set(String(value ?? '')
+  .split(/[,，、;；]/)
+  .map((entry) => entry.trim().replace(/^`|`$/g, '').trim())
+  .filter(Boolean)));
+
+const stripHtmlComments = (text) => String(text ?? '').replace(/<!--[\s\S]*?-->/g, '');
+
+const stripListMarker = (line) => line
+  .replace(/^\s*(?:[-*+]|\d+[.)])\s+/, '')
+  .replace(/^\s*>\s?/, '')
+  .trim();
+
+const isPlaceholder = (text) => {
+  const lines = stripHtmlComments(text)
+    .split(/\r?\n/)
+    .map(stripListMarker)
+    .map((line) => line.replace(/^\*\*|\*\*$/g, '').trim())
+    .filter(Boolean);
+  if (lines.length === 0) return true;
+  return lines.every((line) => (
+    /^(?:待补充|待填写|待完善|待定|todo|tbd|to be determined|placeholder)(?:[:：].*)?$/i.test(line)
+    || /^[（(\[【]?\s*(待补充|待填写|待完善|待定|todo|tbd)\s*[）)\]】]?[。.!！]?$/i.test(line)
+  ));
+};
+
+const headingMatches = (title, alias) => (
+  title === alias
+  || title.startsWith(`${alias} `)
+  || title.startsWith(`${alias}（`)
+  || title.startsWith(`${alias}(`)
+  || title.startsWith(`${alias}：`)
+  || title.startsWith(`${alias}:`)
+);
+
+export const missingSections = ({ kind, source = 'external', description }) => {
+  const lines = stripHtmlComments(description).replace(/\r\n?/g, '\n').split('\n');
+  const headings = [];
+  const buffers = new Map();
+  let current = null;
+  for (const line of lines) {
+    const heading = /^#{1,6}\s+(.+?)\s*$/.exec(line);
+    if (heading) {
+      const title = (heading[1] ?? '').replace(/\s+#+\s*$/, '').trim();
+      headings.push(title);
+      current = title;
+      if (!buffers.has(title)) buffers.set(title, []);
+      continue;
+    }
+    if (current !== null) buffers.get(current).push(line);
+  }
+  return REQUIRED_SECTIONS[source][kind].filter((section) => {
+    const aliases = SECTION_ALIASES[section] ?? [section];
+    const filled = headings.some((heading) => aliases.some((alias) => (
+      headingMatches(heading, alias) && !isPlaceholder((buffers.get(heading) ?? []).join('\n'))
+    )));
+    return !filled;
+  });
+};
+
+export const buildBody = ({
+  kind, targetBranch, body, source = 'external', priority = '', impactModules = [],
+}) => {
+  const headerLines = [`类型: ${kind}`, `目标分支: ${targetBranch ? `\`${targetBranch}\`` : '``'}`];
+  if (source !== 'external') headerLines.push(`来源: ${source}`);
+  if (priority) headerLines.push(`优先级: ${priority}`);
+  if (impactModules.length > 0) headerLines.push(`影响模块: ${impactModules.join(', ')}`);
+  const header = headerLines.join('\n');
   const content = String(body ?? '').trim();
   if (content) return `${header}\n\n${content}\n`;
-  const skeleton = SECTIONS[kind].map((title) => `## ${title}\n`).join('\n');
+  const skeleton = sectionsFor(kind, source).map((title) => `## ${title}\n`).join('\n');
   return `${header}\n\n${skeleton}`;
 };
 
-const request = async ({ api, token, path, method, payload }) => {
-  const response = await fetch(`${api}${path}`, {
+const request = async ({ api, token, path: requestPath, method, payload }) => {
+  const response = await fetch(`${api}${requestPath}`, {
     method,
     headers: {
       'PRIVATE-TOKEN': token,
@@ -137,7 +239,7 @@ const request = async ({ api, token, path, method, payload }) => {
     const detail = data?.message
       ? (typeof data.message === 'string' ? data.message : JSON.stringify(data.message))
       : text.slice(0, 300);
-    fail(`${method} ${path} failed with ${response.status}: ${detail}`);
+    fail(`${method} ${requestPath} failed with ${response.status}: ${detail}`);
   }
   return data;
 };
@@ -146,6 +248,9 @@ const main = async () => {
   const args = parseArgs(process.argv.slice(2));
   const kind = String(args.kind ?? '').trim();
   if (!KINDS.has(kind)) fail('--kind must be bug or feature');
+  const source = normalizeSource(args.source);
+  const priority = normalizePriority(args.priority);
+  const impactModules = normalizeImpactModules(args.impactModules);
   const title = singleLine('--title', args.title);
   const targetBranch = validateTargetBranch(args.targetBranch);
   const project = String(args.project ?? '').trim();
@@ -161,7 +266,11 @@ const main = async () => {
       fail(`Cannot read --body-file: ${error?.message || error}`);
     }
   }
-  const description = buildBody({ kind, targetBranch, body });
+  const description = buildBody({ kind, targetBranch, body, source, priority, impactModules });
+  const missing = missingSections({ kind, source, description });
+  if (missing.length > 0) {
+    fail(`Issue body is missing required sections: ${missing.join(', ')}. Fill them in --body-file; placeholders like 待补充 are rejected.`);
+  }
   const projectPath = /^\d+$/.test(project) ? project : encodeURIComponent(project);
   const createPath = `/projects/${projectPath}/issues`;
   const createPayload = {
@@ -188,9 +297,6 @@ const main = async () => {
   let aiReady = false;
   if (args.aiReady) {
     try {
-      // GitLab before 12.10 (12.7 on the intranet) has no add_labels/remove_labels
-      // and answers them with 400: read the whole set and write it back with
-      // ai-ready appended, like the server's editLabels does.
       const current = await request({ api, token, path: `${createPath}/${issue.iid}`, method: 'GET' });
       const currentLabels = (Array.isArray(current?.labels) ? current.labels : [])
         .map((label) => (typeof label === 'string' ? label : label?.name))
@@ -224,4 +330,5 @@ const main = async () => {
   process.stdout.write(`created #${issue.iid} ${issue.web_url}${aiReady ? ' (ai-ready)' : ''}\n`);
 };
 
-main().catch((error) => fail(`Unexpected failure: ${error?.message || error}`));
+const isMain = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+if (isMain) main().catch((error) => fail(`Unexpected failure: ${error?.message || error}`));

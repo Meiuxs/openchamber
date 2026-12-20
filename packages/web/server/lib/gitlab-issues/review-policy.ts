@@ -1,4 +1,5 @@
 import { isString } from '../shared/guards.js';
+import { parseAcceptanceSections } from './issue-sections.js';
 
 export type ReviewTier = 'simple' | 'standard' | 'complex';
 
@@ -215,27 +216,7 @@ export interface AcceptanceChecklistEntry {
   owner: string;
 }
 
-const ACCEPTANCE_HEADINGS = ['验收标准', '期望结果'];
-
-export const parseAcceptanceCriteria = (description: string): string[] => {
-  const text = String(description ?? '').replace(/\r\n?/g, '\n');
-  const lines = text.split('\n');
-  const results: string[] = [];
-  let active = false;
-  for (const line of lines) {
-    const heading = /^#{1,6}\s*(.+?)\s*$/.exec(line);
-    if (heading) {
-      const title = heading[1]?.trim() ?? '';
-      active = ACCEPTANCE_HEADINGS.some((name) => title === name || title.startsWith(`${name} `));
-      continue;
-    }
-    if (!active) continue;
-    const cleaned = stripRuleMarker(line);
-    if (!cleaned) continue;
-    if (!results.includes(cleaned)) results.push(cleaned);
-  }
-  return results;
-};
+export const parseAcceptanceCriteria = (description: string): string[] => parseAcceptanceSections(description);
 
 export const buildAcceptanceChecklist = (
   criteria: string[],

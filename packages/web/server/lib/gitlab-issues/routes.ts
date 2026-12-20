@@ -20,8 +20,10 @@ import type { RunEntry } from './ledger.js';
 import {
   attachmentsDirectoryFor, issueUrlOf, listRunAttachments, mrUrlOf, recordExists, recordPathFor,
 } from './record.js';
+import {
+  isIssueKind, missingRequiredSections, normalizeIssuePriority, normalizeIssueSource, splitImpactModules,
+} from './template-schema.js';
 
-const ISSUE_KINDS = new Set(['bug', 'feature']);
 const MAX_TITLE_LENGTH = 255;
 const MAX_DESCRIPTION_LENGTH = 65_000;
 
@@ -159,9 +161,27 @@ export const registerGitlabIssueRoutes = (app: Application, dependencies: Gitlab
     }
 
     const kind = isString(body.kind) ? body.kind.trim().toLowerCase() : '';
-    if (!ISSUE_KINDS.has(kind)) {
+    if (!isIssueKind(kind)) {
       return res.status(400).json({ error: 'invalid-kind' });
     }
+    const source = normalizeIssueSource(body.source);
+    if (!source) {
+      return res.status(400).json({ error: 'invalid-source' });
+    }
+    if (body.priority !== undefined && body.priority !== null && !isString(body.priority)) {
+      return res.status(400).json({ error: 'invalid-priority' });
+    }
+    const rawPriority = isString(body.priority) ? body.priority.trim() : '';
+    const priority = normalizeIssuePriority(rawPriority);
+    if (rawPriority && !priority) {
+      return res.status(400).json({ error: 'invalid-priority' });
+    }
+    const rawModules = body.impactModules;
+    if (rawModules !== undefined && rawModules !== null && !isString(rawModules)
+      && !(Array.isArray(rawModules) && rawModules.every(isString))) {
+      return res.status(400).json({ error: 'invalid-impact-modules' });
+    }
+    const impactModules = splitImpactModules(rawModules);
 
     const title = isString(body.title) ? body.title.trim() : '';
     if (!title || title.length > MAX_TITLE_LENGTH || /[\r\n]/.test(title)) {
@@ -176,6 +196,10 @@ export const registerGitlabIssueRoutes = (app: Application, dependencies: Gitlab
     const description = isString(body.description) ? body.description : '';
     if (description.length > MAX_DESCRIPTION_LENGTH) {
       return res.status(413).json({ error: 'description-too-large' });
+    }
+    const missing = missingRequiredSections({ kind, source, description });
+    if (missing.length > 0) {
+      return res.status(400).json({ error: 'missing-sections', missing });
     }
 
     let target;
@@ -209,7 +233,7 @@ export const registerGitlabIssueRoutes = (app: Application, dependencies: Gitlab
       const issue = await target.api.createIssue(
         target.projectPath,
         title,
-        buildIssueDescription({ kind, targetBranch, description }),
+        buildIssueDescription({ kind, targetBranch, description, source, priority, impactModules }),
       );
       return res.status(201).json({
         iid: issue?.iid ?? null,
@@ -357,6 +381,10 @@ export const registerGitlabIssueRoutes = (app: Application, dependencies: Gitlab
       iid: run.iid,
       title: run.title ?? null,
       kind: run.kind ?? null,
+      source: run.source ?? null,
+      priority: run.priority ?? null,
+      impactModules: run.impactModules ?? [],
+      outOfScope: run.outOfScope ?? null,
       phase: run.phase,
       blockedReason: run.blockedReason ?? null,
       blockedFrom: run.blockedFrom ?? null,

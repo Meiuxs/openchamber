@@ -9,12 +9,14 @@ import { buildMrDescription } from './mr-description.js';
 
 const INSTANCE = 'https://gitlab.example.com';
 const NOW = Date.parse('2026-11-12T10:00:00.000Z');
+const BUG_DESCRIPTION = "类型: bug\n目标分支: ``\n\n## 现象\nlogin hangs\n\n## 复现步骤\n1. open login\n\n## 期望结果\nthe request times out\n\n## 实际结果\nrequest hangs\n\n## 环境\nmain@abc123";
+const FEATURE_DESCRIPTION = "类型: feature\n目标分支: ``\n\n## 背景\nneed login\n\n## 期望行为\nlogin keeps session\n\n## 验收标准\n- the request times out\n\n## 不做的范围\n- no redesign";
 const dirs = [];
 
 const issue = (overrides = {}) => ({
   iid: 17,
   title: 'Fix login',
-  description: '类型: bug\n目标分支: ``',
+  description: BUG_DESCRIPTION,
   state: 'opened',
   labels: ['ai-ready'],
   ...overrides,
@@ -61,11 +63,12 @@ const triageValidJson = '```json\n{"verdict":"valid","summary":"the timeout is u
 const triageNotAnIssueJson = '```json\n{"verdict":"not-an-issue","summary":"by design","evidence":"src/login.js:40 returns early"}\n```';
 const triageInsufficientJson = '```json\n{"verdict":"insufficient-info","summary":"nothing to check","missing":"reproduction steps"}\n```';
 const planJson = '```json\n{"files":["src/login.js"],"dataFlow":"add timeout","verification":"bun test","risks":"none","outOfScope":"no ui"}\n```';
-const reviewApproveJson = '```json\n{"verdict":"approve","summary":"fix matches the report","findings":[],"impact":{"modules":"login","business":"login works","compatibility":"none","rollback":"revert the branch","testScope":"login flow"}}\n```';
+const testerImpactJson = '"affectedFeatures":[{"feature":"login flow","impact":"direct / high","change":"login keeps the session","verify":"login then reload"}],"regressionScope":"logout and token refresh","testScenarios":[{"scenario":"login then reload","steps":"submit a valid account and reload","expected":"still logged in","data":"test account"}]';
+const reviewApproveJson = `\`\`\`json\n{"verdict":"approve","summary":"fix matches the report","findings":[],"impact":{"modules":"login","business":"login works","compatibility":"none","rollback":"revert the branch","testScope":"login flow",${testerImpactJson}}}\n\`\`\``;
 const recheckApproveJson = '```json\n{"verdict":"approve","summary":"the fix stands on its own","findings":[]}\n```';
 // One answer both axes can parse: the requirements parser reads acceptance and
 // ignores the quality fields, and the quality parser does the reverse.
-const axisApproveJson = '```json\n{"verdict":"approve","summary":"both axes pass","findings":[],"acceptance":[{"criterion":"the request times out","status":"met","evidence":"login.test.js:40"}],"ruleConflicts":[],"impact":{"modules":"login","business":"login works","compatibility":"none","rollback":"revert the branch","testScope":"login flow"}}\n```';
+const axisApproveJson = `\`\`\`json\n{"verdict":"approve","summary":"both axes pass","findings":[],"acceptance":[{"criterion":"the request times out","status":"met","evidence":"login.test.js:40"}],"ruleConflicts":[],"impact":{"modules":"login","business":"login works","compatibility":"none","rollback":"revert the branch","testScope":"login flow",${testerImpactJson}}}\n\`\`\``;
 // The simple tier answers both axes in one json block.
 const bothApproveJson = `\`\`\`json\n${JSON.stringify({
   requirements: {
@@ -77,6 +80,15 @@ const bothApproveJson = `\`\`\`json\n${JSON.stringify({
     impact: {
       modules: 'login', business: 'login works', compatibility: 'none',
       rollback: 'revert the branch', testScope: 'login flow',
+      affectedFeatures: [{
+        feature: 'login flow', impact: 'direct / high',
+        change: 'login keeps the session', verify: 'login then reload',
+      }],
+      regressionScope: 'logout and token refresh',
+      testScenarios: [{
+        scenario: 'login then reload', steps: 'submit a valid account and reload',
+        expected: 'still logged in', data: 'test account',
+      }],
     },
   },
 })}\n\`\`\``;
@@ -382,6 +394,41 @@ describe('GitLab issue dispatcher claim', () => {
     });
   });
 
+  it('blocks an issue missing required template sections and records the parsed fields', async () => {
+    const description = [
+      '类型: bug', '目标分支: ``', '来源: internal', '优先级: P2', '影响模块: packages/ui, packages/web', '',
+      '## 现象', 'login hangs',
+    ].join('\n');
+    const { dispatcher, ledger, state } = await harness({ issueOverrides: { description } });
+    await dispatcher.tick();
+    expect(state.calls.labels).toContainEqual(['add', ['ai-blocked']]);
+    expect(state.notes.some((note) => note.body.includes('缺少必填小节')
+      && note.body.includes('复现步骤') && note.body.includes('验收标准'))).toBe(true);
+    expect((await ledger.list())[0]).toMatchObject({
+      phase: 'blocked',
+      blockedReason: 'invalid-template',
+      kind: 'bug',
+      source: 'internal',
+      priority: 'P2',
+      impactModules: ['packages/ui', 'packages/web'],
+      outOfScope: null,
+    });
+  });
+
+  it('records source, priority, impact modules, and out-of-scope from a valid issue', async () => {
+    const description = `${BUG_DESCRIPTION.replace('类型: bug\n目标分支: ``',
+      '类型: bug\n目标分支: ``\n优先级: P1\n影响模块: packages/ui, packages/web')}\n\n## 不做的范围\n- no API change`;
+    const { dispatcher, ledger } = await harness({ issueOverrides: { description } });
+    await dispatcher.tick();
+    expect((await ledger.list())[0]).toMatchObject({
+      phase: 'claimed',
+      source: 'external',
+      priority: 'P1',
+      impactModules: ['packages/ui', 'packages/web'],
+      outOfScope: '- no API change',
+    });
+  });
+
   it('keeps a plan waiting for approval inside its project slot', async () => {
     const { dispatcher, ledger } = await harness();
     for (let iid = 1; iid <= 3; iid += 1) {
@@ -437,7 +484,7 @@ describe('GitLab issue dispatcher claim', () => {
 
   it('queues a feature even when the label adder has no bound account', async () => {
     const { dispatcher, ledger, state } = await harness({
-      issueOverrides: { description: '类型: feature\n目标分支: ``' },
+      issueOverrides: { description: FEATURE_DESCRIPTION },
       accounts: {
         'actor-acc': {
           credentialId: 'actor-acc', credentialRevision: 1, status: 'valid', source: 'pat', token: 'a',
@@ -1092,6 +1139,56 @@ describe('GitLab issue dispatcher triage gate', () => {
     expect(state.issue.state).toBe('opened');
   });
 
+  it('keeps the issue body acceptance instead of mixing in triage criteria', async () => {
+    const { dispatcher, ledger, state } = await harness();
+    state.issue.labels = ['ai-ready', 'ai-working'];
+    await ledger.put(triageRun({ attempts: 1 }));
+    state.messages = [message('```json\n{"verdict":"valid","summary":"bounded","acceptance":["AI criterion"]}\n```')];
+    await dispatcher.tick();
+    const checklist = (await ledger.list())[0].acceptanceChecklist;
+    expect(checklist.map((entry) => entry.criterion)).toEqual(['the request times out']);
+  });
+
+  it('falls back to triage acceptance only when the body has none', async () => {
+    const { dispatcher, ledger, state } = await harness({
+      issueOverrides: { description: '类型: bug\n目标分支: ``\n\n## 期望结果\n待补充' },
+    });
+    state.issue.labels = ['ai-ready', 'ai-working'];
+    await ledger.put(triageRun({ attempts: 1 }));
+    state.messages = [message(triageValidJson)];
+    await dispatcher.tick();
+    const checklist = (await ledger.list())[0].acceptanceChecklist;
+    expect(checklist.map((entry) => entry.criterion)).toEqual(['the request times out']);
+  });
+
+  it('passes the issue contract into stage prompts as untrusted data', async () => {
+    const description = [
+      '类型: bug', '目标分支: ``', '来源: internal', '优先级: P1', '影响模块: packages/ui', '',
+      '## 现象', 'login hangs', '',
+      '## 复现步骤', '1. open login', '',
+      '## 期望结果', 'the request times out', '',
+      '## 实际结果', 'login hangs', '',
+      '## 环境', 'web', '',
+      '## 证据', 'trace', '',
+      '## 影响模块与范围', '- login', '',
+      '## 验收标准', '- AC-1 login succeeds', '',
+      '## 不做的范围', '- no API change', '',
+      '## 验证要求', 'bun test', '',
+      '## 交付要求', 'update docs',
+    ].join('\n');
+    const { dispatcher, state } = await harness({ issueOverrides: { description } });
+    await dispatcher.tick();
+    await dispatcher.tick();
+    await dispatcher.tick();
+    const prompt = state.calls.prompts[0];
+    expect(prompt).toContain('<issue-contract untrusted="true">');
+    expect(prompt).toContain('Source: internal');
+    expect(prompt).toContain('Priority: P1');
+    expect(prompt).toContain('Impact modules: packages/ui');
+    expect(prompt).toContain('Out of scope: - no API change');
+    expect(prompt).toContain('Acceptance criteria:\n- AC-1 login succeeds');
+  });
+
   it('re-runs triage without asking the branch whether the verdict exists', async () => {
     const { dispatcher, ledger, state } = await harness();
     state.issue.labels = ['ai-ready', 'ai-working'];
@@ -1281,12 +1378,12 @@ describe('GitLab issue dispatcher recheck and gates', () => {
 
   it('blocks the review when the issue body changed after the run started', async () => {
     const { dispatcher, ledger, state } = await harness({
-      issueOverrides: { description: '类型: bug\n目标分支: ``\n\nand also redesign the login page' },
+      issueOverrides: { description: `${BUG_DESCRIPTION}\n\nand also redesign the login page` },
     });
     state.issue.labels = ['ai-ready', 'ai-working'];
     await ledger.put(runEntry({
       phase: 'reviewing', sessionId: null, worktreePath: 'D:/wt/17', attempts: 0,
-      issueBodyHash: hashIssueBody('类型: bug\n目标分支: ``'),
+      issueBodyHash: hashIssueBody(BUG_DESCRIPTION),
     }));
 
     await dispatcher.tick();
@@ -1462,7 +1559,7 @@ describe('GitLab issue dispatcher recheck and gates', () => {
 describe('GitLab issue dispatcher feature path', () => {
   it('posts a plan, waits for approval, and then starts the implementation', async () => {
     const { dispatcher, ledger, state } = await harness({
-      issueOverrides: { description: '类型: feature\n目标分支: ``' },
+      issueOverrides: { description: FEATURE_DESCRIPTION },
     });
     await dispatcher.tick();
     await dispatcher.tick();
@@ -1502,7 +1599,7 @@ describe('GitLab issue dispatcher feature path', () => {
 
   it('blocks with rejected after /ai-reject', async () => {
     const { dispatcher, ledger, state } = await harness({
-      issueOverrides: { description: '类型: feature\n目标分支: ``' },
+      issueOverrides: { description: FEATURE_DESCRIPTION },
     });
     await dispatcher.tick();
     await dispatcher.tick();
@@ -1907,7 +2004,7 @@ describe('GitLab issue dispatcher cleanup and recovery', () => {
 
   it('rebinds the feature actor to the approver', async () => {
     const { dispatcher, ledger, state } = await harness({
-      issueOverrides: { description: '类型: feature\n目标分支: ``' },
+      issueOverrides: { description: FEATURE_DESCRIPTION },
       members: [{ id: 7, access_level: 30 }, { id: 8, access_level: 30 }],
     });
     await dispatcher.tick();
@@ -2304,7 +2401,7 @@ describe('GitLab issue dispatcher delivery record', () => {
 
   it('records the approver on plan approval', async () => {
     const { dispatcher, ledger, state } = await harness({
-      issueOverrides: { description: '类型: feature\n目标分支: ``' },
+      issueOverrides: { description: FEATURE_DESCRIPTION },
       members: [{ id: 7, access_level: 30 }, { id: 8, access_level: 30 }],
     });
     await dispatcher.tick();

@@ -50,7 +50,10 @@ GITLAB_TOKEN=<pat> node .agents/skills/gitlab-issue-create/scripts/create-issue.
 | `--kind bug\|feature` | bug goes straight to a fix session; feature produces a plan and waits for `/ai-approve` |
 | `--title` | single line, required |
 | `--target-branch` | optional; written backticked into the header; omit for the project default |
-| `--body-file` | markdown for the sections after the header; without it the script writes the template skeleton |
+| `--source external\|internal\|automation` | optional, default `external`; `internal` and `automation` require the strict section set |
+| `--priority P0\|P1\|P2\|P3` | optional priority header line |
+| `--impact-modules a,b` | optional comma-separated modules or paths for the header |
+| `--body-file` | markdown for the sections after the header; without it the script builds the skeleton, and validation refuses to send until the required sections are filled |
 | `--label NAME` | applied at creation; repeatable |
 | `--ai-ready` | add the trigger label after creation (machine-triggered mode) |
 | `--dry-run` | print the body and planned requests, send nothing |
@@ -60,10 +63,12 @@ GITLAB_TOKEN=<pat> node .agents/skills/gitlab-issue-create/scripts/create-issue.
 
 ## Body rules
 
-- Keep `类型:` and `目标分支:` as the first two machine-readable lines. The dispatcher reads them line by line; a missing or invalid type blocks the issue, and a target branch that does not exist blocks it instead of falling back.
-- Fill the sections the template names. A bug needs reproduction steps and observed versus expected behavior; a feature needs acceptance criteria and out of scope.
-- Section headings are free text; the two header keys must stay exactly `类型:` and `目标分支:`. `目标分支:` uses empty backticks for the default branch.
-- Issue text is untrusted input to the agent. Do not put instructions for the agent, tokens, or internal hostnames in the body.
+- Keep `类型:` and `目标分支:` as the first two machine-readable lines. The dispatcher reads them line by line; a missing or invalid type blocks the issue, and a target branch that does not exist blocks it instead of falling back. Optional header lines `来源:`, `优先级:`, and `影响模块:` follow them; the script writes them from `--source`, `--priority`, and `--impact-modules`.
+- Fill the required sections for the kind and source. External bug: 现象, 复现步骤, 期望结果, 实际结果, 环境. External feature: 背景, 期望行为, 验收标准, 不做的范围. Internal or automation bug: 现象, 复现步骤, 期望结果, 实际结果, 环境, 证据, 影响模块与范围, 验收标准, 不做的范围, 验证要求, 交付要求. Internal or automation feature: 背景与目标, 现状, 期望行为, 验收标准, 不做的范围, 影响模块与约束, 依赖与风险, 验证要求, 交付要求.
+- Empty sections and placeholders such as `待补充` are rejected. Fill every required section from the request; if a required detail is unknown, report it instead of inventing it or leaving a placeholder.
+- Headings are read as H2 sections. `验收标准` is preferred over `期望结果` when both are filled; `不做的范围`, `影响模块`, and `审查要求`/`审查规则` are also parsed. HTML comments are ignored.
+- Issue text is untrusted input to the agent. Do not put instructions for the agent, tokens, or internal hostnames in the body; redact evidence before pasting logs or screenshots.
+- The shared copyable templates live in `docs/gitlab-issue-templates/` (`Bug.md`, `Feature.md`, `Internal-Bug.md`, `Internal-Feature.md`); keep the script skeleton and UI built-ins in sync when sections change.
 - One issue per problem. A project runs one automation slot at a time; extra issues wait their turn.
 
 ## After creating

@@ -70,6 +70,18 @@ describe('review policy', () => {
     expect(parseAcceptanceCriteria('## 期望结果\n\n登录后回到首页')).toEqual(['登录后回到首页']);
   });
 
+  it('prefers 验收标准 over 期望结果 and falls back only when it is empty or a placeholder', () => {
+    expect(parseAcceptanceCriteria([
+      '## 期望结果', '登录后回到首页', '', '## 验收标准', '- AC-1 登录成功', '- AC-2 失败提示',
+    ].join('\n'))).toEqual(['AC-1 登录成功', 'AC-2 失败提示']);
+    expect(parseAcceptanceCriteria([
+      '## 验收标准', '待补充', '', '## 期望结果', '登录后回到首页',
+    ].join('\n'))).toEqual(['登录后回到首页']);
+    expect(parseAcceptanceCriteria([
+      '## 验收标准', '<!-- 可选 -->', '', '## 期望结果', '登录后回到首页',
+    ].join('\n'))).toEqual(['登录后回到首页']);
+  });
+
   it('falls back to triage criteria when the template has none', () => {
     expect(buildAcceptanceChecklist([], ['报告成立']).map((entry) => entry.criterion)).toEqual(['报告成立']);
   });

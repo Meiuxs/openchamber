@@ -22,6 +22,34 @@ const run = (overrides = {}) => ({
     compatibility: 'Existing tokens stay valid',
     rollback: 'Revert the branch',
     testScope: 'Login and logout',
+    affectedFeatures: [
+      {
+        feature: '登录流程',
+        impact: '直接 / 高',
+        change: '登录后刷新页面仍保持会话',
+        verify: '重试时不会丢失令牌',
+      },
+      {
+        feature: '登出入口',
+        impact: '间接 / 中',
+        change: '登出后清理会话',
+        verify: '点击登出后回到登录页',
+      },
+    ],
+    regressionScope: '令牌刷新与多标签页会话',
+    testScenarios: [
+      {
+        scenario: '登录后刷新页面',
+        steps: '打开登录页提交有效账号，然后刷新页面',
+        expected: '页面仍以已登录状态显示',
+        data: '测试账号 tester@example.com',
+      },
+      {
+        scenario: '登出后访问受保护页面',
+        steps: '点击登出，再直接打开受保护页面',
+        expected: '跳转到登录页',
+      },
+    ],
   },
   ...overrides,
 });
@@ -39,6 +67,20 @@ describe('buildMrDescription', () => {
     expect(text).toContain('Login keeps working for every account');
   });
 
+  it('shows the priority, impact modules, and out-of-scope contract from the run', () => {
+    const text = buildMrDescription(run({
+      priority: 'P2',
+      impactModules: ['packages/ui'],
+      outOfScope: '- no API change',
+    }));
+    expect(text).toContain('**优先级**：P2');
+    expect(text).toContain('**影响模块**：packages/ui');
+    expect(text).toContain('**不做的范围**：- no API change');
+    const bare = buildMrDescription(run());
+    expect(bare).not.toContain('**优先级**：');
+    expect(bare).not.toContain('**不做的范围**：');
+  });
+
   it('falls back to the evidence when no review impact was recorded', () => {
     const text = buildMrDescription(run({ reviewImpact: null }));
     expect(text).toContain('### 修改点');
@@ -46,6 +88,39 @@ describe('buildMrDescription', () => {
     expect(text).toContain('### 业务影响');
     expect(text).toContain('Token refresh ordering');
     expect(text).not.toContain('### 影响范围');
+  });
+
+  it('renders the tester-facing sections from the impact report', () => {
+    const text = buildMrDescription(run());
+    expect(text).toContain('### 受影响功能');
+    expect(text).toContain('| 功能/场景 | 影响 | 用户可见变化 | 验证要点 |');
+    expect(text).toContain('| 登录流程 | 直接 / 高 | 登录后刷新页面仍保持会话 | 重试时不会丢失令牌 |');
+    expect(text).toContain('### 回归范围');
+    expect(text).toContain('回归范围：令牌刷新与多标签页会话');
+    expect(text).toContain('### 测试场景');
+    expect(text).toContain('1. 场景：登录后刷新页面');
+    expect(text).toContain('   - 步骤：打开登录页提交有效账号，然后刷新页面');
+    expect(text).toContain('   - 预期：页面仍以已登录状态显示');
+    expect(text).toContain('   - 测试数据：测试账号 tester@example.com');
+    expect(text).toContain('2. 场景：登出后访问受保护页面');
+    expect(text).not.toContain('测试数据：none');
+  });
+
+  it('skips the tester-facing sections when an old impact record lacks them', () => {
+    const text = buildMrDescription(run({
+      reviewImpact: {
+        modules: 'auth, session',
+        business: 'Login keeps working for every account',
+        compatibility: 'Existing tokens stay valid',
+        rollback: 'Revert the branch',
+        testScope: 'Login and logout',
+      },
+    }));
+    expect(text).toContain('### 影响范围');
+    expect(text).toContain('### 业务影响');
+    expect(text).not.toContain('### 受影响功能');
+    expect(text).not.toContain('### 回归范围');
+    expect(text).not.toContain('### 测试场景');
   });
 
   it('lists the acceptance checklist and the manual reviewer checklist', () => {

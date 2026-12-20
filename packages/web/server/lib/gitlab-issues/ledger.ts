@@ -7,6 +7,7 @@ import type {
 import type {
   AcceptanceChecklistEntry, EffectiveRules, ReviewRiskSignal, ReviewTier,
 } from './review-policy.js';
+import type { IssuePriority, IssueSource } from './template-schema.js';
 
 export interface RunEvent {
   at?: string | null | undefined;
@@ -199,6 +200,10 @@ export interface RunEntry {
   diffReportError?: string | null | undefined;
   effectiveRules?: EffectiveRules | null | undefined;
   issueBodyHash?: string | null | undefined;
+  source?: IssueSource | null | undefined;
+  priority?: IssuePriority | null | undefined;
+  impactModules?: string[] | null | undefined;
+  outOfScope?: string | null | undefined;
 }
 
 interface LedgerState {

@@ -142,6 +142,9 @@ describe('GitLab issue ledger', () => {
         impact: {
           modules: 'auth', business: 'Login keeps working', compatibility: 'Tokens stay valid',
           rollback: 'Revert', testScope: 'Login',
+          affectedFeatures: [{ feature: '登录流程', impact: '直接 / 高', change: '保持会话', verify: '刷新后仍登录' }],
+          regressionScope: '登出与令牌刷新',
+          testScenarios: [{ scenario: '登录后刷新', steps: '提交账号后刷新', expected: '仍已登录', data: '测试账号' }],
         },
         at: '2026-11-24T09:02:00.000Z',
       }],

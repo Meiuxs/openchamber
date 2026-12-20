@@ -21,12 +21,19 @@ command only fixes the defaults it should run with.
    changed behavior, then `--kind feature`. The title is one line, without a
    leading `#` or a trailing period.
 3. **Body.** Write the section skeleton the script produces for that kind and
-   fill it from the description: a bug gets 现象 / 复现步骤 / 期望结果 / 实际结果 /
-   环境 / 证据 / 影响范围 / 可能根因（可选）; a feature gets 背景 / 期望行为 /
-   验收标准 / 不做的范围 / 依赖与风险. Where the description does not say, write
-   `待补充` instead of inventing it. Keep `类型:` and `目标分支:` as the first two
-   machine-readable lines; pass `--target-branch` only when the description
-   names one, otherwise leave the default branch.
+   fill it from the description. External bug requires 现象 / 复现步骤 / 期望结果 /
+   实际结果 / 环境; external feature requires 背景 / 期望行为 / 验收标准 /
+   不做的范围. Pass `--source internal` or `--source automation` only when the
+   request is internal or machine-generated; those sources require the strict
+   internal sections (内部 Bug adds 证据 / 影响模块与范围 / 验收标准 / 不做的范围 /
+   验证要求 / 交付要求; 内部 Feature uses 背景与目标 / 现状 / 期望行为 / 验收标准 /
+   不做的范围 / 影响模块与约束 / 依赖与风险 / 验证要求 / 交付要求). Never write
+   empty sections or placeholders such as `待补充`; if the description lacks a
+   required detail, stop and report what is missing instead of sending. Keep
+   `类型:` and `目标分支:` as the first two machine-readable lines; optional
+   `来源:`, `优先级:`, and `影响模块:` come from `--source`, `--priority`, and
+   `--impact-modules`. Pass `--target-branch` only when the description names
+   one, otherwise leave the default branch.
 4. **Token.** `GITLAB_TOKEN` comes from the environment and needs the `api`
    scope. Never print it or put it in the issue. If it is unset, stop and ask
    the user to export it.

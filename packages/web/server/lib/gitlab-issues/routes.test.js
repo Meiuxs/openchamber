@@ -153,12 +153,20 @@ const runRecord = (overrides = {}) => ({  origin: 'https://gitlab.example.com',
   ...overrides,
 });
 
+const VALID_BUG_BODY = [
+  '## 现象', 'wide tables break preview', '',
+  '## 复现步骤', '1. open a table with 20 columns', '',
+  '## 期望结果', 'the preview stays readable', '',
+  '## 实际结果', 'the preview overflows', '',
+  '## 环境', 'web, main@abc123',
+].join('\n');
+
 const validBody = {
   directory: '/repo',
   kind: 'bug',
   title: 'Preview breaks on wide tables',
   targetBranch: 'release/2.9',
-  description: 'Steps to reproduce.',
+  description: VALID_BUG_BODY,
 };
 
 describe('GitLab issue create route', () => {
@@ -177,7 +185,7 @@ describe('GitLab issue create route', () => {
     expect(createIssue).toHaveBeenCalledWith(
       'group/repo',
       'Preview breaks on wide tables',
-      '类型: bug\n目标分支: `release/2.9`\n\nSteps to reproduce.',
+      `类型: bug\n目标分支: \`release/2.9\`\n\n${VALID_BUG_BODY}`,
     );
   });
 
@@ -207,7 +215,7 @@ describe('GitLab issue create route', () => {
     expect(createIssue).toHaveBeenCalledWith(
       'group/repo',
       validBody.title,
-      '类型: bug\n目标分支: ``\n\nSteps to reproduce.',
+      `类型: bug\n目标分支: \`\`\n\n${VALID_BUG_BODY}`,
     );
   });
 
@@ -221,6 +229,10 @@ describe('GitLab issue create route', () => {
       [{ ...validBody, targetBranch: 'bad..branch' }, 400, 'invalid-branch'],
       [{ ...validBody, targetBranch: 'release/`2.9`' }, 400, 'invalid-branch'],
       [{ ...validBody, directory: '' }, 400, 'invalid-directory'],
+      [{ ...validBody, source: 'robot' }, 400, 'invalid-source'],
+      [{ ...validBody, priority: 'P9' }, 400, 'invalid-priority'],
+      [{ ...validBody, priority: 1 }, 400, 'invalid-priority'],
+      [{ ...validBody, impactModules: 42 }, 400, 'invalid-impact-modules'],
     ]) {
       const res = createResponse();
       await handler({ body }, res);
@@ -228,6 +240,58 @@ describe('GitLab issue create route', () => {
       expect(res.body).toEqual({ error });
     }
     expect(createIssue).not.toHaveBeenCalled();
+  });
+
+  it('rejects an issue body missing required sections with the missing list', async () => {
+    const { handler, createIssue } = createHarness();
+    const external = createResponse();
+    await handler({ body: { ...validBody, description: '## 现象\nonly one section' } }, external);
+    expect(external.statusCode).toBe(400);
+    expect(external.body).toEqual({
+      error: 'missing-sections',
+      missing: ['复现步骤', '期望结果', '实际结果', '环境'],
+    });
+
+    const internal = createResponse();
+    await handler({ body: { ...validBody, source: 'internal' } }, internal);
+    expect(internal.statusCode).toBe(400);
+    expect(internal.body.error).toBe('missing-sections');
+    expect(internal.body.missing).toContain('证据');
+    expect(internal.body.missing).toContain('交付要求');
+    expect(createIssue).not.toHaveBeenCalled();
+  });
+
+  it('writes the optional source, priority, and impact modules into the header', async () => {
+    const { handler, createIssue } = createHarness();
+    const res = createResponse();
+    const internalBug = [
+      '## 现象', 'login hangs', '',
+      '## 复现步骤', '1. open login', '',
+      '## 期望结果', 'login succeeds', '',
+      '## 实际结果', 'login hangs', '',
+      '## 环境', 'web', '',
+      '## 证据', 'trace', '',
+      '## 影响模块与范围', '- login', '',
+      '## 验收标准', '- AC-1 login succeeds', '',
+      '## 不做的范围', '- no redesign', '',
+      '## 验证要求', 'bun test', '',
+      '## 交付要求', 'update docs',
+    ].join('\n');
+    await handler({
+      body: {
+        ...validBody,
+        source: 'internal',
+        priority: 'p2',
+        impactModules: ['packages/ui', 'packages/web'],
+        description: internalBug,
+      },
+    }, res);
+    expect(res.statusCode).toBe(201);
+    expect(createIssue).toHaveBeenCalledWith(
+      'group/repo',
+      validBody.title,
+      `类型: bug\n目标分支: \`release/2.9\`\n来源: internal\n优先级: P2\n影响模块: packages/ui, packages/web\n\n${internalBug}`,
+    );
   });
 
   it('refuses a target branch the project does not have', async () => {
@@ -434,7 +498,30 @@ describe('GitLab run panel routes', () => {
 
     await runsHandler({ query: { directory: '/repo' } }, res);
 
-    expect(res.body.runs[0]).toMatchObject({ triageVerdict: null, outcome: null });
+    expect(res.body.runs[0]).toMatchObject({
+      triageVerdict: null, outcome: null, source: null, priority: null, impactModules: [], outOfScope: null,
+    });
+  });
+
+  it('carries the issue template fields on the run view', async () => {
+    const { runsHandler } = createHarness({
+      runs: [runRecord({
+        source: 'internal',
+        priority: 'P1',
+        impactModules: ['packages/ui'],
+        outOfScope: '- no API change',
+      })],
+    });
+    const res = createResponse();
+
+    await runsHandler({ query: { directory: '/repo' } }, res);
+
+    expect(res.body.runs[0]).toMatchObject({
+      source: 'internal',
+      priority: 'P1',
+      impactModules: ['packages/ui'],
+      outOfScope: '- no API change',
+    });
   });
 
   it('ignores a record left in the checkout now that records live under the artifacts root', async () => {

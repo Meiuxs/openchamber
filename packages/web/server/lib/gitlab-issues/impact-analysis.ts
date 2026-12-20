@@ -1,4 +1,6 @@
 import type { RunEntry } from './ledger.js';
+import type { ImpactFeature, TestScenario } from './prompts.js';
+import { isPlainObject, isString } from '../shared/guards.js';
 import { escapeMarkdownText, isFilled, pushLabeled, tableCell } from './markdown.js';
 
 export const MAX_IMPACT_FILES = 50;
@@ -67,6 +69,75 @@ const renderBusinessImpact = (run: RunEntry): string[] => {
   return lines;
 };
 
+const readFeatures = (run: RunEntry): ImpactFeature[] => {
+  const entries: unknown = run.reviewImpact?.affectedFeatures;
+  if (!Array.isArray(entries)) return [];
+  const features: ImpactFeature[] = [];
+  for (const entry of entries) {
+    if (!isPlainObject(entry)) continue;
+    const feature = isString(entry.feature) ? entry.feature.trim() : '';
+    const impact = isString(entry.impact) ? entry.impact.trim() : '';
+    const change = isString(entry.change) ? entry.change.trim() : '';
+    const verify = isString(entry.verify) ? entry.verify.trim() : '';
+    if (!feature || !impact || !change || !verify) continue;
+    features.push({ feature, impact, change, verify });
+  }
+  return features;
+};
+
+const readScenarios = (run: RunEntry): TestScenario[] => {
+  const entries: unknown = run.reviewImpact?.testScenarios;
+  if (!Array.isArray(entries)) return [];
+  const scenarios: TestScenario[] = [];
+  for (const entry of entries) {
+    if (!isPlainObject(entry)) continue;
+    const scenario = isString(entry.scenario) ? entry.scenario.trim() : '';
+    const steps = isString(entry.steps) ? entry.steps.trim() : '';
+    const expected = isString(entry.expected) ? entry.expected.trim() : '';
+    if (!scenario || !steps || !expected) continue;
+    const data = isString(entry.data) ? entry.data.trim() : '';
+    scenarios.push(data ? { scenario, steps, expected, data } : { scenario, steps, expected });
+  }
+  return scenarios;
+};
+
+const renderAffectedFeatures = (run: RunEntry): string[] => {
+  const features = readFeatures(run);
+  if (features.length === 0) return [];
+  return [
+    '| 功能/场景 | 影响 | 用户可见变化 | 验证要点 |',
+    '| --- | --- | --- | --- |',
+    ...features.map((entry) => (
+      `| ${tableCell(entry.feature)} | ${tableCell(entry.impact)} | ${tableCell(entry.change)} | ${tableCell(entry.verify)} |`
+    )),
+  ];
+};
+
+const renderRegressionScope = (run: RunEntry): string[] => {
+  const lines: string[] = [];
+  pushLabeled(lines, '回归范围', run.reviewImpact?.regressionScope);
+  return lines;
+};
+
+const renderLabelledLines = (label: string, value: string): string[] => {
+  const lines = value.split(/\r?\n/);
+  if (lines.length === 1) return [`   - ${label}：${escapeMarkdownText(value)}`];
+  return [`   - ${label}：`, ...lines.map((line) => `     ${escapeMarkdownText(line)}`)];
+};
+
+const renderTestScenarios = (run: RunEntry): string[] => {
+  const scenarios = readScenarios(run);
+  if (scenarios.length === 0) return [];
+  const lines: string[] = [];
+  scenarios.forEach((entry, index) => {
+    lines.push(`${index + 1}. 场景：${escapeMarkdownText(entry.scenario)}`);
+    lines.push(...renderLabelledLines('步骤', entry.steps));
+    lines.push(...renderLabelledLines('预期', entry.expected));
+    if (isFilled(entry.data)) lines.push(...renderLabelledLines('测试数据', entry.data));
+  });
+  return lines;
+};
+
 export const renderImpactAnalysis = (run: RunEntry): string | null => {
   const parts: string[] = [];
   const changePoints = renderModificationPoints(run);
@@ -75,5 +146,11 @@ export const renderImpactAnalysis = (run: RunEntry): string | null => {
   if (scope.length > 0) parts.push(['### 影响范围', '', ...scope].join('\n'));
   const business = renderBusinessImpact(run);
   if (business.length > 0) parts.push(['### 业务影响', '', ...business].join('\n'));
+  const features = renderAffectedFeatures(run);
+  if (features.length > 0) parts.push(['### 受影响功能', '', ...features].join('\n'));
+  const regression = renderRegressionScope(run);
+  if (regression.length > 0) parts.push(['### 回归范围', '', ...regression].join('\n'));
+  const scenarios = renderTestScenarios(run);
+  if (scenarios.length > 0) parts.push(['### 测试场景', '', ...scenarios].join('\n'));
   return parts.length > 0 ? parts.join('\n\n') : null;
 };

@@ -38,6 +38,23 @@ const run = (overrides = {}) => ({
     compatibility: 'Existing tokens stay valid',
     rollback: 'Revert the branch and redeploy',
     testScope: 'Login, logout, token refresh',
+    affectedFeatures: [
+      {
+        feature: '登录流程',
+        impact: '直接 / 高',
+        change: '登录后刷新页面仍保持会话',
+        verify: '刷新后仍处于登录状态',
+      },
+    ],
+    regressionScope: '登出与令牌刷新',
+    testScenarios: [
+      {
+        scenario: '登录后刷新页面',
+        steps: '提交有效账号并刷新页面',
+        expected: '仍处于登录状态',
+        data: '测试账号',
+      },
+    ],
   },
   since: '2026-11-24T09:00:00.000Z',
   updatedAt: '2026-11-24T09:05:00.000Z',
@@ -60,7 +77,7 @@ const run = (overrides = {}) => ({
   verifyResult: { command: 'bun test', code: 0, outputTail: 'ok', at: '2026-11-24T09:04:30.000Z' },
   reviewHistory: [
     { seq: 1, kind: 'review', round: 1, verdict: 'request-changes', summary: 'Rename it', findings: [{ file: 'src/a.ts', line: 4, severity: 'blocker', note: 'Use the `retry` helper' }], at: '2026-11-24T09:05:00.000Z' },
-    { seq: 2, kind: 'review', round: 1, verdict: 'approve', summary: 'Now it is right', findings: [], impact: { modules: 'auth', business: 'Login keeps working', compatibility: 'Tokens valid', rollback: 'Revert', testScope: 'Login' }, at: '2026-11-24T09:06:00.000Z' },
+    { seq: 2, kind: 'review', round: 1, verdict: 'approve', summary: 'Now it is right', findings: [], impact: { modules: 'auth', business: 'Login keeps working', compatibility: 'Tokens valid', rollback: 'Revert', testScope: 'Login', affectedFeatures: [{ feature: '登录流程', impact: '直接 / 高', change: '保持会话', verify: '刷新后仍登录' }], regressionScope: '登出与令牌刷新', testScenarios: [{ scenario: '登录后刷新', steps: '提交账号后刷新', expected: '仍已登录', data: '测试账号' }] }, at: '2026-11-24T09:06:00.000Z' },
   ],
   feedbackHistory: [{ round: 1, items: [{ author: 'rev', text: 'Please rename this' }], at: '2026-11-24T09:07:00.000Z' }],
   events: [{ at: '2026-11-24T09:00:00.000Z', kind: 'phase', from: null, to: 'claimed' }],
@@ -85,6 +102,20 @@ describe('record helpers', () => {
 });
 
 describe('renderRunRecord', () => {
+  it('renders the issue template fields when the ledger carries them', () => {
+    const text = renderRunRecord(run({
+      source: 'internal',
+      priority: 'P1',
+      impactModules: ['packages/ui', 'packages/web'],
+      outOfScope: '- no API change',
+    }));
+    expect(text).toContain('| 来源 | internal |');
+    expect(text).toContain('| 优先级 | P1 |');
+    expect(text).toContain('| 影响模块 | packages/ui、packages/web |');
+    expect(text).toContain('不做的范围：');
+    expect(text).toContain('no API change');
+  });
+
   it('renders the delivery sections that the ledger can fill', () => {
     const text = renderRunRecord(run());
     expect(text).toContain('# Fix login (#17)');
@@ -123,6 +154,39 @@ describe('renderRunRecord', () => {
     expect(text).toContain('### 每轮影响');
     expect(text).toContain('第 1 轮（review）：影响模块 auth');
     expect(text).toContain('业务影响 Login keeps working');
+    expect(text).toContain('受影响功能 登录流程');
+    expect(text).toContain('回归范围 登出与令牌刷新');
+    expect(text).toContain('测试场景 登录后刷新');
+  });
+
+  it('renders the tester-facing impact sections and keeps old records renderable', () => {
+    const text = renderRunRecord(run());
+    expect(text).toContain('### 受影响功能');
+    expect(text).toContain('| 功能/场景 | 影响 | 用户可见变化 | 验证要点 |');
+    expect(text).toContain('| 登录流程 | 直接 / 高 | 登录后刷新页面仍保持会话 | 刷新后仍处于登录状态 |');
+    expect(text).toContain('### 回归范围');
+    expect(text).toContain('回归范围：登出与令牌刷新');
+    expect(text).toContain('### 测试场景');
+    expect(text).toContain('1. 场景：登录后刷新页面');
+    expect(text).toContain('   - 测试数据：测试账号');
+
+    const oldImpact = {
+      modules: 'auth',
+      business: 'Login keeps working',
+      compatibility: 'Tokens valid',
+      rollback: 'Revert',
+      testScope: 'Login',
+    };
+    const legacy = renderRunRecord(run({
+      reviewImpact: oldImpact,
+      reviewHistory: [{ seq: 1, kind: 'review', round: 1, verdict: 'approve', summary: 'old', findings: [], impact: oldImpact, at: '2026-11-24T09:06:00.000Z' }],
+    }));
+    expect(legacy).toContain('影响模块：auth');
+    expect(legacy).toContain('第 1 轮（review）：影响模块 auth；兼容性 Tokens valid');
+    expect(legacy).not.toContain('### 受影响功能');
+    expect(legacy).not.toContain('### 回归范围');
+    expect(legacy).not.toContain('### 测试场景');
+    expect(legacy).not.toContain('受影响功能');
   });
 
   it('keeps the section useful when the review recorded no impact', () => {

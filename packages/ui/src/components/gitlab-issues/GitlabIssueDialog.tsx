@@ -17,7 +17,7 @@ import { toast } from '@/components/ui';
 import { useRuntimeAPIs } from '@/hooks/useRuntimeAPIs';
 import { useI18n, type I18nKey } from '@/lib/i18n';
 import { isValidGitRefName } from '@/lib/git-ref';
-import { resolveIssueTemplates } from '@/lib/gitlab-issues/issueTemplates';
+import { missingIssueSections, resolveIssueTemplates } from '@/lib/gitlab-issues/issueTemplates';
 import { runtimeFetch } from '@/lib/runtime-fetch';
 import { buildManagedAccountOptions, getManagedCredentialSourceLabelKey } from '@/lib/source-control/identity';
 import { useSourceControlDescriptorOf } from '@/lib/source-control/providers/registry';
@@ -30,7 +30,7 @@ const issueResultSchema = z.object({
   iid: z.number().nullable(),
   webUrl: z.string().nullable(),
 });
-const issueErrorSchema = z.object({ error: z.string() });
+const issueErrorSchema = z.object({ error: z.string(), missing: z.array(z.string()).optional() });
 const branchesSchema = z.object({
   defaultBranch: z.string().nullable(),
   branches: z.array(z.string()),
@@ -115,15 +115,16 @@ export const GitlabIssueDialog: React.FC = () => {
   const [branches, setBranches] = React.useState<string[]>([]);
 
   React.useEffect(() => {
-    setKind('bug');
-    setTemplateId(null);
+    const initial = templates.find((entry) => entry.id === 'builtin-bug') ?? templates[0] ?? null;
+    setKind(initial?.kind ?? 'bug');
+    setTemplateId(initial?.id ?? null);
     setTitle('');
     setBranch('');
-    setDescription('');
+    setDescription(initial?.body ?? '');
     setSubmitting(false);
     setError(null);
     setCreated(null);
-  }, [projectId]);
+  }, [projectId, templates]);
 
   // The instance owns the branch list. Reading it keeps the target branch a
   // real ref, so a created issue never blocks with `branch-missing`.
@@ -187,6 +188,11 @@ export const GitlabIssueDialog: React.FC = () => {
 
   const submit = React.useCallback(async () => {
     if (!project || !canSubmit) return;
+    const missing = missingIssueSections(kind, description);
+    if (missing.length > 0) {
+      setError(t('gitlabIssue.error.missingSections', { sections: missing.join('、') }));
+      return;
+    }
     setSubmitting(true);
     setError(null);
     try {
@@ -205,7 +211,14 @@ export const GitlabIssueDialog: React.FC = () => {
       });
       if (!response.ok) {
         const failure = issueErrorSchema.safeParse(await response.json().catch(() => null));
-        setError(t(failure.success ? failureKey(failure.data.error) : 'gitlabIssue.error.generic'));
+        setError(t(
+          failure.success && failure.data.error === 'missing-sections' && failure.data.missing?.length
+            ? 'gitlabIssue.error.missingSections'
+            : failure.success ? failureKey(failure.data.error) : 'gitlabIssue.error.generic',
+          failure.success && failure.data.error === 'missing-sections' && failure.data.missing?.length
+            ? { sections: failure.data.missing.join('、') }
+            : undefined,
+        ));
         return;
       }
       const parsed = issueResultSchema.safeParse(await response.json().catch(() => null));

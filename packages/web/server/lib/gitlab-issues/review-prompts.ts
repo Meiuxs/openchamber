@@ -2,11 +2,12 @@ import { isString } from '../shared/guards.js';
 import type { JsonValue } from '../shared/json-values.js';
 import { AgentOutputError } from './prompts.js';
 import {
-  buildReviewPrompt, defuseClosers, formatFindingLine, isInteger, isJsonRecord, issueBlock, issueCommentsBlock,
-  outputRules, rulesBlockOrNone, textField,
+  buildReviewPrompt, defuseClosers, formatFindingLine, formatImpactTesterLines, impactTesterGuidance,
+  isInteger, isJsonRecord, issueBlock, issueCommentsBlock, issueContractBlock, outputRules,
+  parseReviewImpact, rulesBlockOrNone, textField,
 } from './prompts.js';
 import type {
-  Finding, ReviewImpact, ReviewPromptInput, ReviewResult,
+  Finding, ReviewPromptInput, ReviewResult,
 } from './prompts.js';
 import type { AcceptanceChecklistEntry, EffectiveRules, ReviewTier } from './review-policy.js';
 
@@ -67,6 +68,7 @@ const requirementsChecklist = [
   '',
   '- Every acceptance entry is met, with code or test evidence a person can re-run.',
   '- The change stays inside what the issue asks for; unrequested behaviour is a finding.',
+  '- No change crosses the issue contract Out of scope or declared Impact modules; doing so is a blocker finding.',
   '- Edge cases the issue implies are handled, not only the happy path.',
   '- The reported cause is removed, not hidden behind a guard or a retry.',
   '- Nothing the issue promised is silently dropped.',
@@ -90,6 +92,8 @@ export const buildRequirementsReviewPrompt = ({
   '',
   issueBlock(issue),
   '',
+  ...issueContractBlock(issue),
+  ...(issue?.contract ? [''] : []),
   ...issueCommentsBlock(issue?.comments ?? []),
   ...(issue?.comments?.length ? [''] : []),
   ...(Array.isArray(feedbackItems) && feedbackItems.length
@@ -134,6 +138,8 @@ export const buildQualityReviewPrompt = ({
   '',
   issueBlock(issue),
   '',
+  ...issueContractBlock(issue),
+  ...(issue?.contract ? [''] : []),
   ...issueCommentsBlock(issue?.comments ?? []),
   ...(issue?.comments?.length ? [''] : []),
   ...(Array.isArray(feedbackItems) && feedbackItems.length
@@ -161,11 +167,12 @@ export const buildQualityReviewPrompt = ({
   'If two rules directly contradict each other, do not pick a side: put the contradiction in ruleConflicts with the ids of both rules and request changes.',
   'If the diff touches AGENTS.md, a DOCUMENTATION.md, or another rule file, raise a blocker finding so a person confirms the rule change.',
   'A "request-changes" verdict needs at least one blocker finding. An approve needs the full impact object.',
+  impactTesterGuidance,
   outputRules,
   '',
   'Required json schema:',
   '```json',
-  '{"verdict":"approve","summary":"one paragraph on quality","findings":[{"category":"security","severity":"blocker","file":"path one","line":42,"ruleId":"project:3","note":"what is wrong"}],"ruleConflicts":[{"ruleIds":["repo:AGENTS.md","project:2"],"note":"why they contradict"}],"impact":{"modules":"which modules the change touches","business":"why a mistake matters to the business","compatibility":"whether older data or callers still work","rollback":"how to undo the change","testScope":"what a tester must cover"}}',
+  '{"verdict":"approve","summary":"one paragraph on quality","findings":[{"category":"security","severity":"blocker","file":"path one","line":42,"ruleId":"project:3","note":"what is wrong"}],"ruleConflicts":[{"ruleIds":["repo:AGENTS.md","project:2"],"note":"why they contradict"}],"impact":{"modules":"which modules the change touches","business":"why a mistake matters to the business","compatibility":"whether older data or callers still work","rollback":"how to undo the change","testScope":"what a tester must cover","affectedFeatures":[{"feature":"login page login flow","impact":"direct / high","change":"user-visible change","verify":"what to check"}],"regressionScope":"what else needs regression testing","testScenarios":[{"scenario":"case name","steps":"preconditions and steps a tester can follow","expected":"decidable result","data":"test data or 无"}]}}',
   '```',
   'verdict is "approve" or "request-changes". category is one of standards, security, correctness, compatibility. ruleConflicts is empty unless rules contradict.',
 ].join('\n');
@@ -178,10 +185,12 @@ export const buildSimpleReviewPrompt = (input: AxisReviewPromptInput) => [
   'Also review the same diff on the quality axis in this same session, and return both results in one json block.',
   qualityChecklist,
   'Category and ruleId rules apply to the quality findings. ruleConflicts follows the quality rules.',
+  'An approve on the quality axis needs the full impact object.',
+  impactTesterGuidance,
   '',
   'Required json schema for this pass:',
   '```json',
-  '{"requirements":{"verdict":"approve","summary":"...","findings":[],"acceptance":[{"criterion":"...","status":"met","evidence":"..."}]},"quality":{"verdict":"approve","summary":"...","findings":[],"ruleConflicts":[],"impact":{"modules":"...","business":"...","compatibility":"...","rollback":"...","testScope":"..."}}}',
+  '{"requirements":{"verdict":"approve","summary":"...","findings":[],"acceptance":[{"criterion":"...","status":"met","evidence":"..."}]},"quality":{"verdict":"approve","summary":"...","findings":[],"ruleConflicts":[],"impact":{"modules":"...","business":"...","compatibility":"...","rollback":"...","testScope":"...","affectedFeatures":[{"feature":"...","impact":"...","change":"...","verify":"..."}],"regressionScope":"...","testScenarios":[{"scenario":"...","steps":"...","expected":"...","data":"..."}]}}}',
   '```',
   'Both axes are required. The same verdict and finding rules apply to each.',
 ].join('\n');
@@ -240,17 +249,6 @@ const readVerdict = (value: JsonValue | undefined): ReviewResult['verdict'] => {
     throw new AgentOutputError('verdict must be approve or request-changes');
   }
   return value;
-};
-
-const readImpact = (value: JsonValue | undefined): ReviewImpact => {
-  if (!isJsonRecord(value)) throw new AgentOutputError('impact is required when verdict is approve');
-  return {
-    modules: textField(value.modules, 'impact.modules'),
-    business: textField(value.business, 'impact.business'),
-    compatibility: textField(value.compatibility, 'impact.compatibility'),
-    rollback: textField(value.rollback, 'impact.rollback'),
-    testScope: textField(value.testScope, 'impact.testScope'),
-  };
 };
 
 const parseAcceptanceReport = (value: JsonValue | undefined, findings: Finding[]): AcceptanceReviewEntry[] => {
@@ -324,7 +322,7 @@ export const parseQualityAxis = (value: JsonValue | undefined): QualityReviewRes
     findings,
     ruleConflicts,
   };
-  if (verdict === 'approve') quality.impact = readImpact(value.impact);
+  if (verdict === 'approve') quality.impact = parseReviewImpact(value.impact);
   return quality;
 };
 
@@ -392,6 +390,7 @@ export const formatAxisReviewComment = ({ tier, round, maxRevisions, requirement
       `**兼容性**：${quality.impact.compatibility}`,
       `**回滚**：${quality.impact.rollback}`,
       `**测试范围**：${quality.impact.testScope}`,
+      ...formatImpactTesterLines(quality.impact),
     ].join('\n')
     : '',
 ].join('\n');

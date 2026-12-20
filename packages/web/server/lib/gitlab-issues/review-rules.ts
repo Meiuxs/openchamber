@@ -2,6 +2,7 @@ import {
   parseRuleLines, truncateRuleText,
   type EffectiveRuleSource, type EffectiveRules,
 } from './review-policy.js';
+import { stripHtmlComments } from './issue-sections.js';
 
 export const RULE_LIMITS = {
   repo: 12_000,
@@ -25,7 +26,7 @@ export interface BuildEffectiveRulesInput {
 const ISSUE_RULE_HEADINGS = ['审查要求', '审查规则'];
 
 export const extractIssueRulesSection = (description: string | null | undefined): string => {
-  const lines = String(description ?? '').replace(/\r\n?/g, '\n').split('\n');
+  const lines = stripHtmlComments(description).replace(/\r\n?/g, '\n').split('\n');
   const collected: string[] = [];
   let active = false;
   for (const line of lines) {

@@ -78,7 +78,7 @@
 认领步骤：
 
 1. 重读 issue，确认标签没有变化。
-2. 解析类型和目标分支。`类型:` 行缺失或值不是 bug/feature，标 `ai-blocked` 并评论。目标分支显式写了但分支不存在，标 `ai-blocked` 并评论，不降级到默认分支。
+2. 解析类型、目标分支、来源、优先级、影响模块、正文小节、验收标准、不做的范围和审查要求。`类型:` 行缺失或值不是 bug/feature、`来源:`/`优先级:` 非法，标 `ai-blocked` 并评论。按类型和来源校验必填小节，缺失或只有占位内容标 `ai-blocked` 并评论列出缺失项。目标分支显式写了但分支不存在，标 `ai-blocked` 并评论，不降级到默认分支。解析出的 `source`、`priority`、`impactModules`、`outOfScope` 写入台账。
 3. 校验触发者凭据有效、是项目成员且 Developer 及以上。
 4. bot 加 `ai-working`，评论“已认领”，台账写入 `claimed`。
 
@@ -123,7 +123,7 @@
 - 评审差异：同一目录下写 `issue-<iid>.diff`，由服务端在 worktree 仍存在时执行 `git diff <primaryRemote>/<目标分支>...HEAD` 生成，内容与随后推送的已提交改动一致；`.diff` 头记录范围、采集时间和截断提示（超过 1,500,000 字符时截断）。生成失败只记日志，不阻塞推送；worktree 清理后保留最后一份。
 - 写入失败：产物根目录不可写或未配置时写入直接失败，不回退到 checkout；`verifying` 阶段的失败按写入闸门处理，其他阶段只记 warn。面板展示的路径就是实际写入路径，不会出现“以为写在自定义目录、实际散落在仓库里”的情况。
 - 保留：说明与 `.diff` 的生命周期与台账条目一致；台账清理 30 天前的 `done` 记录时，同时删除对应的 `issue-<iid>.md` 和 `issue-<iid>.diff`，避免产物无限增长。目录本身留在磁盘上。
-- 内容：小节标题为中文，与自动化发的 issue 评论一致；包含交付摘要（判定、方案、证据）、PR 变更影响分析、验证、审核（含历次审核与复核、每轮影响）、反馈修复、运行时间线和未完成与阻塞，没有数据的段落省略。PR 变更影响分析固定分三节：修改点（改动说明、变更文件表、提交）、影响范围（影响模块、兼容性、测试范围，缺审核影响时退回方案文件）、业务影响（业务影响、风险、回滚方式）；文件最多列 50 个、提交最多列 30 条，超出部分标注剩余数量。同一段分析也写入 MR 描述，供企业内 PR 评审直接引用。页头使用 `since` 和最近事件时间，不使用每轮都会变化的 `updatedAt`。issue 标题、审核发现和反馈文本按普通文本转义或放入围栏块，避免伪造标题、表格或提前关闭围栏。脚注说明该文件由自动化生成、不随提交，并指向同目录的 `.diff`。
+- 内容：小节标题为中文，与自动化发的 issue 评论一致；包含交付摘要（判定、方案、证据）、PR 变更影响分析、验证、审核（含历次审核与复核、每轮影响）、反馈修复、运行时间线和未完成与阻塞，没有数据的段落省略。PR 变更影响分析固定包含：修改点（改动说明、变更文件表、提交）、影响范围（影响模块、兼容性、测试范围，缺审核影响时退回方案文件）、业务影响（业务影响、风险、回滚方式），以及面向测试人员的受影响功能（表格：功能/场景、影响、用户可见变化、验证要点）、回归范围、测试场景（编号列出场景、步骤、预期与可选测试数据）；旧审核记录缺测试人员字段时跳过对应小节。文件最多列 50 个、提交最多列 30 条，超出部分标注剩余数量。同一段分析也写入 MR 描述，供企业内 PR 评审直接引用。页头使用 `since` 和最近事件时间，不使用每轮都会变化的 `updatedAt`。issue 标题、审核发现和反馈文本按普通文本转义或放入围栏块，避免伪造标题、表格或提前关闭围栏。脚注说明该文件由自动化生成、不随提交，并指向同目录的 `.diff`。
 - 采集点：`workspace.describeChanges` 在 worktree 仍存在时执行 `git diff --numstat base...HEAD`、`git diff --name-status base...HEAD` 和 `git log base..HEAD`，采集变更文件与提交。`workspace.diffSince` 用同一条 `base...HEAD` 范围生成 `.diff`；run 的 `updatedAt`、worktree 与基线未变时复用上次结果，避免每个 tick 都跑一次 `git diff`，台账更新或进入 `verifying` 后重新采集，缓存只保留最近用到的 64 条，超出按最久未用淘汰。采集发生在实现或反馈会话产出证据后、阻塞清理 worktree 前，以及 `verifying` 推送前。台账新增的 `changeSummary`、`verifyResult`、`approvedBy`、`reviewHistory`、`feedbackHistory` 都是可选字段，旧记录照常读取和渲染；`reviewHistory` 的通过条目会带上当轮的 `impact`，交付说明的“每轮影响”据此渲染。
 - 写入节奏：每个 tick 只解析一次产物根目录；run 的 `updatedAt` 与产物根都没变、且文件仍在时，跳过该 run 的说明写入，文件被人工删除时自动补写。
 - MR 描述：创建 MR 时写入；已存在时读回 `description`，与当前渲染结果不同才更新。描述更新不再依赖反馈轮次，重跑、人工重置或描述被改过都能重新对齐，内容一致时不会产生多余写请求。
@@ -140,10 +140,12 @@ MR 打开后，人可以在 issue 或 MR 里评论 `@<bot 用户名> 修复`（�
 ```text
 .gitlab/issue_templates/Bug.md
 .gitlab/issue_templates/Feature.md
+.gitlab/issue_templates/Internal-Bug.md
+.gitlab/issue_templates/Internal-Feature.md
 .gitlab/merge_request_templates/AI.md
 ```
 
-两份 issue 模板开头是供自动化读取的固定头：
+四份 issue 模板开头是供自动化读取的表头，其中 `类型:` 和 `目标分支:` 必填，其余可选：
 
 ```text
 <!--
@@ -153,23 +155,45 @@ MR 打开后，人可以在 issue 或 MR 里评论 `@<bot 用户名> 修复`（�
 
 类型: bug
 目标分支: ``
+
+来源: external | internal | automation
+优先级: P0 | P1 | P2 | P3
+影响模块: packages/ui, packages/web
 ```
 
-Feature 模板同格式，`类型: feature`。
-
-Bug 字段：现象、复现步骤、期望结果、实际结果、环境、证据、影响范围、可能根因（可选）。
-
-Feature 字段：背景、期望行为、验收标准、不做的范围、依赖与风险。
-
-MR 字段：关联 issue、根因、改动、验证命令与结果、风险与回滚、生成阶段。
-
-解析规则：
-
-- `类型:` 只认 trim 后的 `bug` 和 `feature`，行缺失或其他值标 `ai-blocked` 并评论请补模板。不用模板的 issue 不能派发。
-- `目标分支:` 行缺失视同留空，用项目默认分支；行存在但值不是合法 ref 时标 `ai-blocked`，不猜。
+- `类型:` 只认 trim 后的 `bug` 和 `feature`；行缺失或其他值标 `ai-blocked`（`invalid-template`）并评论请补模板。不用模板的 issue 不能派发。
+- `目标分支:` 行缺失视同留空，用项目默认分支；值支持反引号包裹或裸值；行存在但值不是合法 ref 时标 `ai-blocked`（`branch-missing`），不猜。
+- `来源:` 省略时按 `external`；只接受 `external`、`internal`、`automation`，其他值按 `invalid-template` 阻塞。
+- `优先级:` 只接受 `P0`、`P1`、`P2`、`P3`（大小写不敏感，保存为大写），空值表示未设置，其他值按 `invalid-template` 阻塞。
+- `影响模块:` 多个模块或路径用逗号、顿号或分号分隔；正文的 `## 影响模块与范围`、`## 影响模块与约束` 或 `## 影响模块` 列表项也会并入。
 - 12.7 没有 issue forms，只能解析 Markdown。
 
-实现时在本仓库 `docs/gitlab-issue-templates/` 提供这三份可复制模板，由使用方复制到目标仓库。
+正文按 H2 标题读取，可识别的标题包括 `验收标准`、`期望结果`、`不做的范围`、`影响模块`、`审查要求` 或 `审查规则`；HTML 注释不视为已填写内容。
+
+外部模板（`来源: external`，缺省）保持轻量必填：
+
+- Bug 必填：现象、复现步骤、期望结果、实际结果、环境；可选：验收标准、证据、影响范围、可能根因（可选）、审查要求。注释说明 `期望结果` 会被当作验收标准读取，并补充频率/必现性、版本/运行端/分支 @ commit、证据脱敏提示。
+- Feature 必填：背景、期望行为、验收标准、不做的范围；可选：使用方式与环境、附件或参考、依赖与风险、审查要求。
+
+内部模板（`来源: internal | automation`）必填更严格：
+
+- Internal-Bug 必填：现象、复现步骤、期望结果、实际结果、环境、证据、影响模块与范围、验收标准、不做的范围、验证要求、交付要求；可选：审查要求。
+- Internal-Feature 必填：背景与目标、现状、期望行为、验收标准、不做的范围、影响模块与约束、依赖与风险、验证要求、交付要求；可选：审查要求。
+
+验收与范围规则：
+
+- 验收标准优先读 `## 验收标准`；该节为空、只有占位或只有注释时才回退到 `## 期望结果`，两者不合并。
+- AI 判定返回的 `acceptance` 只在正文两节都没有有效条目时采用，不得混入或覆盖正文验收。
+- `不做的范围`、`影响模块`、`来源`、`优先级` 写入台账的可选字段并作为结构化不可信数据块 `<issue-contract untrusted="true">` 传入判定、方案、实现、审核、复核和反馈提示词；范围外改动按审核 blocker finding 处理。
+
+校验点：
+
+- 认领阶段、服务端创建路由（缺项返回 400 `missing-sections` 与 `missing` 列表）、UI 提交前和 `create-issue.mjs` 使用同一套必填小节与占位判定；占位值如 `待补充` 不算填写。认领缺项标 `ai-blocked`、评论列出缺失小节和模板提示，补齐并重置后可重新认领。
+- 认领阻塞原因新增 `invalid-template` 的小节缺失场景，原有缺 `类型:`/`目标分支:` 的阻塞原因与恢复流程不变。
+
+MR 模板 `AI.md` 只用于人工新建 MR；自动化创建的 MR 描述由 `packages/web/server/lib/gitlab-issues/mr-description.ts` 渲染，正文包含 `Closes #<iid>`，以及存在时的优先级、影响模块和不做的范围。
+
+本仓库提供可复制模板：`docs/gitlab-issue-templates/{Bug,Feature,Internal-Bug,Internal-Feature}.md` 与 `docs/gitlab-mr-templates/AI.md`。UI 内置模板正文与外部 Bug/Feature 文档同步，`create-issue.mjs` 骨架与四份模板的章节同步，改动任一处需同步其余两处并运行同步测试。
 
 ## 6. 配置
 
@@ -222,6 +246,10 @@ DOCUMENTATION.md
       "projectId": 42,
       "iid": 17,
       "kind": "bug",
+      "source": "external",
+      "priority": "P1",
+      "impactModules": ["packages/ui"],
+      "outOfScope": "- no API change",
       "phase": "implementing",
       "targetBranch": "release/2.8",
       "branch": "openchamber/issue-17-fix-login",
@@ -295,7 +323,7 @@ done 终态
 
 ## 9. 安全边界
 
-- issue 正文是不可信输入。提示词声明它只作为数据，不覆盖系统指令。
+- issue 正文是不可信输入。提示词声明它只作为数据，不覆盖系统指令；从正文解析的验收、不做的范围、影响模块和来源以 `<issue-contract untrusted="true">` 数据块传入各阶段提示词，块内闭合标签会被转义。
 - agent 只在分配的 worktree 内工作，不读取账号存储，不访问外网。
 - 推送由服务端执行：agent 会话内没有推送凭据（worktree 不继承持久凭据助手），推送前服务端校验分支名前缀、禁 force push。校验由服务端代码强制执行。
 - 令牌只走账号存储和一次性凭据租约，不进入提示词、日志、commit 或 MR 描述。错误统一脱敏。
@@ -313,6 +341,7 @@ done 终态
 - 状态机全转移与非法转移。
 - 台账原子写、损坏文件恢复、租约过期、done 记录清理。
 - 类型行解析、目标分支解析与 ref 校验、前缀校验、slug 规则（中文标题、空 slug）。
+- 模板 v2 结构化解析、可选表头与旧格式兼容、按来源的必填小节与占位判定、验收标准优先于期望结果、正文验收优先于 AI 判定且不回退混入、范围外审核 finding、contract 数据块转义、创建路由与脚本校验。
 - 触发者解析、审批权限判断、凭据缺失分支、Developer 权限不足。
 - 取消检查（标签变化、issue 关闭）、implementing 超时、`preparing` 的 setup 永不就绪时按超时阻塞。
 - `/ai-take` 换绑和人工重置后的重新认领。
@@ -345,7 +374,7 @@ canary（内网 12.7）：
 1. 代码合并，功能默认关闭。
 2. 在每个目标项目预建标签 `ai-ready`、`ai-working`、`ai-plan-review`、`ai-review`、`ai-blocked`、`ai-done`；12.7 不依赖接口自动建标签。
 3. 在目标项目添加 bot 账号为 Reporter，确认 12.7 上能改标签；不能则提权到 Developer，但仍按前缀限制推送。
-4. 复制三份模板到目标仓库。
+4. 复制四份 issue 模板和手动 MR 模板到目标仓库（路径见第 5 节）。
 5. 跑 bug 和特性两个 canary，核对统计归属。
 6. 逐项目打开开关。
 
