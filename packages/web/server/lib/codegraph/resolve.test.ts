@@ -42,6 +42,17 @@ describe('resolveCodeGraphProject', () => {
       kind: 'indexed',
       root: path.join(root, 'repo'),
       viaSubScan: false,
+      source: 'ancestor',
+    });
+  });
+
+  it('reports a direct index when the opened directory itself is indexed', async () => {
+    const root = await createFixture({ repo: { '.codegraph': 'dir' } });
+    expect(await resolveCodeGraphProject(path.join(root, 'repo'), { stopAt: root })).toEqual({
+      kind: 'indexed',
+      root: path.join(root, 'repo'),
+      viaSubScan: false,
+      source: 'direct',
     });
   });
 
@@ -51,6 +62,7 @@ describe('resolveCodeGraphProject', () => {
       kind: 'indexed',
       root: path.join(root, 'ws', 'api'),
       viaSubScan: true,
+      source: 'subproject',
     });
   });
 
@@ -65,7 +77,7 @@ describe('resolveCodeGraphProject', () => {
     expect(result.candidates.every((candidate) => candidate.reason === 'indexed')).toBe(true);
   });
 
-  it('discovers manifest subdirectories in a non-git folder without scanning indexes', async () => {
+  it('marks indexed subdirectories in a non-git folder alongside manifest candidates', async () => {
     const root = await createFixture({
       plain: {
         api: { 'package.json': 'file' },
@@ -77,8 +89,47 @@ describe('resolveCodeGraphProject', () => {
     const result = await resolveCodeGraphProject(path.join(root, 'plain'), { stopAt: root });
     expect(result.kind).toBe('candidates');
     if (result.kind !== 'candidates') throw new Error('expected candidates');
-    expect(result.candidates.map((candidate) => candidate.relativePath).sort()).toEqual(['api', 'web']);
-    expect(result.candidates.every((candidate) => candidate.reason === 'manifest')).toBe(true);
+    expect(result.candidates.map((candidate) => `${candidate.relativePath}:${candidate.reason}`).sort())
+      .toEqual(['already:indexed', 'api:manifest', 'web:manifest']);
+  });
+
+  it('ignores a database marked as an incomplete build', async () => {
+    const root = await createFixture({ repo: { '.codegraph': 'dir' } });
+    await fs.writeFile(path.join(root, 'repo', '.codegraph', '.openchamber-incomplete'), 'started');
+    expect(await resolveCodeGraphProject(path.join(root, 'repo'), { stopAt: root })).toEqual({
+      kind: 'empty',
+      base: path.join(root, 'repo'),
+      eligible: false,
+    });
+  });
+
+  it('does not use an index above the enclosing git repository', async () => {
+    const root = await createFixture({ outer: { '.codegraph': 'dir', inner: { '.git': 'dir', src: 'dir' } } });
+    expect(await resolveCodeGraphProject(path.join(root, 'outer', 'inner', 'src'))).toEqual({
+      kind: 'empty',
+      base: path.join(root, 'outer', 'inner', 'src'),
+      eligible: false,
+    });
+  });
+
+  it('honors a valid CODEGRAPH_DIR override and ignores invalid ones', async () => {
+    const root = await createFixture({ repo: { '.codegraph-custom': { 'codegraph.db': 'file' } } });
+    const previous = process.env.CODEGRAPH_DIR;
+    try {
+      process.env.CODEGRAPH_DIR = '.codegraph-custom';
+      expect(await resolveCodeGraphProject(path.join(root, 'repo'), { stopAt: root })).toMatchObject({
+        kind: 'indexed',
+        root: path.join(root, 'repo'),
+      });
+      process.env.CODEGRAPH_DIR = '../escape';
+      expect(await resolveCodeGraphProject(path.join(root, 'repo'), { stopAt: root })).toMatchObject({
+        kind: 'empty',
+        eligible: false,
+      });
+    } finally {
+      if (previous === undefined) delete process.env.CODEGRAPH_DIR;
+      else process.env.CODEGRAPH_DIR = previous;
+    }
   });
 
   it('returns empty for a plain folder with no candidates', async () => {

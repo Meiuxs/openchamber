@@ -13,6 +13,32 @@ export type CliRunInput = {
   spawnProcess?: CliSpawn;
 };
 
+const killProcess = (pid: number) => {
+  try {
+    process.kill(pid, 'SIGKILL');
+  } catch {
+    return;
+  }
+};
+
+export const terminateProcessTree = (pid: number | undefined, platform: NodeJS.Platform = process.platform) => {
+  if (!pid || pid <= 0) return;
+  if (platform === 'win32') {
+    try {
+      const killer = spawn('taskkill', ['/pid', String(pid), '/T', '/F'], { stdio: 'ignore', windowsHide: true });
+      killer.on('error', () => killProcess(pid));
+    } catch {
+      killProcess(pid);
+    }
+    return;
+  }
+  try {
+    process.kill(-pid, 'SIGKILL');
+  } catch {
+    killProcess(pid);
+  }
+};
+
 export const runCodeGraphCli = ({
   nodeBinary,
   cliPath,
@@ -27,6 +53,7 @@ export const runCodeGraphCli = ({
     env,
     stdio: ['ignore', 'ignore', 'pipe'],
     windowsHide: true,
+    detached: process.platform !== 'win32',
   });
   let stderr = '';
   let settled = false;
@@ -37,7 +64,7 @@ export const runCodeGraphCli = ({
     resolveRun({ code, stderr: suffix ? `${stderr}${suffix}` : stderr });
   };
   const timer = setTimeout(() => {
-    child.kill();
+    terminateProcessTree(child.pid);
     finish(null, `CodeGraph CLI timed out after ${timeoutMs} ms`);
   }, timeoutMs);
   child.stderr?.on('data', (chunk) => { stderr += String(chunk); });

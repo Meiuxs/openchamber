@@ -38,8 +38,8 @@ export const CodeGraphIndexDialogBody = ({
   const candidates = candidatesOf(status);
   const base = baseOf(status);
   const indexing = status?.phase === 'indexing';
-  const allCandidatesIndexed = candidates.length > 0 && candidates.every((candidate) => candidate.reason === 'indexed');
-  const showIndexAll = base !== null && !allCandidatesIndexed;
+  const hasIndexedCandidate = candidates.some((candidate) => candidate.reason === 'indexed');
+  const showIndexAll = base !== null && !hasIndexedCandidate;
 
   return (
     <div className="flex flex-col gap-3">

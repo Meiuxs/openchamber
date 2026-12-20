@@ -5,6 +5,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { createCodeGraphService } from './service.js';
+import { codeGraphRootLockPath } from './locks.js';
 import type { CodeGraphResolution, CodeGraphRuntimeInfo, CodeGraphIndexHealth } from './contracts.js';
 import type { CodeGraphRuntimeManager } from './runtime-manager.js';
 import type { CodeGraphRuntime } from './provider.js';
@@ -30,7 +31,18 @@ const markIndexed = async (root: string) => {
   await fs.writeFile(path.join(root, '.codegraph', 'codegraph.db'), '');
 };
 
-const indexedResolution = (root: string) => async (): Promise<CodeGraphResolution> => ({ kind: 'indexed', root, viaSubScan: false });
+const indexedResolution = (root: string) => async (): Promise<CodeGraphResolution> => ({
+  kind: 'indexed',
+  root,
+  viaSubScan: false,
+  source: 'direct',
+});
+
+const candidatesResolution = (base: string, roots: string[]) => async (): Promise<CodeGraphResolution> => ({
+  kind: 'candidates',
+  base,
+  candidates: roots.map((root) => ({ path: root, relativePath: path.relative(base, root), reason: 'manifest' as const })),
+});
 
 const runtimeInfo: CodeGraphRuntimeInfo = {
   found: true,
@@ -194,18 +206,22 @@ describe('createCodeGraphService', () => {
   it('runs init per target with telemetry disabled', async () => {
     const directory = await project();
     const run = vi.fn(async () => ({ code: 0, stderr: '' }));
+    const api = path.join(directory, 'api');
+    const web = path.join(directory, 'web');
+    await fs.mkdir(api, { recursive: true });
+    await fs.mkdir(web, { recursive: true });
     const service = createCodeGraphService({
       storePath: path.join(directory, 'decisions.json'),
       runtime: fakeManager(),
       run,
-      resolve: emptyResolution,
+      resolve: candidatesResolution(directory, [api, web]),
     });
 
-    const status = await service.index(directory, [path.join(directory, 'api'), path.join(directory, 'web')]);
+    const status = await service.index(directory, [api, web]);
 
     expect(run).toHaveBeenCalledTimes(2);
-    expect(run).toHaveBeenNthCalledWith(1, ['init', path.join(directory, 'api'), '--yes'], expect.objectContaining({
-      cwd: path.join(directory, 'api'),
+    expect(run).toHaveBeenNthCalledWith(1, ['init', real(api), '--yes'], expect.objectContaining({
+      cwd: real(api),
       env: expect.objectContaining({ DO_NOT_TRACK: '1', CODEGRAPH_TELEMETRY: '0' }),
     }));
     expect(status.phase).toBe('ready');
@@ -248,7 +264,7 @@ describe('createCodeGraphService', () => {
     expect(status.runtime).toBeNull();
   });
 
-  it('reindexes an already indexed root', async () => {
+  it('syncs an already indexed root incrementally before considering a rebuild', async () => {
     const directory = await project();
     const root = path.join(directory, 'api');
     await markIndexed(root);
@@ -262,7 +278,28 @@ describe('createCodeGraphService', () => {
 
     const status = await service.reindex(directory, root);
 
-    expect(run).toHaveBeenCalledWith(['index', real(root)], expect.objectContaining({ cwd: real(root) }));
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(run).toHaveBeenCalledWith(['sync', real(root), '--quiet'], expect.objectContaining({ cwd: real(root) }));
+    expect(status.phase).toBe('ready');
+  });
+
+  it('falls back to a backed-up rebuild when incremental sync fails', async () => {
+    const directory = await project();
+    const root = path.join(directory, 'api');
+    await markIndexed(root);
+    const run = vi.fn(async (args: string[]) => (args[0] === 'sync' ? { code: 1, stderr: '' } : { code: 0, stderr: '' }));
+    const service = createCodeGraphService({
+      storePath: path.join(directory, 'decisions.json'),
+      runtime: fakeManager(),
+      run,
+      resolve: indexedResolution(root),
+      stopDaemon: async () => 'stopped',
+    });
+
+    const status = await service.reindex(directory, root);
+
+    expect(run).toHaveBeenNthCalledWith(1, ['sync', real(root), '--quiet'], expect.objectContaining({ cwd: real(root) }));
+    expect(run).toHaveBeenNthCalledWith(2, ['init', real(root), '--yes'], expect.objectContaining({ cwd: real(root) }));
     expect(status.phase).toBe('ready');
   });
 
@@ -298,21 +335,35 @@ describe('createCodeGraphService', () => {
     await expect(service.reindex(directory, path.join(directory, 'elsewhere'))).rejects.toThrow(/project/i);
   });
 
-  it('reindexes an existing target instead of reporting init as success', async () => {
+  it('rebuilds an existing target with a backup and init instead of destructive index', async () => {
     const directory = await project();
     const root = path.join(directory, 'api');
     await markIndexed(root);
-    const run = vi.fn(async () => ({ code: 0, stderr: '' }));
+    await fs.writeFile(path.join(root, '.codegraph', 'codegraph.db'), 'old');
+    const stopDaemon = vi.fn(async () => 'stopped');
+    const run = vi.fn(async (args: string[], options: { cwd: string }) => {
+      if (args[0] === 'init') {
+        await fs.mkdir(path.join(options.cwd, '.codegraph'), { recursive: true });
+        await fs.writeFile(path.join(options.cwd, '.codegraph', 'codegraph.db'), 'new');
+      }
+      return { code: 0, stderr: '' };
+    });
     const service = createCodeGraphService({
       storePath: path.join(directory, 'decisions.json'),
       runtime: fakeManager(),
       run,
-      resolve: emptyResolution,
+      resolve: candidatesResolution(directory, [root]),
+      stopDaemon,
     });
 
-    await service.index(directory, [root]);
+    const status = await service.index(directory, [root]);
 
-    expect(run).toHaveBeenCalledWith(['index', root], expect.objectContaining({ cwd: root }));
+    expect(stopDaemon).toHaveBeenCalledWith(real(root));
+    expect(run).toHaveBeenCalledWith(['init', real(root), '--yes'], expect.objectContaining({ cwd: real(root) }));
+    expect(await fs.readFile(path.join(root, '.codegraph', 'codegraph.db'), 'utf8')).toBe('new');
+    const entries = await fs.readdir(root);
+    expect(entries.filter((name) => name.startsWith('.codegraph-openchamber-backup-'))).toEqual([]);
+    expect(status.phase).toBe('ready');
   });
 
   it('cleans an index with uninit and falls back to removing the directory', async () => {
@@ -364,7 +415,7 @@ describe('createCodeGraphService', () => {
         return { code: 0, stderr: '' };
       },
       resolve: async () => {
-        if (!cleaned) return { kind: 'indexed', root, viaSubScan: false };
+        if (!cleaned) return { kind: 'indexed', root, viaSubScan: false, source: 'direct' };
         return { kind: 'candidates', base: directory, candidates: [{ path: root, relativePath: 'api', reason: 'manifest' }] };
       },
     });
@@ -468,5 +519,192 @@ describe('createCodeGraphService', () => {
     await service.index(directory, [directory]);
 
     expect(onChange.mock.calls.length).toBeGreaterThanOrEqual(2);
+  });
+
+  it('echoes the caller directory spelling while storing decisions under the canonical path', async () => {
+    const directory = await project();
+    const service = createCodeGraphService({
+      storePath: path.join(directory, 'decisions.json'),
+      runtime: fakeManager(),
+      run: async () => ({ code: 0, stderr: '' }),
+      resolve: emptyResolution,
+    });
+    const requested = process.platform === 'win32' ? directory.replace(/\\/g, '/') : `${directory}${path.sep}.`;
+
+    const status = await service.status(requested);
+    await service.setDecision(requested, 'skipped');
+
+    expect(status.directory).toBe(requested);
+    expect((await service.status(directory)).decision).toBe('skipped');
+  });
+
+  it('restores the previous index when a rebuild fails', async () => {
+    const directory = await project();
+    const root = path.join(directory, 'api');
+    const indexDirectory = path.join(root, '.codegraph');
+    await markIndexed(root);
+    await fs.writeFile(path.join(indexDirectory, 'codegraph.db'), 'old');
+    const run = vi.fn(async (args: string[], options: { cwd: string }) => {
+      if (args[0] === 'init') {
+        await fs.mkdir(path.join(options.cwd, '.codegraph'), { recursive: true });
+        await fs.writeFile(path.join(options.cwd, '.codegraph', 'codegraph.db'), 'partial');
+      }
+      return { code: 1, stderr: 'build killed midway' };
+    });
+    const service = createCodeGraphService({
+      storePath: path.join(directory, 'decisions.json'),
+      runtime: fakeManager(),
+      run,
+      resolve: candidatesResolution(directory, [root]),
+      stopDaemon: async () => 'stopped',
+    });
+
+    const status = await service.index(directory, [root]);
+
+    expect(status.phase).toBe('failed');
+    expect(status.error).toContain('build killed midway');
+    expect(await fs.readFile(path.join(indexDirectory, 'codegraph.db'), 'utf8')).toBe('old');
+    await expect(fs.stat(path.join(indexDirectory, '.openchamber-incomplete'))).rejects.toThrow();
+    expect((await fs.readdir(root)).filter((name) => name.startsWith('.codegraph-openchamber-backup-'))).toEqual([]);
+  });
+
+  it('removes a brand-new partial data directory when the first build fails', async () => {
+    const directory = await project();
+    const run = vi.fn(async (_args: string[], options: { cwd: string }) => {
+      await fs.mkdir(path.join(options.cwd, '.codegraph'), { recursive: true });
+      await fs.writeFile(path.join(options.cwd, '.codegraph', 'codegraph.db'), 'partial');
+      return { code: null, stderr: 'CodeGraph CLI timed out after 600000 ms' };
+    });
+    const service = createCodeGraphService({
+      storePath: path.join(directory, 'decisions.json'),
+      runtime: fakeManager(),
+      run,
+      resolve: emptyResolution,
+      stopDaemon: async () => 'no-daemon',
+    });
+
+    const status = await service.index(directory, [directory]);
+
+    expect(status.phase).toBe('failed');
+    expect(status.error).toContain('timed out');
+    await expect(fs.stat(path.join(directory, '.codegraph'))).rejects.toThrow();
+  });
+
+  it('rejects concurrent operations on the same root from another directory', async () => {
+    const directory = await project();
+    const otherDirectory = await project();
+    const root = path.join(directory, 'api');
+    await markIndexed(root);
+    const deferred = deferredRun();
+    const run = vi.fn(() => deferred.promise);
+    const service = createCodeGraphService({
+      storePath: path.join(directory, 'decisions.json'),
+      runtime: fakeManager(),
+      run,
+      resolve: indexedResolution(root),
+      stopDaemon: async () => 'no-daemon',
+    });
+
+    const first = service.reindex(directory, root);
+    await vi.waitFor(() => {
+      expect(run).toHaveBeenCalled();
+    });
+    await expect(service.reindex(otherDirectory, root)).rejects.toThrow(/already running/i);
+    deferred.release();
+    await first;
+
+    expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('reclaims a stale cross-process lock', async () => {
+    const directory = await project();
+    const lockDirectory = path.join(directory, 'locks');
+    const root = real(directory);
+    const lockPath = codeGraphRootLockPath(lockDirectory, root);
+    await fs.mkdir(lockDirectory, { recursive: true });
+    await fs.writeFile(lockPath, JSON.stringify({
+      pid: process.pid,
+      root,
+      createdAt: Date.now() - 31 * 60_000,
+    }));
+    const run = vi.fn(async () => ({ code: 0, stderr: '' }));
+    const service = createCodeGraphService({
+      storePath: path.join(directory, 'decisions.json'),
+      runtime: fakeManager(),
+      run,
+      resolve: emptyResolution,
+      lockDirectory,
+      stopDaemon: async () => 'no-daemon',
+    });
+
+    const status = await service.index(directory, [directory]);
+
+    expect(status.phase).toBe('ready');
+    expect(run).toHaveBeenCalledTimes(1);
+    await expect(fs.stat(lockPath)).rejects.toThrow();
+  });
+
+  it('keeps a user skipped decision when a background index finishes', async () => {
+    const directory = await project();
+    const service = createCodeGraphService({
+      storePath: path.join(directory, 'decisions.json'),
+      runtime: fakeManager(),
+      run: async () => ({ code: 0, stderr: '' }),
+      resolve: emptyResolution,
+      stopDaemon: async () => 'no-daemon',
+    });
+    await service.setDecision(directory, 'skipped');
+
+    const status = await service.index(directory, [directory]);
+
+    expect(status.phase).toBe('ready');
+    expect(status.decision).toBe('skipped');
+  });
+
+  it('honors CODEGRAPH_DIR when cleaning up an index', async () => {
+    const directory = await project();
+    const root = path.join(directory, 'api');
+    const customDataDirectory = path.join(root, '.codegraph-win');
+    await fs.mkdir(customDataDirectory, { recursive: true });
+    await fs.writeFile(path.join(customDataDirectory, 'codegraph.db'), '');
+    const previous = process.env.CODEGRAPH_DIR;
+    process.env.CODEGRAPH_DIR = '.codegraph-win';
+    try {
+      const service = createCodeGraphService({
+        storePath: path.join(directory, 'decisions.json'),
+        runtime: null,
+        run: async () => ({ code: 0, stderr: '' }),
+        resolve: indexedResolution(root),
+      });
+
+      await service.cleanup(directory, root);
+
+      await expect(fs.stat(customDataDirectory)).rejects.toThrow();
+    } finally {
+      if (previous === undefined) delete process.env.CODEGRAPH_DIR;
+      else process.env.CODEGRAPH_DIR = previous;
+    }
+  });
+
+  it('stops the project daemon before removing the index during cleanup', async () => {
+    const directory = await project();
+    const root = path.join(directory, 'api');
+    await markIndexed(root);
+    const stopDaemon = vi.fn(async () => 'stopped');
+    const service = createCodeGraphService({
+      storePath: path.join(directory, 'decisions.json'),
+      runtime: fakeManager(),
+      run: async (_args: string[], options: { cwd: string }) => {
+        await fs.rm(path.join(options.cwd, '.codegraph'), { recursive: true, force: true });
+        return { code: 0, stderr: '' };
+      },
+      resolve: indexedResolution(root),
+      stopDaemon,
+    });
+
+    await service.cleanup(directory, root);
+
+    expect(stopDaemon).toHaveBeenCalledWith(real(root));
+    await expect(fs.stat(path.join(root, '.codegraph'))).rejects.toThrow();
   });
 });

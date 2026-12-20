@@ -64,6 +64,26 @@ describe('CodeGraphIndexDialogBody', () => {
     expect(markup).toContain('Index selected folders');
   });
 
+  test('does not offer a parent index when only some subprojects are already indexed', () => {
+    const markup = render({
+      directory: '/plain',
+      resolution: {
+        kind: 'candidates',
+        base: '/plain',
+        candidates: [
+          { path: '/plain/api', relativePath: 'api', reason: 'indexed' },
+          { path: '/plain/web', relativePath: 'web', reason: 'manifest' },
+        ],
+      },
+      phase: 'idle',
+      decision: null,
+      error: null,
+    });
+
+    expect(markup).not.toContain('Index the whole project');
+    expect(markup).toContain('Index selected folders');
+  });
+
   test('says so when a non-Git project has no candidate subprojects', () => {
     const markup = render({
       directory: '/plain',

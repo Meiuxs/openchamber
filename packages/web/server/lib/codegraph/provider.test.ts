@@ -358,6 +358,22 @@ describe('codeGraphMcpServers', () => {
     expect(codeGraphMcpServers({ enabled: true, runtime: null })).toEqual({});
   });
 
+  it('does not inject a doomed server when the Node runtime is unsupported', () => {
+    expect(codeGraphMcpServers({
+      enabled: true,
+      runtime: { nodeBinary: '/n', cliPath: '/p/cli.js' },
+      nodeSupported: false,
+    })).toEqual({});
+  });
+
+  it('yields to a user-configured codegraph MCP server', () => {
+    expect(codeGraphMcpServers({
+      enabled: true,
+      runtime: { nodeBinary: '/n', cliPath: '/p/cli.js' },
+      userServerConfigured: true,
+    })).toEqual({});
+  });
+
   it('carries extra environment for Electron-hosted children', () => {
     const servers = codeGraphMcpServers({
       enabled: true,

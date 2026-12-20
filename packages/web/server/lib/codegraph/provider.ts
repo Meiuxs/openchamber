@@ -219,13 +219,17 @@ export const codeGraphMcpServers = ({
   runtime,
   extraEnvironment,
   env = process.env,
+  nodeSupported = true,
+  userServerConfigured = false,
 }: {
   enabled: boolean;
   runtime: Pick<CodeGraphRuntime, 'nodeBinary' | 'cliPath'> | null;
   extraEnvironment?: Record<string, string>;
   env?: NodeJS.ProcessEnv;
+  nodeSupported?: boolean;
+  userServerConfigured?: boolean;
 }) => {
-  if (!enabled || !runtime) return {};
+  if (!enabled || !runtime || !nodeSupported || userServerConfigured) return {};
   const requested = (extraEnvironment?.CODEGRAPH_EXPLORE_MAX_CHARS ?? env.OPENCHAMBER_CODEGRAPH_EXPLORE_MAX_CHARS ?? '').trim();
   const exploreMaxChars = /^\d+$/.test(requested) && Number.parseInt(requested, 10) > 0 ? requested : DEFAULT_EXPLORE_MAX_CHARS;
   return {

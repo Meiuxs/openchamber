@@ -3,6 +3,7 @@ import path from 'node:path';
 import { z } from 'zod';
 
 import type { CodeGraphIndexHealth } from './contracts.js';
+import { codegraphIndexDirectory } from './index-location.js';
 import { CODEGRAPH_HEALTH_TIMEOUT_MS } from './version.js';
 
 export type HealthRun = (
@@ -119,6 +120,6 @@ export const probeIndexHealth = async ({
     edgeCount: parsed.edgeCount ?? null,
     lastIndexed: parsed.lastIndexed ?? null,
     skippedFiles: skippedPaths(parsed),
-    sizeBytes: await directorySize(path.join(root, '.codegraph')),
+    sizeBytes: await directorySize(codegraphIndexDirectory(root)),
   };
 };

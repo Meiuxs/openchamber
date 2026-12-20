@@ -9,31 +9,38 @@ const DIRECTORY = path.resolve('/repo');
 const resolveTo = (resolution: CodeGraphResolution) => async () => resolution;
 
 describe('codegraphInstructionText', () => {
-  it('lists the candidate relative paths and the projectPath hint', async () => {
+  it('lists the candidate absolute paths and the projectPath hint', async () => {
+    const api = path.join(DIRECTORY, 'api');
+    const web = path.join(DIRECTORY, 'web');
     const text = await codegraphInstructionText(DIRECTORY, resolveTo({
       kind: 'candidates',
       base: DIRECTORY,
       candidates: [
-        { path: path.join(DIRECTORY, 'api'), relativePath: 'api', reason: 'indexed' },
-        { path: path.join(DIRECTORY, 'web'), relativePath: 'web', reason: 'indexed' },
+        { path: api, relativePath: 'api', reason: 'indexed' },
+        { path: web, relativePath: 'web', reason: 'indexed' },
       ],
     }));
 
-    expect(text).toContain('- api');
-    expect(text).toContain('- web');
+    expect(text).toContain(`- ${api}`);
+    expect(text).toContain(`- ${web}`);
     expect(text).toContain('projectPath');
   });
 
   it('names the real index root adopted from a subproject scan', async () => {
     const root = path.join(DIRECTORY, 'api');
-    const text = await codegraphInstructionText(DIRECTORY, resolveTo({ kind: 'indexed', root, viaSubScan: true }));
+    const text = await codegraphInstructionText(DIRECTORY, resolveTo({ kind: 'indexed', root, viaSubScan: true, source: 'subproject' }));
 
     expect(text).toContain(root);
     expect(text).toContain('projectPath');
   });
 
   it('stays silent when the directory itself is indexed', async () => {
-    expect(await codegraphInstructionText(DIRECTORY, resolveTo({ kind: 'indexed', root: DIRECTORY, viaSubScan: false }))).toBe('');
+    expect(await codegraphInstructionText(DIRECTORY, resolveTo({
+      kind: 'indexed',
+      root: DIRECTORY,
+      viaSubScan: false,
+      source: 'direct',
+    }))).toBe('');
   });
 
   it('stays silent when the project is refused or empty', async () => {
@@ -69,7 +76,7 @@ describe('createCodeGraphInstructions', () => {
     const instructions = createCodeGraphInstructions({
       resolve: async () => {
         scans += 1;
-        return { kind: 'indexed', root: DIRECTORY, viaSubScan: false };
+        return { kind: 'indexed', root: DIRECTORY, viaSubScan: false, source: 'direct' };
       },
     });
 
@@ -86,7 +93,7 @@ describe('createCodeGraphInstructions', () => {
       ttlMs: 0,
       resolve: async () => {
         scans += 1;
-        return { kind: 'indexed', root: DIRECTORY, viaSubScan: false };
+        return { kind: 'indexed', root: DIRECTORY, viaSubScan: false, source: 'direct' };
       },
     });
 
@@ -101,7 +108,7 @@ describe('createCodeGraphInstructions', () => {
     const instructions = createCodeGraphInstructions({
       resolve: async () => {
         scans += 1;
-        return { kind: 'indexed', root: DIRECTORY, viaSubScan: false };
+        return { kind: 'indexed', root: DIRECTORY, viaSubScan: false, source: 'direct' };
       },
     });
 

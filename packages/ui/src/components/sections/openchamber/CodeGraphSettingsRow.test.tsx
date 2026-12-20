@@ -70,6 +70,27 @@ describe('CodeGraphSettingsRowBody', () => {
     expect(markup).toContain('managed');
   });
 
+  test('shows the actual index root and where it came from', () => {
+    const markup = render(status({
+      directory: 'D:/Work/app',
+      resolution: {
+        kind: 'indexed',
+        root: 'D:/Work',
+        viaSubScan: false,
+        source: 'ancestor',
+      },
+    }));
+
+    expect(markup).toContain('D:/Work');
+    expect(markup).toContain('parent project');
+  });
+
+  test('explains when a user-configured CodeGraph MCP server is kept', () => {
+    const markup = render(status({ runtime: runtime({ userMcpConflict: true }) }));
+
+    expect(markup).toContain('Your own CodeGraph MCP server is configured');
+  });
+
   test('warns when the installed version is below the minimum', () => {
     const markup = render(status({ runtime: runtime({ version: '1.6.0', outdated: true }) }));
 

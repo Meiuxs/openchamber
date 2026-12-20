@@ -45,7 +45,7 @@ export type CodeGraphCandidate = {
 };
 
 export type CodeGraphResolution =
-  | { kind: 'indexed'; root: string; viaSubScan: boolean }
+  | { kind: 'indexed'; root: string; viaSubScan: boolean; source: 'direct' | 'ancestor' | 'subproject' }
   | { kind: 'candidates'; base: string; candidates: CodeGraphCandidate[] }
   | { kind: 'empty'; base: string; eligible: boolean }
   | { kind: 'refused'; base: string; reason: 'filesystem-root' | 'home' };
@@ -80,6 +80,7 @@ export type CodeGraphRuntimeInfo = {
   outdated: boolean;
   node: NodeRuntime;
   registry: CodeGraphRegistryInfo;
+  userMcpConflict?: boolean;
 };
 
 export type CodeGraphIndexHealth = {
