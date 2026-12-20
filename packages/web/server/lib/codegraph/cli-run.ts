@@ -1,4 +1,6 @@
-import { spawn } from 'node:child_process';
+import { spawn, type ChildProcess, type SpawnOptions } from 'node:child_process';
+
+export type CliSpawn = (command: string, args: readonly string[], options: SpawnOptions) => ChildProcess;
 
 export type CliRunInput = {
   nodeBinary: string;
@@ -8,6 +10,7 @@ export type CliRunInput = {
   env: NodeJS.ProcessEnv;
   timeoutMs: number;
   platform?: NodeJS.Platform;
+  spawnProcess?: CliSpawn;
 };
 
 export const runCodeGraphCli = ({
@@ -17,11 +20,13 @@ export const runCodeGraphCli = ({
   cwd,
   env,
   timeoutMs,
+  spawnProcess = spawn,
 }: CliRunInput): Promise<{ code: number | null; stderr: string }> => new Promise((resolveRun) => {
-  const child = spawn(nodeBinary, [cliPath, ...args], {
+  const child = spawnProcess(nodeBinary, [cliPath, ...args], {
     cwd,
     env,
     stdio: ['ignore', 'ignore', 'pipe'],
+    windowsHide: true,
   });
   let stderr = '';
   let settled = false;

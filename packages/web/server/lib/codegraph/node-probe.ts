@@ -1,6 +1,6 @@
 import { execFileSync } from 'node:child_process';
 
-export type NodeVersionRunner = (binary: string, args: string[], options: { timeout: number; env: NodeJS.ProcessEnv; encoding: 'utf8' }) => string;
+export type NodeVersionRunner = (binary: string, args: string[], options: { timeout: number; env: NodeJS.ProcessEnv; encoding: 'utf8'; windowsHide: boolean }) => string;
 
 export const createNodeVersionProbe = ({
   execPath,
@@ -13,7 +13,7 @@ export const createNodeVersionProbe = ({
 }) => (binary: string, env: NodeJS.ProcessEnv): string | null => {
   if (binary === execPath && hostVersion) return hostVersion;
   try {
-    return run(binary, ['-p', 'process.versions.node'], { timeout: 5_000, env, encoding: 'utf8' }).trim() || null;
+    return run(binary, ['-p', 'process.versions.node'], { timeout: 5_000, env, encoding: 'utf8', windowsHide: true }).trim() || null;
   } catch {
     return null;
   }

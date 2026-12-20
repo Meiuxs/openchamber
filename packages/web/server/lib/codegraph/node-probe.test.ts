@@ -16,7 +16,7 @@ describe('createNodeVersionProbe', () => {
     const probe = createNodeVersionProbe({ execPath: '/usr/bin/node', hostVersion: '24.19.0', run });
 
     expect(probe('/opt/node22/bin/node', { PATH: '/opt/node22/bin' })).toBe('22.11.0');
-    expect(run).toHaveBeenCalledWith('/opt/node22/bin/node', ['-p', 'process.versions.node'], expect.objectContaining({ timeout: 5_000 }));
+    expect(run).toHaveBeenCalledWith('/opt/node22/bin/node', ['-p', 'process.versions.node'], expect.objectContaining({ timeout: 5_000, windowsHide: true }));
   });
 
   it('reports no version when the binary cannot be probed', () => {

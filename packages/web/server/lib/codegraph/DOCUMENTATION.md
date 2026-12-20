@@ -112,6 +112,13 @@ Node is unsupported (25+), the bundled `current/node` shipped by the CodeGraph
 installer is used if it falls inside the supported range, as is the Node binary
 nested under the npm platform package (`@colbymchenry/codegraph-<platform>-<arch>`).
 
+## Process launch
+
+Every CodeGraph child process runs with `windowsHide: true`. The server can run
+detached without a console on Windows; without the option, a version probe,
+health check, CLI run, installer verify or guest-service command briefly opens
+one.
+
 ## Health and resources
 
 `health.ts` runs `codegraph status --json <root>` and reads `index.stale` /
@@ -129,9 +136,10 @@ pass to `codegraph_explore`. Candidate workspaces list their subprojects.
 
 The panel (`extensions/codegraph`) talks to the CLI through the guest service:
 status, search, files, cycles, call graph, impact, and symbol source. Every
-child process started by the guest service runs with `DO_NOT_TRACK=1` and
-`CODEGRAPH_TELEMETRY=0`, and from the queried project directory so CodeGraph
-does not prepend a working-directory warning.
+child process started by the guest service runs with `DO_NOT_TRACK=1`,
+`CODEGRAPH_TELEMETRY=0`, `NO_COLOR=1` and `windowsHide: true`, and from the
+queried project directory so CodeGraph does not prepend a working-directory
+warning.
 
 The guest service finds CLIs on its own, because it may be the only process that
 runs: it reads the managed root and `current.json` passed through

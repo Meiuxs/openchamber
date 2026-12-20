@@ -1,4 +1,4 @@
-import { execFile } from 'node:child_process';
+import { execFile, type ChildProcess } from 'node:child_process';
 import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
@@ -207,17 +207,26 @@ export const locateLocalCodeGraph = () => locateCodeGraph(process.platform, proc
 
 type CliAnswer = { failed: boolean; stdout: string; stderr: string };
 
+type CliExec = (
+  command: string,
+  args: readonly string[],
+  options: { timeout: number; maxBuffer: number; cwd?: string; env: NodeJS.ProcessEnv; windowsHide: boolean },
+  callback: (error: Error | null, stdout: string, stderr: string) => void,
+) => ChildProcess;
+
 export const runCodeGraph = (
   command: CliCommand,
   args: string[],
   timeoutMs: number = TIMEOUT_MS,
   cwd?: string,
+  exec: CliExec = execFile,
 ): Promise<CliAnswer> => new Promise((resolve) => {
-  execFile(command.nodeBinary, [command.cliPath, ...args], {
+  exec(command.nodeBinary, [command.cliPath, ...args], {
     timeout: timeoutMs,
     maxBuffer: MAX_BUFFER,
     cwd,
     env: { ...process.env, DO_NOT_TRACK: '1', CODEGRAPH_TELEMETRY: '0', NO_COLOR: '1' },
+    windowsHide: true,
   }, (error, stdout, stderr) => {
     resolve({ failed: Boolean(error), stdout, stderr });
   });

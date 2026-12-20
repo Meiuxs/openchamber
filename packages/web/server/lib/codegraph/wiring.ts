@@ -101,6 +101,7 @@ export const createCodeGraphWiring = ({
       const { stdout } = await execFileAsync(runtime.nodeBinary, [runtime.cliPath, '--version'], {
         timeout: 10_000,
         env: { ...process.env, ...extraEnvironment, DO_NOT_TRACK: '1', CODEGRAPH_TELEMETRY: '0' },
+        windowsHide: true,
       });
       return VERSION_PATTERN.exec(stdout)?.[1] ?? null;
     } catch {
@@ -159,6 +160,7 @@ export const createCodeGraphWiring = ({
         cwd: root,
         timeout: 8_000,
         env: { ...process.env, ...extraEnvironment, DO_NOT_TRACK: '1', CODEGRAPH_TELEMETRY: '0' },
+        windowsHide: true,
       });
       return { code: 0, stdout, stderr };
     } catch (error) {
@@ -196,6 +198,7 @@ export const createCodeGraphWiring = ({
         const { stdout } = await execFileAsync(node.binary, [cliPath, '--version'], {
           timeout: 15_000,
           env: { ...process.env, ...extraEnvironment, DO_NOT_TRACK: '1', CODEGRAPH_TELEMETRY: '0' },
+          windowsHide: true,
         });
         return VERSION_PATTERN.exec(stdout)?.[1] === version;
       } catch {
