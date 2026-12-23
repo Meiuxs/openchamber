@@ -32,7 +32,7 @@ const { SyncContext, SyncRuntimeContext } = await import('@/sync/sync-runtime-co
 const { MobileSourceBoard } = await import('./SourceBoardView');
 
 const syncSystem = () => {
-  const childStores = new ChildStoreManager({ seedsSessions: () => false });
+  const childStores = new ChildStoreManager({ seedSessions: () => [] });
   const runtimeKey = 'tracker-site-test';
   return {
     childStores, runtimeKey, sdk: OpenCode.make({ baseUrl: 'http://tracker-site.test' }), directory: '/work',
@@ -99,7 +99,7 @@ test('opening B/PROJ-7 while A is active and B is disconnected never lists or pr
     trackers: {
       ...base.trackers,
       authStatus: async () => ({ connected: true, account: { id: 'on-a', name: 'Mona', instance: SITE_A, current: true } }),
-      get: async (_provider, id, _containerId, instance) => {
+      get: async (_provider, id, instance, _containerId) => {
         gets.push({ id, instance });
         if (instance === SITE_B) throw new Error(`Jira has no usable account on ${SITE_B}`);
         return { connected: true, item: itemOnA };

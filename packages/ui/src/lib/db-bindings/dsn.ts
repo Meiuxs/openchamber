@@ -471,7 +471,7 @@ export const listDbBindings = (
   servers: readonly McpServerWithScope[],
   sharedBySlug: Readonly<Record<string, SharedDbDefinition>> = {},
 ): DbBindingChoice[] =>
-  servers
+  (Array.isArray(servers) ? servers : [])
     // A disabled entry's tools are not registered, so pointing a session at it
     // would name a call that fails.
     .filter((server) => isDbhubServer(server) && server.disabled !== true)

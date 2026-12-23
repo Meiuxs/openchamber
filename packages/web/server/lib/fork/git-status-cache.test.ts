@@ -22,7 +22,7 @@ afterEach(() => {
 describe('cached status wrapper', () => {
   it('serves cached reads by signature and re-reads after invalidation', async () => {
     const root = makeRepo();
-    const readStatus = vi.fn(async (directory: string, options: { mode?: string }) => `${directory}:${options.mode ?? 'full'}:${readStatus.mock.calls.length}`);
+    const readStatus = vi.fn(async (directory: string, options: { mode?: string | undefined }) => `${directory}:${options.mode ?? 'full'}:${readStatus.mock.calls.length}`);
     const cache = createCachedStatus(readStatus, (directory) => directory);
 
     const first = await cache.getStatus(root, { cache: true, mode: 'full' });

@@ -28,7 +28,7 @@ import type { ComposerSendHandlers } from './composerSendHandlers';
 import { ocrSummaryHandler } from './ocrOutcomeToast';
 import { isServerOwnedMessageQueue, type QueuedMessage } from '@/stores/messageQueueStore';
 import { markQueuedSentByHand } from '@/stores/messageQueuePanels';
-import { holdForDraft, takeOwnPendingParts } from '@/stores/useHeldQueuedSendStore';
+import { takeOwnPendingParts } from '@/stores/useHeldQueuedSendStore';
 import { keepsComposerDraft, takeSessionSyntheticParts } from './fork/composerSubmissionFork';
 import { announceDbBindingNote, dbBindingNoteForSend, useDbBindingPrimary } from '@/lib/db-bindings/composerBinding';
 import { readEffortRevision } from '@/lib/modelEfforts';
@@ -51,7 +51,8 @@ import { toast } from '@/components/ui';
 import { isVSCodeRuntime } from '@/lib/desktop';
 import { collectRunningActions, planRunningActionsNote } from '../../lib/runningActionsNote';
 import { composerReferenceKey, guestComposerReference, toContextReference, withComposerReferences } from '../../composer/composerReferences';
-import { referencesLinkedIn, withoutSharedPageLinks, withReferencesFromText } from '../../composer/referenceLinks';
+import { connectedComposerReferences } from '../../composer/linkedReferenceDrafts';
+import { markSharedPages, referencesLinkedIn, withSharedPageMarkers, withReferencesFromText } from '../../composer/referenceLinks';
 import { type FormRequest } from '@/lib/opencode/model';
 import { postTrackerSessionStarted } from '@/lib/trackers/sessionStatus';
 import { trackerInstanceOfUrl } from '@/lib/trackers/matchTrackerUrl';
@@ -63,7 +64,7 @@ import { buildSkillMentionInstruction } from '@/lib/skillMentionInstruction';
 import { useAuthSessionStore } from '@/lib/runtime-auth-expiry';
 import { trackUnconfirmedSend } from '@/lib/unconfirmedSends';
 import { filterMissingInlineAttachments } from '../../composer/attachments/inlineMentionAttachments';
-import { buildOutgoingMessage, expandCommentSnippets } from '../../composer/submit/buildOutgoingMessage';
+import { buildOutgoingMessage, expandCommentSnippets, expandOutgoingPartSnippets } from '../../composer/submit/buildOutgoingMessage';
 import { buildCommandVariables, canRunCommand, findMagicPromptCommand, planLocalSlashCommand } from '../../composer/submit/slashCommands';
 import { isForkSessionlessAction } from '../../composer/submit/fork/slashCommandsFork';
 import { refuseSpaceModel, stoppedSpaceText } from './refuseSpaceModel';
@@ -73,7 +74,6 @@ import { unavailableMachineOf } from '../state/machineTargetOptions';
 import { runSpaceAction } from '@/lib/spaces/space-repair';
 import { settleShownSpaceModel, toSendModel, type PendingSpaceSend } from '@/lib/spaces/space-send';
 import { useSendWhenSpaceReady } from '@/hooks/useSendWhenSpaceReady';
-import { withRegisteredSharedPages } from '../../sharePages/received/takeShareLink';
 import { buildChatInputHistorySubmissions } from '../../inputHistory';
 import type { ChatInputProps, SubmitOptions } from './chatInputProps';
 import { runComposerActionCommand } from './runComposerActionCommand';
@@ -82,6 +82,7 @@ import { recordLinkedReferences } from './recordLinkedReferences';
 import { handleComposerSendFailure } from './handleComposerSendFailure';
 import { createComposerSubmitErrorMessage } from './createComposerSubmitErrorMessage';
 import { saveAttachmentsHeldForSend } from './saveAttachmentsHeldForSend';
+import { createSubmissionRestorers, rejectBlockedSharedPage, runPreparedSubmission } from './composerSubmissionSteps';
 
 type Dependencies = {
     i18n: Pick<ReturnType<typeof useI18n>, 't'>;
@@ -93,14 +94,14 @@ type Dependencies = {
     column: Pick<ReturnType<typeof useComposerColumn>, 'openTimelineDialog'>;
     sending: Pick<ReturnType<typeof useSessionUIStore.getState>, 'sendMessage'>;
     inlineContext: Pick<ReturnType<typeof useComposerInlineContext>, 'isMobileCommentOpen' | 'hasDrafts' | 'attachmentsToSend' | 'inlineDraftTarget' | 'consumeDrafts'>;
-    sendHandlers: Pick<ComposerSendHandlers, 'handleSubmitRef' | 'handleQueueMessageRef'>;
+    sendHandlers: Pick<ComposerSendHandlers, 'handleSubmitRef' | 'handleQueueMessageRef' | 'preparationsRef'>;
     sendAvailability: Pick<ReturnType<typeof useComposerSendAvailability>, 'pendingFirstSend' | 'composerQueuedMessages' | 'getCurrentInputSnapshot' | 'hasQueuedMessages'>;
-    sessionScope: Pick<ReturnType<typeof useComposerSessionScope>, 'isBtwActive' | 'currentSessionId' | 'btwPanel' | 'newSessionDraftOpen' | 'newSessionDraft' | 'btwDirectory' | 'currentSessionDirectoryForSync' | 'currentDirectory' | 'attachedFiles' | 'inputMode' | 'btwSessionId' | 'activeRuntimeKey' | 'chatDraftIdentity' | 'immediateBtwSubmitRef' | 'sendHeldByMissingFolder' | 'setReviewDialogOpen' | 'consumePendingSyntheticParts' | 'isPromotedBtwSession' | 'projectActionsRef' | 'clearAttachedFiles' | 'btwComposerSessionId' | 'sessionFolder' | 'spaceTarget'>;
+    sessionScope: Pick<ReturnType<typeof useComposerSessionScope>, 'isBtwActive' | 'currentSessionId' | 'btwPanel' | 'newSessionDraftOpen' | 'newSessionDraft' | 'btwDirectory' | 'currentSessionDirectoryForSync' | 'currentDirectory' | 'attachedFiles' | 'inputMode' | 'btwSessionId' | 'activeRuntimeKey' | 'chatDraftIdentity' | 'immediateBtwSubmitRef' | 'sendHeldByMissingFolder' | 'setReviewDialogOpen' | 'consumePendingSyntheticParts' | 'isPromotedBtwSession' | 'projectActionsRef' | 'clearAttachedFiles' | 'btwComposerSessionId' | 'sessionFolder' | 'spaceTarget' | 'snippetDirectory'>;
     parallelRun: Pick<ReturnType<typeof useComposerParallelRun>, 'parallel'>;
     sessionLifecycle: Pick<ReturnType<typeof useComposerSessionLifecycle>, 'sessionPhase' | 'autoReviewRunning'>;
     queueState: Pick<ReturnType<typeof useComposerQueueState>, 'messageQueueTarget' | 'takeForSend'>;
     selection: Pick<ReturnType<typeof useComposerSelection>, 'effectiveBtwSelection' | 'currentProviderId' | 'currentModelId' | 'currentAgentName' | 'currentVariant' | 'mailboxTarget'>;
-    language: Pick<ReturnType<typeof useComposerLanguage>, 'readSessionMentionsBeforeSend' | 'guestCommands' | 'availableSkills' | 'linkedReferences' | 'referenceLinksIn' | 'sessionMentionsIn'>;
+    language: Pick<ReturnType<typeof useComposerLanguage>, 'readSessionMentionsBeforeSend' | 'guestCommands' | 'availableSkills' | 'linkedReferences' | 'referenceLinksIn' | 'sessionMentionsIn' | 'setOpenSharedPageKey'>;
     preferences: Pick<ReturnType<typeof useComposerPreferences>, 'isMobile'>;
     expansion: Pick<ReturnType<typeof useComposerExpansion>, 'setExpandedInput'>;
     permissionSettings: Pick<ReturnType<typeof useComposerPermissionSettings>, 'pendingBtwPermissionMode'>;
@@ -129,14 +130,14 @@ export function useComposerSubmission({
     const { openTimelineDialog } = column;
     const { sendMessage } = sending;
     const { isMobileCommentOpen, hasDrafts, attachmentsToSend, inlineDraftTarget, consumeDrafts } = inlineContext;
-    const { handleSubmitRef, handleQueueMessageRef } = sendHandlers;
+    const { handleSubmitRef, handleQueueMessageRef, preparationsRef } = sendHandlers;
     const { pendingFirstSend, composerQueuedMessages, getCurrentInputSnapshot, hasQueuedMessages } = sendAvailability;
     const {
         isBtwActive, currentSessionId, btwPanel, newSessionDraftOpen, newSessionDraft, btwDirectory,
         currentSessionDirectoryForSync, currentDirectory, attachedFiles, inputMode, btwSessionId,
         activeRuntimeKey, chatDraftIdentity, immediateBtwSubmitRef, sendHeldByMissingFolder,
         setReviewDialogOpen, consumePendingSyntheticParts, isPromotedBtwSession, projectActionsRef,
-        clearAttachedFiles, btwComposerSessionId, sessionFolder, spaceTarget,
+        clearAttachedFiles, btwComposerSessionId, sessionFolder, spaceTarget, snippetDirectory,
     } = sessionScope;
     const { parallel } = parallelRun;
     const { sessionPhase, autoReviewRunning } = sessionLifecycle;
@@ -166,6 +167,7 @@ export function useComposerSubmission({
     const { updateLinkedReferencesFor } = referenceDrafts;
     const { restoreQueuedToDraft } = queueActions;
 
+    const submitComposerRef = React.useRef<(options: SubmitOptions | undefined, endPreparation: () => void) => Promise<void>>(async () => {});
     const [pendingSpaceSend, setPendingSpaceSend] = React.useState<(PendingSpaceSend & { options?: SubmitOptions }) | null>(null);
     const settlePendingSpaceSend = React.useCallback((pending: PendingSpaceSend & { options?: SubmitOptions }, send: boolean) => {
         setPendingSpaceSend(null);
@@ -181,7 +183,7 @@ export function useComposerSubmission({
     }, shownModel, settlePendingSpaceSend);
 
     const getSubmitErrorMessage = createComposerSubmitErrorMessage(t);
-    const handleSubmit = async (options?: SubmitOptions) => {
+    const submitComposer = async (options: SubmitOptions | undefined, endPreparation: () => void) => {
         if (isChatActionUnavailable() || isMobileCommentOpen()) return;
         if (newSessionDraftOpen && newSessionDraft.target !== 'chat' && unavailableMachineOf(useNodesStore.getState().nodes, useNodesStore.getState().loaded, newSessionDraft.directoryOverride, '') !== null) return;
         if (options?.startedInDraft !== undefined && options.startedInDraft !== draftKey) return;
@@ -196,15 +198,15 @@ export function useComposerSubmission({
         if (isMobile && editor) holdSend(false);
         if (input === 'gone') return;
         if (input === 'read') {
-            void handleSubmitRef.current({ ...options, startedInDraft: draftKey });
-            return;
+            return submitComposerRef.current({ ...options, startedInDraft: draftKey }, endPreparation);
         }
         const attachmentsWerePending = await waitForPendingAttachments();
         if (isChatActionUnavailable() || (pendingQueueItem && !pendingQueueItem.isCurrent())) return;
         if (attachmentsWerePending) {
-            void handleSubmitRef.current(resumed);
-            return;
+            return submitComposerRef.current(resumed, endPreparation);
         }
+        if (rejectBlockedSharedPage({ queuedOnly: options?.queuedOnly ?? false, presetText: options?.presetText, readCurrentMessage: () => getCurrentInputSnapshot().message,
+            references: linkedReferences, showBlocked: language.setOpenSharedPageKey, notify: () => toast.error(t('chat.sharedPage.chip.blocked')) })) return;
         if (!options?.queuedOnly && !keepsComposerDraft(options)) {
             const sent = attachmentsToSend(options?.presetText ?? getCurrentInputSnapshot().message);
             const draftDirectory = newSessionDraft.target === 'chat' ? null : newSessionDraft.bootstrapPendingDirectory ?? newSessionDraft.directoryOverride;
@@ -213,8 +215,7 @@ export function useComposerSubmission({
             const held = await saveAttachmentsHeldForSend(chatDraftIdentity, fileDirectory ?? undefined, sent, t);
             if (held === 'stopped') return;
             if (held === 'saved') {
-                void handleSubmitRef.current(resumed);
-                return;
+                return submitComposerRef.current(resumed, endPreparation);
             }
         }
         if (isBtwActive && currentSessionId && (btwPanel.creating || useBtwStore.getState().byParent[currentSessionId]?.pendingSend)) return;
@@ -257,7 +258,7 @@ export function useComposerSubmission({
         const inputSnapshot = options?.presetText != null
             ? {
                 message: options.presetText,
-                hasContent: options.presetText.trim().length > 0 || attachedFiles.length > 0 || hasDrafts,
+                hasContent: options.presetText.trim().length > 0 || hasDrafts,
             }
             : getCurrentInputSnapshot();
         const takenComposerText = options?.presetText != null ? composerTextAtStart : inputSnapshot.message;
@@ -296,6 +297,7 @@ export function useComposerSubmission({
                 targetComposerId,
             );
             const argument = commandPlan.command.argument.trim();
+            endPreparation();
             handoffDraft(targetIdentity, isBtwActive ? argument : argument || null);
             useInputStore.getState().moveAttachedFiles(chatDraftIdentity, targetIdentity);
             if (argument && targetIdentity) immediateBtwSubmitRef.current = { identity: targetIdentity, text: argument };
@@ -324,6 +326,7 @@ export function useComposerSubmission({
             ? routeGuestSlashCommand(inputSnapshot.message, inputMode, guestCommands)
             : null;
         if (guestRoute) {
+            endPreparation();
             clearDraft(chatDraftIdentity, takenComposerText);
             messageHistory.reset();
             setPromptHistorySearch(null);
@@ -382,6 +385,7 @@ export function useComposerSubmission({
         }
 
         if (currentSessionId && !queuedOnly && autoReviewRunning && !isBtwActive && !commandPlan) {
+            endPreparation();
             void handleQueueMessageRef.current(draftKey);
             return;
         }
@@ -394,6 +398,7 @@ export function useComposerSubmission({
                 sessionActions.dismissOpenFormsForSession(currentSessionId, { deferQuestions: inputMode !== 'shell' }),
             ]);
             if ((deniedPermissions || forms.dismissed) && delivery !== 'steer' && forms.deferred.length === 0) {
+                endPreparation();
                 void handleQueueMessageRef.current(draftKey);
                 return;
             }
@@ -401,6 +406,7 @@ export function useComposerSubmission({
         }
 
         if (commandPlan?.kind === 'action' && (currentSessionId || isForkSessionlessAction(commandPlan.command.name))) {
+            endPreparation();
             await runComposerActionCommand({
                 setMessage, confirmedMentionsRef, persistDraftImmediately, chatDraftIdentity, messageHistory,
                 setPromptHistorySearch, isBtwActive, setExpandedInput, isMobile, composerRef,
@@ -491,12 +497,11 @@ export function useComposerSubmission({
             inputMode,
             queuedMessages: isServerOwnedMessageQueue() ? [] : queuedMessagesToSend,
             composerText: inputSnapshot.message,
+            references: isBtwActive ? [] : referencesLinkedIn(inputSnapshot.message, linkedReferences),
             composerAttachments: sentAttachedFiles,
             includeComposer: !queuedOnly && inputSnapshot.hasContent && !keepsComposerDraft(options),
         });
-        if (historySubmissions?.length) {
-            sendMessageOptions = { ...sendMessageOptions, historySubmissions };
-        }
+        if (historySubmissions?.length) sendMessageOptions = { ...sendMessageOptions, historySubmissions };
 
         const syntheticParts = isBtwActive || queuedOnly || keepsComposerDraft(options) ? [] : withContextIds(takeOwnPendingParts(pendingPartsAtStart, consumePendingSyntheticParts(mailboxTarget, pendingPartsAtStart), draftKey));
         queuedMessagesToSend = queuedMessagesToSend.map((queued) => ({
@@ -512,29 +517,21 @@ export function useComposerSubmission({
         const drafts: InlineCommentDraft[] = consumedDraftTarget
             ? consumeDrafts(consumedDraftTarget)
             : [];
-        const restoreConsumedContext = (owner: ChatDraftIdentity | null = chatDraftIdentity) => {
-            if (consumedDraftTarget && drafts.length > 0) {
-                useInlineCommentDraftStore.getState().restoreDrafts({ ...consumedDraftTarget, runtimeKey: consumedDraftRuntimeKey }, drafts);
-            }
-            if (syntheticParts.length > 0) holdForDraft(owner, { goal: null, synthetic: syntheticParts });
-        };
-        const restoreConsumedInput = () => {
-            restoreConsumedContext();
-            sessionSynthetic.restore();
-            restoreComposerText();
-            if (!queuedOnly && attachedFiles.length > 0) {
-                useInputStore.getState().restoreAttachedFiles(attachedFiles, chatDraftIdentity);
-            }
-        };
+        const { restoreConsumedContext, restoreTakenMessages, restoreConsumedInput } = createSubmissionRestorers({
+            chatDraftIdentity, consumedDraftTarget, consumedDraftRuntimeKey, drafts, syntheticParts,
+            queuedMessagesToSend, submitRuntimeKey, restoreQueuedToDraft, sessionSynthetic, restoreComposerText, queuedOnly, attachedFiles,
+        });
 
         const availableSkillNames = new Set(
             availableSkills.map((skill) => skill.name),
         );
 
-        const expandedDrafts = await expandCommentSnippets(drafts, useSnippetsStore.getState().expandText);
+        const expandSnippetText = async (text: string) => (isSubmitRuntime() ? useSnippetsStore.getState().expandText(text, snippetDirectory) : text);
+        const expandedDrafts = await expandCommentSnippets(drafts, expandSnippetText);
+        if (!isSubmitRuntime()) { restoreConsumedContext(); restoreTakenMessages(); return; }
 
-        const sentComposerText = !queuedOnly && inputSnapshot.hasContent ? inputSnapshot.message : '';
-        const linkedReferencesToSend = await withRegisteredSharedPages(withReferencesFromText(referencesLinkedIn(sentComposerText, linkedReferences), referenceLinksIn(sentComposerText)));
+        const sentComposerText = !queuedOnly && !isBtwActive && inputSnapshot.hasContent ? inputSnapshot.message : '';
+        const linkedReferencesToSend = markSharedPages(withReferencesFromText(referencesLinkedIn(sentComposerText, connectedComposerReferences(linkedReferences)), referenceLinksIn(sentComposerText)));
 
         const dbBindingNote = await dbBindingNoteForSend({
             directory: dbBindingDirectory,
@@ -545,7 +542,7 @@ export function useComposerSubmission({
 
         const outgoing = buildOutgoingMessage({
             queued: queuedMessagesToSend,
-            composerText: !queuedOnly && inputSnapshot.hasContent ? withoutSharedPageLinks(inputSnapshot.message, linkedReferencesToSend) : null,
+            composerText: !queuedOnly && inputSnapshot.hasContent ? withSharedPageMarkers(inputSnapshot.message, linkedReferencesToSend) : null,
             composerAttachments: sentAttachedFiles,
             inlineComments: expandedDrafts,
             synthetic: [
@@ -603,6 +600,7 @@ export function useComposerSubmission({
             : null;
         if (unconfirmedSend) sendMessageOptions = { ...sendMessageOptions, progress: unconfirmedSend.progress };
 
+        endPreparation();
         if (!queuedOnly && !keepsComposerDraft(options)) {
             clearDraft(chatDraftIdentity, takenComposerText);
             messageHistory.reset();
@@ -652,13 +650,10 @@ export function useComposerSubmission({
             }
         }
 
+        const rollbackStaleSend = () => { restoreConsumedInput(); restoreTakenMessages(); unconfirmedSend?.settle(); };
         const expandOutgoingSnippets = async () => {
             try {
-                const expandText = useSnippetsStore.getState().expandText;
-                primaryText = await expandText(primaryText);
-                for (const part of additionalParts) {
-                    if (!part.synthetic) part.text = await expandText(part.text);
-                }
+                primaryText = await expandOutgoingPartSnippets(primaryText, additionalParts, expandSnippetText, isSubmitRuntime);
             } catch (error) {
                 console.warn('[ChatInput] Failed to expand snippets, sending original text:', error);
             }
@@ -667,11 +662,12 @@ export function useComposerSubmission({
         if (isBtwActive && btwPanel.pending && currentSessionId) {
             pendingBtwSend = await preparePendingBtwSend(currentSessionId, submitRuntimeKey, expandOutgoingSnippets);
             if (!pendingBtwSend) {
-                if (getRuntimeKey() !== submitRuntimeKey) restoreComposerText();
+                if (getRuntimeKey() !== submitRuntimeKey) rollbackStaleSend();
                 return;
             }
         } else {
             await expandOutgoingSnippets();
+            if (!isSubmitRuntime()) { rollbackStaleSend(); return; }
         }
         const ownsPendingBtwSend = () => Boolean(pendingBtwSend && currentSessionId
             && useBtwStore.getState().byParent[currentSessionId]?.pendingSend === pendingBtwSend);
@@ -738,7 +734,6 @@ export function useComposerSubmission({
             return;
         }
 
-        const restoreTakenMessages = () => restoreQueuedToDraft(queuedMessagesToSend, submitRuntimeKey);
         const sendPromise = sendMessage(
             primaryText,
             providerIdToSend,
@@ -792,6 +787,12 @@ export function useComposerSubmission({
             composerRef.current?.focus();
         }
     };
+
+    submitComposerRef.current = submitComposer;
+
+    const handleSubmit = (options?: SubmitOptions) => runPreparedSubmission({
+        options, draftKey, preparationsRef, setMessage, submit: submitComposer, readCurrentMessage: () => getCurrentInputSnapshot().message,
+    });
 
     return { handleSubmit };
 }

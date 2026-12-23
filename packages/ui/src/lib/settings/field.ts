@@ -9,6 +9,7 @@ export type SettingsSiblingView = {
   readonly draftStartersScheduleTaskAdded?: boolean;
   readonly workStatusHiddenSectionsExplicit?: boolean;
   readonly workStatusSectionOrderExplicit?: boolean;
+  readonly gitChangesViewModeExplicit?: boolean;
 };
 
 export type SettingsUiBinding<T> = {

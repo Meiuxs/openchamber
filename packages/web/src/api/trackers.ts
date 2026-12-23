@@ -200,13 +200,13 @@ export const createWebTrackerAPI = ({
       await call(provider, `/read-cache/refresh?${new URLSearchParams({ scope: 'item', identifier }).toString()}`, { method: 'POST' }, z.unknown(), 'Failed to refresh tracker item');
     },
 
-    async get(provider, id, containerId, instance): Promise<TrackerItemResult> {
+    async get(provider, id, instance, containerId): Promise<TrackerItemResult> {
       if (await onLegacyWire()) return legacy.get(provider, id);
       // Identifiers restart per container (Local numbers per project), so the
       // item's own container travels with the read where the caller knows it.
       const query = new URLSearchParams({ id });
-      if (containerId) query.set('containerId', containerId);
       if (instance) query.set('instance', instance);
+      if (containerId) query.set('containerId', containerId);
       return call(provider, `/items/get?${query.toString()}`, GET, itemResultSchema, 'Failed to load tracker item');
     },
 

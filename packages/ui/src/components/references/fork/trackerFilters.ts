@@ -76,7 +76,7 @@ export function useTrackerIdentifierOpener({
             openItem({ source: 'tracker', provider: tracker, item: shown });
             return;
         }
-        const read = await trackers?.get(tracker, identifier.trim(), containerId, instance).catch(() => null);
+        const read = await trackers?.get(tracker, identifier.trim(), instance, containerId).catch(() => null);
         if (read && read.connected && read.item) {
             openItem({ source: 'tracker', provider: tracker, item: read.item });
             return;

@@ -15,7 +15,7 @@ import {
 import { FORK_MANAGED_PLUGIN_SETTINGS_KEYS } from '../fork/managed-plugin-settings.js';
 
 const MANAGED_PLUGIN_SETTING = /^agent[A-Z]\w*ToolEnabled$/;
-const MANAGED_PLUGIN_SETTINGS_KEYS = new Set(['fallbackModel', 'accountSwitchProviders', 'codegraphEnabled']);
+const MANAGED_PLUGIN_SETTINGS_KEYS = new Set(['fallbackModel', 'accountSwitchProviders', 'titleModelOverride', 'titleModelVariant']);
 
 export interface SettingsChangeHandlers {
   onManagedPluginSettingsChanged?: (settings: SettingsDocument) => void;

@@ -75,7 +75,7 @@ function useCapabilities(context: SourceControlReadContext | null): SourceContro
     React.useEffect(() => {
         if (!context) return;
         let cancelled = false;
-        void sourceControl.capabilities(context)
+        void sourceControl.capabilities(context, context.directory, { noDeviceGrant: true })
             .then((capabilities) => { if (!cancelled) setState({ context, capabilities }); })
             .catch(() => undefined);
         return () => { cancelled = true; };
@@ -148,7 +148,7 @@ export const SourceBoardActions: React.FC<{
             sourceControl,
             context: readContext,
             readTrackerDetail: (provider, itemId, containerId, instance) => (trackers
-                ? readTrackerItemDetail(trackers, provider, itemId, containerId, instance)
+                ? readTrackerItemDetail(trackers, provider, itemId, instance, containerId)
                 : Promise.reject(new Error('Trackers are not available here'))),
             trackerName: (provider) => readTrackerDescriptor(provider).name,
         }).then(({ references, failures }) => {

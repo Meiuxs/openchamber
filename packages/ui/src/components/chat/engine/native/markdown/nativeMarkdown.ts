@@ -13,7 +13,8 @@ import { getRuntimeKey, subscribeRuntimeEndpointChanged } from '@/lib/runtime-sw
 import { formatMessage, useI18nStore } from '@/lib/i18n';
 import { getDefaultTheme } from '@/lib/theme/themes';
 import { isRunnableLanguage } from '@/lib/opencode/reply-command';
-import { getExternalFaviconUrl, isLoopbackHttpUrl } from '@/lib/url';
+import { isLoopbackHttpUrl } from '@/lib/url';
+import { LINK_ICON_CLASS, linkIcon, mountLinkIcon } from '../../../markdown/linkIcon';
 import { claimGuestIdentifier, guestLinksVersion } from '@/lib/guests/links';
 import { useGuestScopeStore } from '@/lib/guests/folders';
 import { guestInWindow, subscribeGuests } from '@/lib/guests/machine-store';
@@ -51,7 +52,7 @@ import { fenceReplyUiBlocks, loadProgramCheck, needsProgramCheck } from '../../.
 import { el, iconElement, isInsideIsland, islandHost, setAttributes, syncAttribute } from '../dom';
 import type { IslandHandle, IslandSink } from '../islandHub';
 import { RunnableCodeIsland, NativeMarkdownIslands, type IslandEntry, type IslandRenderState } from './markdownIslands'; import { attachSqlExecuteBlock } from './attachSqlExecuteBlock';
-import { renderHast, writeHastProperties } from './markdownDom';
+import { renderHast, writeHastProperties } from './markdownDom'; import { resolveBlockInsertCursor } from './blockInsertCursor';
 
 export interface NativeMarkdownOptions extends Pick<MarkdownContentProps,
   'variant' | 'className' | 'mode' | 'mediaMode' | 'directory' | 'sessionId' | 'enableFileReferences'
@@ -245,12 +246,9 @@ export class NativeMarkdownView {
         this.element.replaceChildren(this.root);
         changed = true;
       }
-      let cursor = this.root.firstChild;
       for (let index = 0; index < sources.length; index += 1) {
         const source = sources[index];
         const previousBlock = this.blocks[index];
-        const previousEnd = previousBlock?.nodes.at(-1);
-        if (previousEnd) cursor = previousEnd.nextSibling;
         if (previousBlock?.source === source) continue;
         if (split && previousBlock && index < sources.length - 1
           && previousBlock.source.trimEnd() === source.trimEnd()
@@ -274,6 +272,7 @@ export class NativeMarkdownView {
         }
         const block = this.build(source, split, incomplete, previousBlock?.wrapper ?? null);
         if (previousBlock) this.removeBlock(previousBlock, block.wrapper);
+        const cursor = resolveBlockInsertCursor(this.blocks, index, previousBlock?.wrapper ?? null, Boolean(block.wrapper), this.root);
         for (const node of block.nodes) {
           if (node.parentNode !== this.root) this.root.insertBefore(node, cursor);
         }
@@ -606,15 +605,13 @@ export class NativeMarkdownView {
       this.renderChildren(link, node, block, incomplete);
     }
     const favicon = route.external && node.properties.dataOcReference === undefined && node.properties.dataOcBareLink === undefined
-      ? getExternalFaviconUrl(href) : null;
-    const frame = favicon ? el('span', 'me-1 inline-flex size-[18px] items-center justify-center rounded border border-[var(--border)] bg-[var(--interactive-hover)] align-middle', {
+      ? linkIcon(href) : null;
+    const frame = favicon ? el('span', LINK_ICON_CLASS, {
       'data-message-image-export-exclude': 'true',
     }) : null;
-    let failed = false;
     if (frame && favicon) {
-      const img = el('img', 'size-3.5 rounded-sm', { src: favicon, alt: '', 'aria-hidden': 'true', loading: 'lazy', decoding: 'async' });
-      img.addEventListener('error', () => { failed = true; frame.remove(); });
-      frame.append(img);
+      const cleanup = mountLinkIcon(frame, favicon);
+      if (cleanup) block.cleanup.push(cleanup);
       parent.appendChild(frame);
     }
     parent.appendChild(link);
@@ -624,7 +621,7 @@ export class NativeMarkdownView {
       if (!current) return;
       path = null;
       fileMetadata(link, '', null);
-      if (frame && !failed && !frame.parentNode) link.before(frame);
+      if (frame && !frame.parentNode) link.before(frame);
       const { probeHref } = classifyMarkdownHref(href, current, this.actions?.revealPath ?? null);
       const probe = probeHref ? href : label;
       const kind = probeHref ? 'href' : 'path';

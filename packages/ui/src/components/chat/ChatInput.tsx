@@ -2,6 +2,7 @@ import React from 'react';
 import { usePendingDraftDictation } from '@/hooks/usePendingDraftDictation';
 import { usePendingSharedDraftContent } from '@/hooks/usePendingSharedDraftContent';
 import { useI18n } from '@/lib/i18n';
+import { ComposerSnippetDirectoryContext } from '@/components/comments/commentSnippets';
 import type { ChatInputProps } from './composer/input/chatInputProps';
 import { createComposerKeyHandler } from './composer/input/createComposerKeyHandler';
 import { renderComposerDialogs } from './composer/input/renderComposerDialogs';
@@ -102,7 +103,7 @@ const ChatInputComponent: React.FC<ChatInputProps> = ({
     const referencePickerState = useComposerReferencePickerState();
     const mobileShell = useComposerMobileShell({
         preferences, expansion, referencePickerState, editorState, mobilePanels, historySearchState,
-        dropState, largePasteState,
+        dropState, largePasteState, language,
     });
     const referenceDrafts = useComposerReferenceDrafts({ draftText, sessionScope });
     const queueState = useComposerQueueState({ sessionScope });
@@ -227,7 +228,7 @@ const ChatInputComponent: React.FC<ChatInputProps> = ({
         getSubmitErrorMessage: createComposerSubmitErrorMessage(i18n.t),
     });
     return (
-        <>
+        <ComposerSnippetDirectoryContext.Provider value={sessionScope.snippetDirectory}>
             {renderComposerForm({
                 historySearchState, largePasteState, column, autocompleteState, dropState, i18n,
                 editorState, draftText, mobilePanels, sessionScope, sessionLifecycle, draftHistory,
@@ -238,11 +239,11 @@ const ChatInputComponent: React.FC<ChatInputProps> = ({
                 enhancePrompt,
             })}
             {renderComposerDialogs({
-                referencePickerState, mobileShell, language, referencePicker, referenceDrafts,
+                referencePickerState, mobileShell, language, referencePicker, referenceDrafts, editorState,
                 sessionScope, reviewFlow, attachmentPreview, preferences, referenceActions, filePicker,
                 mobilePanels, i18n, draftTarget,
             })}
-        </>
+        </ComposerSnippetDirectoryContext.Provider>
     );
 };
 

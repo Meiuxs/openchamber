@@ -39,6 +39,7 @@ export type TerminalSurface = Pick<
   | 'scrollLines'
   | 'selectWordAt'
   | 'extendSelectionTo'
+  | 'linkAt'
   | 'dispose'
 >;
 
@@ -424,7 +425,11 @@ const TerminalViewport = React.forwardRef<TerminalController, Props>(({
       if (container.hasPointerCapture(event.pointerId)) container.releasePointerCapture(event.pointerId);
       pointerId = null;
       gesture = 'idle';
-      if (shouldFocus) {
+      if (!shouldFocus) return;
+      const link = surface.linkAt(event.clientX, event.clientY);
+      if (link) {
+        void openExternalUrl(link.text);
+      } else {
         surface.focus();
         showAndroidSoftKeyboard();
       }

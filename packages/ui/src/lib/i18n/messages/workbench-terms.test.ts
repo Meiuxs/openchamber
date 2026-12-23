@@ -51,8 +51,8 @@ describe('workbench terms', () => {
   test('provides every workbench key in every locale, translated', () => {
     const english = gitlabRunsI18n.en as Record<string, string>;
     const keys = Object.keys(english).filter((key) => key.startsWith('gitlabRuns.workbench.'));
-    // The 44 workbench keys, one per tab included, in every locale.
-    expect(keys.length).toBe(44);
+    // The 62 workbench keys, one per tab included, in every locale.
+    expect(keys.length).toBe(62);
     expect(english['gitlabRuns.guide.unknown']).toBeTruthy();
     for (const locale of LOCALES) {
       const translated: Record<string, string> = gitlabRunsI18n[locale];

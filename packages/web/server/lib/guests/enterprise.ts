@@ -1,5 +1,4 @@
 import { requestedGuestCapabilities } from '@openchamber/sdk';
-import type { OpenChamberManifest } from '@openchamber/sdk';
 
 import { readEnterprisePolicy } from '../enterprise-mode.js';
 
@@ -36,7 +35,7 @@ const isAllowedRepository = (gitUrl: string | undefined, allowed: string[]) => {
   });
 };
 
-export const enterpriseBlockedCapabilities = (guest: Partial<OpenChamberManifest['contributes']>, { source, gitUrl }: { source?: string; gitUrl?: string | undefined } = {}, policy = readEnterprisePolicy()) => {
+export const enterpriseBlockedCapabilities = (guest: Parameters<typeof requestedGuestCapabilities>[0], { source, gitUrl }: { source?: string; gitUrl?: string | undefined } = {}, policy = readEnterprisePolicy()) => {
   if (!policy.enterpriseMode) return [];
   if (source === 'zip' || source === 'bundled') return [];
   if (policy.allowUnlistedExtensionSources === true) return [];

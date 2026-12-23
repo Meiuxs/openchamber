@@ -429,3 +429,18 @@ test('the facets a source reports outlive its pages, so a filter can switch opti
     await flush();
     expect(cache.read('other')?.facets).toBeUndefined();
 });
+test('a list forgotten and loaded again refuses a page asked for before', async () => {
+    const cache = createListCache<string>(same);
+    const oldPage = deferred<ListPage<string>>();
+    cache.ensure('k', () => oldPage.promise);
+    cache.forget((key) => key === 'k');
+    const newPage = deferred<ListPage<string>>();
+    cache.ensure('k', () => newPage.promise);
+
+    oldPage.resolve(page(['old account']));
+    await flush();
+    expect(cache.read('k')).toMatchObject({ status: 'loading', items: [] });
+    newPage.resolve(page(['new account']));
+    await flush();
+    expect(cache.read('k')).toMatchObject({ status: 'ready', items: ['new account'] });
+});

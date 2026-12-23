@@ -62,7 +62,7 @@ export function useForkReferenceResolveDeps(folders: readonly string[]) {
         contextFor,
         contextOf: (directory) => known.find((entry) => entry.directory === directory)?.context ?? null,
         readTrackerDetail: (provider, itemId, containerId, instance) => (trackers
-            ? readTrackerItemDetail(trackers, provider, itemId, containerId, instance)
+            ? readTrackerItemDetail(trackers, provider, itemId, instance, containerId)
             : Promise.reject(new Error('Trackers are not available here'))),
         trackerName: (provider) => readTrackerDescriptor(provider).name,
     }), [contextFor, contexts, known, primary, sourceControl, trackers]);

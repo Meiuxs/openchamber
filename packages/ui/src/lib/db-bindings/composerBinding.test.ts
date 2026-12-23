@@ -71,7 +71,7 @@ afterEach(() => {
 });
 
 describe('composer database binding note', () => {
-  test('waits for shared definitions and loads the project MCP config before resolving the note', async () => {
+  test('starts loading shared definitions and project MCP config, and resolves the note once they are loaded', async () => {
     let sharedLoaded = false;
     let mcpLoaded = false;
     useDbSharedStore.setState({
@@ -91,10 +91,13 @@ describe('composer database binding note', () => {
       },
     });
 
-    const note = await dbBindingNoteForSend({ directory: DIRECTORY, sessionId: 'ses_1', isBtwActive: false, t });
-
+    const first = await dbBindingNoteForSend({ directory: DIRECTORY, sessionId: 'ses_1', isBtwActive: false, t });
+    expect(first).toBeNull();
+    await Promise.resolve();
     expect(sharedLoaded).toBe(true);
     expect(mcpLoaded).toBe(true);
+
+    const note = await dbBindingNoteForSend({ directory: DIRECTORY, sessionId: 'ses_1', isBtwActive: false, t });
     expect(note?.text).toContain('orders');
     expect(note?.text).toContain('dbhub-orders');
     expect(note?.text).toContain('db.local:3306/orders');

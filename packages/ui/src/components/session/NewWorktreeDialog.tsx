@@ -379,7 +379,7 @@ export function NewWorktreeDialog({
       sourceControl,
       context: item.kind === 'pr' ? item.context : (repositoryContext && repositoryContext !== 'missing' ? repositoryContext : null),
       readTrackerDetail: (provider, itemId, containerId, instance) => (trackers
-        ? readTrackerItemDetail(trackers, provider, itemId, containerId, instance)
+        ? readTrackerItemDetail(trackers, provider, itemId, instance, containerId)
         : Promise.reject(new Error('Trackers are not available here'))),
       trackerName: (provider) => readTrackerDescriptor(provider).name,
     }).then(({ references, failures }) => {

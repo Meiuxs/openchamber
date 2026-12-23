@@ -303,7 +303,7 @@ export interface TrackerAPI {
   list(provider: TrackerProviderId, options?: TrackerListOptions): Promise<TrackerListResult>;
   refreshListReads(provider: TrackerProviderId): Promise<void>;
   refreshItemReads(provider: TrackerProviderId, identifier: string): Promise<void>;
-  get(provider: TrackerProviderId, id: string, containerId?: string | null, instance?: string): Promise<TrackerItemResult>;
+  get(provider: TrackerProviderId, id: string, instance?: string, containerId?: string | null): Promise<TrackerItemResult>;
   states(provider: TrackerProviderId, containerId: string, instance?: string): Promise<TrackerStatesResult>;
   savedFilters(provider: TrackerProviderId, account?: string | null): Promise<TrackerSavedFiltersResult>;
   updateState(provider: TrackerProviderId, input: TrackerStateUpdateInput): Promise<TrackerItemResult>;

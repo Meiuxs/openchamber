@@ -41,8 +41,7 @@ import { PIERRE_DIFF_TINT_CSS, PIERRE_SEPARATOR_CSS } from '@/lib/shiki/pierreDi
 import { ScrollableOverlay } from '@/components/ui/ScrollableOverlay';
 import { ToolOutputCopyButton } from './parts/ToolOutputCopyButton';
 import { usePreviewViewport } from '@/hooks/usePreviewViewport';
-import { ImagePreviewCard } from './ImagePreviewCard';
-import { ImagePreviewPhone } from './ImagePreviewPhone';
+import { ImagePreview } from './ImagePreview';
 import { useTabletLayout } from '@/lib/device';
 import { useImagePreviewGallery } from './useImagePreviewGallery';
 
@@ -710,7 +709,7 @@ const ToolOutputDialog: React.FC<ToolOutputDialogProps> = ({ popup, onOpenChange
     };
     if (popup.image) {
         if (!imageGallery) return null;
-        return phoneLayout ? <ImagePreviewPhone {...previewProps} gallery={imageGallery} /> : <ImagePreviewCard {...previewProps} gallery={imageGallery} />;
+        return <ImagePreview {...previewProps} phone={phoneLayout} gallery={imageGallery} />;
     }
 
     if (popup.mermaid) {

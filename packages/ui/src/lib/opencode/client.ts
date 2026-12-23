@@ -2,7 +2,7 @@ import { directoryHeaders, toOpenCodeDirectory } from "./directory-headers"
 
 import { AgentUnavailableError } from "./agent-unavailable-error"
 import { isWindowedChildSession } from "@/lib/windowedChildSession"
-import { ROOTS_ONLY_CAPABILITY, ROOTS_ONLY_HEADER, ServerCapabilities } from "./server-capabilities"
+import { ROOTS_ONLY_CAPABILITY, ROOTS_ONLY_HEADER, serverCapabilities } from "./server-capabilities"
 import { readFolderAgents } from "./folder-agents"
 import { requireModelCatalogLocations, waitForLocationPlugins } from "./location-plugins"
 import { isLocationNotFoundError } from "./location-errors"
@@ -25,7 +25,7 @@ import type { ContextPartMetadata } from "@/lib/messages/contextParts"
 import { getRuntimeUrlResolver } from "@/lib/runtime-url"
 import { runtimeFetch } from "@/lib/runtime-fetch"
 import { captureRuntimeCleanup } from "@/lib/runtime-cleanup"
-import { clearOpenCodeTrustPause, forgetOpenCodeTrustDeclines, isDeliberateOpenCodeRequest, openCodeTrustRefusalDirectory, requestOpenCodeTrust } from "@/lib/opencodeTrust"
+import { forgetOpenCodeTrustDeclines } from "@/lib/opencodeTrust"
 import { isRelayModeActive } from "@/lib/relay/runtime-tunnel"
 import { traitsOf } from "@/lib/locations/traits"
 import { isSpaceDirectoryStopped, spaceProjectDirectoryOf } from "@/lib/spaces/spaces-store"
@@ -36,6 +36,7 @@ import { getRegisteredRuntimeAPIs } from "@/contexts/runtimeAPIRegistry"
 import { markStartupTrace } from "@/lib/startupTrace"
 import { assertProviderCircuitClosed, recordProviderError, recordProviderSuccess } from "./provider-tracker"
 import { captureSendRuntime, inSessionSendOrder, noteSentMessage, resendWhileUndelivered, stopPendingResends } from "./prompt-resend"
+import { createFolderTrustFetch } from "./folder-trust-fetch"
 import { runtimeRoutingFailureOf, validateRuntimeResponse } from "./runtime-routing"
 import { normalizePath } from "@/lib/pathNormalization"
 import { PART_SHELLS_HEADER, PART_SHELLS_VERSION } from "./toolContentShells"
@@ -95,7 +96,6 @@ const CONFIG_CACHE_TTL_MS = 10_000
 const OPENCODE_HEALTH_TIMEOUT_MS = 4_000
 const DEFAULT_SESSION_PAGE_LIMIT = 100
 const SHELL_OUTPUT_TAIL_BYTES = 64 * 1024
-const OPENS_LOCATION = /\/api\/(?:agent|provider|config)$/
 
 
 // external: https://github.com/anomalyco/opencode/tree/v2.3.0/packages/client The generated client throws declared tagged error bodies without their HTTP status.
@@ -333,20 +333,7 @@ export const createRuntimeOpencodeClient = (config: RuntimeOpencodeClientConfig)
   return OpenCode.make({
     baseUrl: toOpencodeClientRoot(config.baseUrl),
     headers: directoryHeaders(config.directory),
-    fetch: async (input: string | URL | Request, init?: RequestInit) => {
-      const retryInput = input instanceof Request ? input.clone() : input
-      const response = await send(input, init)
-      if (response.ok && config.directory && OPENS_LOCATION.test(requestUrlOf(input).pathname)) {
-        clearOpenCodeTrustPause(config.directory)
-      }
-      const directory = await openCodeTrustRefusalDirectory(response)
-      if (!directory) return response
-      const deliberate = isDeliberateOpenCodeRequest(requestMethodOf(input, init), requestUrlOf(input).pathname)
-      const trusted = await requestOpenCodeTrust(directory, { deliberate, alias: config.directory ?? undefined })
-      if (!trusted) return response
-      void response.body?.cancel().catch(() => undefined)
-      return send(retryInput, init)
-    },
+    fetch: createFolderTrustFetch(send, config.directory),
   })
 }
 
@@ -532,7 +519,6 @@ class OpencodeService {
   private client: OpenCodeClient
   private baseUrl: string
   private scopedClients: Map<string, OpenCodeClient> = new Map()
-  private capabilities = new ServerCapabilities()
   private currentDirectory: string | undefined = undefined
   private directoryContextQueue: Promise<void> = Promise.resolve()
   private listDirectoryInFlight: Map<string, Promise<FilesystemEntry[]>> = new Map()
@@ -561,6 +547,7 @@ class OpencodeService {
   }
 
   reconnectToRuntimeBaseUrl(): void {
+    serverCapabilities.invalidateAll()
     const runtimeBase = resolveRuntimeBaseUrl()
     const nextBaseUrl = ensureAbsoluteBaseUrl(runtimeBase || DEFAULT_BASE_URL)
     this.baseUrl = nextBaseUrl
@@ -876,7 +863,7 @@ class OpencodeService {
       }, options.machineId ? { headers: { ...headers, "x-openchamber-machine-head": options.machineId } } : headers ? { headers } : undefined),
     )
     let response: Awaited<ReturnType<typeof list>>
-    if (rootsOnly && this.capabilities.has(ROOTS_ONLY_CAPABILITY)) {
+    if (rootsOnly && serverCapabilities.has(ROOTS_ONLY_CAPABILITY)) {
       try {
         response = await list({ [ROOTS_ONLY_HEADER]: "1" })
       } catch (error) {
@@ -965,7 +952,7 @@ class OpencodeService {
   // external: https://github.com/anomalyco/opencode/tree/v2.3.0/packages/server/src/handlers/message.ts OpenCode supplies next on every nonempty page; a short page is terminal.
   async getSessionMessages(
     id: string,
-    options?: { limit?: number; cursor?: string; order?: "asc" | "desc"; partShells?: boolean; coldWindow?: boolean },
+    options?: { limit?: number; cursor?: string; order?: "asc" | "desc"; partShells?: boolean; coldWindow?: boolean; signal?: AbortSignal },
     directory?: string | null,
   ): Promise<MessagePage> {
     const location = this.resolveDirectory(directory)
@@ -979,12 +966,12 @@ class OpencodeService {
           cursor: options?.cursor,
           order: options?.cursor ? undefined : options?.order,
         },
-        headers ? { headers } : undefined,
+        { headers, signal: options?.signal },
       ),
     )
     let shells: string | undefined
     if (options?.partShells) {
-      shells = await this.capabilities.messageShellsVersion(PART_SHELLS_VERSION, options.coldWindow, location)
+      shells = await serverCapabilities.messageShellsVersion(PART_SHELLS_VERSION, options.coldWindow, location)
       if (!isCurrent()) throw new Error("Runtime instance changed")
     }
     let response: Awaited<ReturnType<typeof list>>
@@ -994,7 +981,7 @@ class OpencodeService {
       } catch (error) {
         if (isRelayModeActive() || !isCurrent()) throw error
         response = await list().catch(() => { throw error })
-        if (isCurrent()) this.capabilities.rejectMessageShells(location)
+        if (isCurrent()) serverCapabilities.rejectMessageShells(location)
       }
     } else {
       response = await list()
@@ -1009,10 +996,10 @@ class OpencodeService {
 
   async getSessionInbox(
     id: string,
-    directory?: string | null,
+    directory?: string | null, signal?: AbortSignal,
   ): Promise<readonly PendingInboxMessage[]> {
     const items = await call("session.inbox.list", () =>
-      this.clientFor(directory).session.inbox.list({ sessionID: id }),
+      this.clientFor(directory).session.inbox.list({ sessionID: id }, { signal }),
     )
     return items.flatMap((item) => {
       const projected = projectInboxMessage(item, { sessionID: id, messageID: item.id, created: item.time.created })
@@ -1021,15 +1008,15 @@ class OpencodeService {
   }
 
   learnMessagePageShellsSupport(): void {
-    this.capabilities.learn()
+    serverCapabilities.learn()
   }
 
   supportsSessionWindow(): Promise<boolean> {
-    return this.capabilities.supports(ROOTS_ONLY_CAPABILITY)
+    return serverCapabilities.supports(ROOTS_ONLY_CAPABILITY)
   }
 
-  async getSessionMessage(id: string, messageID: string, directory?: string | null): Promise<{ info: Message; parts: Part[] }> {
-    const info = await call("session.message.get", () => this.clientFor(directory).session.message.get({ sessionID: id, messageID }))
+  async getSessionMessage(id: string, messageID: string, directory?: string | null, signal?: AbortSignal): Promise<{ info: Message; parts: Part[] }> {
+    const info = await call("session.message.get", () => this.clientFor(directory).session.message.get({ sessionID: id, messageID }, { signal }))
     const [projected] = projectMessages([info], id)
     return { info: projected.message, parts: projected.parts }
   }
@@ -1430,8 +1417,8 @@ class OpencodeService {
     await call("session.revert.commit", () => this.clientFor(directory).session.revert.commit({ sessionID: sessionId }))
   }
 
-  async compactSession(sessionId: string, directory?: string | null): Promise<void> {
-    await call("session.compact", () => this.clientFor(directory).session.compact({ sessionID: sessionId }))
+  async compactSession(sessionId: string, directory?: string | null, options?: { id?: string; delivery?: 'steer' | 'queue' }): Promise<void> {
+    await call("session.compact", () => this.clientFor(directory).session.compact({ sessionID: sessionId, ...options }))
   }
 
   async forkSession(sessionId: string, options?: { before?: string; directory?: string | null }): Promise<Session> {

@@ -7,10 +7,10 @@ const sameReadLocation = (context: SourceControlReadContext, target: { provider:
     context.provider === target.provider && context.instance === target.instance
 );
 
-export const readForkSelectionContext = async (
+export const readForkSelectionContext = (
     selection: Extract<ReferencePickerSelection, { source: 'repository' }>,
     deps: ReferenceResolveDeps,
-): Promise<SourceControlReadContext | null> => {
+): SourceControlReadContext | null | Promise<SourceControlReadContext | null> => {
     if (!selection.directory) return deps.context;
     if (deps.contextFor) return deps.contextFor(selection.directory);
     return deps.contextOf ? deps.contextOf(selection.directory) : deps.context;

@@ -14,7 +14,12 @@ interface DbBindingNote {
 
 export const useDbBindingPrimary = (directory: string | null): void => {
   React.useEffect(() => {
-    if (directory) void useDbBindingStore.getState().loadPrimary(directory);
+    if (!directory) return;
+    void useDbBindingStore.getState().loadPrimary(directory);
+    // Prefetch the metadata the send-time note reads so a normal first send
+    // does not have to wait for two network reads.
+    void useDbSharedStore.getState().ensureLoaded().catch(() => false);
+    void useMcpConfigStore.getState().loadMcpConfigs({ directory }).catch(() => false);
   }, [directory]);
 };
 
@@ -25,15 +30,17 @@ export const dbBindingNoteForSend = async (input: {
   t: Translate;
 }): Promise<DbBindingNote | null> => {
   if (input.isBtwActive) return null;
-  await useDbSharedStore.getState().ensureLoaded().catch(() => false);
+  const sharedStore = useDbSharedStore.getState();
+  if (!sharedStore.loaded) {
+    void sharedStore.ensureLoaded().catch(() => false);
+  }
   const mcpStore = useMcpConfigStore.getState();
   if (input.directory && !hasLoadedMcpConfigsForDirectory(mcpStore, input.directory)) {
-    await mcpStore.loadMcpConfigs({ directory: input.directory }).catch(() => false);
+    void mcpStore.loadMcpConfigs({ directory: input.directory }).catch(() => false);
   }
   const bindingStore = useDbBindingStore.getState();
-  const sharedStore = useDbSharedStore.getState();
   const bindings = listDbBindings(
-    selectMcpServersForDirectory(useMcpConfigStore.getState(), input.directory),
+    selectMcpServersForDirectory(mcpStore, input.directory),
     sharedStore.definitionsBySlug,
   );
   return dbBindingPromptFor({

@@ -2,6 +2,7 @@ import React from 'react';
 import { describe, expect, test } from 'bun:test';
 import { renderToStaticMarkup } from 'react-dom/server';
 import { I18nProvider } from '@/lib/i18n';
+const { ThemeSystemProvider } = await import('@/contexts/ThemeSystemContext');
 import type { TokenUsageInfo } from '@/lib/opencode/model';
 import type { ChatMessageEntry, TurnGroupingContext, TurnRecord } from '../../lib/turns/types';
 import { messageRowInputs, turnMessageState } from '../../timeline/turnMessageRows';
@@ -50,7 +51,7 @@ const props = {
 };
 
 const render = (footerProps: React.ComponentProps<typeof AssistantTurnFooter>) =>
-    renderToStaticMarkup(<I18nProvider><AssistantTurnFooter {...footerProps} /></I18nProvider>);
+    renderToStaticMarkup(<I18nProvider><ThemeSystemProvider><AssistantTurnFooter {...footerProps} /></ThemeSystemProvider></I18nProvider>);
 
 describe('turn usage in the footer', () => {
     test('the pill sits between the agent and the duration', () => {

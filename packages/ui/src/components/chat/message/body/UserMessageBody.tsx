@@ -96,7 +96,7 @@ export const UserMessageBody = React.memo(({ parts, sessionId, messageId, isPend
         if (!collapsibleUserMessages) setMessageExpanded(false);
     }, [collapsibleUserMessages]);
 
-    const userContentParts = React.useMemo(() => {
+    const textParts = React.useMemo(() => {
         return parts.filter((part) => {
             if (part.type === 'text') {
                 return !isEmptyTextPart(part) && readContextPart(part)?.kind !== 'lead-return';
@@ -104,6 +104,13 @@ export const UserMessageBody = React.memo(({ parts, sessionId, messageId, isPend
             return false;
         });
     }, [parts]);
+    const userTexts = React.useMemo(() => textParts.flatMap((part) => (
+        readContextPart(part) ? [] : [extractTextContent(part)]
+    )), [textParts]);
+    const referenceLinkChips = useReferenceLinkChips(userTexts, parts);
+    const inlineParts = React.useMemo(() => new Set([...referenceLinkChips.values()].map(({ part }) => part)), [referenceLinkChips]);
+    const userContentParts = React.useMemo(() => inlineParts.size ? textParts.filter((part) => !inlineParts.has(part)) : textParts,
+        [textParts, inlineParts]);
     const contextPartsToHide = React.useMemo(() => {
         let textLines = 0;
         for (const lines of textLinesByPartIndex.values()) textLines += lines;
@@ -114,16 +121,11 @@ export const UserMessageBody = React.memo(({ parts, sessionId, messageId, isPend
     const showMessageExpandToggle = collapsibleUserMessages && (messageExpanded || truncatedPartIndexes.size > 0 || hidesContextParts || clipsContextCard);
 
     const sessionMentionChips = React.useMemo(() => sessionMentionChipsOf(parts), [parts]);
-    const userTexts = React.useMemo(() => userContentParts.flatMap((part) => (
-        readContextPart(part) ? [] : [extractTextContent(part)]
-    )), [userContentParts]);
-    const referenceLinkChips = useReferenceLinkChips(userTexts, parts);
     const { textContainerRef, covered } = useAttachmentTileVisibility(parts);
     const attachmentRowParts = React.useMemo(() => {
         if (!referenceLinkChips.size && !covered.size) return parts;
-        const inline = new Set<Part>([...referenceLinkChips.values()].map(({ part }) => part));
-        return parts.filter((part) => !inline.has(part) && (part.type !== 'file' || !covered.has(part)));
-    }, [parts, referenceLinkChips, covered]);
+        return parts.filter((part) => !inlineParts.has(part) && (part.type !== 'file' || !covered.has(part)));
+    }, [parts, referenceLinkChips, inlineParts, covered]);
     const attachmentFilenames = React.useMemo(() => parts.flatMap((part) => (
         part.type === 'file' && part.filename ? [attachmentBasename(part.filename)] : []
     )), [parts]);

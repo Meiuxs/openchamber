@@ -47,6 +47,7 @@ const RULES = [
     [file('git/lfs-publication-scan.ts')]: 1,
   } },
   { name: '--no-write-fetch-head', since: '2.29', pattern: /--no-write-fetch-head/g, allowed: {
+    [file('git/checkout-objects.ts')]: 1,
     [file('git/refresh-remote-ref.ts')]: 2,
     [file('nodes/satellites-git.ts')]: 2,
   } },

@@ -13,7 +13,7 @@ import { rateGateI18n } from './rate-gate.i18n';
 import { repositoryBindingsI18n } from './repository-bindings.i18n';
 import { sqlExecuteI18n } from './sql-execute.i18n';
 
-export type ForkMessageLocale =
+type ForkMessageLocale =
   | 'ar'
   | 'de'
   | 'en'
@@ -49,8 +49,8 @@ function createForkMessages<L extends ForkMessageLocale>(locale: L) {
 
 const en = createForkMessages('en');
 
-export type ForkMessageKey = keyof typeof en;
-export type ForkMessages = Record<ForkMessageKey, string>;
+type ForkMessageKey = keyof typeof en;
+type ForkMessages = Record<ForkMessageKey, string>;
 
 const mergeForkLocale = <L extends Exclude<ForkMessageLocale, 'en'>>(locale: L): ForkMessages => createForkMessages(locale);
 

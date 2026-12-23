@@ -7,6 +7,7 @@ import { sanitizeWorkStatusSectionOrder } from '@/components/chat/work-status/se
 import { DEFAULT_DOCUMENT_ATTACH_BEHAVIOR, DEFAULT_LARGE_TEXT_PASTE_BEHAVIOR, DEFAULT_EDITOR_FONT_SIZE, DEFAULT_CONTEXT_EDITOR_TREE_WIDTH, DEFAULT_GIT_SIDEBAR_WIDTH, DEFAULT_WORKFLOWS_SIDEBAR_WIDTH } from './preferences';
 import type { AutomationWorkbenchMemory, UIStore } from './types';
 import { DEFAULT_SELECTION_QUICK_REPLIES } from '@/lib/selectionQuickReplies';
+import { DEFAULT_CHAT_LINE_HEIGHT } from '@/lib/typography';
 
 const LEFT_SIDEBAR_DEFAULT_WIDTH = 280;
 
@@ -42,6 +43,7 @@ export const createInitialUIState = (): Pick<UIStore,
   | 'gitSidebarWidth'
   | 'workflowsSidebarWidth'
   | 'contextZoneSizes'
+  | 'expandedContextZone'
   | 'contextZoneExpandedChatSizes'
   | 'workStatusExpandedSections'
   | 'messageQueueExpanded'
@@ -102,6 +104,7 @@ export const createInitialUIState = (): Pick<UIStore,
   | 'eventStreamStatus'
   | 'eventStreamHint'
   | 'showReasoningTraces'
+  | 'leadModelApprovalEnabled'
   | 'sessionRecapEnabled'
   | 'sessionSuggestionEnabled'
   | 'sessionWorkEnabled'
@@ -138,6 +141,7 @@ export const createInitialUIState = (): Pick<UIStore,
   | 'messageLimit'
   | 'fontSize'
   | 'chatFontSize'
+  | 'chatLineHeight'
   | 'globalDraftStarters'
   | 'terminalFontSize'
   | 'terminalShell'
@@ -180,6 +184,7 @@ export const createInitialUIState = (): Pick<UIStore,
   | 'modelRateLimitRequests'
   | 'modelRateLimitWindowMinutes'
   | 'modelRateLimitGateways'
+  | 'gitChangesViewModeExplicit'
   | 'gitShowAllRepositories'
   | 'lastGitPanelScope'
   | 'toolJsonViewMode'
@@ -199,6 +204,7 @@ export const createInitialUIState = (): Pick<UIStore,
   | 'notifyOnWaitingOnYou'
   | 'notifyOnPullRequests'
   | 'notifyOnError'
+  | 'notifyOnSubagentErrors'
   | 'notifyOnQuestion'
   | 'notificationTemplates'
   | 'summarizeLastMessage'
@@ -241,6 +247,7 @@ export const createInitialUIState = (): Pick<UIStore,
   | 'agentMemoryViewedAt'
   | 'projectContextTab'
   | 'projectKnowledgePlanRequest'
+  | 'projectKnowledgeNoteRequest'
   | 'inputSpellcheckEnabled'
   | 'largeTextPasteBehavior'
   | 'documentAttachBehavior'
@@ -300,6 +307,7 @@ export const createInitialUIState = (): Pick<UIStore,
   gitSidebarWidth: DEFAULT_GIT_SIDEBAR_WIDTH,
   workflowsSidebarWidth: DEFAULT_WORKFLOWS_SIDEBAR_WIDTH,
   contextZoneSizes: {},
+  expandedContextZone: null,
   contextZoneExpandedChatSizes: {},
   workStatusExpandedSections: {},
   messageQueueExpanded: false,
@@ -360,6 +368,7 @@ export const createInitialUIState = (): Pick<UIStore,
   eventStreamStatus: 'idle',
   eventStreamHint: null,
   showReasoningTraces: true,
+  leadModelApprovalEnabled: true,
   sessionRecapEnabled: true,
   sessionSuggestionEnabled: true,
   sessionWorkEnabled: true,
@@ -396,6 +405,7 @@ export const createInitialUIState = (): Pick<UIStore,
   messageLimit: 200,
   fontSize: 100,
   chatFontSize: 100,
+  chatLineHeight: DEFAULT_CHAT_LINE_HEIGHT,
   globalDraftStarters: null,
   terminalFontSize: 14,
   terminalShell: 'auto',
@@ -432,7 +442,8 @@ export const createInitialUIState = (): Pick<UIStore,
   diffFileListMode: 'flat',
   diffFileTreeWidth: 240,
   walkthroughTocWidth: 224,
-  gitChangesViewMode: 'flat',
+  gitChangesViewMode: 'tree',
+  gitChangesViewModeExplicit: false,
   allowedInsecureGitOrigins: '',
   npmRegistry: '',
   modelRateLimitRequests: 100,
@@ -457,6 +468,7 @@ export const createInitialUIState = (): Pick<UIStore,
   notifyOnWaitingOnYou: false,
   notifyOnPullRequests: true,
   notifyOnError: true,
+  notifyOnSubagentErrors: false,
   notifyOnQuestion: true,
   notificationTemplates: {
     completion: { ...EMPTY_NOTIFICATION_TEMPLATES.completion },
@@ -506,6 +518,7 @@ export const createInitialUIState = (): Pick<UIStore,
   agentMemoryViewedAt: {},
   projectContextTab: 'notes',
   projectKnowledgePlanRequest: null,
+  projectKnowledgeNoteRequest: null,
   inputSpellcheckEnabled: false,
   largeTextPasteBehavior: DEFAULT_LARGE_TEXT_PASTE_BEHAVIOR,
   documentAttachBehavior: DEFAULT_DOCUMENT_ATTACH_BEHAVIOR,

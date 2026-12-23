@@ -65,6 +65,22 @@ const createRuntime = async ({
 };
 
 describe('settings runtime', () => {
+  it('reads the persisted locale from preferences when the legacy settings mirror omits it', async () => {
+    const { runtime, settingsFilePath, tempRoot, cleanup } = await createRuntime({
+      mergePersistedSettings: (current, changes) => ({ ...current, ...changes }),
+    });
+    try {
+      const preferences = path.join(tempRoot, 'preferences.json');
+      await fsPromises.writeFile(settingsFilePath, '{}');
+      await fsPromises.writeFile(preferences, JSON.stringify({
+        version: 1, fields: { locale: { value: 'zh-CN', updatedAt: 42 } },
+      }));
+      expect((await runtime.readSettingsFromDiskMigrated()).locale).toBe('zh-CN');
+    } finally {
+      await cleanup();
+    }
+  });
+
   it.each([[true, 'pasted-images'], [false, 'none']])(
     'migrates an attachment preference stored only in preferences.json (%s)',
     async (legacy, mode) => {
@@ -1057,12 +1073,17 @@ describe('settings runtime', () => {
       await runtime.persistSettings({ accountSwitchProviders: ['anthropic'] });
       expect(onManagedPluginSettingsChanged).toHaveBeenCalledTimes(3);
 
+      // The title model reaches OpenCode through the managed config.
+      await runtime.persistSettings({ titleModelOverride: 'openai/gpt-5.6-mini', titleModelVariant: '' });
+      await runtime.persistSettings({ titleModelVariant: 'low' });
+      expect(onManagedPluginSettingsChanged).toHaveBeenCalledTimes(5);
+
       // The request throttle plugin loads only while a gateway is set, and its
       // options change the budget it reads.
       await runtime.persistSettings({ modelRateLimitGateways: 'http://gw.corp' });
       await runtime.persistSettings({ modelRateLimitRequests: 50 });
       await runtime.persistSettings({ modelRateLimitWindowMinutes: 5 });
-      expect(onManagedPluginSettingsChanged).toHaveBeenCalledTimes(6);
+      expect(onManagedPluginSettingsChanged).toHaveBeenCalledTimes(8);
     } finally {
       await cleanup();
     }
@@ -1956,7 +1977,7 @@ describe('settings runtime: notification templates', () => {
       await fsPromises.writeFile(settingsFilePath, JSON.stringify({ locale: 'zh-CN', notificationTemplates: legacySeed }));
       const settings = await runtime.readSettingsFromDiskMigrated();
       expect(settings.notificationTemplates).toEqual(emptyTemplates);
-      expect(settings).toMatchObject({ notifyOnWorkDone: false, notifyOnWaitingOnYou: false });
+      expect(settings).toMatchObject({ notifyOnWorkDone: false, notifyOnWaitingOnYou: false, notifyOnSubagentErrors: false });
     } finally {
       await cleanup();
     }

@@ -1165,7 +1165,7 @@ const resolveWorktreeProjectContext = async (
   return { projectID, requestedDirectory: directoryPath, sandbox, primaryWorktree, worktreeRoot, legacyWorktreeRoot };
 };
 
-configureWorktreeLocationSettings({ readSettings: () => readSettingsForBridge() });
+configureWorktreeLocationSettings({ readSettings: () => (vscode.workspace && vscode.window ? readSettingsForBridge() : {}) });
 
 const listWorktreeEntries = worktreeRegistry.list;
 

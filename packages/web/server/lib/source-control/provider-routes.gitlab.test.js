@@ -1293,6 +1293,8 @@ describe('GitLab routes', () => {
     const fetch = vi.fn()
       .mockResolvedValueOnce(Response.json({ version: '17.9.0' }))
       .mockResolvedValueOnce(Response.json({ device_code: 'device' }))
+      .mockResolvedValueOnce(Response.json({}, { status: 401 }))
+      // The fork's self-managed GitLab fallback retries a refused bearer token once with PRIVATE-TOKEN.
       .mockResolvedValueOnce(Response.json({}, { status: 401 }));
     const response = await request(appWith({ store: makeStore(), fetch, execFile: async () => ({ stdout: 'invalid-cli-token' }), readSettings: async () => ({ gitlabClientId: 'client' }) }))
       .get('/api/source-control/gitlab/capabilities').query({ instance: origin }).expect(200);
@@ -1302,7 +1304,7 @@ describe('GitLab routes', () => {
       mergeChangeRequests: true, mergeMethods: ['merge', 'squash'], ci: true,
     });
     expect(fetch.mock.calls.map(([url]) => url)).toEqual([
-      `${origin}/api/v4/version`, `${origin}/oauth/authorize_device`, `${origin}/api/v4/user`,
+      `${origin}/api/v4/version`, `${origin}/oauth/authorize_device`, `${origin}/api/v4/user`, `${origin}/api/v4/user`,
     ]);
   });
 

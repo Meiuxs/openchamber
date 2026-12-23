@@ -83,7 +83,7 @@ const show = async () => {
       ...trackers,
       savedFilters: async () => ({ connected: true, filters: [] }),
       list: async () => ({ connected: true, items: [listedItem], cursor: null, hasMore: false }),
-      get: async (provider, id, containerId, instance) => {
+      get: async (provider, id, instance, containerId) => {
         reads.push({ provider, id, containerId, instance });
         return { connected: true, item: { ...listedItem, id: 'uuid-9', identifier: id } };
       },

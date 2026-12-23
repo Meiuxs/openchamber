@@ -108,9 +108,9 @@ describe('the run detail pane', () => {
       lastError: 'Branch is already checked out in C:/Users/someone/worktree/run',
     }));
 
-    expect(html).toContain('The branch is still checked out in another worktree');
+    expect(html).toContain('The branch is still checked out in another folder');
     expect(html).toContain('Technical detail');
-    const hintAt = html.indexOf('The branch is still checked out in another worktree');
+    const hintAt = html.indexOf('The branch is still checked out in another folder');
     const rawAt = html.indexOf('C:/Users/someone/worktree/run');
     expect(rawAt).toBeGreaterThan(hintAt);
   });
