@@ -61,14 +61,28 @@ same token.
    provider puts the borrowed account's secret (a key, or a sign-in's access
    token) wherever the active account's stands in the request headers, and
    the borrowed account's workspace in place of the active one's. The
-   borrow ends at `resetAt`, as soon as another account is active, or when the
-   borrowed account runs out too and the server has nothing else to offer; the
-   next request then goes out as OpenCode built it.
+   borrow ends at `resetAt`, as soon as another account is active, when the
+   borrowed account runs out too and the server has nothing else to offer, or
+   when its secret can no longer be read; the next request then goes out as
+   OpenCode built it. Whenever the plugin drops its borrowed view
+   (`POST /api/openchamber/limit-failover/borrow-end`) it tells the server,
+   which invalidates the rate gate's provider resolution and borrowed-account
+   marker, and clears the borrowed account's owner lease and waiters, so the
+   gate resolves the active account again.
 6. The plugin reports the ticket's outcome, and whether it borrowed, to
    `POST .../limit-failover/settle`. An applied move is broadcast as
    `openchamber:limit-failover` with `borrowed`, which picks the toast's
    wording; a failed one is forgotten, so its account does not count as just
-   moved to. An applied model move of a session another session runs
+   moved to. On an applied move the runtime also calls `onSessionMove` (wired to
+   the rate gate's `noteFailoverMove`) so the session releases or demotes its
+   old-account owner lease and carries priority to the new account; a borrowed
+   move adds `borrowed: true` and names the borrowed credential ID, letting the
+   rate gate resolve that credential while the primary stays active. A callback
+   failure is caught and never blocks the announcement.
+   `noteAccountSwitch` also calls `onAccountSwitch` and `onBorrowEnd` is wired
+   to the rate gate's invalidation, so failover, borrow end and user account
+   switches all clear the 10 s resolver cache before the retry. An applied model
+   move of a session another session runs
    (`operator-child` with a local owner) also leaves that owner a note with
    both models (`owner-notice.ts`, attached to the broadcast in
    `wiring.ts`, admitted without a wake): a lead once
@@ -122,8 +136,20 @@ account out it switched accounts first.
   Console's own. OpenCode never reads those keys then, and they open the same
   gateway, so they are borrowed like any Console account.
 - A borrowed account belongs to the account that was active when it was
-  borrowed. Once another account is active the borrow is dropped, so the
+  borrowed. Once another account is active or its `resetAt` passes, the borrow
+  is dropped and the plugin notifies the gate's borrow-end route, so the
   user's pick in Settings always wins.
+- The borrow-end route and `noteAccountSwitch` invalidate the rate gate for the
+  provider (or all providers), so a cached resolution cannot keep attributing
+  requests to the borrowed or previous credential.
+- When the borrowed account's secret cannot be resolved at request time (the
+  credential was removed, failed to resolve, or now points to another Console),
+  the request hook drops the borrow, notifies the borrow-end route and leaves
+  the headers on the active account, so the request and the rate gate's
+  attribution both use the account that actually sent it.
+- `LimitFailoverMove` carries `borrowed: true` only for an applied borrowed
+  account move; the rate gate uses the credential ID and reset time to resolve
+  and gate the borrowed account until the borrow ends.
 - A borrowed account that runs out too, with no other account or model left
   (`none` with `exhausted`, which `decide` answers only for a failure it
   counted), ends the borrow, and the plugin retries the request once on the

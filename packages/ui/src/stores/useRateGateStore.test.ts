@@ -1,9 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 
 import { useRateGateStore } from './useRateGateStore';
-import type { RateGateStatus } from '@/lib/rate-gate/status';
+import type { RateGateStatus, RateGateWaitingEntry } from '@/lib/rate-gate/status';
 
-const status = (waiting: Array<{ sessionId: string; retryAt: number }>): RateGateStatus => ({
+const status = (waiting: RateGateWaitingEntry[]): RateGateStatus => ({
   enabled: true,
   requests: 100,
   windowMinutes: 10,
@@ -40,6 +40,25 @@ describe('rate gate store', () => {
     };
     useRateGateStore.setState({ status: twoAccounts });
     expect(useRateGateStore.getState().waitingUntil('ses_1')).toBe(1_700_000_045_000);
+  });
+
+  test('waitingEntry keeps the queue position, priority and owner flags of the last entry', () => {
+    useRateGateStore.setState({
+      status: status([
+        { sessionId: 'ses_1', retryAt: 1_700_000_030_000, kind: 'title', position: 1, priority: false, owner: false },
+        { sessionId: 'ses_1', retryAt: 1_700_000_045_000, kind: 'primary', requestKey: 'req-2', position: 2, priority: true, owner: true },
+      ]),
+    });
+    expect(useRateGateStore.getState().waitingEntry('ses_1')).toEqual({
+      sessionId: 'ses_1',
+      retryAt: 1_700_000_045_000,
+      kind: 'primary',
+      requestKey: 'req-2',
+      position: 2,
+      priority: true,
+      owner: true,
+    });
+    expect(useRateGateStore.getState().waitingEntry('ses_2')).toBeNull();
   });
 
   test('waitingUntil is null without a status', () => {

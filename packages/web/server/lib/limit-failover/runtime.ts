@@ -21,6 +21,18 @@ export type LimitFailoverAnnouncement = {
   toModelId: string;
 };
 
+export type LimitFailoverMove = {
+  sessionID: string;
+  kind: 'account' | 'model';
+  providerID: string;
+  credentialID?: string;
+  resetAt?: number;
+  modelID?: string;
+  toProviderID?: string;
+  toModelID?: string;
+  borrowed?: boolean;
+};
+
 export type LimitFailoverDecision =
   | { action: 'none'; exhausted?: true }
   | { action: 'retry' }
@@ -34,6 +46,9 @@ export interface LimitFailoverDependencies {
   readSettings: () => Promise<StoredFailoverSettings | null>;
   authorizeRequest: (req: Request) => boolean;
   broadcastUiEvent?: (event: { type: 'openchamber:limit-failover'; properties: LimitFailoverAnnouncement }) => void;
+  onSessionMove?: (move: LimitFailoverMove) => void;
+  onAccountSwitch?: (credentialID: string) => void;
+  onBorrowEnd?: (providerID: string) => void;
   now?: () => number;
 }
 
@@ -49,6 +64,7 @@ interface SwitchTicket {
   sessionID: string;
   credentialID: string | null;
   announcement: LimitFailoverAnnouncement | null;
+  move: LimitFailoverMove | null;
   release: () => void;
 }
 
@@ -130,13 +146,26 @@ const borrowedSecrets = async (ctx, accounts, credentialID) => {
 
 // OpenCode builds every request with the active account. This puts the borrowed account's secret where the
 // active one's stands in the headers, so the active account never changes.
-const borrowCredentials = async (ctx, borrowedAccounts, event) => {
+const borrowCredentials = async (ctx, borrowedAccounts, event, notifyBorrowEnded) => {
   const providerID = event.model.providerID
   if (!borrowedAccounts.has(providerID)) return
   const accounts = await failoverAccounts(ctx, providerID)
   const borrowed = borrowedAccount(borrowedAccounts, providerID, accounts.activeCredentialID)
-  const secrets = borrowed && await borrowedSecrets(ctx, accounts, borrowed.credentialID)
-  if (!secrets) return
+  if (!borrowed) {
+    // The borrowed account's time ran out or the user made another account
+    // active; the gate must drop its borrowed view and resolve the active one.
+    await notifyBorrowEnded?.()
+    return
+  }
+  const secrets = await borrowedSecrets(ctx, accounts, borrowed.credentialID)
+  if (!secrets) {
+    // The borrowed account can no longer be read (removed, unresolvable, or
+    // another Console). Drop the borrow so both the plugin and the gate use
+    // the active account the request is actually sent with.
+    borrowedAccounts.delete(providerID)
+    await notifyBorrowEnded?.()
+    return
+  }
   for (const [name, value] of [...event.request.headers]) {
     if (value.includes(secrets.from)) event.request.headers.set(name, value.replaceAll(secrets.from, secrets.to))
     // The Console's config pins the active account's workspace in a header, and refuses a credential of another
@@ -153,6 +182,14 @@ export const createLimitFailoverSetupCode = ({ callbackExpr }: { callbackExpr: s
     // out its limit. Kept with the hooks of this plugin instance, so a reloaded plugin starts without either.
     const borrowedAccounts = new Map()
     const borrowingProviders = new Set()
+    const endBorrow = async (target, providerID) => {
+      await fetch(target.url + "/borrow-end", {
+        method: "POST",
+        headers: { "content-type": "application/json", authorization: "Bearer " + target.token },
+        body: JSON.stringify({ providerID }),
+        signal: AbortSignal.timeout(10_000),
+      }).catch(() => undefined)
+    }
     await ctx.session.hook("retry", async (event) => {
       if (event.agent === "openchamber-private-review") return
       if (!LIMIT_ERROR_TYPES.has(event.error?.type)) return
@@ -162,7 +199,9 @@ export const createLimitFailoverSetupCode = ({ callbackExpr }: { callbackExpr: s
         const sentAt = Date.now()
         const providerID = event.model.providerID
         const accounts = await failoverAccounts(ctx, providerID)
+        const hadBorrow = borrowedAccounts.has(providerID)
         const borrowed = borrowedAccount(borrowedAccounts, providerID, accounts.activeCredentialID)
+        if (hadBorrow && !borrowed) await endBorrow(target, providerID)
         const response = await fetch(target.url, {
           method: "POST",
           headers: { "content-type": "application/json", authorization: "Bearer " + target.token },
@@ -195,6 +234,7 @@ export const createLimitFailoverSetupCode = ({ callbackExpr }: { callbackExpr: s
           // A short throttle is not running out: the borrow stays, and OpenCode retries it on the same account.
           if (borrowed && answer.exhausted) {
             borrowedAccounts.delete(providerID)
+            await endBorrow(target, providerID)
             if (!event.decision?.retry) event.decision = { retry: true, delay: 0 }
           }
           return
@@ -220,7 +260,7 @@ export const createLimitFailoverSetupCode = ({ callbackExpr }: { callbackExpr: s
           if (borrows) {
             if (!await borrowedSecrets(ctx, accounts, answer.credentialID)) throw new Error("account cannot be borrowed")
             if (!borrowingProviders.has(providerID)) {
-              await ctx.session.hook("http.request", (request) => borrowCredentials(ctx, borrowedAccounts, request), { providerID })
+              await ctx.session.hook("http.request", (request) => borrowCredentials(ctx, borrowedAccounts, request, () => endBorrow(target, providerID)), { providerID })
               borrowingProviders.add(providerID)
             }
             borrowedAccounts.set(providerID, {
@@ -275,6 +315,9 @@ export const createLimitFailoverRuntime = ({
   readSettings,
   authorizeRequest,
   broadcastUiEvent = () => {},
+  onSessionMove,
+  onAccountSwitch,
+  onBorrowEnd,
   now = Date.now,
 }: LimitFailoverDependencies) => {
   const pluginDirectory = path.join(instanceDir, 'limit-failover', PLUGIN_ID);
@@ -372,7 +415,7 @@ export const createLimitFailoverRuntime = ({
       if (next) {
         settledAt.set(`${report.sessionID}:${next.id}`, at);
         if (switchedAt.has(next.id)) {
-          const ticket = openTicket(at, { sessionID: report.sessionID, credentialID: null, announcement: null });
+          const ticket = openTicket(at, { sessionID: report.sessionID, credentialID: null, announcement: null, move: null });
           return { action: 'use-credential', credentialID: next.id, resetAt: failure.resetAt, ticket };
         }
         switchedAt.set(next.id, at);
@@ -386,6 +429,13 @@ export const createLimitFailoverRuntime = ({
             fromAccount: report.credentials.find((credential) => credential.id === active)?.label ?? null,
             toAccount: next.label,
             borrowed: false,
+          },
+          move: {
+            sessionID: report.sessionID,
+            kind: 'account',
+            providerID: report.providerID,
+            credentialID: next.id,
+            resetAt: failure.resetAt,
           },
         });
         return { action: 'use-credential', credentialID: next.id, resetAt: failure.resetAt, ticket };
@@ -408,6 +458,14 @@ export const createLimitFailoverRuntime = ({
           toProviderId: fallback.providerID,
           toModelId: fallback.id,
         },
+        move: {
+          sessionID: report.sessionID,
+          kind: 'model',
+          providerID: report.providerID,
+          modelID: report.modelID,
+          toProviderID: fallback.providerID,
+          toModelID: fallback.id,
+        },
       });
       return { action: 'switch-model', model: fallback, ticket };
     }
@@ -420,6 +478,13 @@ export const createLimitFailoverRuntime = ({
     tickets.delete(ticketID);
     ticket.release();
     if (applied) {
+      if (ticket.move) {
+        try {
+          onSessionMove?.(borrowed ? { ...ticket.move, borrowed: true } : ticket.move);
+        } catch {
+          void 0;
+        }
+      }
       if (ticket.announcement) {
         const announcement = ticket.announcement.kind === 'account' ? { ...ticket.announcement, borrowed } : ticket.announcement;
         broadcastUiEvent({ type: 'openchamber:limit-failover', properties: announcement });
@@ -442,7 +507,14 @@ export const createLimitFailoverRuntime = ({
     const at = now();
     forgetOldSettlements(at);
     switchedAt.set(credentialID, at);
+    try {
+      onAccountSwitch?.(credentialID);
+    } catch {
+      void 0;
+    }
   };
+
+  const borrowEndSchema = z.object({ providerID: z.string().min(1) });
 
   const registerRoutes = (app: Application, express: Pick<ExpressFactory, 'json'>) => {
     app.post(ROUTE, express.json({ limit: '256kb' }), async (req, res) => {
@@ -461,6 +533,17 @@ export const createLimitFailoverRuntime = ({
       const outcome = settleSchema.safeParse(req.body);
       if (!outcome.success) return res.status(400).json({ error: 'Invalid outcome' });
       return res.json({ settled: settle(outcome.data.ticket, outcome.data.applied, outcome.data.borrowed) });
+    });
+    app.post(`${ROUTE}/borrow-end`, express.json({ limit: '16kb' }), (req, res) => {
+      if (!authorizeRequest(req)) return res.status(401).json({ error: 'Unauthorized' });
+      const body = borrowEndSchema.safeParse(req.body);
+      if (!body.success) return res.status(400).json({ error: 'Invalid borrow end' });
+      try {
+        onBorrowEnd?.(body.data.providerID);
+      } catch {
+        void 0;
+      }
+      return res.json({ ok: true });
     });
   };
 

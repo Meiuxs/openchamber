@@ -2,7 +2,8 @@ import express from 'express';
 import request from 'supertest';
 import { describe, expect, it } from 'vitest';
 
-import { createRateGateRuntime, WAIT_STAGGER_MS } from './runtime.js';
+import { accountKeyFromSecret, createAccountResolver } from './policy.js';
+import { createRateGateRuntime, STATE_IDLE_TTL_MS, WAIT_STAGGER_MS } from './runtime.js';
 
 const DEFAULT_CONFIG = { requests: 3, windowMinutes: 10, gateways: ['http://gw.corp'] };
 
@@ -91,10 +92,14 @@ describe('rate gate window', () => {
     const { runtime, advance } = await setup({ requests: 1, windowMinutes: 10, gateways: ['http://gw.corp'] });
     await runtime.acquire(acquireBody());
     await runtime.acquire(acquireBody());
-    expect((await runtime.status()).accounts[0].waiting).toEqual([{ sessionId: 's1', retryAt: 1_600_000 }]);
+    expect((await runtime.status()).accounts[0].waiting).toMatchObject([
+      { sessionId: 's1', retryAt: 1_600_000, kind: 'primary', position: 1, priority: true, owner: true },
+    ]);
     // The plugin sleeps up to 60 s before asking again; the row has to survive it.
     advance(60_000);
-    expect((await runtime.status()).accounts[0].waiting).toEqual([{ sessionId: 's1', retryAt: 1_600_000 }]);
+    expect((await runtime.status()).accounts[0].waiting).toMatchObject([
+      { sessionId: 's1', retryAt: 1_600_000, kind: 'primary', position: 1, priority: true, owner: true },
+    ]);
     advance(31_000);
     expect((await runtime.status()).accounts[0].waiting).toEqual([]);
   });
@@ -153,6 +158,94 @@ describe('rate gate window', () => {
     });
     await expect(runtime.acquire(acquireBody()))
       .resolves.toMatchObject({ action: 'pass', gated: true, accountKey: 'provider:intranet' });
+  });
+
+  it('shares one budget between providers whose stored keys carry the same token', async () => {
+    const resolveAccount = createAccountResolver({
+      readCredentialEntries: async () => [
+        { id: 'cred-a', integrationID: 'first', active: true, label: 'First', value: { type: 'key', key: 'shared-token' } },
+        { id: 'cred-b', integrationID: 'second', active: true, label: 'Second', value: { type: 'key', key: 'shared-token' } },
+      ],
+      readCredentialMap: async () => ({}),
+      readProviderConfig: () => null,
+    });
+    const { runtime } = await setup({ requests: 2, windowMinutes: 10, gateways: ['http://gw.corp'] }, { resolveAccount });
+    const sharedKey = `key:${accountKeyFromSecret('shared-token')}`;
+    expect(await runtime.acquire(acquireBody({ providerID: 'first' })))
+      .toMatchObject({ action: 'pass', gated: true, accountKey: sharedKey });
+    expect(await runtime.acquire(acquireBody({ providerID: 'second' })))
+      .toMatchObject({ action: 'pass', gated: true, accountKey: sharedKey });
+    expect(await runtime.acquire(acquireBody({ providerID: 'second', sessionID: 's3' })))
+      .toMatchObject({ action: 'wait', gated: true, accountKey: sharedKey });
+    const { accounts } = await runtime.status();
+    expect(accounts).toHaveLength(1);
+    expect(accounts[0]).toMatchObject({ key: sharedKey, used: 2, remaining: 0 });
+    expect([...accounts[0].providerIds].sort()).toEqual(['first', 'second']);
+  });
+
+  it('merges an OAuth credential with a configured key of the same token and routes the old key', async () => {
+    const resolveAccount = createAccountResolver({
+      readCredentialEntries: async () => [
+        { id: 'cred-oauth', integrationID: 'login', active: true, label: 'Login', value: { type: 'oauth', access: 'shared-token', refresh: 'r' } },
+      ],
+      readCredentialMap: async () => ({}),
+      readProviderConfig: (providerID) => (providerID === 'configured' ? { apiKey: 'shared-token' } : null),
+    });
+    const { runtime, at } = await setup(
+      { requests: 2, windowMinutes: 10, gateways: ['http://gw.corp'] },
+      { resolveAccount },
+    );
+    const tokenKey = `key:${accountKeyFromSecret('shared-token')}`;
+    expect(await runtime.acquire(acquireBody({ providerID: 'configured' })))
+      .toMatchObject({ action: 'pass', accountKey: tokenKey });
+    expect(await runtime.acquire(acquireBody({ providerID: 'login' })))
+      .toMatchObject({ action: 'pass', accountKey: 'credential:cred-oauth' });
+
+    const resetAt = '600s';
+    await runtime.report({
+      providerID: 'configured',
+      sessionID: 's1',
+      accountKey: tokenKey,
+      status: 200,
+      remaining: 0,
+      resetAt,
+    });
+    await expect(runtime.status()).resolves.toMatchObject({
+      accounts: [{ key: 'credential:cred-oauth', authoritative: true, remaining: 0 }],
+    });
+    expect(await runtime.acquire(acquireBody({ providerID: 'configured', sessionID: 's3' })))
+      .toMatchObject({ action: 'wait', accountKey: 'credential:cred-oauth', retryAt: at() + 600_000 });
+  });
+
+  it('keeps resolved aliases and label when a report carries an unknown account key', async () => {
+    const tokenKey = `key:${accountKeyFromSecret('shared-token')}`;
+    const resolveAccount = async (providerID) => (providerID === 'configured'
+      ? { key: tokenKey, label: null }
+      : { key: 'credential:new', label: 'Login', aliases: [tokenKey] });
+    const { runtime } = await setup(
+      { requests: 2, windowMinutes: 10, gateways: ['http://gw.corp'] },
+      { resolveAccount },
+    );
+    expect(await runtime.acquire(acquireBody({ providerID: 'configured' })))
+      .toMatchObject({ action: 'pass', accountKey: tokenKey });
+    await runtime.report({
+      providerID: 'login',
+      sessionID: 's1',
+      accountKey: 'credential:old',
+      url: 'http://gw.corp/v1/chat',
+      status: 200,
+      remaining: 0,
+      resetAt: '600s',
+    });
+    const { accounts } = await runtime.status();
+    expect(accounts).toHaveLength(1);
+    expect(accounts[0]).toMatchObject({
+      key: 'credential:new',
+      label: 'Login',
+      remaining: 0,
+      authoritative: true,
+    });
+    expect(accounts[0].providerIds).toEqual(expect.arrayContaining(['configured', 'login']));
   });
 
   it('reports enabled with configured caps', async () => {
@@ -228,9 +321,10 @@ describe('gateway reported quota is spent by grants', () => {
     const { runtime } = await setup({ requests: 100, windowMinutes: 10, gateways: ['http://gw.corp'] });
     await runtime.acquire(acquireBody());
     await runtime.report({ providerID: 'intranet', sessionID: 's1', status: 200, remaining: 3, resetAt: 1_000_000 + 600_000 });
+    await runtime.release({ sessionID: 's1' });
 
     const answers = [];
-    for (let index = 0; index < 6; index += 1) answers.push((await runtime.acquire(acquireBody({ sessionID: `s${index}` }))).action);
+    for (let index = 0; index < 6; index += 1) answers.push((await runtime.acquire(acquireBody({ sessionID: 'owner' }))).action);
     expect(answers).toEqual(['pass', 'pass', 'pass', 'wait', 'wait', 'wait']);
     await expect(runtime.status()).resolves.toMatchObject({ accounts: [{ remaining: 0, authoritative: true }] });
   });
@@ -259,6 +353,46 @@ describe('gateway reported quota is spent by grants', () => {
     const resetSeconds = Math.floor((1_000_000 + 300_000) / 1000);
     await runtime.report({ providerID: 'intranet', sessionID: 's1', status: 200, remaining: 0, resetAt: resetSeconds });
     await expect(runtime.status()).resolves.toMatchObject({ accounts: [{ authoritative: true, remaining: 0 }] });
+  });
+
+  it('calibrates from standard ratelimit headers', async () => {
+    const { runtime, at } = await setup({ requests: 100, windowMinutes: 10, gateways: ['http://gw.corp'] });
+    await runtime.report({
+      providerID: 'intranet',
+      sessionID: 's1',
+      status: 200,
+      headers: { 'ratelimit-remaining': '1', 'ratelimit-reset': '30s' },
+    });
+    expect((await runtime.acquire(acquireBody({ sessionID: 's2' }))).action).toBe('pass');
+    expect(await runtime.acquire(acquireBody({ sessionID: 's3' })))
+      .toMatchObject({ action: 'wait', retryAt: at() + 30_000 });
+  });
+
+  it('only tightens authoritative remaining within one reset window', async () => {
+    const { runtime } = await setup({ requests: 100, windowMinutes: 10, gateways: ['http://gw.corp'] });
+    const resetAt = '60s';
+    await runtime.report({ providerID: 'intranet', sessionID: 's1', status: 200, remaining: 5, resetAt });
+    await runtime.report({ providerID: 'intranet', sessionID: 's1', status: 200, remaining: 9, resetAt });
+    await runtime.report({ providerID: 'intranet', sessionID: 's2', status: 200, remaining: 3, resetAt });
+    await expect(runtime.status()).resolves.toMatchObject({ accounts: [{ remaining: 3, authoritative: true }] });
+    for (let index = 0; index < 3; index += 1) {
+      expect((await runtime.acquire(acquireBody({ sessionID: 'owner' }))).action).toBe('pass');
+    }
+    expect((await runtime.acquire(acquireBody({ sessionID: 'blocked' }))).action).toBe('wait');
+  });
+
+  it('ignores an older absolute reset window and adopts a newer one', async () => {
+    const { runtime } = await setup({ requests: 100, windowMinutes: 10, gateways: ['http://gw.corp'] });
+    await runtime.report({ providerID: 'intranet', sessionID: 's1', status: 200, remaining: 2, resetAt: 1_700_000_060_000 });
+    await runtime.report({ providerID: 'intranet', sessionID: 's1', status: 200, remaining: 8, resetAt: 1_700_000_030_000 });
+    await expect(runtime.status()).resolves.toMatchObject({
+      accounts: [{ remaining: 2, resetAt: 1_700_000_060_000, authoritative: true }],
+    });
+
+    await runtime.report({ providerID: 'intranet', sessionID: 's2', status: 200, remaining: 4, resetAt: 1_700_000_120_000 });
+    await expect(runtime.status()).resolves.toMatchObject({
+      accounts: [{ remaining: 4, resetAt: 1_700_000_120_000, authoritative: true }],
+    });
   });
 
   it('attributes a report from a forgotten account key to the current account', async () => {
@@ -310,6 +444,22 @@ describe('gateway recovery time on 429', () => {
     expect(await runtime.acquire(acquireBody())).toMatchObject({ action: 'wait', retryAt: 1_600_000 });
   });
 
+  it('starts the 429 cooldown after slow account attribution finishes', async () => {
+    const { runtime, advance } = await setup(
+      { requests: 100, windowMinutes: 10, gateways: ['http://gw.corp'] },
+      {
+        resolveAccount: async () => {
+          advance(5_000);
+          return { key: 'credential:a', label: 'me' };
+        },
+      },
+    );
+    await runtime.report({ providerID: 'intranet', sessionID: 's1', status: 429, retryAfterMs: 2_000 });
+    await expect(runtime.status()).resolves.toMatchObject({
+      accounts: [{ limitedUntil: 1_005_000 + 2_000 }],
+    });
+  });
+
   it('lets the gateway retry time reopen an account an earlier report had closed', async () => {
     // A "0 left" report used to outvote the gateway's own retry time, so a two
     // second 429 still froze the account until the reset header.
@@ -319,7 +469,8 @@ describe('gateway recovery time on 429', () => {
     expect((await runtime.acquire(acquireBody({ sessionID: 's2' }))).action).toBe('wait');
     await runtime.report({ providerID: 'intranet', sessionID: 's1', status: 429, retryAfterMs: 2_000 });
     advance(3_000);
-    expect((await runtime.acquire(acquireBody({ sessionID: 's3' }))).action).toBe('pass');
+    expect((await runtime.acquire(acquireBody({ sessionID: 's1' }))).action).toBe('pass');
+    expect((await runtime.acquire(acquireBody({ sessionID: 's2' }))).action).toBe('wait');
   });
 
   it('still cools for a moment when a 429 arrives with nothing spent in the window', async () => {
@@ -380,7 +531,7 @@ describe('rate gate broadcast', () => {
     await runtime.acquire(acquireBody({ sessionID: 's2' }));
     await settle();
     expect(sent.at(-1).accounts[0].waiting).toEqual([
-      { sessionId: 's2', retryAt: 1_600_000 },
+      { sessionId: 's2', retryAt: 1_600_000, kind: 'primary', position: 1, priority: true, owner: false },
     ]);
   });
 
@@ -464,7 +615,7 @@ describe('the usage a panel reads', () => {
   it('uses the configured limit when the gateway has not reported', async () => {
     const { runtime } = await setup({ requests: 100, windowMinutes: 10, gateways: ['http://gw.corp'] });
     await runtime.acquire(acquireBody());
-    await runtime.acquire(acquireBody({ sessionID: 's2' }));
+    await runtime.acquire(acquireBody());
     await expect(runtime.status()).resolves.toMatchObject({ accounts: [{ used: 2, limit: 100, remaining: 98 }] });
   });
 
@@ -473,6 +624,127 @@ describe('the usage a panel reads', () => {
     await runtime.acquire(acquireBody());
     await runtime.report({ providerID: 'intranet', sessionID: 's1', accountKey: 'credential:a', status: 429 });
     await expect(runtime.status()).resolves.toMatchObject({ accounts: [{ used: 1, limit: 100, remaining: 0 }] });
+  });
+});
+
+describe('account state lifecycle', () => {
+  it('tightens a relative reset after time advances without opening a newer window', async () => {
+    const { runtime, advance } = await setup({ requests: 100, windowMinutes: 10, gateways: ['http://gw.corp'] });
+    await runtime.report({
+      providerID: 'intranet',
+      sessionID: 's1',
+      status: 200,
+      headers: { 'x-ratelimit-remaining': '5', 'x-ratelimit-reset': '60s' },
+    });
+    await expect(runtime.status()).resolves.toMatchObject({
+      accounts: [{ authoritative: true, remaining: 5, resetAt: 1_060_000 }],
+    });
+
+    // The wall clock moved, so the same relative header now points past the
+    // live reset. It must not be mistaken for a freshly opened window.
+    advance(10_000);
+    await runtime.report({
+      providerID: 'intranet',
+      sessionID: 's1',
+      status: 200,
+      headers: { 'x-ratelimit-remaining': '9', 'x-ratelimit-reset': '60s' },
+    });
+    await expect(runtime.status()).resolves.toMatchObject({
+      accounts: [{ authoritative: true, remaining: 5, resetAt: 1_060_000 }],
+    });
+
+    advance(5_000);
+    await runtime.report({
+      providerID: 'intranet',
+      sessionID: 's1',
+      status: 200,
+      headers: { 'x-ratelimit-remaining': '3', 'x-ratelimit-reset': '60s' },
+    });
+    await expect(runtime.status()).resolves.toMatchObject({
+      accounts: [{ authoritative: true, remaining: 3, resetAt: 1_060_000 }],
+    });
+  });
+
+  it('ignores a late 429 for an unknown account key instead of cooling the current account', async () => {
+    const events = [];
+    const { runtime } = await setup(
+      { requests: 100, windowMinutes: 10, gateways: ['http://gw.corp'] },
+      { log: (details) => events.push(details) },
+    );
+    await runtime.acquire(acquireBody());
+    await runtime.report({
+      providerID: 'intranet',
+      sessionID: 's1',
+      accountKey: 'credential:old',
+      status: 429,
+      retryAfterMs: 120_000,
+    });
+    expect(events.some((event) => event.event === 'report_ignored_unknown_account')).toBe(true);
+    await expect(runtime.status()).resolves.toMatchObject({
+      accounts: [{ key: 'credential:a', limitedUntil: null }],
+    });
+    await expect(runtime.acquire(acquireBody())).resolves.toMatchObject({ action: 'pass', owner: true });
+  });
+
+  it('migrates a provisional provider fallback state when the credential recovers', async () => {
+    let recovered = false;
+    const { runtime } = await setup(
+      { requests: 5, windowMinutes: 10, gateways: ['http://gw.corp'] },
+      {
+        resolveAccount: async () => {
+          if (!recovered) throw new Error('credential store offline');
+          return { key: 'credential:real', label: 'me', credentialID: 'cred-real' };
+        },
+      },
+    );
+    await expect(runtime.acquire(acquireBody())).resolves.toMatchObject({
+      action: 'pass',
+      accountKey: 'provider:intranet',
+      owner: true,
+    });
+    recovered = true;
+    await expect(runtime.acquire(acquireBody())).resolves.toMatchObject({
+      action: 'pass',
+      accountKey: 'credential:real',
+      owner: true,
+    });
+    const { accounts } = await runtime.status();
+    expect(accounts).toHaveLength(1);
+    expect(accounts[0]).toMatchObject({ key: 'credential:real', used: 2, owner: { sessionId: 's1' } });
+  });
+
+  it('migrates an account state when a stored API key rotates under the same credential', async () => {
+    let token = 'old-token';
+    const { runtime } = await setup(
+      { requests: 5, windowMinutes: 10, gateways: ['http://gw.corp'] },
+      {
+        resolveAccount: async () => ({
+          key: `key:${accountKeyFromSecret(token)}`,
+          label: 'me',
+          credentialID: 'cred-1',
+        }),
+      },
+    );
+    const oldKey = `key:${accountKeyFromSecret('old-token')}`;
+    const newKey = `key:${accountKeyFromSecret('new-token')}`;
+    await expect(runtime.acquire(acquireBody())).resolves.toMatchObject({ action: 'pass', accountKey: oldKey });
+    await runtime.acquire(acquireBody({ sessionID: 's2' }));
+    token = 'new-token';
+    await expect(runtime.acquire(acquireBody())).resolves.toMatchObject({
+      action: 'pass',
+      accountKey: newKey,
+      owner: true,
+    });
+    const { accounts } = await runtime.status();
+    expect(accounts.map((account) => account.key)).toEqual([newKey]);
+    expect(accounts[0]).toMatchObject({ used: 2, owner: { sessionId: 's1' } });
+  });
+
+  it('removes an idle account state with no active work after the idle ttl', async () => {
+    const { runtime, advance } = await setup({ requests: 1, windowMinutes: 10, gateways: ['http://gw.corp'] });
+    await runtime.acquire(acquireBody());
+    advance(STATE_IDLE_TTL_MS + 1_000);
+    await expect(runtime.status()).resolves.toMatchObject({ accounts: [] });
   });
 });
 
@@ -487,8 +759,8 @@ describe('backoff on repeated 429 without a gateway time', () => {
     await cool(runtime);
     expect((await runtime.status()).accounts[0].limitedUntil).toBe(at() + 60_000);
     advance(60_000);
-    await runtime.acquire(acquireBody({ sessionID: 's2' }));
-    await cool(runtime, 's2');
+    await runtime.acquire(acquireBody());
+    await cool(runtime);
     expect((await runtime.status()).accounts[0].limitedUntil).toBe(at() + 120_000);
   });
 
@@ -520,8 +792,8 @@ describe('backoff on repeated 429 without a gateway time', () => {
     await runtime.acquire(acquireBody());
     await cool(runtime);
     advance(60_000);
-    await runtime.acquire(acquireBody({ sessionID: 's2' }));
-    await cool(runtime, 's2');
+    await runtime.acquire(acquireBody());
+    await cool(runtime);
     const limitedUntil = (await runtime.status()).accounts[0].limitedUntil;
     expect(limitedUntil).toBe(1_000_000 + 60_000 + 120_000);
     expect((await runtime.acquire(acquireBody({ sessionID: 's3' }))).retryAt).toBe(limitedUntil);
@@ -575,8 +847,8 @@ describe('backoff on repeated 429 without a gateway time', () => {
     await runtime.acquire(acquireBody());
     await cool(runtime);
     advance(60_000);
-    await runtime.acquire(acquireBody({ sessionID: 's2' }));
-    await cool(runtime, 's2');
+    await runtime.acquire(acquireBody());
+    await cool(runtime);
     const until = at() + 120_000;
     advance(60_000);
     await cool(runtime, 's2');

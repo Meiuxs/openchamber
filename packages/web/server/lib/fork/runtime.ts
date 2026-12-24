@@ -7,11 +7,20 @@ import { setGuestConfigurationNote } from '../guests/catalog.js';
 import { stopGuestService } from '../guests/service.js';
 import { createIssueDispatcher } from '../local/dispatcher.js';
 import { createServerRateGateRuntime } from '../rate-gate/server-runtime.js';
+import type { RateGateFailoverMove } from '../rate-gate/runtime.js';
 import { configureWorktreeLocationSettings } from './worktree-location.js';
 
 export const BUILTIN_CODEGRAPH_GUEST_ID = 'openchamber-builtin-codegraph';
 
 export type ForkRateGateRuntime = ReturnType<typeof createServerRateGateRuntime>;
+
+export const createRateGateFailoverCallbacks = (
+  getRuntime: () => ForkRateGateRuntime | null | undefined,
+) => ({
+  onSessionMove: (move: RateGateFailoverMove) => getRuntime()?.noteFailoverMove(move),
+  onAccountSwitch: () => getRuntime()?.invalidateAccount(),
+  onBorrowEnd: (providerID: string) => getRuntime()?.invalidateAccount(providerID),
+});
 
 type IssueDispatchDeps = Pick<
   Parameters<typeof createIssueDispatcher>[0],

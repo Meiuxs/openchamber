@@ -4,7 +4,7 @@ import { create } from 'zustand';
 import { runtimeFetch } from '@/lib/runtime-fetch';
 import { subscribeOpenchamberEvents } from '@/lib/openchamberEvents';
 import { subscribeRuntimeEndpointChanged } from '@/lib/runtime-switch';
-import { rateGateStatusSchema, type RateGateStatus } from '@/lib/rate-gate/status';
+import { rateGateStatusSchema, type RateGateStatus, type RateGateWaitingEntry } from '@/lib/rate-gate/status';
 import { nextReleaseAt } from '@/lib/rate-gate/nextRelease';
 import { scheduleAt } from '@/lib/timing/scheduleAt';
 import { subscribePolling } from '@/lib/timing/subscribePolling';
@@ -17,6 +17,7 @@ type RateGateStore = {
   status: RateGateStatus | null;
   loading: boolean;
   fetchStatus: () => Promise<void>;
+  waitingEntry: (sessionId: string) => RateGateWaitingEntry | null;
   waitingUntil: (sessionId: string) => number | null;
 };
 
@@ -99,17 +100,18 @@ export const useRateGateStore = create<RateGateStore>((set, get) => ({
       set({ loading: false });
     }
   },
-  waitingUntil: (sessionId) => {
+  waitingEntry: (sessionId) => {
     const accounts = get().status?.accounts ?? [];
-    let until: number | null = null;
+    let entry: RateGateWaitingEntry | null = null;
     for (const account of accounts) {
-      for (const entry of account.waiting) {
-        if (entry.sessionId !== sessionId) continue;
-        if (until === null || entry.retryAt > until) until = entry.retryAt;
+      for (const candidate of account.waiting) {
+        if (candidate.sessionId !== sessionId) continue;
+        if (entry === null || candidate.retryAt > entry.retryAt) entry = candidate;
       }
     }
-    return until;
+    return entry;
   },
+  waitingUntil: (sessionId) => get().waitingEntry(sessionId)?.retryAt ?? null,
 }));
 
 export const useRateGateStatus = (): RateGateStatus | null => {
