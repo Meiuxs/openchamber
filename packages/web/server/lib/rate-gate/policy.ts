@@ -9,19 +9,41 @@ const MAX_WINDOW_MINUTES = 1440;
 export type RateGateConfig = { requests: number; windowMinutes: number; gateways: string[] };
 export type RateGateCaps = { requests: number | null; windowMinutes: number | null };
 export type RateGateResolution = { config: RateGateConfig; caps: RateGateCaps };
+export type ResetKind = 'absolute' | 'relative';
 export type RateLimitHeaders = { remaining: number | null; resetAt: number | null; retryAfterMs: number | null };
+export type DetailedRateLimitHeaders = RateLimitHeaders & { resetKind: ResetKind | null };
 export type RateGateSettingsInput = {
   modelRateLimitRequests?: unknown;
   modelRateLimitWindowMinutes?: unknown;
   modelRateLimitGateways?: unknown;
 };
 export type RateGatePolicyInput = { requests?: unknown; windowMinutes?: unknown; gateways?: unknown } | null;
-export type AccountResolution = { key: string; label: string | null };
-export type CredentialEntryLike = { id: string; integrationID: string; active: boolean; label?: string | null };
+export type AccountResolution = { key: string; label: string | null; aliases?: string[]; credentialID?: string };
+export type AccountResolver = ((providerID: string) => Promise<AccountResolution>) & {
+  invalidate: (providerID?: string) => void;
+  clear: () => void;
+  resolveCredential: (credentialID: string, providerID?: string) => Promise<AccountResolution | null>;
+};
+export type CredentialValueLike = { type?: string; key?: string; access?: string; refresh?: string } | string;
+const credentialValueObjectSchema = z.object({
+  type: z.string().optional(),
+  key: z.string().optional(),
+  access: z.string().optional(),
+  refresh: z.string().optional(),
+});
+export type CredentialEntryLike = {
+  id: string;
+  integrationID: string;
+  active: boolean;
+  label?: string | null;
+  value?: CredentialValueLike;
+  token?: string | null;
+};
 export type AccountResolverDependencies = {
   readCredentialEntries: () => Promise<CredentialEntryLike[]>;
   readCredentialMap: () => Promise<Record<string, { key?: string; token?: string; label?: string }>>;
   readProviderConfig: (providerID: string) => { apiKey?: string; baseURL?: string } | null;
+  resolveIntegrationID?: (providerID: string) => Promise<string | null | undefined> | string | null | undefined;
   now?: () => number;
   cacheTtlMs?: number;
 };
@@ -141,8 +163,18 @@ const durationUnitMs = (unit: string): number => {
   }
 };
 
-const REMAINING_HEADERS = ['x-ratelimit-remaining', 'x-ratelimit-remaining-requests', 'anthropic-ratelimit-requests-remaining'];
-const RESET_HEADERS = ['x-ratelimit-reset', 'x-ratelimit-reset-requests', 'anthropic-ratelimit-requests-reset'];
+const REMAINING_HEADERS = [
+  'x-ratelimit-remaining',
+  'x-ratelimit-remaining-requests',
+  'anthropic-ratelimit-requests-remaining',
+  'ratelimit-remaining',
+];
+const RESET_HEADERS = [
+  'x-ratelimit-reset',
+  'x-ratelimit-reset-requests',
+  'anthropic-ratelimit-requests-reset',
+  'ratelimit-reset',
+];
 
 export const parseDurationMs = (raw: string): number | null => {
   const text = raw.trim().toLowerCase();
@@ -176,20 +208,29 @@ const parseRetryAfterMs = (record: Record<string, string>, now: number): number 
   return Number.isNaN(date) ? null : Math.max(0, date - now);
 };
 
-export const parseResetValue = (raw: number | string, now = Date.now()): number | null => {
+export type ResetParse = { resetAt: number | null; resetKind: ResetKind | null };
+
+const parseResetDetailed = (raw: number | string, now: number): ResetParse => {
   const text = String(raw).trim();
-  if (text === '') return null;
+  if (text === '') return { resetAt: null, resetKind: null };
   if (PLAIN_NUMBER.test(text)) {
     const value = Number(text);
-    return Number.isFinite(value) && value > 0 ? normalizeResetAt(value, now) : null;
+    if (!Number.isFinite(value) || value <= 0) return { resetAt: null, resetKind: null };
+    if (value > 1e12) return { resetAt: Math.round(value), resetKind: 'absolute' };
+    if (value > 1e9) return { resetAt: Math.round(value * 1000), resetKind: 'absolute' };
+    return { resetAt: now + Math.round(value * 1000), resetKind: 'relative' };
   }
   const duration = parseDurationMs(text);
-  if (duration !== null) return now + Math.round(duration);
+  if (duration !== null) return { resetAt: now + Math.round(duration), resetKind: 'relative' };
   const date = Date.parse(text);
-  return Number.isNaN(date) ? null : date;
+  return Number.isNaN(date) ? { resetAt: null, resetKind: null } : { resetAt: date, resetKind: 'absolute' };
 };
 
-export const parseRateLimitRecord = (record: Record<string, string>, now = Date.now()): RateLimitHeaders => {
+export const parseResetValue = (raw: number | string, now = Date.now()): number | null => parseResetDetailed(raw, now).resetAt;
+
+export const parseResetValueWithKind = (raw: number | string, now = Date.now()): ResetParse => parseResetDetailed(raw, now);
+
+export const parseRateLimitRecordDetailed = (record: Record<string, string>, now = Date.now()): DetailedRateLimitHeaders => {
   const lower: Record<string, string> = {};
   for (const [key, value] of Object.entries(record)) {
     if (value.trim() !== '') lower[key.toLowerCase()] = value;
@@ -201,9 +242,14 @@ export const parseRateLimitRecord = (record: Record<string, string>, now = Date.
     : null;
 
   const resetRaw = firstHeader(lower, RESET_HEADERS);
-  const resetAt = resetRaw === null ? null : parseResetValue(resetRaw, now);
+  const reset = resetRaw === null ? { resetAt: null, resetKind: null } : parseResetDetailed(resetRaw, now);
 
-  return { remaining, resetAt, retryAfterMs: parseRetryAfterMs(lower, now) };
+  return { remaining, resetAt: reset.resetAt, retryAfterMs: parseRetryAfterMs(lower, now), resetKind: reset.resetKind };
+};
+
+export const parseRateLimitRecord = (record: Record<string, string>, now = Date.now()): RateLimitHeaders => {
+  const detailed = parseRateLimitRecordDetailed(record, now);
+  return { remaining: detailed.remaining, resetAt: detailed.resetAt, retryAfterMs: detailed.retryAfterMs };
 };
 
 export const parseRateLimitHeaders = (
@@ -221,21 +267,71 @@ export const parseRateLimitHeaders = (
 
 export const accountKeyFromSecret = (secret: string) => createHash('sha256').update(secret).digest('hex').slice(0, 16);
 
-export const createAccountResolver = (deps: AccountResolverDependencies) => {
+const nonEmptyText = (value: string | null | undefined): string | null => {
+  const trimmed = value?.trim();
+  return trimmed ? trimmed : null;
+};
+
+const secretKey = (secret: string) => `key:${accountKeyFromSecret(secret)}`;
+
+const stableSecretOfEntry = (entry: CredentialEntryLike): string | null => {
+  const text = z.string().safeParse(entry.value);
+  if (text.success) return nonEmptyText(text.data);
+  const value = credentialValueObjectSchema.safeParse(entry.value);
+  if (value.success && value.data.type === 'oauth') return null;
+  const key = nonEmptyText(value.success ? value.data.key : null);
+  if (key) return key;
+  return nonEmptyText(entry.token);
+};
+
+const aliasSecretsOfEntry = (entry: CredentialEntryLike): string[] => {
+  const secrets: string[] = [];
+  const value = credentialValueObjectSchema.safeParse(entry.value);
+  if (value.success && value.data.type === 'oauth') {
+    const access = nonEmptyText(value.data.access);
+    if (access) secrets.push(access);
+  }
+  const token = nonEmptyText(entry.token);
+  if (token && !secrets.includes(token)) secrets.push(token);
+  return secrets;
+};
+
+const resolveIntegrationID = async (deps: AccountResolverDependencies, providerID: string) => {
+  if (!deps.resolveIntegrationID) return providerID;
+  try {
+    return nonEmptyText(await deps.resolveIntegrationID(providerID)) ?? providerID;
+  } catch {
+    return providerID;
+  }
+};
+
+const resolutionFromEntry = (entry: CredentialEntryLike): AccountResolution | null => {
+  const secret = stableSecretOfEntry(entry);
+  if (secret) {
+    return { key: secretKey(secret), label: entry.label ?? null, credentialID: entry.id };
+  }
+  const aliases = [...new Set(aliasSecretsOfEntry(entry).map(secretKey))];
+  return aliases.length > 0
+    ? { key: `credential:${entry.id}`, label: entry.label ?? null, aliases, credentialID: entry.id }
+    : { key: `credential:${entry.id}`, label: entry.label ?? null, credentialID: entry.id };
+};
+
+export const createAccountResolver = (deps: AccountResolverDependencies): AccountResolver => {
   const cache = new Map<string, { value: AccountResolution; expiresAt: number }>();
   const now = deps.now ?? Date.now;
   const ttl = deps.cacheTtlMs ?? 10_000;
 
-  return async (providerID: string): Promise<AccountResolution> => {
+  const resolve = async (providerID: string): Promise<AccountResolution> => {
     const cached = cache.get(providerID);
     if (cached && cached.expiresAt > now()) return cached.value;
 
     let value: AccountResolution | null = null;
+    const integrationID = await resolveIntegrationID(deps, providerID);
 
     try {
       const entries = await deps.readCredentialEntries();
-      const entry = entries.find((candidate) => candidate.active && candidate.integrationID === providerID);
-      if (entry) value = { key: `credential:${entry.id}`, label: entry.label ?? null };
+      const entry = entries.find((candidate) => candidate.active && candidate.integrationID === integrationID);
+      if (entry) value = resolutionFromEntry(entry);
     } catch {
       void 0;
     }
@@ -243,8 +339,9 @@ export const createAccountResolver = (deps: AccountResolverDependencies) => {
     if (!value) {
       try {
         const map = await deps.readCredentialMap();
-        const secret = map[providerID]?.key ?? map[providerID]?.token;
-        if (secret) value = { key: `key:${accountKeyFromSecret(secret)}`, label: map[providerID]?.label ?? null };
+        const entry = map[integrationID];
+        const secret = nonEmptyText(entry?.key ?? entry?.token);
+        if (secret) value = { key: secretKey(secret), label: entry?.label ?? null };
       } catch {
         void 0;
       }
@@ -252,8 +349,8 @@ export const createAccountResolver = (deps: AccountResolverDependencies) => {
 
     if (!value) {
       try {
-        const secret = deps.readProviderConfig(providerID)?.apiKey ?? null;
-        if (secret) value = { key: `key:${accountKeyFromSecret(secret)}`, label: null };
+        const secret = nonEmptyText(deps.readProviderConfig(providerID)?.apiKey);
+        if (secret) value = { key: secretKey(secret), label: null };
       } catch {
         void 0;
       }
@@ -263,4 +360,21 @@ export const createAccountResolver = (deps: AccountResolverDependencies) => {
     cache.set(providerID, { value, expiresAt: now() + ttl });
     return value;
   };
+
+  const invalidate = (providerID?: string) => {
+    if (providerID) cache.delete(providerID);
+    else cache.clear();
+  };
+
+  const resolveCredential = async (credentialID: string, _providerID?: string): Promise<AccountResolution | null> => {
+    try {
+      const entries = await deps.readCredentialEntries();
+      const entry = entries.find((candidate) => candidate.id === credentialID);
+      return entry ? resolutionFromEntry(entry) : null;
+    } catch {
+      return null;
+    }
+  };
+
+  return Object.assign(resolve, { invalidate, clear: () => invalidate(), resolveCredential });
 };

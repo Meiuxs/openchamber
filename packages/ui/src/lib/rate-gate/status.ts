@@ -3,6 +3,19 @@ import { z } from 'zod';
 const waitingSchema = z.object({
   sessionId: z.string().min(1),
   retryAt: z.number(),
+  kind: z.string().optional(),
+  requestKey: z.string().optional(),
+  position: z.number().optional(),
+  priority: z.boolean().optional(),
+  owner: z.boolean().optional(),
+});
+
+const ownerSchema = z.object({
+  sessionId: z.string().min(1),
+  kind: z.string().optional(),
+  acquiredAt: z.number(),
+  leaseUntil: z.number(),
+  holdUntil: z.number().optional(),
 });
 
 const accountSchema = z.object({
@@ -16,6 +29,7 @@ const accountSchema = z.object({
   limitedUntil: z.number().nullable(),
   authoritative: z.boolean(),
   waiting: z.array(waitingSchema),
+  owner: ownerSchema.nullable().optional(),
 });
 
 export const rateGateStatusSchema = z.object({
@@ -30,5 +44,6 @@ export const rateGateStatusSchema = z.object({
   accounts: z.array(accountSchema),
 });
 
+export type RateGateWaitingEntry = z.infer<typeof waitingSchema>;
 export type RateGateAccount = z.infer<typeof accountSchema>;
 export type RateGateStatus = z.infer<typeof rateGateStatusSchema>;

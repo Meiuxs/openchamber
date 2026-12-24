@@ -40,27 +40,52 @@ restart once a gateway is saved.
   and is dropped when there is none.
 - The window is counted backwards from now, so a grant ages out of the budget
   exactly `windowMinutes` after it was made.
-- An account is identified the way limit failover identifies one: a stored
-  credential id, else a hash of the stored key, else the provider id. The
-  identity is cached briefly because it is read on every request.
-- A gateway's own `x-ratelimit-remaining` and `x-ratelimit-reset` are
-  authoritative: the smaller of the local remainder and the reported remainder
-  is used, and a reported reset time wins as the end of the window. Each grant
-  spends one from the reported remainder too, so a report of "3 left" admits
-  three requests, not every request until the reset. The snapshot is per
-  account, not per gateway: every configured gateway is expected to share the
-  account's quota, so the most recent report wins. Gateways with independent
-  quotas are outside this model.
+- The provider's integration ID is resolved from OpenCode's provider list the
+  way limit failover resolves it (`provider.integrationID ?? providerID`); a
+  failed read falls back to the provider ID. Stored credentials and environment
+  keys are looked up by that integration ID, while provider configuration is
+  read by provider ID. The identity is cached briefly because it is read on
+  every request. That cache is invalidated for the source and target provider
+  when limit failover reports an applied move, for the provider when a Console
+  borrow ends, and for all providers when the user switches the active account
+  (`invalidateAccount`), so a retry after a switch never resolves the old
+  credential inside the 10 s TTL.
+- An active stored API-key credential is keyed by its token hash
+  (`key:<hash>`), the same key as an environment or configured key holding that
+  token, so duplicate credentials and mixed storage share one budget. An OAuth
+  credential stays keyed by `credential:<id>`, which survives token refreshes,
+  and carries a token-hash alias so a configured or duplicate credential holding
+  the same access token merges into the same live budget. With no resolvable
+  secret, a stored credential keeps `credential:<id>` and the fallback is
+  `provider:<id>`.
+- Provider `apiKey` and `baseURL` configuration values are resolved through
+  `resolveConfigApiKey`, so `{env:...}` and `{file:...}` templates read the real
+  key and gateway address.
+- A gateway's own remaining and reset headers are authoritative: the smaller of
+  the local remainder and the reported remainder is used, and a reported reset
+  time wins as the end of the window. Each grant spends one from the reported
+  remainder too, so a report of "3 left" admits three requests, not every
+  request until the reset. The snapshot is per account, not per gateway: a
+  report with the same reset time can only lower `remaining`, a later reset time
+  starts a new window, and a report naming an older reset time is ignored, so an
+  out-of-order response never widens the current window. Gateways with
+  independent quotas are outside this model.
 - The plugin forwards the raw rate limit headers; the server parses them once.
-  It reads the request dimension of the three naming styles gateways use
+  It reads the request dimension of four naming styles gateways use
   (`x-ratelimit-remaining`, OpenAI's `x-ratelimit-remaining-requests`,
-  Anthropic's `anthropic-ratelimit-requests-remaining`, and the matching reset
-  headers). Token counters are ignored: a token remainder is not a request slot.
+  Anthropic's `anthropic-ratelimit-requests-remaining`, and the standard
+  `ratelimit-remaining`, with the matching reset headers). Token counters are
+  ignored: a token remainder is not a request slot.
 - `x-ratelimit-reset` arrives in epoch milliseconds, epoch seconds, seconds from
   now, a Go-style duration (`1s`, `1m30s`) or an HTTP date. `retry-after` and
   `retry-after-ms` are read as the gateway's own recovery delay, in seconds, as
   the same duration forms, or as an HTTP date. An older plugin that forwards
-  numbers instead of headers still lands correctly.
+  numbers instead of headers still lands correctly. The parser also records
+  whether the reset was relative (a duration, seconds from now or a short
+  number) or absolute (epoch time or HTTP date). A relative reset in a later
+  report can only lower `remaining` within the live snapshot and never opens a
+  new window, because the same header naturally points later as the clock
+  advances; only an absolute reset newer than the live one starts a new window.
 - A 429 marks the account exhausted until the gateway's own recovery time: the
   later of `retryAfterMs` and the reported reset. The end of the local window is
   used only when the gateway named no time at all, because that end is a guess
@@ -69,6 +94,9 @@ restart once a gateway is saved.
   the recovery time the gateway just named. A duplicate 429 during a running
   cooldown may extend its end when it names a later gateway time, and never
   shortens it.
+- A report reads the clock after account attribution finishes, so a slow
+  credential or provider-list read cannot shorten or expire a 429 cooldown it
+  just received.
 - Waiting sessions wake in queue order: each `wait` answer pushes the wake-up
   back by its position in the waiting list, so the first waiter gets the freed
   slot instead of losing a race against every other session.
@@ -96,17 +124,93 @@ restart once a gateway is saved.
 - The status carries the effective gateway list, so the settings page can tell
   a policy-provided list from an empty one without guessing.
 - A report whose account key the server does not know is attributed to the
-  account resolved now. Creating an account for the forgotten key left a row
-  that never received a grant again after a credential switch.
-- The plugin stops waiting when OpenCode reports the session idle, and the
-  loop also ends after 24 hours and five minutes with the request passed. The
-  fixed deadline covers the largest window a user can configure. Where the
-  event API is unavailable, the deadline stays at ten minutes so a cancelled
-  turn cannot hold a slot for a day. While the circuit breaker is open, the
-  plugin sends no reports either: the whole gate is off for those 30 s.
+  account resolved now for non-429 compatibility. A 429 with an unknown key is
+  ignored and logged as `report_ignored_unknown_account` unless it names the
+  currently resolved account (or one of its aliases), so a late 429 from a
+  previous credential after a restart or switch cannot cool the new account.
+  Creating an account for a forgotten key would instead leave a row that never
+  receives a grant again.
+- The plugin stops waiting when OpenCode reports the session idle, and each
+  request waits at most 24 hours and five minutes from its own start, then
+  passes. The fixed deadline covers the largest window a user can configure.
+  Where the event API is unavailable the bound is ten minutes from the
+  request's own start; when an available event stream ends while the request is
+  waiting, that deadline tightens to ten minutes after the stream ended (the
+  old bound against a cancelled turn holding a slot for a day). A request
+  started after the stream ended still gets ten minutes from its own start. An
+  idle return also releases the in-flight request key so a waiter or owner
+  created by the racing acquire does not linger. A session deletion wakes its
+  waiters the same way and drops its idle mark once its in-flight requests
+  return. A new turn clears any old idle mark for its session before asking.
+  While the circuit breaker is open, the plugin sends no reports either: the
+  whole gate is off for those 30 s.
 - The plugin remembers the account key and the acquire address of the most
   recent 256 session and provider pairs. It is a per-process map read by the
-  next response and retry only.
+  next response and retry only. Parent mappings are pruned beyond 2048 entries
+  but keep the lineage chains of active requests, heartbeats, waiters and
+  remembered acquisitions; the server applies the same protection to owner,
+  active-member, waiter and carried-priority lineages.
+- Each account state carries one owner lease (`sessionId`, `kind`, timestamps,
+  `leaseUntil`, cooldown, active lineage members) and an ordered waiter queue.
+  Only the owner lineage can take a reserved slot, and only when it is a
+  priority kind (`primary` or compaction; `title` and `generate` never hold or
+  take a reserved slot). A request from another session, even while quota
+  remains, waits and is told a wake-up time bounded by the lease, the fairness
+  hold window and `WAITER_POLL_MS`.
+- Request keys make concurrent requests from one session distinct queue
+  entries. `acquire` refreshes the matching entry without moving it, and
+  `release` with a request key removes only that entry, leaving another
+  request's owner lease intact. When an owner lease was created by a specific
+  request key, releasing that key also drops the lease, which closes the race
+  where an idle event lands while the acquire is in flight.
+- Heartbeat and release accept an optional `providerID`: when present they only
+  touch states serving that provider, and an unnamed provider stays the
+  session-wide idle release across states.
+- Lineage is shared by parent and child sessions: a child inherits the parent
+  owner's lease and priority, and an owner finishing hands the lease to the
+  most recently active lineage member before releasing it. Unavailable parent
+  information safely degrades to each session being its own lineage, with the
+  fairness hold as the starvation bound. Merging two states keeps one owner
+  lease (the longer lease, then the earlier acquisition), carries any
+  `limitedUntil` cooldown into the owner's `cooldownUntil` and `leaseUntil`, and
+  keeps only same-lineage `activeMembers`.
+- An owner holds the account until release, heartbeat-expiry, lease TTL or the
+  fairness cap. The default hold cap is ten minutes (`MAX_OWNER_HOLD_MS`, one
+  default quota window): long enough for the owner's multi-round turn, short
+  enough that the oldest different-lineage waiter is promoted if the owner
+  never goes idle. The 429 cooldown keeps the owner lease alive and extends it
+  through the cooldown; when the cooldown ends the fairness hold window starts
+  again so the owner gets the recovered slot first.
+- Heartbeats renew the owner lease (and waiter liveness) while a turn is busy
+  with tools or a long response. They run only while the session event stream
+  is available and stop when it ends; without that stream the server TTL
+  reclaims abandoned state. A heartbeat that names a provider renews only the
+  state currently serving it (the borrowed credential while a borrow holds,
+  otherwise the last active account), never another account state sharing the
+  provider. A limit-failover move releases/demotes the source provider's active
+  account owner (never an unrelated or target-provider state) and carries
+  priority for a short window scoped to the target provider and credential, so
+  the same session becomes owner on the new account instead of being blocked by
+  another session's lease; a carry is consumed only when the resolved account
+  matches its target. With no recorded active account, the move releases every
+  provider state except the target credential's state, matched through the
+  credential-to-state index so a stored API-key target keyed by token hash is
+  excluded too.
+- A Console account borrowed by limit failover is resolved explicitly by its
+  credential ID while the primary account stays active. The borrowed state
+  receives grants and reports for that provider; when the borrow expires, its
+  account runs out, the primary account changes, or the user switches accounts,
+  the borrow marker is cleared and the next request resolves the active account
+  again. Switching to another borrowed credential, ending the borrow, or
+  switching accounts clears the previous borrowed state's owner lease and
+  waiters (its budget counters stay); a state merged with an active account is
+  left alone. The source account's 429 does not block the borrowed account.
+- State keys are canonicalized through an alias map with a 4096-entry cap.
+  A provisional `provider:<id>` state merges into the resolved real account,
+  and a credential ID tracks its last state key so an API-key rotation under
+  one credential migrates grants, owner and waiters to the new token-hash state.
+  `status` deletes an idle state with no grants, authoritative snapshot,
+  cooldown, waiters or owner once it has been inactive for one hour.
 
 ## Decisions
 
@@ -127,6 +231,84 @@ The user's number and the policy number mean the same thing, and the policy one
 is the ceiling. Clamping at read time keeps a saved value valid when an
 administrator lowers the ceiling later, instead of turning the whole gate off or
 surfacing a validation error for a number the user cannot see.
+
+### Why stored API keys share a token-hash key while OAuth keeps the credential id
+
+A stored API key does not rotate, so hashing its token gives the same key as
+the same token in an environment variable, provider configuration or another
+stored credential. Keying it by credential id let two providers holding one real
+token keep separate budgets, admitting about twice the limit. OAuth access
+tokens rotate, so hashing the current access token would start a new window on
+every refresh; the credential id stays the key and the access token is
+registered as an alias. Duplicate credentials that hold the same token converge
+on one state while that alias matches; independently refreshed OAuth
+credentials can split once their tokens diverge, which is the remaining
+duplicate-account risk.
+
+### Why provider config templates are resolved before matching
+
+Provider configuration can hold `{env:...}` or `{file:...}` values for `apiKey`
+and `baseURL`. Reading the raw option hashed the literal template as a token
+and matched the literal template as a gateway address, so a templated gateway
+bypassed the gate. `resolveConfigApiKey` already owns those templates for
+quota reads, so the rate gate resolves both fields with it.
+
+### Why a report takes its timestamp after attribution
+
+Attributing a report can wait on OpenCode's credential store or provider list.
+Reading the clock before that wait stamped a 429 with the time the report
+started, so a slow read shortened the cooldown by its own duration or made it
+expire before it was recorded. The clock is read after `reportTargets` returns
+and before any state changes.
+
+### Why an authoritative report only tightens within one reset window
+
+Responses can arrive out of order, and a successful response carrying a larger
+remainder overwrote a tighter snapshot from the same window, widening the
+allowance. A report with the same reset time now keeps the smaller remainder, a
+later reset time starts a new window, and an older reset time is ignored. The
+smaller-of-local-and-reported rule still applies on every read. A relative
+reset (`60s`, `6m0s` or a short number) is measured at report time, so after a
+later report its computed timestamp is naturally later even though the gateway
+did not open a new window; it therefore only lowers `remaining` within the live
+snapshot and never starts a window. Only an absolute reset (epoch time or HTTP
+date) later than the live snapshot opens one.
+
+### Why account states migrate and expire
+
+A transient credential-store failure falls back to `provider:<id>`, then the
+next successful resolution used to create a second state and leave the first
+forever. `getOrCreate` now treats the provisional key, OAuth token aliases and
+the last state key of a credential ID as candidates: the real account takes the
+grants, owner, waiters, authoritative snapshot and cooldown, and the old key
+becomes an alias that is remapped or removed. `status` deletes a state that has
+had no grants, snapshot, cooldown, waiters or owner for an hour, and the alias
+map is capped at 4096 entries so long-running token refreshes cannot grow it
+without bound.
+
+### Why a failover move names a target credential and provider
+
+The failover retry arrives inside the resolver's 10 s cache window, so the
+server invalidates that cache for both source and target providers before the
+next acquire. Carried priority is stored with the move's target provider and
+credential ID: an acquire that still resolves the old account leaves the carry
+pending and does not touch the old account's owner, and only the target account
+can consume it. A Console borrow is resolved by credential ID even though the
+primary credential stays active; the borrow lasts until its reset, the primary
+changes, the borrowed account runs out or the user switches accounts, and each
+of those paths notifies or invalidates the gate so the active account governs
+again.
+
+### Why lineage caches protect live work
+
+Both the server and the plugin keep bounded parent maps (2048 entries), and the
+old FIFO eviction could drop the parent link of a session that still held an
+owner lease, waited in a queue, or carried failover priority. Eviction now
+collects the roots referenced by active owners, active members, waiters,
+carried-priority entries and (in the plugin) active requests, heartbeats and
+remembered acquisitions, keeps their ancestor chains, and only evicts other
+entries. This preserves lineage-based handoff and carry matching across long
+runs with thousands of sessions.
 
 ### Why the budget is kept on the server and not in the plugin
 
@@ -276,3 +458,72 @@ deadline a gate that keeps answering wait would hold the request forever. The
 idle status ends the loop on cancellation, and the deadline is the fallback for
 a plugin that cannot watch it. Past the deadline the request passes, because
 the gate prefers availability over the limit when it cannot do its job.
+
+### Why session priority uses a server-owned owner lease
+
+A client-side "this session is important" flag would be trivially ignored by
+concurrent sessions and lost across plugin reloads. The server lets exactly one
+lineage hold the account's reserved slot at a time. Releasing on idle, failure
+or cancellation and promoting the oldest waiter means a second session is not
+starved forever, while the owner can finish its turn without racing other
+sessions for every request.
+
+### Default timings and why they were chosen
+
+- `OWNER_LEASE_TTL_MS = 90_000`: the existing waiting TTL. A 15 s heartbeat
+  refreshes it, leaving tolerance for six missed ticks or an event-loop stall.
+  Shorter leases would drop an owner during a slow tool call; longer ones would
+  keep an abandoned turn blocking the account longer.
+- `OWNER_HEARTBEAT_INTERVAL_MS = 15_000`: a busy session can go a long time with
+  no `model.request`; this keeps the lease alive without high write load.
+- `MAX_OWNER_HOLD_MS = 600_000`: one default quota window. It allows the owner
+  to cover a complete multi-request turn, while aging ensures another lineage
+  eventually receives the slot.
+- `WAITER_POLL_MS = 2_000`: a waiter behind an owner with remaining quota is
+  woken within about two seconds of the lease ending or changing, so an idle
+  release is noticed promptly; the plugin's sleep is capped at 60 s, so a
+  shorter server hint can only make it check earlier.
+- `FAILOVER_CARRY_TTL_MS = 60_000`: enough for the plugin to retry after the
+  account/model switch settles; an unused carry expires instead of granting
+  priority indefinitely.
+
+### OpenCode event fields, parent lookup and version boundary
+
+OpenCode 2.6.6 (and the 2.3.2 fields this repository targets) exposes
+`session.model.request` with `sessionID`, `agent`, `model`, `kind`, `baseURL`
+and `headers`: it has neither a parent session field nor a request key.
+`kind` is `primary | compaction | title | generate`; the plugin defaults a
+missing kind to `primary` for compatibility and only `primary`/compaction are
+treated as reserved priority. The plugin generates a fresh `requestKey` for
+every hook invocation. Parent IDs are learned from the `session.created` event
+when available and resolved with `ctx.session.get({ sessionID })` behind a
+200 ms timeout; failure or timeout leaves parent unknown, which degrades to
+independent lineages without blocking the queue. (Older 2.3.2 hosts may omit
+some event payload fields; the timeout and fallback cover that path.)
+
+### Risks and outside this gate
+
+- State is in-process: multiple OpenChamber servers or external OpenCode
+  clients do not share leases, queue positions or budgets. The gate cannot
+  throttle or observe clients that do not run the managed plugin.
+- Only requests that call the plugin hook are gated; OpenCode or provider
+  internal retries and auxiliary-non-model HTTP traffic are outside the model.
+- A process restart forgets leases, waiters and carried priority; the next
+  request starts fresh. An abandoned owner is reclaimed only after TTL unless a
+  heartbeat/acquire/status triggers reconciliation.
+- Lineage depends on OpenCode exposing `parentID`; when it is missing, sibling
+  children of one parent are not grouped.
+- The fairness cap gives other sessions a turn, not perfect weighted fairness;
+  one owner can still consume the reserved remainder before yielding.
+- OpenCode's `http.response` and `retry` events carry neither a request key nor
+  a credential. The plugin still maps one remembered account key/URL per
+  `(sessionID, providerID)`, so concurrent primary and auxiliary requests from
+  the same session and provider can attribute a response to the other request's
+  latest acquire. The server cannot distinguish them until OpenCode exposes a
+  request identity on those events.
+- A stored key rotation is migrated when a later acquire or report resolves the
+  new token under the same credential ID. A provider that stays unresolvable
+  still shares one `provider:<id>` window rather than a token budget, and two
+  OAuth credentials refreshed independently to different tokens can still split.
+- An idle-state cleanup runs on `status` reconciliation, so an idle process that
+  is never queried keeps its empty states until the next status read.

@@ -92,6 +92,7 @@ export const WorkStatusRateLimitSection: React.FC<{ visible?: boolean }> = ({ vi
         const detail = limited && until !== null
           ? t('chat.workStatus.rateLimit.limitedUntil', { time: clock(until, now) })
           : spent ? t('chat.workStatus.rateLimit.resetIn', { time: clock(account.resetAt, now) }) : null;
+        const owner = account.owner && account.owner.leaseUntil > now ? account.owner : null;
         return (
           <WorkStatusRow
             key={account.key}
@@ -100,6 +101,14 @@ export const WorkStatusRateLimitSection: React.FC<{ visible?: boolean }> = ({ vi
             detail={(
               <span className="inline-flex items-center gap-1.5">
                 {detail ? <span>{detail}</span> : null}
+                {owner ? (
+                  <span className="text-muted-foreground">
+                    {t('chat.workStatus.rateLimit.ownerLease', {
+                      session: owner.sessionId,
+                      time: clock(owner.leaseUntil, now),
+                    })}
+                  </span>
+                ) : null}
                 {account.waiting.length > 0 ? (
                   <span className="text-muted-foreground">
                     {t('chat.workStatus.rateLimit.queued', { count: account.waiting.length })}

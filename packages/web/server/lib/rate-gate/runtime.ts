@@ -1,131 +1,99 @@
-import type { Application, ExpressFactory, Request, RequestHandler } from '../shared/http-contracts.js';
-import { z } from 'zod';
-
+import type { Application, ExpressFactory, RequestHandler } from '../shared/http-contracts.js';
 import {
   isRateGateConfigured,
   matchesGateway,
-  parseRateLimitRecord,
-  parseResetValue,
+  parseRateLimitRecordDetailed,
+  parseResetValueWithKind,
   resolveRateGateConfig,
 } from './policy.js';
-import type { AccountResolution, RateGatePolicyInput, RateGateSettingsInput } from './policy.js';
+import type { AccountResolution, RateGatePolicyInput, ResetKind } from './policy.js';
 import { buildRateGatePluginSource } from './plugin-source.js';
+import { createAcquireDecision } from './acquire.js';
+import { registerRateGateRoutes, registerRateGateStatusRoute } from './routes.js';
+import { createSessionLineageTracker } from './session-lineage.js';
+import { createAccountStateStore } from './account-state.js';
+import {
+  FALLBACK_COOLDOWN_MS,
+  MAX_BACKOFF_MS,
+  MAX_OWNER_HOLD_MS,
+  OWNER_LEASE_TTL_MS,
+  STATE_IDLE_TTL_MS,
+  SUPPORT_FAILURE_TTL_MS,
+  SUPPORT_SUCCESS_TTL_MS,
+  WAITER_POLL_MS,
+  isPriorityKind,
+  normalizeRequestKey,
+  type AccountState,
+  type OwnerLease,
+  type RateGateAcquireAnswer,
+  type RateGateAcquireInput,
+  type RateGateFailoverMove,
+  type RateGateHeartbeatAnswer,
+  type RateGateHeartbeatInput,
+  type RateGateLogDetails,
+  type RateGateReleaseInput,
+  type RateGateReportInput,
+  type RateGateRuntime,
+  type RateGateRuntimeDependencies,
+  type RateGateStatus,
+  type RateGateWaitingStatus,
+  type ResolvedAccountState,
+  type WaiterEntry,
+} from './contracts.js';
 
-export const WAITING_TTL_MS = 90_000;
-export const WAIT_STAGGER_MS = 250;
-const FALLBACK_COOLDOWN_MS = 1_000;
-const MAX_BACKOFF_MS = 5 * 60_000;
-const MAX_STAGGER_POSITIONS = 8;
-const SUPPORT_FAILURE_TTL_MS = 30_000;
-const SUPPORT_SUCCESS_TTL_MS = 5 * 60_000;
-export type RateGateLogDetails = Record<string, string | number | boolean | null | undefined>;
-
-export type RateGateAcquireInput = {
-  providerID: string;
-  modelID: string;
-  kind: string;
-  url?: string | undefined;
-  sessionID: string;
-};
-
-export type RateGateAcquireAnswer =
-  | { action: 'pass'; gated: false }
-  | { action: 'pass'; gated: true; accountKey: string; remaining: number; resetAt: number }
-  | { action: 'wait'; gated: true; accountKey: string; retryAt: number };
-
-export type RateGateReportInput = ParsedReport;
-
-export type RateGateAccount = {
-  key: string;
-  label: string | null;
-  providerIds: string[];
-  used: number;
-  limit: number;
-  remaining: number;
-  resetAt: number;
-  limitedUntil: number | null;
-  authoritative: boolean;
-  waiting: Array<{ sessionId: string; retryAt: number }>;
-};
-
-export type RateGateStatus = {
-  enabled: boolean;
-  requests: number;
-  windowMinutes: number;
-  gateways: string[];
-  caps: { requests: number | null; windowMinutes: number | null };
-  accounts: RateGateAccount[];
-};
-
-type WaitingEntry = {
-  until: number;
-  retryAt: number;
-};
-
-type AccountState = {
-  label: string | null;
-  providerIds: Set<string>;
-  grants: number[];
-  authoritative: { remaining: number; resetAt: number } | null;
-  limitedUntil: number | null;
-  consecutive429: number;
-  waiting: Map<string, WaitingEntry>;
-};
-
-export type RateGateRuntimeDependencies = {
-  instanceDir: string;
-  fs: {
-    mkdir(path: string, options: { recursive: true }): Promise<void>;
-    writeFile(path: string, data: string, encoding: 'utf8'): Promise<void>;
-  };
-  path: { join(...parts: string[]): string };
-  readSettings: () => Promise<RateGateSettingsInput | null>;
-  readPolicy: () => RateGatePolicyInput;
-  resolveAccount: (providerID: string) => Promise<AccountResolution>;
-  resolveProviderBaseUrl: (providerID: string) => string | null;
-  authorizeRequest: (req: Pick<Request, 'socket' | 'headers'>) => boolean;
-  isPluginSupported: () => Promise<boolean>;
-  broadcast?: (status: RateGateStatus) => void;
-  log?: (details: RateGateLogDetails) => void;
-  now?: () => number;
-};
-
-export type RateGateRuntime = {
-  pluginDirectory: string;
-  isEnabled: () => Promise<boolean>;
-  materializePlugin: () => Promise<string>;
-  acquire: (input: RateGateAcquireInput) => Promise<RateGateAcquireAnswer>;
-  report: (input: RateGateReportInput) => Promise<void>;
-  status: () => Promise<RateGateStatus>;
-  registerRoutes: (app: Application, express: Pick<ExpressFactory, 'json'>) => void;
-  registerStatusRoute: (app: Application, requireApiAuth: RequestHandler) => void;
-};
-
-const acquireSchema = z.object({
-  providerID: z.string().min(1),
-  modelID: z.string().min(1),
-  kind: z.string().min(1),
-  url: z.string().optional(),
-  sessionID: z.string().min(1),
-});
-
-const reportSchema = z.object({
-  providerID: z.string().min(1),
-  sessionID: z.string().min(1),
-  accountKey: z.string().min(1).optional(),
-  url: z.string().optional(),
-  status: z.number().int(),
-  retryAfterMs: z.number().finite().nonnegative().optional(),
-  remaining: z.union([z.number().finite(), z.string()]).optional(),
-  resetAt: z.union([z.number().finite(), z.string()]).optional(),
-  headers: z.record(z.string(), z.string()).optional(),
-});
-
-type ParsedReport = z.infer<typeof reportSchema>;
+export * from './contracts.js';
 
 export const createRateGateRuntime = (deps: RateGateRuntimeDependencies): RateGateRuntime => {
   const now = deps.now ?? Date.now;
-  const states = new Map<string, AccountState>();
+  const ownerLeaseTtlMs = deps.ownerLeaseTtlMs ?? OWNER_LEASE_TTL_MS;
+  const maxOwnerHoldMs = deps.maxOwnerHoldMs ?? MAX_OWNER_HOLD_MS;
+  const waiterPollMs = deps.waiterPollMs ?? WAITER_POLL_MS;
+  let lineageOfForState: (sessionID: string) => string = (sessionID) => sessionID;
+  const accountState = createAccountStateStore({
+    now,
+    ownerLeaseTtlMs,
+    maxOwnerHoldMs,
+    resolveAccount: deps.resolveAccount,
+    resolveCredentialAccount: deps.resolveCredentialAccount,
+    invalidateAccount: deps.invalidateAccount,
+    getLineage: (sessionID) => lineageOfForState(sessionID),
+  });
+  const {
+    states,
+    lastActiveAccountKey,
+    borrowedAccounts,
+    resolveStateKey,
+    findState,
+    credentialStateKey,
+    clearCredentialState,
+    activeProviderState,
+    deleteState,
+    resolveEffectiveAccount,
+    createOwner,
+    touchOwner,
+    retainOwnerThroughCooldown,
+    pruneWaitersAndOwner,
+    promoteNext,
+    reconcile,
+    getOrCreate,
+    prune,
+    invalidateAccount: invalidateAccountState,
+  } = accountState;
+  const { rememberParent, lineageOf, carryPriority: carryPriorityFor, consumeCarriedPriority } = createSessionLineageTracker({
+    protectedSessions: () => {
+      const ids: string[] = [];
+      for (const state of states.values()) {
+        if (state.owner) {
+          ids.push(state.owner.sessionId);
+          for (const member of state.owner.activeMembers.keys()) ids.push(member);
+        }
+        for (const waiter of state.waiters) ids.push(waiter.sessionId);
+      }
+      return ids;
+    },
+  });
+  lineageOfForState = lineageOf;
+  let nextWaiterSequence = 0;
   const pluginDirectory = deps.path.join(deps.instanceDir, 'openchamber-rate-gate');
   let lastBroadcastAt = 0;
   let broadcastTimer: ReturnType<typeof setTimeout> | null = null;
@@ -159,35 +127,6 @@ export const createRateGateRuntime = (deps: RateGateRuntimeDependencies): RateGa
     return supported;
   };
 
-  const getOrCreate = (account: AccountResolution, providerID: string): AccountState => {
-    const existing = states.get(account.key);
-    if (existing) {
-      existing.providerIds.add(providerID);
-      if (!existing.label && account.label) existing.label = account.label;
-      return existing;
-    }
-    const created: AccountState = {
-      label: account.label,
-      providerIds: new Set([providerID]),
-      grants: [],
-      authoritative: null,
-      limitedUntil: null,
-      consecutive429: 0,
-      waiting: new Map(),
-    };
-    states.set(account.key, created);
-    return created;
-  };
-
-  const prune = (state: AccountState, at: number, windowMs: number) => {
-    state.grants = state.grants.filter((grantedAt) => grantedAt > at - windowMs);
-    if (state.limitedUntil !== null && state.limitedUntil <= at) state.limitedUntil = null;
-    if (state.authoritative && state.authoritative.resetAt <= at) state.authoritative = null;
-    for (const [sessionId, entry] of state.waiting) {
-      if (entry.until <= at) state.waiting.delete(sessionId);
-    }
-  };
-
   const effectiveRemaining = (state: AccountState, limit: number) => {
     let remaining = limit - state.grants.length;
     if (state.authoritative) remaining = Math.min(remaining, state.authoritative.remaining);
@@ -202,6 +141,7 @@ export const createRateGateRuntime = (deps: RateGateRuntimeDependencies): RateGa
 
   const spendGrant = (state: AccountState, at: number) => {
     state.grants.push(at);
+    state.lastActivityAt = at;
     if (state.authoritative) {
       state.authoritative.remaining = Math.max(0, state.authoritative.remaining - 1);
     }
@@ -218,22 +158,30 @@ export const createRateGateRuntime = (deps: RateGateRuntimeDependencies): RateGa
   };
 
   const reportLimits = (input: RateGateReportInput, at: number) => {
-    const parsed = input.headers ? parseRateLimitRecord(input.headers, at) : null;
+    const parsed = input.headers ? parseRateLimitRecordDetailed(input.headers, at) : null;
     const remaining = input.remaining === undefined
       ? parsed?.remaining ?? null
       : Math.max(0, Math.floor(Number(input.remaining)));
-    const resetAt = input.resetAt === undefined
-      ? parsed?.resetAt ?? null
-      : parseResetValue(input.resetAt, at);
+    let resetAt: number | null;
+    let resetKind: ResetKind | null;
+    if (input.resetAt === undefined) {
+      resetAt = parsed?.resetAt ?? null;
+      resetKind = parsed?.resetKind ?? null;
+    } else {
+      const reset = parseResetValueWithKind(input.resetAt, at);
+      resetAt = reset.resetAt;
+      resetKind = reset.resetKind;
+    }
     const retryAfterMs = Math.max(input.retryAfterMs ?? 0, parsed?.retryAfterMs ?? 0) || null;
-    return { remaining: Number.isFinite(remaining) ? remaining : null, resetAt, retryAfterMs };
+    return { remaining: Number.isFinite(remaining) ? remaining : null, resetAt, resetKind, retryAfterMs };
   };
 
   const applyReport = (state: AccountState, input: RateGateReportInput, at: number, windowMs: number) => {
     const limits = reportLimits(input, at);
     const reportedReset = limits.resetAt !== null && limits.resetAt > at ? limits.resetAt : 0;
+    prune(state, at, windowMs);
+    state.lastActivityAt = at;
     if (input.status === 429) {
-      prune(state, at, windowMs);
       state.authoritative = null;
       const gatewayNext = Math.max(at + (limits.retryAfterMs ?? 0), reportedReset);
       const wasLimited = state.limitedUntil !== null && state.limitedUntil > at;
@@ -242,22 +190,40 @@ export const createRateGateRuntime = (deps: RateGateRuntimeDependencies): RateGa
           state.limitedUntil = gatewayNext;
           state.consecutive429 = 0;
         }
+        retainOwnerThroughCooldown(state, at);
         return;
       }
       const localNext = state.grants[0] ? state.grants[0] + windowMs : at + FALLBACK_COOLDOWN_MS;
       if (gatewayNext > at) {
         state.consecutive429 = 0;
         state.limitedUntil = gatewayNext;
+        retainOwnerThroughCooldown(state, at);
         return;
       }
       state.consecutive429 += 1;
       const base = state.grants[0] ? windowMs : FALLBACK_COOLDOWN_MS;
       const cooldown = Math.min(base * 2 ** Math.max(0, state.consecutive429 - 1), MAX_BACKOFF_MS);
       state.limitedUntil = Math.max(localNext, at + cooldown);
+      retainOwnerThroughCooldown(state, at);
       return;
     }
     if (limits.remaining !== null && reportedReset > at) {
-      state.authoritative = { remaining: limits.remaining, resetAt: reportedReset };
+      const current = state.authoritative;
+      if (!current) {
+        state.authoritative = { remaining: limits.remaining, resetAt: reportedReset };
+      } else if (limits.resetKind === 'relative') {
+        state.authoritative = {
+          remaining: Math.min(current.remaining, limits.remaining),
+          resetAt: current.resetAt,
+        };
+      } else if (reportedReset > current.resetAt) {
+        state.authoritative = { remaining: limits.remaining, resetAt: reportedReset };
+      } else if (reportedReset === current.resetAt) {
+        state.authoritative = {
+          remaining: Math.min(current.remaining, limits.remaining),
+          resetAt: current.resetAt,
+        };
+      }
     }
     if (input.status < 400) state.consecutive429 = 0;
   };
@@ -267,13 +233,24 @@ export const createRateGateRuntime = (deps: RateGateRuntimeDependencies): RateGa
     const enabled = isRateGateConfigured(config) && await pluginSupported();
     const at = now();
     const windowMs = config.windowMinutes * 60_000;
-    const accounts = [...states.entries()].map(([key, state]) => {
-      prune(state, at, windowMs);
+    const accounts: RateGateStatus['accounts'] = [];
+    for (const [key, state] of [...states.entries()]) {
+      reconcile(state, at, windowMs);
+      if (state.grants.length === 0
+        && state.authoritative === null
+        && state.limitedUntil === null
+        && state.waiters.length === 0
+        && state.owner === null
+        && state.lastActivityAt + STATE_IDLE_TTL_MS <= at) {
+        deleteState(key);
+        continue;
+      }
       const remaining = effectiveRemaining(state, config.requests);
       const usage = usageOf(state, remaining, config.requests);
       const resetAt = state.authoritative?.resetAt
         ?? (state.grants[0] ? state.grants[0] + windowMs : at);
-      return {
+      const ownerLineage = state.owner ? lineageOf(state.owner.sessionId) : null;
+      accounts.push({
         key,
         label: state.label,
         providerIds: [...state.providerIds],
@@ -283,9 +260,29 @@ export const createRateGateRuntime = (deps: RateGateRuntimeDependencies): RateGa
         resetAt,
         limitedUntil: state.limitedUntil,
         authoritative: Boolean(state.authoritative),
-        waiting: [...state.waiting].map(([sessionId, entry]) => ({ sessionId, retryAt: entry.retryAt })),
-      };
-    });
+        waiting: state.waiters.map((waiter, index) => {
+          const entry: RateGateWaitingStatus = {
+            sessionId: waiter.sessionId,
+            retryAt: waiter.retryAt,
+            kind: waiter.kind,
+            position: index + 1,
+            priority: isPriorityKind(waiter.kind),
+            owner: ownerLineage !== null && ownerLineage === lineageOf(waiter.sessionId) && isPriorityKind(waiter.kind),
+          };
+          if (waiter.requestKey !== null) entry.requestKey = waiter.requestKey;
+          return entry;
+        }),
+        owner: state.owner
+          ? {
+            sessionId: state.owner.sessionId,
+            kind: state.owner.kind,
+            acquiredAt: state.owner.acquiredAt,
+            leaseUntil: state.owner.leaseUntil,
+            holdUntil: state.owner.holdStartedAt + maxOwnerHoldMs,
+          }
+          : null,
+      });
+    }
     return {
       enabled,
       requests: config.requests,
@@ -318,6 +315,77 @@ export const createRateGateRuntime = (deps: RateGateRuntimeDependencies): RateGa
     broadcastTimer.unref?.();
   };
 
+  const waiterKeyOf = (sessionId: string, requestKey: string | null) => `${sessionId}\n${requestKey ?? ''}`;
+
+  const waiterIndex = (state: AccountState, key: string) => state.waiters.findIndex((waiter) => waiter.key === key);
+
+  const upsertWaiter = (state: AccountState, input: RateGateAcquireInput, kind: string, at: number): WaiterEntry => {
+    const requestKey = normalizeRequestKey(input.requestKey);
+    const key = waiterKeyOf(input.sessionID, requestKey);
+    const existing = state.waiters.find((waiter) => waiter.key === key);
+    if (existing) {
+      existing.kind = kind;
+      existing.lastSeenAt = at;
+      state.lastActivityAt = at;
+      return existing;
+    }
+    const waiter: WaiterEntry = {
+      key,
+      sessionId: input.sessionID,
+      requestKey,
+      kind,
+      enqueuedAt: at,
+      lastSeenAt: at,
+      retryAt: at,
+      sequence: ++nextWaiterSequence,
+    };
+    state.waiters.push(waiter);
+    state.lastActivityAt = at;
+    return waiter;
+  };
+
+  const removeWaiter = (state: AccountState, sessionId: string, requestKey: string | null) => {
+    const key = waiterKeyOf(sessionId, requestKey);
+    const before = state.waiters.length;
+    state.waiters = state.waiters.filter((waiter) => waiter.key !== key);
+    if (state.fairnessKey === key) state.fairnessKey = null;
+    return state.waiters.length !== before;
+  };
+
+  const activeMemberOtherThan = (owner: OwnerLease, sessionId: string, at: number) => {
+    let next: { id: string; seen: number } | null = null;
+    for (const [id, seen] of [...owner.activeMembers]) {
+      if (seen + ownerLeaseTtlMs <= at) {
+        owner.activeMembers.delete(id);
+        continue;
+      }
+      if (id === sessionId) continue;
+      if (!next || seen > next.seen) next = { id, seen };
+    }
+    return next;
+  };
+
+  const decideAcquire = createAcquireDecision({
+    maxOwnerHoldMs,
+    waiterPollMs,
+    log,
+    scheduleBroadcast,
+    rememberParent,
+    getOrCreate,
+    reconcile,
+    lineageOf,
+    consumeCarriedPriority,
+    createOwner,
+    touchOwner,
+    upsertWaiter,
+    waiterIndex,
+    removeWaiter,
+    spendGrant,
+    effectiveRemaining,
+    retryAtFor,
+    promoteNext,
+  });
+
   const acquire = async (input: RateGateAcquireInput): Promise<RateGateAcquireAnswer> => {
     const { config } = await resolveConfigAsync();
     if (!isRateGateConfigured(config)) return { action: 'pass', gated: false };
@@ -325,84 +393,31 @@ export const createRateGateRuntime = (deps: RateGateRuntimeDependencies): RateGa
     const url = input.url ?? deps.resolveProviderBaseUrl(input.providerID) ?? null;
     if (!matchesGateway(url, config.gateways)) return { action: 'pass', gated: false };
 
-    let account: AccountResolution;
-    try {
-      account = await deps.resolveAccount(input.providerID);
-    } catch {
-      account = { key: `provider:${input.providerID}`, label: null };
-    }
-
-    const at = now();
-    const windowMs = config.windowMinutes * 60_000;
-    const state = getOrCreate(account, input.providerID);
-    prune(state, at, windowMs);
-
-    const remaining = effectiveRemaining(state, config.requests);
-    if (remaining > 0) {
-      state.waiting.delete(input.sessionID);
-      spendGrant(state, at);
-      const answer = {
-        action: 'pass' as const,
-        gated: true as const,
-        accountKey: account.key,
-        remaining: effectiveRemaining(state, config.requests),
-        resetAt: retryAtFor(state, at, windowMs),
-      };
-      log({
-        event: 'grant',
-        accountKey: account.key,
-        providerID: input.providerID,
-        modelID: input.modelID,
-        kind: input.kind,
-        sessionID: input.sessionID,
-        granted: state.grants.length,
-        limit: config.requests,
-        remaining: answer.remaining,
-        resetAt: answer.resetAt,
-        limitedUntil: state.limitedUntil,
-        authoritativeRemaining: state.authoritative?.remaining ?? null,
-      });
-      scheduleBroadcast();
-      return answer;
-    }
-
-    const existingPosition = [...state.waiting.keys()].indexOf(input.sessionID);
-    const queuePosition = existingPosition >= 0 ? existingPosition : state.waiting.size;
-    const retryAt = retryAtFor(state, at, windowMs) + Math.min(queuePosition, MAX_STAGGER_POSITIONS) * WAIT_STAGGER_MS;
-    state.waiting.set(input.sessionID, { until: at + WAITING_TTL_MS, retryAt });
-    log({
-      event: 'wait',
-      accountKey: account.key,
-      providerID: input.providerID,
-      modelID: input.modelID,
-      kind: input.kind,
-      sessionID: input.sessionID,
-      granted: state.grants.length,
-      limit: config.requests,
-      remaining,
-      queuePosition,
-      retryAt,
-      resetAt: retryAtFor(state, at, windowMs),
-      limitedUntil: state.limitedUntil,
-      authoritativeRemaining: state.authoritative?.remaining ?? null,
-      waiters: state.waiting.size,
-    });
-    scheduleBroadcast();
-    return { action: 'wait', gated: true, accountKey: account.key, retryAt };
+    const account = await resolveEffectiveAccount(input.providerID);
+    return decideAcquire(input, config, account, now());
   };
 
   const reportTargets = async (input: RateGateReportInput): Promise<{ key: string | null; states: AccountState[] }> => {
-    const remembered = input.accountKey ? states.get(input.accountKey) : undefined;
-    if (remembered) return { key: input.accountKey ?? null, states: [remembered] };
-
-    let resolvedKey: string | null = null;
-    try {
-      resolvedKey = (await deps.resolveAccount(input.providerID)).key;
-    } catch {
-      resolvedKey = null;
+    const remembered = findState(input.accountKey);
+    if (remembered) {
+      if (!borrowedAccounts.has(input.providerID)) lastActiveAccountKey.set(input.providerID, remembered.key);
+      return { key: remembered.key, states: [remembered.state] };
     }
-    const key = resolvedKey ?? input.accountKey ?? null;
-    if (key) return { key, states: [getOrCreate({ key, label: null }, input.providerID)] };
+
+    let account: AccountResolution | null = null;
+    try {
+      account = await resolveEffectiveAccount(input.providerID);
+    } catch {
+      account = null;
+    }
+    const resolved = account ?? (input.accountKey ? { key: input.accountKey, label: null } : null);
+    if (resolved) {
+      const created = getOrCreate(resolved, input.providerID);
+      if (!borrowedAccounts.has(input.providerID) && resolved.key !== `provider:${input.providerID}`) {
+        lastActiveAccountKey.set(input.providerID, created.key);
+      }
+      return { key: created.key, states: [created.state] };
+    }
     return {
       key: null,
       states: [...states.values()].filter((state) => state.providerIds.has(input.providerID)),
@@ -413,14 +428,42 @@ export const createRateGateRuntime = (deps: RateGateRuntimeDependencies): RateGa
     const { config } = await resolveConfigAsync();
     if (!isRateGateConfigured(config)) return;
 
-    const alreadyGated = Boolean(input.accountKey && states.has(input.accountKey));
+    const remembered = findState(input.accountKey);
+    const alreadyGated = Boolean(remembered);
+    if (input.accountKey && !alreadyGated && input.status === 429) {
+      let current: AccountResolution | null = null;
+      try {
+        current = await resolveEffectiveAccount(input.providerID);
+      } catch {
+        current = null;
+      }
+      const knownKey = (key: string | undefined): boolean => {
+        if (!key) return false;
+        return key === current?.key
+          || key === current?.credentialID
+          || Boolean(current?.aliases?.includes(key));
+      };
+      if (!knownKey(input.accountKey)) {
+        log({
+          event: 'report_ignored_unknown_account',
+          accountKey: input.accountKey,
+          providerID: input.providerID,
+          sessionID: input.sessionID,
+          status: input.status,
+        });
+        return;
+      }
+    }
+    if (remembered && !borrowedAccounts.has(input.providerID)) {
+      lastActiveAccountKey.set(input.providerID, remembered.key);
+    }
     const reportUrl = input.url ?? (alreadyGated ? null : deps.resolveProviderBaseUrl(input.providerID) ?? null);
     const attributedByKey = alreadyGated && input.url === undefined;
     if (!attributedByKey && !matchesGateway(reportUrl, config.gateways)) return;
 
+    const targets = await reportTargets(input);
     const at = now();
     const windowMs = config.windowMinutes * 60_000;
-    const targets = await reportTargets(input);
     for (const state of targets.states) applyReport(state, input, at, windowMs);
 
     const limits = reportLimits(input, at);
@@ -437,6 +480,229 @@ export const createRateGateRuntime = (deps: RateGateRuntimeDependencies): RateGa
       headers: input.headers ? Object.keys(input.headers).join(',') : null,
     });
     scheduleBroadcast();
+  };
+
+  const heartbeat = async (input: RateGateHeartbeatInput): Promise<RateGateHeartbeatAnswer> => {
+    const at = now();
+    if (input.parentID) rememberParent(input.sessionID, input.parentID);
+    let onlyKey: string | null = null;
+    if (input.accountKey) {
+      const found = findState(input.accountKey);
+      if (!found) return { ok: true, owner: false, leaseUntil: null };
+      onlyKey = found.key;
+    }
+    const providerID = input.providerID?.trim() || null;
+    const lineage = lineageOf(input.sessionID);
+    const providerState = onlyKey === null && providerID !== null
+      ? activeProviderState(providerID, at)
+      : null;
+    let owner = false;
+    let leaseUntil: number | null = null;
+    let changed = false;
+    for (const [key, state] of states) {
+      if (onlyKey !== null) {
+        if (key !== onlyKey) continue;
+        if (providerID !== null && !state.providerIds.has(providerID)) continue;
+      } else if (providerID !== null) {
+        if (!providerState || key !== providerState.key) continue;
+      }
+      pruneWaitersAndOwner(state, at);
+      if (!state.owner && state.waiters.length > 0) {
+        promoteNext(state, at);
+        changed = true;
+      }
+      for (const waiter of state.waiters) {
+        if (waiter.sessionId !== input.sessionID) continue;
+        waiter.lastSeenAt = at;
+        changed = true;
+      }
+      if (!state.owner || lineageOf(state.owner.sessionId) !== lineage) continue;
+      touchOwner(state, at, input.sessionID);
+      if (state.limitedUntil !== null && state.limitedUntil > at) {
+        state.owner.leaseUntil = Math.max(state.owner.leaseUntil, state.limitedUntil + ownerLeaseTtlMs);
+        state.owner.cooldownUntil = Math.max(state.owner.cooldownUntil ?? 0, state.limitedUntil);
+      }
+      state.lastActivityAt = at;
+      owner = true;
+      leaseUntil = state.owner.leaseUntil;
+      changed = true;
+    }
+    if (changed) scheduleBroadcast();
+    return { ok: true, owner, leaseUntil };
+  };
+
+  const release = async (input: RateGateReleaseInput): Promise<{ ok: true }> => {
+    const at = now();
+    if (input.parentID) rememberParent(input.sessionID, input.parentID);
+    const requestKey = normalizeRequestKey(input.requestKey);
+    const providerID = input.providerID?.trim() || null;
+    const targets: ResolvedAccountState[] = [];
+    if (input.accountKey) {
+      const found = findState(input.accountKey);
+      if (found) targets.push(found);
+    } else {
+      for (const [key, state] of states) {
+        if (providerID !== null && !state.providerIds.has(providerID)) continue;
+        if (requestKey !== null) {
+          const waiterMatch = state.waiters.some((waiter) => waiter.sessionId === input.sessionID && waiter.requestKey === requestKey);
+          const ownerMatch = state.owner !== null
+            && state.owner.sessionId === input.sessionID
+            && state.owner.requestKey === requestKey;
+          if (waiterMatch || ownerMatch) targets.push({ key, state });
+          continue;
+        }
+        const lineage = lineageOf(input.sessionID);
+        const involved = state.waiters.some((waiter) => waiter.sessionId === input.sessionID)
+          || (state.owner !== null
+            && (lineageOf(state.owner.sessionId) === lineage || state.owner.activeMembers.has(input.sessionID)));
+        if (involved) targets.push({ key, state });
+      }
+    }
+
+    let changed = false;
+    for (const { state } of targets) {
+      pruneWaitersAndOwner(state, at);
+      if (requestKey !== null) {
+        if (removeWaiter(state, input.sessionID, requestKey)) changed = true;
+        if (state.owner
+          && state.owner.sessionId === input.sessionID
+          && state.owner.requestKey === requestKey) {
+          state.owner = null;
+          changed = true;
+        }
+        if (!state.owner && state.waiters.length > 0) promoteNext(state, at);
+        continue;
+      }
+      const beforeWaiters = state.waiters.length;
+      state.waiters = state.waiters.filter((waiter) => waiter.sessionId !== input.sessionID);
+      if (state.waiters.length !== beforeWaiters) changed = true;
+      const owner = state.owner;
+      if (owner && lineageOf(owner.sessionId) === lineageOf(input.sessionID)) {
+        owner.activeMembers.delete(input.sessionID);
+        if (owner.sessionId === input.sessionID) {
+          const next = activeMemberOtherThan(owner, input.sessionID, at);
+          if (next) {
+            owner.sessionId = next.id;
+            owner.lastHeartbeatAt = at;
+            owner.leaseUntil = Math.max(owner.leaseUntil, at + ownerLeaseTtlMs);
+            owner.requestKey = null;
+          } else {
+            state.owner = null;
+          }
+          changed = true;
+        } else {
+          changed = true;
+        }
+      }
+      if (!state.owner && state.waiters.length > 0) {
+        promoteNext(state, at);
+        changed = true;
+      }
+    }
+    if (changed) scheduleBroadcast();
+    return { ok: true };
+  };
+
+  const releaseSessionOnState = (state: AccountState, sessionID: string, lineage: string, at: number) => {
+    pruneWaitersAndOwner(state, at);
+    const beforeWaiters = state.waiters.length;
+    state.waiters = state.waiters.filter((waiter) => waiter.sessionId !== sessionID);
+    let changed = state.waiters.length !== beforeWaiters;
+    const owner = state.owner;
+    if (owner && lineageOf(owner.sessionId) === lineage) {
+      owner.activeMembers.delete(sessionID);
+      if (owner.sessionId === sessionID) {
+        const next = activeMemberOtherThan(owner, sessionID, at);
+        if (next) {
+          owner.sessionId = next.id;
+          owner.lastHeartbeatAt = at;
+          owner.leaseUntil = Math.max(owner.leaseUntil, at + ownerLeaseTtlMs);
+          owner.requestKey = null;
+        } else {
+          state.owner = null;
+        }
+      }
+      changed = true;
+    }
+    if (!state.owner && state.waiters.length > 0) {
+      promoteNext(state, at);
+      changed = true;
+    }
+    if (changed) state.lastActivityAt = at;
+    return changed;
+  };
+
+  const noteFailoverMove = (move: RateGateFailoverMove) => {
+    const sessionID = move?.sessionID ? move.sessionID.trim() : '';
+    if (!sessionID) return;
+    const at = now();
+    const providerID = move.providerID?.trim() || undefined;
+    const targetProviderID = move.toProviderID?.trim() || undefined;
+    if (providerID) deps.invalidateAccount?.(providerID);
+    if (targetProviderID) deps.invalidateAccount?.(targetProviderID);
+
+    const priorBorrow = providerID ? borrowedAccounts.get(providerID) : undefined;
+    const borrowChanged = move.kind === 'account' || move.kind === undefined;
+    if (move.kind === 'account' && move.borrowed === true && providerID && move.credentialID) {
+      borrowedAccounts.set(providerID, {
+        credentialID: move.credentialID,
+        until: move.resetAt !== undefined && move.resetAt > at ? move.resetAt : at + (24 * 60 + 5) * 60_000,
+        primaryKey: lastActiveAccountKey.get(providerID),
+      });
+    } else if (borrowChanged && providerID) {
+      borrowedAccounts.delete(providerID);
+    }
+
+    const carryScope = move.kind === 'model'
+      ? { providerID: targetProviderID }
+      : move.credentialID
+        ? { credentialID: move.credentialID }
+        : { providerID };
+    carryPriorityFor(sessionID, at, carryScope);
+    const lineage = lineageOf(sessionID);
+    const targetStateKey = move.credentialID ? credentialStateKey(move.credentialID) : null;
+
+    const sourceKeys = new Set<string>();
+    if (providerID) {
+      const activeKey = lastActiveAccountKey.get(providerID);
+      const active = activeKey ? findState(activeKey) : null;
+      if (active) {
+        sourceKeys.add(active.key);
+      } else {
+        const targetKey = move.credentialID ? `credential:${move.credentialID}` : null;
+        for (const [key, state] of states) {
+          if (!state.providerIds.has(providerID)) continue;
+          if (targetKey !== null && (key === targetKey || key === move.credentialID)) continue;
+          if (targetStateKey !== null && key === targetStateKey) continue;
+          sourceKeys.add(key);
+        }
+      }
+    } else {
+      for (const key of states.keys()) sourceKeys.add(key);
+    }
+
+    let changed = false;
+    if (providerID && priorBorrow && borrowChanged && priorBorrow.credentialID !== move.credentialID) {
+      const priorKey = credentialStateKey(priorBorrow.credentialID);
+      if (priorKey !== null) sourceKeys.add(priorKey);
+      const protectedKeys = new Set<string>();
+      const activeKey = lastActiveAccountKey.get(providerID);
+      const active = activeKey ? findState(activeKey) : null;
+      if (active) protectedKeys.add(active.key);
+      if (targetStateKey !== null) protectedKeys.add(targetStateKey);
+      if (clearCredentialState(priorBorrow.credentialID, protectedKeys)) changed = true;
+    }
+    for (const key of sourceKeys) {
+      const resolved = resolveStateKey(key);
+      const state = states.get(resolved);
+      if (!state) continue;
+      if (releaseSessionOnState(state, sessionID, lineage, at)) changed = true;
+    }
+    if (changed) scheduleBroadcast();
+  };
+
+  const invalidateAccount = (providerID?: string) => {
+    if (invalidateAccountState(providerID)) scheduleBroadcast();
   };
 
   const isEnabled = async () => {
@@ -457,39 +723,18 @@ export const createRateGateRuntime = (deps: RateGateRuntimeDependencies): RateGa
   };
 
   const registerRoutes = (app: Application, express: Pick<ExpressFactory, 'json'>) => {
-    const readJson = express.json({ limit: '16kb' });
-    app.post('/api/rate-gate/acquire', readJson, async (req, res) => {
-      if (!deps.authorizeRequest(req)) {
-        res.status(401).json({ error: 'Unauthorized' });
-        return;
-      }
-      const parsed = acquireSchema.safeParse(req.body);
-      if (!parsed.success) {
-        res.status(400).json({ error: 'invalid_payload' });
-        return;
-      }
-      res.json(await acquire(parsed.data));
-    });
-
-    app.post('/api/rate-gate/report', readJson, async (req, res) => {
-      if (!deps.authorizeRequest(req)) {
-        res.status(401).json({ error: 'Unauthorized' });
-        return;
-      }
-      const parsed = reportSchema.safeParse(req.body);
-      if (!parsed.success) {
-        res.status(400).json({ error: 'invalid_payload' });
-        return;
-      }
-      await report(parsed.data);
-      res.json({ ok: true });
+    registerRateGateRoutes(app, express, {
+      authorizeRequest: deps.authorizeRequest,
+      acquire,
+      report,
+      heartbeat,
+      release,
+      status: computeStatus,
     });
   };
 
   const registerStatusRoute = (app: Application, requireApiAuth: RequestHandler) => {
-    app.get('/api/rate-gate/status', requireApiAuth, async (_req, res) => {
-      res.json(await computeStatus());
-    });
+    registerRateGateStatusRoute(app, requireApiAuth, computeStatus);
   };
 
   return {
@@ -498,6 +743,10 @@ export const createRateGateRuntime = (deps: RateGateRuntimeDependencies): RateGa
     materializePlugin,
     acquire,
     report,
+    heartbeat,
+    release,
+    noteFailoverMove,
+    invalidateAccount,
     status: computeStatus,
     registerRoutes,
     registerStatusRoute,

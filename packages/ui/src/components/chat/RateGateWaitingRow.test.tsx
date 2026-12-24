@@ -5,13 +5,13 @@ import { Window } from 'happy-dom';
 
 import { I18nProvider } from '@/lib/i18n';
 import { useRateGateStore } from '@/stores/useRateGateStore';
-import type { RateGateStatus } from '@/lib/rate-gate/status';
+import type { RateGateStatus, RateGateWaitingEntry } from '@/lib/rate-gate/status';
 import { RateGateWaitingRow } from './RateGateWaitingRow';
 
 const NOW = 1_700_000_000_000;
 const realNow = Date.now;
 
-const statusWith = (waiting: Array<{ sessionId: string; retryAt: number }>): RateGateStatus => ({
+const statusWith = (waiting: RateGateWaitingEntry[]): RateGateStatus => ({
   enabled: true,
   requests: 100,
   windowMinutes: 10,
@@ -89,6 +89,33 @@ describe('composer request throttle row', () => {
     await render('ses_1');
     expect(container.textContent).toContain('Waiting for quota');
     expect(container.textContent).toContain('1:35');
+  });
+
+  test('shows the priority queue position for the owner and the plain queue position otherwise', async () => {
+    served = statusWith([{
+      sessionId: 'ses_1',
+      retryAt: NOW + 95_000,
+      kind: 'primary',
+      requestKey: 'req-1',
+      position: 2,
+      priority: true,
+      owner: true,
+    }]);
+    await render('ses_1');
+    expect(container.textContent).toContain('priority #2');
+    expect(container.textContent).toContain('1:35');
+
+    served = statusWith([{
+      sessionId: 'ses_1',
+      retryAt: NOW + 95_000,
+      kind: 'title',
+      position: 3,
+      priority: false,
+      owner: false,
+    }]);
+    await render('ses_1');
+    expect(container.textContent).toContain('#3 in queue');
+    expect(container.textContent).not.toContain('priority');
   });
 
   test('ignores another session and a moment that already passed', async () => {

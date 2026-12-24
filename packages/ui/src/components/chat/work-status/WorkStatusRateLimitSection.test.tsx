@@ -163,6 +163,29 @@ describe('work status request rate section', () => {
     expect(text).toContain('4:00');
   });
 
+  test('shows the session holding a reserved lease next to the queue', async () => {
+    served = statusWith({
+      accounts: [account({
+        used: 4,
+        remaining: 96,
+        resetAt: NOW + 240_000,
+        owner: {
+          sessionId: 'ses_owner',
+          kind: 'primary',
+          acquiredAt: NOW,
+          leaseUntil: NOW + 45_000,
+          holdUntil: NOW + 600_000,
+        },
+        waiting: [{ sessionId: 'ses_waiting', retryAt: NOW + 30_000, kind: 'primary', position: 1, priority: true, owner: false }],
+      })],
+    });
+    await render();
+    const text = container.textContent ?? '';
+    expect(text).toContain('reserved for ses_owner');
+    expect(text).toContain('0:45');
+    expect(text).toContain('1 queued');
+  });
+
   test('an account with nothing spent keeps the countdown out of the way', async () => {
     served = statusWith({ accounts: [account({ used: 0, remaining: 100, resetAt: NOW })] });
     await render();

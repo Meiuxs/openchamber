@@ -19,7 +19,13 @@ afterEach(async () => {
   await Promise.all(temporaryDirectories.splice(0).map((directory) => fs.rm(directory, { recursive: true, force: true })));
 });
 
-const createRuntime = ({ settings = { accountSwitchProviders: ['anthropic'] }, now = () => NOW } = {}) => {
+const createRuntime = ({
+  settings = { accountSwitchProviders: ['anthropic'] },
+  now = () => NOW,
+  onSessionMove,
+  onAccountSwitch,
+  onBorrowEnd,
+} = {}) => {
   const broadcastUiEvent = vi.fn();
   const runtime = createLimitFailoverRuntime({
     fsPromises: fs,
@@ -28,9 +34,12 @@ const createRuntime = ({ settings = { accountSwitchProviders: ['anthropic'] }, n
     readSettings: async () => settings,
     authorizeRequest: (req) => req.headers.authorization === 'Bearer token',
     broadcastUiEvent,
+    onSessionMove,
+    onAccountSwitch,
+    onBorrowEnd,
     now,
   });
-  return { runtime, broadcastUiEvent };
+  return { runtime, broadcastUiEvent, onSessionMove, onAccountSwitch, onBorrowEnd };
 };
 
 const quotaReport = (overrides = {}) => ({
@@ -137,12 +146,91 @@ describe('limit failover decisions', () => {
     expect(runtime.settle(answer.ticket, true)).toBe(false);
   });
 
+  it('hands an applied account move to the rate gate and does not move on a failed settle', async () => {
+    const onSessionMove = vi.fn();
+    const { runtime } = createRuntime({ onSessionMove });
+    const failed = await runtime.decide(quotaReport());
+    runtime.settle(failed.ticket, false);
+    expect(onSessionMove).not.toHaveBeenCalled();
+
+    const answer = await runtime.decide(quotaReport());
+    expect(answer).toMatchObject({ action: 'use-credential', credentialID: ACCOUNT_B.id });
+    runtime.settle(answer.ticket, true);
+    expect(onSessionMove).toHaveBeenCalledWith({
+      sessionID: 'ses_1',
+      kind: 'account',
+      providerID: 'anthropic',
+      credentialID: ACCOUNT_B.id,
+      resetAt: NOW + DEFAULT_EXHAUSTION_MS,
+    });
+  });
+
+  it('hands an applied model switch to the rate gate', async () => {
+    const onSessionMove = vi.fn();
+    const { runtime } = createRuntime({
+      settings: { fallbackModel: 'openai/gpt-5.6' },
+      onSessionMove,
+    });
+    const answer = await runtime.decide(quotaReport({ sessionID: 'ses_model' }));
+    expect(answer).toMatchObject({ action: 'switch-model' });
+    runtime.settle(answer.ticket, true);
+    expect(onSessionMove).toHaveBeenCalledWith({
+      sessionID: 'ses_model',
+      kind: 'model',
+      providerID: 'anthropic',
+      modelID: 'claude-opus',
+      toProviderID: 'openai',
+      toModelID: 'gpt-5.6',
+    });
+  });
+
+  it('keeps a rate gate move callback failure from blocking the failover announcement', async () => {
+    const onSessionMove = vi.fn(() => { throw new Error('rate gate unavailable'); });
+    const { runtime, broadcastUiEvent } = createRuntime({ onSessionMove });
+    const answer = await runtime.decide(quotaReport());
+    expect(runtime.settle(answer.ticket, true)).toBe(true);
+    expect(onSessionMove).toHaveBeenCalledTimes(1);
+    expect(broadcastUiEvent).toHaveBeenCalledTimes(1);
+  });
+
   it('announces an account the plugin borrowed as borrowed, with the reset its borrow lasts until', async () => {
-    const { runtime, broadcastUiEvent } = createRuntime();
+    const onSessionMove = vi.fn();
+    const { runtime, broadcastUiEvent } = createRuntime({ onSessionMove });
     const answer = await runtime.decide(quotaReport());
     expect(answer.resetAt).toBeGreaterThan(NOW);
     runtime.settle(answer.ticket, true, true);
     expect(broadcastUiEvent.mock.calls[0][0].properties).toMatchObject({ kind: 'account', toAccount: 'Personal', borrowed: true });
+    expect(onSessionMove).toHaveBeenCalledWith({
+      sessionID: 'ses_1',
+      kind: 'account',
+      providerID: 'anthropic',
+      credentialID: ACCOUNT_B.id,
+      resetAt: NOW + DEFAULT_EXHAUSTION_MS,
+      borrowed: true,
+    });
+  });
+
+  it('tells the rate gate when an account switch is confirmed or a borrow ends', async () => {
+    const onAccountSwitch = vi.fn();
+    const onBorrowEnd = vi.fn();
+    const { runtime } = createRuntime({ onAccountSwitch, onBorrowEnd });
+    runtime.noteAccountSwitch(ACCOUNT_B.id);
+    expect(onAccountSwitch).toHaveBeenCalledWith(ACCOUNT_B.id);
+
+    const app = express();
+    runtime.registerRoutes(app, express);
+    await request(app).post('/api/openchamber/limit-failover/borrow-end').send({ providerID: 'opencode-go' }).expect(401);
+    await request(app)
+      .post('/api/openchamber/limit-failover/borrow-end')
+      .set('authorization', 'Bearer token')
+      .send({ providerID: '' })
+      .expect(400);
+    await request(app)
+      .post('/api/openchamber/limit-failover/borrow-end')
+      .set('authorization', 'Bearer token')
+      .send({ providerID: 'opencode-go' })
+      .expect(200);
+    expect(onBorrowEnd).toHaveBeenCalledWith('opencode-go');
   });
 
   it('announces nothing for a switch the plugin could not make, and forgets it', async () => {
@@ -660,10 +748,43 @@ describe('limit failover plugin', () => {
         await hooks['http.request'](sent);
         expect(sent.request.headers.get('authorization')).toBe('Bearer secret-a');
         await hooks.retry(goLimit());
-        expect(JSON.parse(fetchMock.mock.calls[2][1].body).activeCredentialID).toBe(ACCOUNT_A.id);
+        const reportCall = fetchMock.mock.calls.find(([url]) => url === 'http://127.0.0.1:4100/api/openchamber/limit-failover');
+        expect(JSON.parse(reportCall[1].body).activeCredentialID).toBe(ACCOUNT_A.id);
+        expect(fetchMock.mock.calls.some(([url]) => url === 'http://127.0.0.1:4100/api/openchamber/limit-failover/borrow-end')).toBe(true);
       } finally {
         clock.mockRestore();
       }
+    });
+  });
+
+  it('ends the borrow and sends on the active account when the borrowed secret cannot be read', async () => {
+    const plugin = await loadPlugin();
+    const { ctx, hooks } = consoleContext();
+    await plugin.setup(ctx);
+    await withCallbackEnv(async () => {
+      const fetchMock = useAccountB('b13');
+      vi.stubGlobal('fetch', fetchMock);
+      await hooks.retry(goLimit());
+
+      ctx.integration.connection.resolve.mockImplementation(async (connection) => (
+        connection.id === ACCOUNT_B.id
+          ? undefined
+          : { type: 'oauth', access: 'secret-a', metadata: { server: 'https://opencode.ai/console' } }
+      ));
+      const sent = modelRequest();
+      await hooks['http.request'](sent);
+      expect(sent.request.headers.get('authorization')).toBe('Bearer secret-a');
+      expect(fetchMock.mock.calls.some(([url, init]) => (
+        url === 'http://127.0.0.1:4100/api/openchamber/limit-failover/borrow-end'
+        && JSON.parse(init.body).providerID === 'opencode-go'
+      ))).toBe(true);
+
+      await hooks.retry(goLimit());
+      const reports = fetchMock.mock.calls.filter(([url]) => url === 'http://127.0.0.1:4100/api/openchamber/limit-failover');
+      expect(JSON.parse(reports[reports.length - 1][1].body).activeCredentialID).toBe(ACCOUNT_A.id);
+      const again = modelRequest();
+      await hooks['http.request'](again);
+      expect(again.request.headers.get('authorization')).toBe('Bearer secret-a');
     });
   });
 
@@ -672,12 +793,18 @@ describe('limit failover plugin', () => {
     const { ctx, hooks } = consoleContext();
     await plugin.setup(ctx);
     await withCallbackEnv(async () => {
-      vi.stubGlobal('fetch', useAccountB('t7'));
+      const fetchMock = useAccountB('t7');
+      vi.stubGlobal('fetch', fetchMock);
       await hooks.retry(goLimit());
       ctx.integration.connection.active.mockResolvedValue({ type: 'credential', ...ACCOUNT_B });
       const sent = modelRequest();
       await hooks['http.request'](sent);
       expect(sent.request.headers.get('authorization')).toBe('Bearer secret-a');
+      await hooks.retry(goLimit());
+      expect(fetchMock.mock.calls.some(([url, init]) => (
+        url === 'http://127.0.0.1:4100/api/openchamber/limit-failover/borrow-end'
+        && JSON.parse(init.body).providerID === 'opencode-go'
+      ))).toBe(true);
     });
   });
 
@@ -696,6 +823,10 @@ describe('limit failover plugin', () => {
       await hooks.retry(borrowedFailure);
       expect(JSON.parse(fetchMock.mock.calls[2][1].body).activeCredentialID).toBe(ACCOUNT_B.id);
       expect(borrowedFailure.decision).toEqual({ retry: true, delay: 0 });
+      expect(fetchMock.mock.calls.some(([url, init]) => (
+        url === 'http://127.0.0.1:4100/api/openchamber/limit-failover/borrow-end'
+        && JSON.parse(init.body).providerID === 'opencode-go'
+      ))).toBe(true);
       const sent = modelRequest();
       await hooks['http.request'](sent);
       expect(sent.request.headers.get('authorization')).toBe('Bearer secret-a');
