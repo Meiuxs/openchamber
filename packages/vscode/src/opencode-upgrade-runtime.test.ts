@@ -58,6 +58,7 @@ describe('VS Code OpenCode upgrades', () => {
   });
 
   test('reports installed and latest versions from the v2 info route', async () => {
+    process.env.npm_config_userconfig = `${import.meta.dirname}/missing-test.npmrc`;
     const manager = createManager();
     globalThis.fetch = (async (input: Parameters<typeof fetch>[0]) => {
       const url = String(input);

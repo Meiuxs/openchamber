@@ -1,19 +1,15 @@
-import React from 'react';
-import { toast } from '@/components/ui';
-import { useRuntimeAPIs } from '@/hooks/useRuntimeAPIs';
-import { useI18n } from '@/lib/i18n';
+import { useFileReveal } from '@/hooks/useFileReveal';
+import { traitsOf } from '@/lib/locations/traits';
 
-export function useFileExternalActions({ files, t }: {
-  files: ReturnType<typeof useRuntimeAPIs>['files'];
-  t: ReturnType<typeof useI18n>['t'];
+import { useInitializeOpenInApps } from '../useFileOpenInApps';
+import { type useFileScope } from './useFileScope';
+
+export function useFileExternalActions({ scope }: {
+  scope: Pick<ReturnType<typeof useFileScope>, 'root'>;
 }) {
-  const canReveal = Boolean(files.revealPath);
-  const handleRevealPath = React.useCallback((targetPath: string) => {
-    if (!files.revealPath) return;
-    void files.revealPath(targetPath).catch(() => {
-      toast.error(t('sidebarFilesTree.toast.revealFailed'));
-    });
-  }, [files, t]);
-
-  return { canReveal, handleRevealPath };
+  const { root } = scope;
+  const onThisComputer = !traitsOf(root).foreignDisk;
+  const { canReveal, revealLabelKey, handleRevealPath } = useFileReveal(root);
+  useInitializeOpenInApps();
+  return { canReveal, revealLabelKey, onThisComputer, handleRevealPath };
 }

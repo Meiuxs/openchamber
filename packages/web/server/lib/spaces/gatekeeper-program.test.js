@@ -1622,6 +1622,14 @@ describe('the gatekeeper with controlled network edges', () => {
       const port = unavailable.address().port;
       await new Promise(resolve => unavailable.close(resolve));
       const connect = net.connect;
+      const isRefused = () => new Promise(resolve => {
+        const probe = connect({ host: '127.0.0.1', port });
+        probe.on('error', error => { probe.destroy(); resolve(error.code === 'ECONNREFUSED'); });
+        probe.on('connect', () => { probe.destroy(); resolve(false); });
+      });
+      for (let attempt = 0; attempt < 10_000 && !await isRefused(); attempt += 1) {
+        await new Promise(resolve => setImmediate(resolve));
+      }
       net.connect = options => connect({ ...options, host: '127.0.0.1', port });
       const client = connect({ host: '127.0.0.1', port: corridor, allowHalfOpen: true });
       client.on('error', () => {});

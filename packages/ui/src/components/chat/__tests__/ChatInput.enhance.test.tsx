@@ -116,6 +116,7 @@ const { useSessionUIStore } = await import('@/sync/session-ui-store');
 const { useProjectsStore } = await import('@/stores/useProjectsStore');
 const { OpenCode } = await import('@opencode/client');
 const { opencodeClient } = await import('@/lib/opencode/client');
+const { flushDeferredStorage } = await import('@/stores/utils/safeStorage');
 
 const sdk = OpenCode.make({
   baseUrl: 'https://sync.test',
@@ -130,6 +131,9 @@ let sent: string[] = [];
 
 beforeEach(() => {
   // Drafts persist per session; each mount starts from a clean composer.
+  // Flush deferred writes first so an earlier test's unmount cleanup cannot
+  // land a buffered draft after the key is removed.
+  flushDeferredStorage();
   localStorage.removeItem('openchamber.chatDrafts.v2');
   useProjectsStore.setState({ projects: PROJECTS });
   sent = [];

@@ -189,6 +189,10 @@ UI, fork features with self-contained blocks:
 - `scripts/check-changed.mjs` — the fork extends the pre-commit gate with the anti-slop
   ratchet, the fork-layering step, and the Git 2.20 compatibility check; a gate runs inside
   the gate's own flow, so this is an upstream modification rather than a seam.
+- `scripts/perf/cdp.mjs` — upstream modification: `reservePort` waits until the closed
+  listener stops accepting connections before returning the port, so a delayed socket
+  release (WSL) cannot make `startFixture` see the dying listener as a running fixture.
+  Upstream modification with no extension point; the new wait stays inline.
 - `scripts/check-git-compat.mjs`, `scripts/check-git-compat.test.mjs`,
   `scripts/git-2.20-compat/**` — fork-only compatibility gate and its shim; no upstream
   path exists.

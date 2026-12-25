@@ -9,6 +9,7 @@ import { createProfile, getProfiles, updateProfile } from '../git/identity-stora
 import { resolveRepositoryIdentity } from './repository-identity.js';
 import { redactSensitiveText } from './url-redaction.js';
 import { isPlainObject, isString } from '../shared/guards.js';
+import { createLinkedReadContextValidator } from './linked-read-context.js';
 import { createOAuthFlowRegistry } from './oauth-flow-registry.js';
 import { createMutationStore } from './mutation-storage.js';
 import { createMutationExecutor } from './mutation-executor.js';
@@ -247,7 +248,10 @@ export function registerSourceControlRoutes(app: Router, dependencies: SourceCon
   });
   const shell = registerProviderRoutes(app, {
     providers,
-    validateReadContext: bindingService.validateReadContext,
+    validateReadContext: createLinkedReadContextValidator({
+      validateBound: bindingService.validateReadContext,
+      resolveRepository: resolveRepositoryIdentity,
+    }),
     validateMutationContext: bindingService.validateMutationContext,
     mutationExecutor,
     oauthFlowRegistry,

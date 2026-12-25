@@ -6,7 +6,7 @@ import type { ConfirmedCodePath } from './streamdownCode';
 import React from 'react';
 import { useMobileAppActions } from '@/apps/mobileAppContext';
 import { RuntimeAPIContext } from '@/contexts/runtimeAPIContext';
-import { isDesktopLocalOriginActive, openDesktopPath } from '@/lib/desktop';
+import { isBrowserClientRuntime, isDesktopLocalOriginActive, openDesktopPath } from '@/lib/desktop';
 import { useI18n } from '@/lib/i18n';
 import { directoryKeyOn, locationOf } from '@/lib/locations/location';
 import { traitsOf } from '@/lib/locations/traits';
@@ -126,7 +126,7 @@ export function useRevealMarkdownPath(): ((path: string) => void) | null {
   const platform = apis?.runtime.platform;
   return React.useMemo(() => {
     const reveal = files?.revealPath?.bind(files);
-    if (!reveal || !platform || platform === 'vscode') return null;
+    if (!reveal || !platform || platform === 'vscode' || isBrowserClientRuntime(platform)) return null;
     return (path: string) => {
       void reveal(path).catch(() => {
         toast.error(t('sidebarFilesTree.toast.revealFailed'));

@@ -13,13 +13,15 @@ export interface GitOptions {
   stallTimeoutMs?: number;
   optionalLocks?: boolean;
   extraEnv?: NodeJS.ProcessEnv;
+  network?: boolean;
 }
 export interface GitCommandOptions {
   env?: NodeJS.ProcessEnv;
   timeoutMs?: number;
-  input?: string;
+  input?: string | Uint8Array;
   indexFile?: string;
   local?: boolean;
+  network?: boolean;
   signal?: AbortSignal;
 }
 export interface GitCommandResult {
@@ -199,7 +201,7 @@ export interface WorktreeRemovalInput {
   registeredOnly?: boolean;
   deleteLocalBranch?: boolean;
   requireClean?: boolean;
-  createdBranch?: string;
+
   cancelSetup?: boolean;
   teardownCommand?: string | undefined;
   disposeInstance?: ((directory: string) => Promise<void>) | undefined;

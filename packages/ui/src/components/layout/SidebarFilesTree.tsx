@@ -1,6 +1,4 @@
 import React from 'react';
-
-import { toast } from '@/components/ui';
 import { ScrollableOverlay } from '@/components/ui/ScrollableOverlay';
 import { useDebouncedValue } from '@/hooks/useDebouncedValue';
 import { useGuestActions } from '@/hooks/useGuestSurfaces';
@@ -19,7 +17,6 @@ import { useDirectoryShowHidden } from '@/lib/directoryShowHidden';
 import { useFilesViewShowGitignored } from '@/lib/filesViewShowGitignored';
 import { cn } from '@/lib/utils';
 import { isBrowserClientRuntime } from '@/lib/desktop';
-import { useI18n } from '@/lib/i18n';
 import { type FileTreeRow } from './fileTreeRows';
 import { FileTreeCrudDialog } from './sidebarFilesTree/FileTreeCrudDialog';
 import { FileTreeDropIndicator } from './sidebarFilesTree/FileTreeDropIndicator';
@@ -39,7 +36,8 @@ import { useFileTreeListing } from './sidebarFilesTree/useFileTreeListing';
 import { useFileTreeOpening } from './sidebarFilesTree/useFileTreeOpening';
 import { useFileTreeToggle } from './sidebarFilesTree/useFileTreeToggle';
 import { useVirtualFileTree } from './sidebarFilesTree/useVirtualFileTree';
-import { traitsOf } from '@/lib/locations/traits';
+import { useFileReveal } from '@/hooks/useFileReveal';
+import { useInitializeOpenInApps } from '@/components/views/files/useFileOpenInApps';
 
 
 export const SidebarFilesTree: React.FC<{ visible?: boolean }> = ({ visible = true }) => {
@@ -52,7 +50,6 @@ export const SidebarFilesTree: React.FC<{ visible?: boolean }> = ({ visible = tr
 };
 
 const SidebarFilesTreeContent: React.FC<{ visible: boolean; currentDirectory: string; panelDirectory: string }> = ({ visible, currentDirectory, panelDirectory }) => {
-  const { t } = useI18n();
   const { files, runtime } = useRuntimeAPIs();
   const guestActions = useGuestActions();
   const isBrowserClient = isBrowserClientRuntime(runtime.platform);
@@ -151,26 +148,20 @@ const SidebarFilesTreeContent: React.FC<{ visible: boolean; currentDirectory: st
     isDialogSubmitting,
     handleOpenDialog,
     handleDialogSubmit,
-  } = useFileTreeDialogs({ root, panelRoot, selectedPath, refreshDirectory });
+  } = useFileTreeDialogs({ root, panelRoot, refreshDirectory });
 
   const canCreateFile = Boolean(files.writeFile);
   const canCreateFolder = Boolean(files.createDirectory);
   const canRename = Boolean(files.rename);
   const canDelete = Boolean(files.delete);
-  const canReveal = Boolean(files.revealPath) && !traitsOf(root).foreignDisk;
+  const { canReveal, revealLabelKey, handleRevealPath } = useFileReveal(root);
+  useInitializeOpenInApps();
   const { canOpenWith, renderOpenWithItems, openWithDialog } = useOpenWithMenu(root);
 
   const fileRowPermissions = React.useMemo(
     () => ({ canRename, canCreateFile, canCreateFolder, canDelete, canReveal, canOpenWith }),
     [canRename, canCreateFile, canCreateFolder, canDelete, canReveal, canOpenWith]
   );
-
-  const handleRevealPath = React.useCallback((targetPath: string) => {
-    if (!files.revealPath) return;
-    void files.revealPath(targetPath).catch(() => {
-      toast.error(t('sidebarFilesTree.toast.revealFailed'));
-    });
-  }, [files, t]);
 
   const { treeRows, virtualRows, totalSize, measureRow, treeListOffset, setTreeScrollElement, attachTreeList, handleTreeFocus, handleTreeBlur } = useVirtualFileTree({
     root,
@@ -208,6 +199,7 @@ const SidebarFilesTreeContent: React.FC<{ visible: boolean; currentDirectory: st
         downloadFile={files.downloadFile}
         onSelect={handleOpenFile}
         onToggle={toggleDirectory}
+        revealLabelKey={revealLabelKey}
         onRevealPath={handleRevealPath}
         renderOpenWithItems={renderOpenWithItems}
         onOpenDialog={handleOpenDialog}

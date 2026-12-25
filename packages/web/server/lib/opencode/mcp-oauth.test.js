@@ -2,6 +2,7 @@ import { describe, it, expect, afterEach, beforeEach } from 'vitest';
 import express from 'express';
 import fs from 'node:fs';
 import http from 'node:http';
+import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import request from 'supertest';
@@ -28,7 +29,22 @@ const freePort = async () => {
   const probe = http.createServer();
   const port = await listen(probe);
   await new Promise((resolve) => probe.close(resolve));
-  return port;
+  for (let turn = 0; turn < 4_000_000; turn += 1) {
+    const connected = await new Promise((resolve) => {
+      const socket = net.createConnection({ host: '127.0.0.1', port });
+      socket.once('connect', () => {
+        socket.destroy();
+        resolve(true);
+      });
+      socket.once('error', () => {
+        socket.destroy();
+        resolve(false);
+      });
+    });
+    if (!connected) return port;
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+  throw new Error(`Port ${port} remained reachable`);
 };
 
 /**

@@ -20,6 +20,7 @@ import { useSessionProjectRef } from '../../../message/body/useSessionProjectRef
 import { useImageExportTarget } from '../../../message/imageExportTarget';
 import { useOptionalThemeSystem } from '@/contexts/useThemeSystem';
 import { useGuestLinkRules } from '@/lib/guests/links';
+import { useGuestInlineWidgetRules } from '@/lib/guests/inline-widgets';
 import { useRepositoryUrlMatcher } from '@/lib/source-control/repositoryUrlMatcher';
 import { useSourceControlDescriptorOf } from '@/lib/source-control/providers/registry';
 import { useConfigStore } from '@/stores/useConfigStore';
@@ -38,6 +39,7 @@ export function useNativeAssistantEnvironment(sessionId: string) {
     const surface = useChatSurfaceMode();
     const theme = useOptionalThemeSystem()?.currentTheme;
     const guestLinks = useGuestLinkRules();
+    const inlineWidgets = useGuestInlineWidgetRules();
     const openTurnDiff = useOpenTurnDiff();
     const effectiveDirectory = useEffectiveDirectory();
     const runtime = useContext(RuntimeAPIContext);
@@ -58,9 +60,9 @@ export function useNativeAssistantEnvironment(sessionId: string) {
         useUIStore.getState().openContextFile(effectiveDirectory, absolutePath);
         mobileActions?.openFiles();
     }, [effectiveDirectory, mobileActions, runtime]);
-    return useMemo(() => ({ providers, currentAgent, savedAgent, surface, theme, guestLinks, openTurnDiff, openChangedFile, expandReasoningWhileStreaming,
+    return useMemo(() => ({ providers, currentAgent, savedAgent, surface, theme, guestLinks, inlineWidgets, openTurnDiff, openChangedFile, expandReasoningWhileStreaming,
         repositoryUrls, openNoticeLink, openAttachment, sourceControlDescriptorOf, controls }),
-        [providers, currentAgent, savedAgent, surface, theme, guestLinks, openTurnDiff, openChangedFile, expandReasoningWhileStreaming,
+        [providers, currentAgent, savedAgent, surface, theme, guestLinks, inlineWidgets, openTurnDiff, openChangedFile, expandReasoningWhileStreaming,
             repositoryUrls, openNoticeLink, openAttachment, sourceControlDescriptorOf, controls]);
 }
 

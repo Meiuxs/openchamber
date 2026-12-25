@@ -5,7 +5,7 @@ import { holdForDraft } from '@/stores/useHeldQueuedSendStore';
 import type { ChatDraftIdentity } from '@/lib/chatDraftPersistence';
 import { useInlineCommentDraftStore, type InlineCommentDraft, type InlineCommentDraftTarget } from '@/stores/useInlineCommentDraftStore';
 import { blockedSharedPage } from '../../sharePages/received/takeShareLink';
-import { appendWithLineBreaks } from '../../composer/text';
+import { withPresetText } from '../../composer/text';
 import { beginPreparation, type ComposerSendHandlers } from './composerSendHandlers';
 import type { SubmitOptions } from './chatInputProps';
 
@@ -24,10 +24,8 @@ export const runPreparedSubmission = async ({
     const preparationKey = options?.queuedOnly ? JSON.stringify([draftKey, options.queuedMessageId ?? null]) : draftKey;
     const preparing = preparationsRef.current.get(preparationKey);
     if (preparing) {
-        if (presetText !== undefined && presetText !== preparing.presetText) {
-            const draft = readCurrentMessage();
-            setMessage(presetText.includes(draft.trim()) ? presetText : appendWithLineBreaks(draft, presetText));
-        }
+        if (presetText === undefined || presetText === preparing.presetText) return;
+        setMessage(withPresetText(readCurrentMessage(), presetText));
         return;
     }
     const endPreparation = beginPreparation(preparationsRef.current, preparationKey, presetText);

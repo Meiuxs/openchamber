@@ -107,6 +107,9 @@ test('manual triage verification checks the candidate delta and fails without a 
     }
     mkdirSync(path.join(root, 'packages/web'), { recursive: true });
     writeFileSync(path.join(root, 'scripts/check-i18n-keys.mjs'), '');
+    // Fork-only gates are not under test here; keep them as no-op fixtures.
+    writeFileSync(path.join(root, 'scripts/check-git-compat.mjs'), '');
+    writeFileSync(path.join(root, 'scripts/fork-deltas.mjs'), '');
     writeFileSync(path.join(root, 'packages/web/package.json'), JSON.stringify({ scripts: { 'lint:server': 'echo server-lint-ran' } }));
     writeFileSync(path.join(root, 'oxlint.anti-slop.config.ts'), 'export default { rules: { "no-debugger": "error" } };\n');
     const oversized = path.join(root, 'packages/web/oversized.js');

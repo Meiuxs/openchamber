@@ -1,6 +1,7 @@
 import React from 'react';
 
 import { Button } from '@/components/ui/button';
+import { DisclosureSummary } from '@/components/ui/disclosure-summary';
 import { Icon } from '@/components/icon/Icon';
 import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
@@ -253,9 +254,9 @@ export const DbConnectionFields: React.FC<DbConnectionFieldsProps> = ({
 
       {showVersion ? (
         <details className="group">
-          <summary className="typography-micro text-muted-foreground cursor-pointer select-none hover:text-foreground">
+          <DisclosureSummary className="typography-micro text-muted-foreground hover:text-foreground">
             {t('settings.db.dialog.advancedSummary')}
-          </summary>
+          </DisclosureSummary>
           <div className="mt-2 grid grid-cols-2 gap-3">
             <label className="space-y-1">
               <span className="typography-meta text-muted-foreground">{t('settings.db.dialog.versionLabel')}</span>

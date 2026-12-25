@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, jest, spyOn, test } from 'bun:test';
+import { afterEach, beforeEach, describe, expect, jest, setSystemTime, spyOn, test } from 'bun:test';
 import React, { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { Window } from 'happy-dom';
@@ -196,13 +196,18 @@ describe('work status request rate section', () => {
 
   test('refreshes once the countdown reaches the next release', async () => {
     jest.useFakeTimers();
+    setSystemTime(NOW);
     try {
       served = statusWith({ accounts: [account({ used: 100, remaining: 0, resetAt: NOW + 50 })] });
       await render();
+      // Let the mount fetch and its response chain schedule the release timer first.
+      await act(async () => { for (let index = 0; index < 20; index += 1) await Promise.resolve(); });
       const before = fetchSpy.mock.calls.length;
       await act(async () => { jest.advanceTimersByTime(400); });
+      await act(async () => { for (let index = 0; index < 20; index += 1) await Promise.resolve(); });
       expect(fetchSpy.mock.calls.length).toBeGreaterThan(before);
     } finally {
+      setSystemTime();
       jest.useRealTimers();
     }
   });

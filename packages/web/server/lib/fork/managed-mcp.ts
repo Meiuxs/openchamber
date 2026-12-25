@@ -3,7 +3,7 @@ import path from 'path';
 import { z } from 'zod';
 
 import { toMcpEntity } from '../opencode/config-v2.js';
-import { AGENT_SCOPE, getProjectConfigCandidates } from '../opencode/config-files.js';
+import { AGENT_SCOPE } from '../opencode/config-files.js';
 import type { McpEntity } from '../opencode/config-v2.js';
 
 let managedConfigPath: string | null = null;
@@ -70,7 +70,5 @@ export const mergeManagedMcpConfigs = <Config extends { name: string }>(configs:
 export const findManagedMcpConfig = (name: string): ManagedMcpConfigEntry | undefined =>
   readManagedMcpConfigs().find((entry) => entry.name === name);
 
-export const resolveMcpSourceScope = (source: { required: boolean; path: string }, workingDirectory: string | null) =>
-  (!source.required && getProjectConfigCandidates(workingDirectory).includes(source.path)
-    ? AGENT_SCOPE.PROJECT
-    : AGENT_SCOPE.USER);
+export const resolveMcpSourceScope = (source: { required: boolean }, _workingDirectory?: string | null) =>
+  (source.required ? AGENT_SCOPE.USER : AGENT_SCOPE.PROJECT);

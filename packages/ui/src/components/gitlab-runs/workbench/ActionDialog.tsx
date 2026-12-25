@@ -9,6 +9,7 @@
 import * as React from 'react';
 
 import { Button } from '@/components/ui/button';
+import { DisclosureSummary } from '@/components/ui/disclosure-summary';
 import {
   Dialog,
   DialogContent,
@@ -79,9 +80,9 @@ export const ActionDialog: React.FC<{
             ) : null}
 
             <details className="mt-2">
-              <summary className="cursor-pointer typography-meta text-muted-foreground">
+              <DisclosureSummary className="typography-meta text-muted-foreground">
                 {t('gitlabRuns.workbench.confirm.reveal')}
-              </summary>
+              </DisclosureSummary>
               {pending.kind === 'comment' ? (
                 <code className="mt-1 block rounded bg-[var(--surface-subtle)] px-2 py-1 font-mono text-xs">
                   {runActionCommand(pending.action)}

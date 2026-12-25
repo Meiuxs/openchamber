@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, jest, spyOn, test } from 'bun:test';
-import { IMAGE_JOB_LIFETIME_MS, type RunningImageJob } from '@/lib/opencode/background-image';
+import { IMAGE_JOB_LIFETIME_MS, type RunningMediaJob } from '@/lib/opencode/background-image';
 import type { SyncEvent } from '@/lib/opencode/events';
 import {
   applyBackgroundImageEvents,
@@ -35,7 +35,7 @@ const finished = (jobID: string): SyncEvent => ({
     },
   },
 });
-const job = (id: string, sessionID = 'ses_1', startedAt = Date.now()): RunningImageJob => ({ id, sessionID, path: `/tmp/images/${id}`, model: 'openai/gpt-image-2', startedAt });
+const job = (id: string, sessionID = 'ses_1', startedAt = Date.now()): RunningMediaJob => ({ kind: 'image', id, sessionID, path: `/tmp/images/${id}`, model: 'openai/gpt-image-2', startedAt });
 
 const ids = () => [...useBackgroundImagesStore.getState().byId.keys()].sort();
 const sessions = () => [...useBackgroundImagesStore.getState().sessionIds].sort();
@@ -43,6 +43,22 @@ const sessions = () => [...useBackgroundImagesStore.getState().sessionIds].sort(
 beforeEach(() => resetBackgroundImages());
 
 describe('background image index', () => {
+  test('a restored video gets its model from the tool and remains active until its own notice', () => {
+    const video: RunningMediaJob = { id: 'video_clip', sessionID: 'ses_1', kind: 'video', path: '/tmp/clip.mp4', startedAt: Date.now() - 1000 };
+    replaceImageJobs([video], backgroundImageRevision());
+    applyBackgroundImageEvents('/repo', [started(video.id), started('image_1'), finished('image_1')]);
+    expect(sessions()).toEqual(['ses_1']);
+    expect(useBackgroundImagesStore.getState().byId.get(video.id)).toMatchObject({ ...video, model: 'openai/gpt-image-2' });
+    const since = backgroundImageRevision();
+    applyBackgroundImageEvents('/repo', [{ type: 'message.updated', properties: { info: {
+      role: 'synthetic', id: 'msg_done', sessionID: video.sessionID, time: { created: Date.now() }, text: '',
+      metadata: { source: 'generate_video', jobID: video.id, state: 'cancelled' },
+    } } }]);
+    replaceImageJobs([video], since);
+    applyBackgroundImageEvents('/repo', [started(video.id)]);
+    expect(sessions()).toEqual([]);
+  });
+
   test('tracks an image from the settled call to its notice', () => {
     applyBackgroundImageEvents('/repo', [started('image_1'), started('image_2', 'ses_2')]);
     expect(ids()).toEqual(['image_1', 'image_2']);
@@ -52,6 +68,22 @@ describe('background image index', () => {
     applyBackgroundImageEvents('/repo', [finished('image_1')]);
     expect(sessions()).toEqual(['ses_2']);
   });
+
+  test('follows OpenCode job updates: an image started elsewhere appears, and a cancelled one goes', () => {
+    const update = (sessionID: string, running: boolean): SyncEvent => (
+      { type: 'media.job.updated', properties: { id: 'image_3', sessionID, job: running ? job('image_3', sessionID) : null } }
+    );
+    applyBackgroundImageEvents('/repo', [update('ses_3', true)]);
+    expect(sessions()).toEqual(['ses_3']);
+    // An end reported for another session's job of the same id leaves this one running.
+    applyBackgroundImageEvents('/repo', [update('ses_other', false)]);
+    expect(sessions()).toEqual(['ses_3']);
+    applyBackgroundImageEvents('/repo', [update('ses_3', false)]);
+    expect(ids()).toEqual([]);
+    applyBackgroundImageEvents('/repo', [update('ses_3', true)]);
+    expect(ids()).toEqual([]);
+  });
+
 
   test('ignores other settled calls, such as a background command', () => {
     const before = useBackgroundImagesStore.getState();
@@ -94,7 +126,7 @@ describe('background image index', () => {
   });
 
   test('a read that outlives a runtime switch is dropped', async () => {
-    let answer: (jobs: RunningImageJob[]) => void = () => {};
+    let answer: (jobs: RunningMediaJob[]) => void = () => {};
     const read = refreshBackgroundImages(() => new Promise((resolve) => { answer = resolve; }));
     resetBackgroundImages();
     answer([job('image_old')]);
@@ -116,8 +148,8 @@ describe('background image index', () => {
   });
 
   test('an older read that answers after a newer one changes nothing', async () => {
-    const answers: Array<(jobs: RunningImageJob[]) => void> = [];
-    const list = () => new Promise<RunningImageJob[]>((resolve) => { answers.push(resolve); });
+    const answers: Array<(jobs: RunningMediaJob[]) => void> = [];
+    const list = () => new Promise<RunningMediaJob[]>((resolve) => { answers.push(resolve); });
     const older = refreshBackgroundImages(list);
     const newer = refreshBackgroundImages(list);
     answers[1]([job('image_1')]);
@@ -128,8 +160,8 @@ describe('background image index', () => {
   });
 
   test('an older read still applies when the newer one failed', async () => {
-    const settle: Array<{ resolve: (jobs: RunningImageJob[]) => void; reject: (error: Error) => void }> = [];
-    const list = () => new Promise<RunningImageJob[]>((resolve, reject) => { settle.push({ resolve, reject }); });
+    const settle: Array<{ resolve: (jobs: RunningMediaJob[]) => void; reject: (error: Error) => void }> = [];
+    const list = () => new Promise<RunningMediaJob[]>((resolve, reject) => { settle.push({ resolve, reject }); });
     const older = refreshBackgroundImages(list);
     const newer = refreshBackgroundImages(list);
     settle[1].reject(new Error('down'));
@@ -139,18 +171,21 @@ describe('background image index', () => {
     expect(ids()).toEqual(['image_1']);
   });
 
-  test('an image past OpenCode\'s image timeout leaves the index on its own', () => {
+  test('the stale job timer expires images before longer-running videos', () => {
     let now = Date.now();
     const clock = spyOn(Date, 'now').mockImplementation(() => now);
     jest.useFakeTimers();
     try {
-      replaceImageJobs([job('image_stale')], backgroundImageRevision());
-      expect(ids()).toEqual(['image_stale']);
+      replaceImageJobs([job('image_stale'), { ...job('video_long'), kind: 'video' }], backgroundImageRevision());
+      expect(ids()).toEqual(['image_stale', 'video_long']);
       now += IMAGE_JOB_LIFETIME_MS - 1;
       jest.advanceTimersByTime(IMAGE_JOB_LIFETIME_MS - 1);
-      expect(ids()).toEqual(['image_stale']);
+      expect(ids()).toEqual(['image_stale', 'video_long']);
       now += 1;
       jest.advanceTimersByTime(1);
+      expect(ids()).toEqual(['video_long']);
+      now += 90 * 60_000;
+      jest.advanceTimersByTime(90 * 60_000);
       expect(ids()).toEqual([]);
     } finally {
       resetBackgroundImages();

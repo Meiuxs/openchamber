@@ -9,7 +9,7 @@ export type StringSettingsKey =
   | 'sttServerUrl' | 'sttModel' | 'sttOpencodeModel' | 'sttEndpointPath' | 'sttKeyProvider' | 'sttLocalModel' | 'sttLanguage' | 'sttPrompt' | 'sidebarProjectDisplayMode'
   | 'sidebarViewMode' | 'sidebarListSessionGrouping' | 'sidebarGrouping' | 'sidebarProjectSortOrder'
   | 'nestedRepositoryScanDepth' | 'npmRegistry'
-  | 'selectionApprovalText' | 'nodeProjectsRoot' | 'machinePreviewDomain' | 'allowedInsecureGitOrigins' | 'logLevel' | 'modelRateLimitGateways'
+  | 'selectionApprovalText' | 'nodeProjectsRoot' | 'machinePreviewDomain' | 'nodeIcon' | 'allowedInsecureGitOrigins' | 'logLevel' | 'modelRateLimitGateways'
   | 'ocrEngine' | 'ocrEndpoint' | 'ocrApiKey';
 
 export type ClearableStringSettingsKey =

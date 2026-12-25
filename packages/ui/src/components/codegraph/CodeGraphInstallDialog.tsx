@@ -2,6 +2,7 @@ import * as React from 'react';
 
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent } from '@/components/ui/dialog';
+import { DisclosureSummary } from '@/components/ui/disclosure-summary';
 import { useCodeGraphInstallDialog } from '@/hooks/useCodeGraphInstallDialog';
 import { useI18n, type I18nKey } from '@/lib/i18n';
 import { useCodeGraphStore } from '@/stores/useCodeGraphStore';
@@ -142,9 +143,9 @@ export const CodeGraphInstallDialogBody = ({
         </p>
         {logTail.length > 0 ? (
           <details className="rounded-md bg-[var(--surface-secondary)] p-2">
-            <summary className="cursor-pointer typography-meta text-muted-foreground">
+            <DisclosureSummary className="typography-meta text-muted-foreground">
               {t('codegraph.install.showLog')}
-            </summary>
+            </DisclosureSummary>
             <pre className="mt-2 max-h-48 overflow-auto font-mono text-[0.6875rem] leading-relaxed text-muted-foreground">
               {logTail.join('\n')}
             </pre>

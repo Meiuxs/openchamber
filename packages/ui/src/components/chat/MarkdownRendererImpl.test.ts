@@ -183,21 +183,32 @@ test('file navigation respects disabling, stream settlement and selection-ending
 
 test('on the phone a file link also opens the files drawer (#5486)', async () => {
   const open = spyOn(state, 'openContextFile');
+  const originalFetch = globalThis.fetch;
+  globalThis.fetch = Object.assign(async (input: RequestInfo | URL, init?: RequestInit) => {
+    const url = new URL(input instanceof Request ? input.url : String(input), 'http://localhost/');
+    if (url.pathname === '/api/fs/stat') return Response.json({ exists: true });
+    return originalFetch(input, init);
+  }, originalFetch);
   const { DedicatedMobileAppProvider } = await import('@/apps/mobileAppContext');
   let filesOpened = 0;
   const actions = { openChanges: () => undefined, openFiles: () => { filesOpened += 1; }, openSourceBoard: () => undefined, openPlan: () => undefined, openSharedPage: () => undefined };
   try {
     const content = React.createElement(Renderer.MarkdownContent, { content: '[View README.md](README.md)', directory: '/project', enableFileReferences: true, settled: true });
     await act(() => root.render(React.createElement(I18nProvider, null, React.createElement(DedicatedMobileAppProvider, { actions, children: content }))));
-    await act(() => { host.querySelector<HTMLElement>('a')?.click(); });
+    await act(async () => {
+      host.querySelector<HTMLElement>('a')?.click();
+      // File-link clicks await the stat fetch before opening; drain its microtasks.
+      for (let index = 0; index < 50; index += 1) await Promise.resolve();
+    });
     expect(open.mock.calls).toEqual([['/project', '/project/README.md']]);
     expect(filesOpened).toBe(1);
   } finally {
+    globalThis.fetch = originalFetch;
     open.mockRestore();
   }
 });
 
-test('a file:// folder link opens in the file manager wherever the Files tree reveals, and not in VS Code (#5521)', async () => {
+test('a file:// folder link opens in the file manager in the desktop app only, as the Files tree reveal does (#5521)', async () => {
   const { RuntimeAPIContext } = await import('@/contexts/runtimeAPIContext');
   const { createWebAPIs } = await import('../../../../web/src/api/index');
   const web = createWebAPIs();
@@ -213,9 +224,9 @@ test('a file:// folder link opens in the file manager wherever the Files tree re
       await act(() => root.render(React.createElement(I18nProvider, null, React.createElement(RuntimeAPIContext.Provider, { value: apis }, content))));
       const event = new window.MouseEvent('click', { bubbles: true, cancelable: true });
       host.querySelector('a')?.dispatchEvent(event);
-      expect([surface, event.defaultPrevented]).toEqual([surface, platform !== 'vscode']);
+      expect([surface, event.defaultPrevented]).toEqual([surface, electron]);
     }
-    expect(revealed).toEqual(['/Users/me/some_path/', '/Users/me/some_path/']);
+    expect(revealed).toEqual(['/Users/me/some_path/']);
   } finally {
     Object.assign(window, { __OPENCHAMBER_ELECTRON__: undefined });
   }

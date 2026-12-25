@@ -7,7 +7,7 @@
  */
 
 import { spawn } from "node:child_process"
-import { createServer } from "node:net"
+import { createConnection, createServer } from "node:net"
 import { existsSync, mkdtempSync, readdirSync, readlinkSync, rmSync } from "node:fs"
 import { platform, tmpdir } from "node:os"
 import { join, resolve } from "node:path"
@@ -56,7 +56,25 @@ export const reservePort = () => new Promise((resolvePort, reject) => {
       return
     }
     const port = address.port
-    server.close(() => resolvePort(port))
+    server.close(async () => {
+      try {
+        for (let attempt = 0; attempt < 4_000_000; attempt += 1) {
+          const reachable = await new Promise((resolveReachable) => {
+            const socket = createConnection({ port, host: "127.0.0.1" })
+            socket.once("connect", () => { socket.destroy(); resolveReachable(true) })
+            socket.once("error", () => { socket.destroy(); resolveReachable(false) })
+          })
+          if (!reachable) {
+            resolvePort(port)
+            return
+          }
+          await new Promise((resolveTurn) => setImmediate(resolveTurn))
+        }
+        reject(new Error(`Port ${port} remained reachable`))
+      } catch (error) {
+        reject(error)
+      }
+    })
   })
 })
 

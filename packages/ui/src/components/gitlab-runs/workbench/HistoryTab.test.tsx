@@ -78,7 +78,8 @@ describe('history', () => {
   });
 
   test('shows when a run finished', () => {
-    expect(rowOf(render(all), 'closed issue')).toContain('title="2026');
+    const finished = new Date(at(10)).toLocaleString();
+    expect(rowOf(render(all), 'closed issue')).toContain(`title="${finished}"`);
   });
 
   test('narrows the list to one conclusion at a time', () => {

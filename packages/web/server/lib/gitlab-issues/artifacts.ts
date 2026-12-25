@@ -4,6 +4,8 @@ import { isString } from '../shared/guards.js';
 
 export const ARTIFACTS_DIRECTORY_NAME = 'artifacts';
 
+const isAbsolutePath = (value: string): boolean => path.isAbsolute(value) || path.win32.isAbsolute(value);
+
 const expandHome = (value: string): string => {
   if (value === '~') return os.homedir();
   if (value.startsWith('~/') || value.startsWith('~\\')) return path.join(os.homedir(), value.slice(2));
@@ -18,7 +20,7 @@ export const resolveArtifactsRoot = (input: {
   const dataDirectory = isString(input.dataDirectory) ? input.dataDirectory.trim() : '';
   if (configured.length > 0) {
     const expanded = expandHome(configured);
-    if (path.isAbsolute(expanded)) return path.resolve(expanded);
+    if (isAbsolutePath(expanded)) return path.resolve(expanded);
     return dataDirectory.length > 0 ? path.resolve(dataDirectory, expanded) : path.resolve(expanded);
   }
   return dataDirectory.length > 0 ? path.join(dataDirectory, ARTIFACTS_DIRECTORY_NAME) : null;

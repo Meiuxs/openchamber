@@ -6,11 +6,23 @@ import type { NextFunction, Request, Response } from '../shared/http-contracts.j
 import { createForkRuntime } from '../fork/runtime.js';
 import { registerCommonRequestMiddleware } from '../server-frame/common-request-middleware.js';
 import { nodeRouteOf } from '../nodes/dispatcher.js';
+import { NODE_DROP_CODES } from '../nodes/sessions.js';
+import { createUpstreamSessionIndex } from '../upstreams/session-index.js';
 import { classifySpacePath, isSpaceRequest, spaceRouteOf } from '../spaces/dispatcher.js';
 
 const NODE_ID = '0123456789ab';
 const SPACE_ID = '0123456789ab';
-const sessions = { holderOf: () => null, confirmHolder: async () => null, isConflicting: () => false };
+const sessions = {
+  index: createUpstreamSessionIndex({
+    logTag: '[test]',
+    describe: (key) => key,
+    ownsDirectory: () => false,
+    codes: NODE_DROP_CODES,
+  }),
+  holderOf: () => null,
+  confirmHolder: async () => null,
+  isConflicting: () => false,
+};
 
 test('node dispatcher sends /api/db requests for a node directory to that machine', () => {
   // SAFETY: the node dispatcher reads only these request fields, which the fixture provides.

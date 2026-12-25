@@ -117,7 +117,7 @@ describe('aborting a relay stream', () => {
     leg.pause();
     const chunk = 'x'.repeat(256 * 1024);
     for (let index = 0; index < 64; index += 1) socket.send(chunk);
-    while (wire.bufferedAmount === 0) await tick();
+    while (wire.bufferedAmount < 1024 * 1024) await tick();
     const wireClosed = new Promise((resolve) => {
       const previous = wire.onclose;
       wire.onclose = (event) => { previous?.(event); resolve(); };

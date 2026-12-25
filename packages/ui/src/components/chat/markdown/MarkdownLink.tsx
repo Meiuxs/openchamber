@@ -20,7 +20,7 @@ import { INLINE_REFERENCE_CHIP_CLASS, INTERACTIVE_REFERENCE_CHIP_CLASS, REFERENC
 import { useConfirmedInlineFile, useOpenTappedMarkdownFile } from '@/hooks/useMarkdownFileLink';
 import { useOpenChatLink } from '../useOpenChatLink';
 import { useMarkdownPresentation } from './MarkdownPresentationContext';
-import { activateMarkdownFile, resolveMarkdownFile, useOpenCodeReferenceFile, useOpenMarkdownFile, useRevealMarkdownPath } from './markdownFileReferences';
+import { activateMarkdownFile, resolveMarkdownFile, useOpenCodeReferenceFile, useRevealMarkdownPath } from './markdownFileReferences';
 import type { CodeReferenceLinkProperties } from './remarkCodeReferences';
 import { wholeBareLinkUrl } from './remarkBareLinks';
 import { MarkdownMediaLinkContext, useMarkdownMedia } from './markdown-media-context';
@@ -33,15 +33,16 @@ import {
   activateMarkdownAuxHref, activateMarkdownGuestIdentifier, activateMarkdownHref, activateTappedInlineCode,
   classifyMarkdownHref, markdownGuestIdentifier, markdownLinkText, SHORT_INLINE_CODE_CHARS, type MarkdownActivationEvent,
 } from './markdownLinkActions';
+import { InlineWidget } from './InlineWidget';
+import { markdownInlineWidgetLink, openInlineWidgetUrl } from './markdownInlineWidget';
 
 export function MarkdownInlineCode({ children, node: _node, ...props }: React.ComponentProps<'code'> & ExtraProps) {
   const raw = _node?.children.map((child) => child.type === 'text' ? child.value : '').join('') ?? '';
   const path = useConfirmedInlineFile(raw);
-  const open = useOpenMarkdownFile();
   const openTapped = useOpenTappedMarkdownFile();
   const { directory, fileNavigation, fileReferences } = useMarkdownPresentation();
   const activate = (event: React.MouseEvent | React.KeyboardEvent) => {
-    if (path) activateMarkdownFile(event, (external) => { void open(raw, path, external); });
+    if (path) activateMarkdownFile(event, (external) => { void openTapped(raw, undefined, 'path', external, path); });
   };
   const checksOnTap = fileNavigation && !fileReferences && resolveMarkdownFile(raw, directory) !== null;
   const tap = (event: React.MouseEvent) => activateTappedInlineCode(event, () => { void openTapped(raw); });
@@ -79,7 +80,10 @@ const codeReferenceTargetOf = (node: ExtraProps['node']): { path: string; direct
 };
 
 export function MarkdownLink(props: React.ComponentProps<'a'> & ExtraProps) {
-  const { purpose } = useMarkdownPresentation();
+  const presentation = useMarkdownPresentation();
+  const { purpose } = presentation;
+  const exported = purpose === 'image' && props.href ? markdownInlineWidgetLink(presentation.inlineWidgets, props.href, classifyMarkdownHref(props.href, presentation, null)) : null;
+  if (exported) return <InlineWidget claim={exported} inert openUrl={noop} />;
   if (purpose) {
     const { node: _node, children, ...rest } = props;
     return (
@@ -90,6 +94,8 @@ export function MarkdownLink(props: React.ComponentProps<'a'> & ExtraProps) {
   }
   return <ScreenMarkdownLink {...props} />;
 }
+
+const noop = () => {};
 
 function GuestIdentifierLink({ identifier, className, children }: { identifier: string; className?: string; children: React.ReactNode }) {
   const { guestLinks, directory } = useMarkdownPresentation();
@@ -136,7 +142,6 @@ function ScreenMarkdownHref({ href, children: originalChildren, node, ...props }
   const { t } = useI18n();
   const openChatLink = useOpenChatLink(directory);
   const guestAttachTarget = useComposerTarget();
-  const openFile = useOpenMarkdownFile();
   const openCodeReferenceFile = useOpenCodeReferenceFile();
   const codeReference = codeReferenceTargetOf(node);
   const openTapped = useOpenTappedMarkdownFile();
@@ -144,7 +149,8 @@ function ScreenMarkdownHref({ href, children: originalChildren, node, ...props }
   const openLinksInBrowserPanel = useUIStore((state) => state.openLinksInBrowserPanel);
   const text = markdownLinkText(node);
   const revealPath = useRevealMarkdownPath();
-  const { skill, agent, attachment, session, extensionInstall, app, probeHref, external, desktopMailto } = classifyMarkdownHref(href, presentation, revealPath);
+  const route = classifyMarkdownHref(href, presentation, revealPath);
+  const { skill, agent, attachment, session, extensionInstall, app, probeHref, external, desktopMailto } = route;
   const mentionChips = React.useContext(SessionMentionChipsContext);
   const mentionChip = session ? mentionChips.get(sessionLinkKey(session)) : undefined;
   const referenceLink = React.useContext(ReferenceLinkChipsContext).get(href);
@@ -160,7 +166,7 @@ function ScreenMarkdownHref({ href, children: originalChildren, node, ...props }
       activateMarkdownFile(event, () => openCodeReferenceFile(codeReference));
       return;
     }
-    activateMarkdownHref(event, href, text, path, presentation, { openFile, openTapped, openChatLink, revealPath, t, guestAttachTarget }, Boolean(assets));
+    activateMarkdownHref(event, href, text, path, presentation, { openTapped, openChatLink, revealPath, t, guestAttachTarget }, Boolean(assets));
   };
   if (attachment) {
     ensureFileTypeSymbol(attachment.iconId);
@@ -199,6 +205,18 @@ function ScreenMarkdownHref({ href, children: originalChildren, node, ...props }
   if (referenceLink) {
     if ('page' in referenceLink) return <ReceivedPagePill payload={referenceLink.page} />;
     return <ReferenceLinkChipButton chip={referenceLink.chip} url={referenceLink.url} />;
+  }
+  const widget = presentation.settled ? markdownInlineWidgetLink(presentation.inlineWidgets, href, route) : null;
+  if (widget) {
+    return (
+      <InlineWidget
+        claim={widget}
+        sessionId={presentation.settledReply?.sessionId}
+        openUrl={(url) => openInlineWidgetUrl(url, { guestLinks: presentation.guestLinks, openChatLink, t, guestAttachTarget })}
+        onOpenLink={handleClick}
+        onAuxLink={(event) => activateMarkdownAuxHref(event, href, app, desktopMailto)}
+      />
+    );
   }
   if (agent) {
     return (

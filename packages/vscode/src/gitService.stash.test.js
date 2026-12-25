@@ -31,6 +31,7 @@ describe('VS Code stash file counts', () => {
     runGit(repo, ['init', '-b', 'main']);
     runGit(repo, ['config', 'user.email', 'test@example.com']);
     runGit(repo, ['config', 'user.name', 'Test User']);
+    runGit(repo, ['config', 'core.autocrlf', 'false']);
     fs.writeFileSync(path.join(repo, 'tracked.txt'), 'original\n');
     runGit(repo, ['add', '.']);
     runGit(repo, ['commit', '-m', 'Initial commit']);

@@ -124,6 +124,10 @@ export const runDbhubSession = async <T>(
     child.on('error', (error) => {
       finish({ ok: false, error: `Could not start npx: ${error.message}` });
     });
+    const ready = new Promise<boolean>((resolve) => {
+      child.once('spawn', () => resolve(true));
+      child.once('error', () => resolve(false));
+    });
 
     child.stderr?.on('data', (chunk: Buffer) => {
       stderrTail = `${stderrTail}${stderrDecoder.write(chunk)}`.slice(-2000);
@@ -183,6 +187,7 @@ export const runDbhubSession = async <T>(
     });
 
     void (async () => {
+      if (!await ready || settled) return;
       try {
         const value = await run({ request, notify: (method) => send({ jsonrpc: '2.0', method }) });
         finish({ ok: true, value });

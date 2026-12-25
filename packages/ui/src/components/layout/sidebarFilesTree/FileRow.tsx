@@ -1,6 +1,5 @@
 import React from 'react';
 
-import { toast } from '@/components/ui';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -23,12 +22,9 @@ import {
 } from '@/components/ui/context-menu';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { GuestIcon } from '@/components/layout/GuestRailIcon';
 import { guestActionsWhere, type GuestActionEntry } from '@/lib/guests/actions';
-import { runGuestAction } from '@/lib/guests/run-action';
 import { INTERNAL_FILE_PATH_TYPE } from '@/components/chat/composer/attachments/dataTransfer';
-import { cn, getRevealLabelKey } from '@/lib/utils';
-import { copyTextToClipboard } from '@/lib/clipboard';
+import { cn } from '@/lib/utils';
 import { FileTypeIcon } from '@/components/icons/FileTypeIcon';
 import {
   FileTreeChevron,
@@ -43,17 +39,16 @@ import {
   fileTreeRowStateClassName,
   type FileTreeGitStatus,
 } from '@/components/views/files/fileTreeRow';
+import { FileTreeRowMenuItems } from '@/components/views/files/FileTreeRowMenuItems';
 import { Icon } from "@/components/icon/Icon";
-import { startFileDownload } from '@/lib/fileDownloadManager';
 import type { FilesAPI } from '@/lib/api/types';
-import { useI18n } from '@/lib/i18n';
+import { useI18n, type I18nKey } from '@/lib/i18n';
 import { isFileTreeDragWithinClickSlop, recordFileTreeDragStart, shouldTreatFileTreeDragEndAsClick } from '../fileTreeDragClick';
 import { getFileTreeMoveTarget, type FileTreeEntry } from '../fileTreeMoveDrag';
 import type { FileNode } from './fileNode';
 import { getParentPath, getRelativePath } from './treePaths';
 import { getMoveDragSource, hasExternalFiles, isDropOfMoveSource } from './dragData';
 
-// --- FileRow with context menu (matching FilesView) ---
 
 interface FileRowProps {
   node: FileNode;
@@ -62,12 +57,10 @@ interface FileRowProps {
   isActive: boolean;
   isBrowserClient: boolean;
   depth: number;
-  /** Open in a context panel tab. */
   isOpen: boolean;
   status?: FileTreeGitStatus | null;
   badge?: { modified: number; added: number } | null;
   isDropTarget: boolean;
-  /** The row being dragged to move it; it is dimmed. */
   isDragSource: boolean;
   canUpload: boolean;
   canMove: boolean;
@@ -79,9 +72,9 @@ interface FileRowProps {
     canReveal: boolean;
     canOpenWith: boolean;
   };
+  revealLabelKey: I18nKey;
   renderOpenWithItems: (path: string, components: { Item: React.ElementType; Separator: React.ElementType }) => React.ReactNode;
   downloadFile?: FilesAPI['downloadFile'];
-  /** A plain click opens a preview tab; `pin` (double-click) keeps it. */
   onSelect: (node: FileNode, options?: { pin?: boolean }) => void;
   onToggle: (path: string) => void;
   onRevealPath: (path: string) => void;
@@ -111,6 +104,7 @@ const FileRow: React.FC<FileRowProps> = ({
   canUpload,
   canMove,
   permissions,
+  revealLabelKey,
   renderOpenWithItems,
   downloadFile,
   onSelect,
@@ -132,9 +126,6 @@ const FileRow: React.FC<FileRowProps> = ({
   const canUploadHere = isDir && canUpload;
   const hasMenuActions = canRename || canCreateFile || canCreateFolder || canUploadHere || canDelete || canDownload || canReveal || canOpenWith;
 
-  // Menu open state is local to each row so opening a menu in one row
-  // never re-renders its siblings. Previously this state lived on the
-  // parent, which made every FileRow re-render whenever any menu toggled.
   const [contextMenuOpen, setContextMenuOpen] = React.useState(false);
   const [rightClickOpen, setRightClickOpen] = React.useState(false);
 
@@ -167,103 +158,32 @@ const FileRow: React.FC<FileRowProps> = ({
   const renderMenuItems = ({
     Item,
     Separator,
-    Sub,
-    SubTrigger,
-    SubContent,
+    submenu,
   }: {
     Item: React.ElementType;
     Separator: React.ElementType;
-    Sub: React.ElementType;
-    SubTrigger: React.ElementType;
-    SubContent: React.ElementType;
+    submenu: (label: string, icon: React.ComponentProps<typeof Icon>['name'], items: React.ReactNode) => React.ReactNode;
   }) => (
-    <>
-      {canRename && (
-        <Item onClick={(e: React.MouseEvent) => { e.stopPropagation(); onOpenDialog('rename', node); }}>
-          <Icon name="edit" className="me-2 h-4 w-4" /> {t('sidebarFilesTree.menu.rename')}
-        </Item>
-      )}
-      <Item onClick={(e: React.MouseEvent) => {
-        e.stopPropagation();
-        void copyTextToClipboard(node.path).then((result) => {
-          if (result.ok) {
-            toast.success(t('sidebarFilesTree.toast.pathCopied'));
-            return;
-          }
-          toast.error(t('sidebarFilesTree.toast.copyFailed'));
-        });
-      }}>
-        <Icon name="link" className="me-2 h-4 w-4" /> {t('sidebarFilesTree.menu.copyPath')}
-      </Item>
-      {!isDir && downloadFile && (
-        <Item onClick={(e: React.MouseEvent) => {
-          e.stopPropagation();
-          void startFileDownload(downloadFile, node.path, root ? { directory: root } : undefined, t);
-        }}>
-          <Icon name="download" className="me-2 h-4 w-4" /> {t(isBrowserClient ? 'sidebarFilesTree.menu.download' : 'sidebarFilesTree.menu.save')}
-        </Item>
-      )}
-      {canReveal && (
-        <Item onClick={(e: React.MouseEvent) => { e.stopPropagation(); onRevealPath(node.path); }}>
-          <Icon name="folder-received" className="me-2 h-4 w-4" /> {t(getRevealLabelKey())}
-        </Item>
-      )}
-      {canOpenWith && (
-        <Sub>
-          <SubTrigger>
-            <Icon name="external-link" className="me-2 h-4 w-4" /> {t('filesView.menu.openWith')}
-          </SubTrigger>
-          <SubContent>{renderOpenWithItems(node.path, { Item, Separator })}</SubContent>
-        </Sub>
-      )}
-      {fileActions.length > 0 && <Separator />}
-      {fileActions.map((entry) => (
-        <Item
-          key={`${entry.guest.id}:${entry.action.id}`}
-          onClick={(e: React.MouseEvent) => {
-            e.stopPropagation();
-            void runGuestAction(entry, { kind: 'file', action: entry.action.id, directory: root || null, path: node.path, isDirectory: isDir }, t);
-          }}
-        >
-          <GuestIcon icon={entry.icon} iconSrc={entry.iconSrc} className="me-2 h-4 w-4" /> {entry.action.label}
-        </Item>
-      ))}
-      {isDir && (canCreateFile || canCreateFolder || canUploadHere) && (
-        <>
-          <Separator />
-          {canCreateFile && (
-            <Item onClick={(e: React.MouseEvent) => { e.stopPropagation(); onOpenDialog('createFile', node); }}>
-              <Icon name="file-add" className="me-2 h-4 w-4" /> {t('sidebarFilesTree.menu.newFile')}
-            </Item>
-          )}
-          {canCreateFolder && (
-            <Item onClick={(e: React.MouseEvent) => { e.stopPropagation(); onOpenDialog('createFolder', node); }}>
-              <Icon name="folder-add" className="me-2 h-4 w-4" /> {t('sidebarFilesTree.menu.newFolder')}
-            </Item>
-          )}
-          {canUploadHere && (
-            <Item onClick={(e: React.MouseEvent) => { e.stopPropagation(); onPickFiles(node.path); }}>
-              <Icon name="upload-2" className="me-2 h-4 w-4" /> {t('sidebarFilesTree.menu.uploadFiles')}
-            </Item>
-          )}
-        </>
-      )}
-      {canDelete && (
-        <>
-          <Separator />
-          <Item
-            onClick={(e: React.MouseEvent) => { e.stopPropagation(); onOpenDialog('delete', node); }}
-            className="text-destructive focus:text-destructive"
-          >
-            <Icon name="delete-bin" className="me-2 h-4 w-4" /> {t('sidebarFilesTree.menu.delete')}
-          </Item>
-        </>
-      )}
-    </>
+    <FileTreeRowMenuItems
+      Item={Item}
+      Separator={Separator}
+      submenu={submenu}
+      node={node}
+      root={root}
+      isBrowserClient={isBrowserClient}
+      permissions={{ canRename, canCreateFile, canCreateFolder, canDelete, canReveal, canOpenWith }}
+      revealLabelKey={revealLabelKey}
+      renderOpenWithItems={renderOpenWithItems}
+      downloadFile={downloadFile}
+      fileActions={fileActions}
+      canUploadHere={canUploadHere}
+      onOpenDialog={onOpenDialog}
+      onRevealPath={onRevealPath}
+      onPickFiles={onPickFiles}
+      t={t}
+    />
   );
 
-  // One drag serves both uses: dropped into the chat it attaches the file,
-  // dropped on a folder in this tree it moves the entry there.
   const handleDragStart = React.useCallback((e: React.DragEvent) => {
     recordFileTreeDragStart(e);
     const path = getRelativePath(root, node.path);
@@ -275,7 +195,7 @@ const FileRow: React.FC<FileRowProps> = ({
 
   const handleDragEnd = React.useCallback((e: React.DragEvent) => {
     if (canMove) onMoveDragChange(null);
-    // A micro-drag suppressed the click this gesture was meant to be (#2368).
+    // external: #2368 Recover the click suppressed by an accidental native micro-drag.
     if (shouldTreatFileTreeDragEndAsClick(e)) {
       handleInteraction();
     }
@@ -304,7 +224,6 @@ const FileRow: React.FC<FileRowProps> = ({
   }, [canUpload, onDropFiles, uploadDirectory]);
 
   const getMoveTarget = React.useCallback((event: React.DragEvent, source: FileTreeEntry): string | null => {
-    // A drop near where the drag began stays the click it was meant to be.
     if (isFileTreeDragWithinClickSlop(event)) return null;
     return getFileTreeMoveTarget(source, { path: node.path, type: node.type }, root);
   }, [node.path, node.type, root]);
@@ -315,8 +234,6 @@ const FileRow: React.FC<FileRowProps> = ({
       handleExternalDragOver(event);
       return;
     }
-    // Rows answer move drags themselves, so the tree root never takes a drop
-    // this row refused.
     event.stopPropagation();
     const target = getMoveTarget(event, source);
     onSetMoveDropTarget(target);
@@ -383,9 +300,6 @@ const FileRow: React.FC<FileRowProps> = ({
         </FileTreeRowEnd>
       </button>
       {hasMenuActions && (
-        // Takes no width and fades in over the row's end lane, with its own fade over the name.
-        // Only on touch screens: with a mouse the row's menu is its right click
-        // (Shift+F10 from the keyboard).
         <div className={cn('oc-file-tree-row-end -ms-7 w-7 pe-1 opacity-0 transition-opacity has-[:focus-visible]:opacity-100 group-hover:opacity-100 pointer-fine:hidden', fileTreeRowMenuFillClassName(isActive || isDropTarget))}>
           <DropdownMenu
             open={contextMenuOpen}
@@ -413,9 +327,15 @@ const FileRow: React.FC<FileRowProps> = ({
               {renderMenuItems({
                 Item: DropdownMenuItem,
                 Separator: DropdownMenuSeparator,
-                Sub: DropdownMenuSub,
-                SubTrigger: DropdownMenuSubTrigger,
-                SubContent: DropdownMenuSubContent,
+                submenu: (label, icon, items) => (
+                  <DropdownMenuSub>
+                    <DropdownMenuSubTrigger className="flex items-center gap-2">
+                      <Icon name={icon} className="me-2 size-4" />
+                      <span className="typography-ui-label text-foreground">{label}</span>
+                    </DropdownMenuSubTrigger>
+                    <DropdownMenuSubContent>{items}</DropdownMenuSubContent>
+                  </DropdownMenuSub>
+                ),
               })}
             </DropdownMenuContent>
           </DropdownMenu>
@@ -426,9 +346,15 @@ const FileRow: React.FC<FileRowProps> = ({
         {renderMenuItems({
           Item: ContextMenuItem,
           Separator: ContextMenuSeparator,
-          Sub: ContextMenuSub,
-          SubTrigger: ContextMenuSubTrigger,
-          SubContent: ContextMenuSubContent,
+          submenu: (label, icon, items) => (
+            <ContextMenuSub>
+              <ContextMenuSubTrigger className="flex items-center gap-2">
+                <Icon name={icon} className="me-2 size-4" />
+                <span className="typography-ui-label text-foreground">{label}</span>
+              </ContextMenuSubTrigger>
+              <ContextMenuSubContent>{items}</ContextMenuSubContent>
+            </ContextMenuSub>
+          ),
         })}
       </ContextMenuContent>
     </ContextMenu>
@@ -454,6 +380,7 @@ const areFileRowPropsEqual = (prev: FileRowProps, next: FileRowProps): boolean =
   && prev.onSelect === next.onSelect
   && prev.onToggle === next.onToggle
   && prev.onRevealPath === next.onRevealPath
+  && prev.revealLabelKey === next.revealLabelKey
   && prev.renderOpenWithItems === next.renderOpenWithItems
   && prev.onOpenDialog === next.onOpenDialog
   && prev.onSetDropTarget === next.onSetDropTarget

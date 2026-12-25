@@ -9,6 +9,7 @@ import * as React from 'react';
 
 import { Icon } from '@/components/icon/Icon';
 import { Button } from '@/components/ui/button';
+import { DisclosureSummary } from '@/components/ui/disclosure-summary';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -290,9 +291,9 @@ export const RunDetailPane: React.FC<{
           </p>
           {state === 'blocked' && detail?.raw ? (
             <details className="mt-2">
-              <summary className="cursor-pointer typography-meta text-muted-foreground">
+              <DisclosureSummary className="typography-meta text-muted-foreground">
                 {t('gitlabRuns.workbench.technicalDetail')}
-              </summary>
+              </DisclosureSummary>
               <p className="mt-1 break-words typography-meta text-muted-foreground">{detail.raw}</p>
             </details>
           ) : null}

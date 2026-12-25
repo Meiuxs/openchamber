@@ -12,6 +12,7 @@ export const LOCAL_DEVICE_KEYS = [
   'mobileWorkspaceHiddenTabs',
   'mobileWorkStatusHiddenSections',
   'contextSurfaceZones',
+  'sharedContextPanels',
   'contextEditorTreeVisible',
   'contextEditorVisible',
   'contextEditorTreeWidth',

@@ -469,6 +469,7 @@ describe('managed OpenCode config file', () => {
     const rateGateDirectory = path.join(dataDir, 'openchamber-rate-gate');
     const titleDirectory = path.join(dataDir, 'session-title', 'openchamber-session-title');
     const shellDirectory = path.join(dataDir, 'agent-shell-env', 'openchamber-agent-shell-env');
+    const descriptionDirectory = path.join(dataDir, 'shell-description', 'openchamber-shell-description');
     const hookDirectory = path.join(dataDir, 'permission-hook', 'openchamber-permission-hook');
     const toolsOff = { agentControlToolEnabled: false, agentScheduleToolEnabled: false, agentWebToolEnabled: false, agentKnowledgeToolEnabled: false, agentRenderToolEnabled: false, agentSecretToolEnabled: false };
     let gateEnabled = false;
@@ -487,11 +488,11 @@ describe('managed OpenCode config file', () => {
     const readConfig = async () => JSON.parse(await fs.readFile(path.join(dataDir, MANAGED_CONFIG_FILE_NAME), 'utf8'));
 
     await runtime.buildManagedChildEnv();
-    expect((await readConfig()).plugins).toEqual(['-opencode.browser', '-opencode.tool.codemode-agents', hookDirectory, titleDirectory, shellDirectory]);
+    expect((await readConfig()).plugins).toEqual(['-opencode.browser', '-opencode.tool.codemode-agents', hookDirectory, titleDirectory, shellDirectory, descriptionDirectory]);
 
     gateEnabled = true;
     await runtime.refreshManagedConfigFile();
-    expect((await readConfig()).plugins).toEqual(['-opencode.browser', '-opencode.tool.codemode-agents', rateGateDirectory, hookDirectory, titleDirectory, shellDirectory]);
+    expect((await readConfig()).plugins).toEqual(['-opencode.browser', '-opencode.tool.codemode-agents', rateGateDirectory, hookDirectory, titleDirectory, shellDirectory, descriptionDirectory]);
   });
 
   it('keeps the callback token in the child env while every tool is off', async () => {

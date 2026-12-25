@@ -9,7 +9,7 @@ const LINK_WITHOUT_DIRECTORY_CODES = new Set(['ENOENT', 'ENOTDIR', 'ELOOP']);
 
 const GITDIR_LINE = /^gitdir:\s*(.+?)\s*$/m;
 
-type Folder = { dir: string; depth: number; holdingRepository: string | null };
+type Folder = { dir: string; depth: number; holdingRepository: string | null; link: boolean };
 type FsPromises = Pick<typeof nodeFsPromises, 'realpath' | 'readdir' | 'stat' | 'readFile'>;
 type PathApi = Pick<typeof nodePath, 'join' | 'dirname' | 'resolve' | 'relative' | 'sep'>;
 type ReadIgnoredFolders = (repository: string) => Promise<Set<string>>;
@@ -70,14 +70,14 @@ export const findGitDirectories = async ({ rootPath, fsPromises, path, maxDepth 
     }
   };
 
-  const listFolder = async ({ dir, depth, holdingRepository }: Folder) => {
+  const listFolder = async ({ dir, depth, holdingRepository, link }: Folder) => {
     let dirents;
     try {
-      const realPath = await fsPromises.realpath(dir);
-      if (walkedRealPaths.has(realPath)) {
+      const identity = link || dir === rootPath ? await fsPromises.realpath(dir) : dir;
+      if (walkedRealPaths.has(identity)) {
         return null;
       }
-      walkedRealPaths.add(realPath);
+      walkedRealPaths.add(identity);
       dirents = await fsPromises.readdir(dir, { withFileTypes: true });
     } catch (error) {
       if (dir === rootPath) {
@@ -100,9 +100,10 @@ export const findGitDirectories = async ({ rootPath, fsPromises, path, maxDepth 
     const repository = dotGit ? dir : holdingRepository;
     const candidates = depth >= maxDepth ? [] : dirents.filter((dirent) => dirent !== dotGit
       && (dirent.isDirectory() || dirent.isSymbolicLink())
-      && !SKIPPED_FOLDER_NAMES.has(dirent.name));
+      && !SKIPPED_FOLDER_NAMES.has(dirent.name)
+      && !(dirent.name.startsWith('.') && dirent.name !== '.git'));
     const ignored = repository && candidates.length > 0 ? await ignoredFoldersOf(repository) : null;
-    const names = [];
+    const subfolders: Folder[] = [];
     for (const dirent of candidates) {
       const subfolder = path.join(dir, dirent.name);
       if (ignored?.has(path.relative(repository ?? dir, subfolder).split(path.sep).join('/').normalize('NFC'))) {
@@ -111,9 +112,9 @@ export const findGitDirectories = async ({ rootPath, fsPromises, path, maxDepth 
       if (dirent.isSymbolicLink() && !await linksToDirectory(subfolder)) {
         continue;
       }
-      names.push(dirent.name);
+      subfolders.push({ dir: subfolder, depth: depth + 1, holdingRepository: repository, link: dirent.isSymbolicLink() });
     }
-    const subfolders = names.sort().map((name) => ({ dir: path.join(dir, name), depth: depth + 1, holdingRepository: repository }));
+    subfolders.sort((left, right) => (left.dir < right.dir ? -1 : left.dir > right.dir ? 1 : 0));
     return { isRepository, subfolders };
   };
 
@@ -144,7 +145,7 @@ export const findGitDirectories = async ({ rootPath, fsPromises, path, maxDepth 
   };
 
   const insideRepositories: Folder[] = [];
-  await walk([{ dir: rootPath, depth: 0, holdingRepository: null }], insideRepositories);
+  await walk([{ dir: rootPath, depth: 0, holdingRepository: null, link: false }], insideRepositories);
   await walk(insideRepositories, insideRepositories);
   return { repositories, complete };
 };

@@ -191,19 +191,14 @@ it('does not upload folder installs or delete remote data when the store is malf
   expect(await b.guest('alpha')).toMatchObject({ id: 'alpha' });
 });
 
-it('defers a ZIP blocked by enterprise policy and installs it after the policy allows it', async () => {
+it('installs a synced ZIP in enterprise mode because offline archives are exempt', async () => {
   const a = machine('a');
   const b = machine('b');
   await install(a, 'alpha', { origins: true });
   await a.sync();
   vi.stubEnv('OPENCHAMBER_ENTERPRISE_MODE', 'true');
   await b.sync();
-  expect(b.engine.status().namespaces[kind]?.deferred).toEqual([
-    expect.objectContaining({ key: await firstKey(a), reason: 'Extension install blocked by enterprise policy' }),
-  ]);
-  expect(await b.guest('alpha')).toBeNull();
-  vi.unstubAllEnvs();
-  await b.sync();
+  expect(b.engine.status().namespaces[kind]?.deferred).toEqual([]);
   expect(await b.guest('alpha')).toMatchObject({ id: 'alpha' });
 });
 
