@@ -322,6 +322,7 @@ if (install) {
     console.warn('缓存优先安装失败，改用常规 npm 安装...');
     run(`npm install -g ${quote(webTgz)}`);
   }
+  run(`npm install -g ${quote(corpctlTgz)}`);
   // 与 install.ps1 / install.sh 一样，把随包 skill 放到用户级 skill 目录。
   const skillsTarget = path.join(os.homedir(), '.agents', 'skills');
   for (const name of deliveredSkills) {
