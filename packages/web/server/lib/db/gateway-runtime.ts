@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { scrubText } from './scrub.js';
+
 import type { Application, ExpressFactory, Request, Response } from '../shared/http-contracts.js';
 import type { ManagedPluginEntry } from '../opencode/managed-plugin-config.js';
 import { materializeDbhubGatewayPlugin } from './gateway-plugin.js';
@@ -67,7 +69,7 @@ export const createDbhubGatewayRuntime = (options: { instanceDir: string }) => {
         res.status(200).json({
           ok: false,
           code: 'gateway_error',
-          message: error instanceof Error ? error.message : 'The database gateway request failed',
+          message: scrubText(error instanceof Error ? error.message : 'The database gateway request failed'),
         });
       });
     });
@@ -94,7 +96,7 @@ export const createDbhubGatewayRuntime = (options: { instanceDir: string }) => {
         res.status(200).json({
           ok: false,
           code: 'gateway_error',
-          message: error instanceof Error ? error.message : 'The database approval request failed',
+          message: scrubText(error instanceof Error ? error.message : 'The database approval request failed'),
         });
       });
     });

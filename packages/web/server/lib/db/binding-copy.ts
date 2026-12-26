@@ -1,3 +1,5 @@
+import { scrubText } from './scrub.js';
+import { sslCertificateFieldsOf } from './ssl.js';
 import path from 'node:path';
 
 import { isString } from '../shared/guards.js';
@@ -14,8 +16,8 @@ import {
 } from './bindings.js';
 import { isVirtualProjectDirectory } from './gateway-availability.js';
 import { resolveProjectRoot } from './project-directory.js';
+import { copySecretRefs } from './shared-secret-copy.js';
 import {
-  copySecretRefs,
   dbSecretStore,
   listProjectState,
   localViewOf,
@@ -171,6 +173,7 @@ export const copyBindingToProject = async (input: {
       database: local.database,
       username: local.username,
       sslMode: local.sslMode,
+      ...sslCertificateFieldsOf(local),
       readonly: local.readonly,
       dbhubVersion: local.dbhubVersion,
       maxRows: local.maxRows,
@@ -208,6 +211,6 @@ export const copyBindingToProject = async (input: {
     return { ok: true, binding: await localViewOf(record, store) };
   } catch (error) {
     await rollbackSecrets(store, createdRefs);
-    return { ok: false, code: 'invalid', error: error instanceof Error ? error.message : String(error) };
+    return { ok: false, code: 'invalid', error: scrubText(error instanceof Error ? error.message : String(error)) };
   }
 };

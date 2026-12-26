@@ -325,7 +325,7 @@ test('an existing binding form leaves the password blank and sends a PUT without
     await act(async () => { buttonWithText('Save binding').click(); });
     await waitFor(() => closed === 1);
 
-    const put = calls.find((call) => call.method === 'PUT');
+    const put = calls.find((call) => call.method === 'PUT' && call.url.startsWith('/api/db/v2/bindings/'));
     expect(put?.url).toBe('/api/db/v2/bindings/bnd_orders');
     expect(put?.headers.get('x-opencode-directory')).toBe('/work/api');
     expect(put?.body).toMatchObject({ alias: 'orders', host: 'new-db.local', readonly: true, dbhubVersion: '2.2.0' });

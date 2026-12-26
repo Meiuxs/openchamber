@@ -1,5 +1,3 @@
-import path from 'node:path';
-
 import { isString } from '../shared/guards.js';
 
 import { createProjectIdFromPath } from '../projects/project-id.js';
@@ -20,6 +18,11 @@ import {
   writeSharedRecord,
 } from './bindings.js';
 import { createDbSecretStore, newSecretRef, type DbSecretStore } from './secrets.js';
+import { sharedSecretsMissing, statusOfRecord } from './binding-status.js';
+import { chooseBindingForSession } from './binding-selection.js';
+import { runProjectMigration } from './migration-runner.js';
+import { copySecretRefs, sameConnection, secretValueOf } from './shared-secret-copy.js';
+import { connectionSslIssueOf, sslCertificateFieldsOf } from './ssl.js';
 import { dbhubDataDirOf, readSessionSelection } from './session-selection.js';
 import { normalizeDbhubVersion, assessDbhubVersion } from './runtime.js';
 import {
@@ -52,26 +55,6 @@ export interface ResolvedEngineValue {
 }
 
 const secretStores = new Map<string, DbSecretStore>();
-const migrationRuns = new Map<string, Promise<void>>();
-
-export const ensureProjectMigrated = async (directory: string, env: NodeJS.ProcessEnv = process.env): Promise<void> => {
-  if (!path.isAbsolute(directory)) return;
-  const key = `${path.resolve(directory)}|${dbhubDataDirOf(env)}`;
-  let run = migrationRuns.get(key);
-  if (!run) {
-    const migrationInput: Parameters<typeof import('./migration.js').migrateProject>[0] = {
-      directory,
-      secretStore: dbSecretStore(env),
-    };
-    if (env) migrationInput.env = env;
-    run = import('./migration.js')
-      .then((module) => module.migrateProject(migrationInput))
-      .then(() => undefined)
-      .catch(() => undefined);
-    migrationRuns.set(key, run);
-  }
-  await run;
-};
 
 export const dbSecretStore = (env: NodeJS.ProcessEnv = process.env): DbSecretStore => {
   const dir = dbhubDataDirOf(env);
@@ -118,22 +101,6 @@ export const unreferencedSecrets = (refs: ReadonlyArray<string | undefined>, kep
   return refs.filter((ref): ref is string => isString(ref) && ref !== '' && !used.has(ref));
 };
 
-const secretAvailable = async (store: DbSecretStore, ref: string | undefined): Promise<boolean> => {
-  if (!ref) return true;
-  try {
-    return (await store.get(ref)) !== null;
-  } catch {
-    return false;
-  }
-};
-
-const statusOfRecord = async (record: DbBindingRecord, store: DbSecretStore): Promise<DbBindingStatus> => {
-  if (record.secrets.dsn && !(await secretAvailable(store, record.secrets.dsn))) return 'missingSecret';
-  if (record.secrets.sshPassword && !(await secretAvailable(store, record.secrets.sshPassword))) return 'missingSecret';
-  if (record.secrets.sshPassphrase && !(await secretAvailable(store, record.secrets.sshPassphrase))) return 'missingSecret';
-  return 'ready';
-};
-
 export const toolsViewOf = (tools: DbToolsConfig | undefined): { tools?: DbToolsConfig } => {
   const normalized = normalizeDbTools(tools);
   return normalized ? { tools: normalized } : {};
@@ -148,6 +115,7 @@ export const localViewOf = async (record: DbBindingRecord, store: DbSecretStore)
   database: record.database,
   username: record.username,
   sslMode: record.sslMode,
+  ...sslCertificateFieldsOf(record),
   readonly: record.readonly,
   dbhubVersion: record.dbhubVersion,
   maxRows: record.maxRows,
@@ -174,6 +142,7 @@ export const sharedViewOf = async (record: DbSharedRecord, _store: DbSecretStore
     database: record.database,
     username: record.username,
     sslMode: record.sslMode,
+    ...sslCertificateFieldsOf(record),
     readonly: true,
     maxRows: record.maxRows,
     queryTimeout: record.queryTimeout,
@@ -194,7 +163,9 @@ export const listProjectState = async (directory: string, env: NodeJS.ProcessEnv
   primaryId: string | null;
   sharedBySlug: Record<string, DbSharedView>;
   sharedProblems: string[];
+  migrationProblems: string[];
 }> => {
+  const migration = await runProjectMigration({ directory, env, secretStore: dbSecretStore(env) });
   const store = dbSecretStore(env);
   const [localResult, enablesResult, sharedResult, primaryId] = await Promise.all([
     listBindings(directory),
@@ -238,13 +209,13 @@ export const listProjectState = async (directory: string, env: NodeJS.ProcessEnv
       });
       continue;
     }
-    const passwordOk = await secretAvailable(store, definition.secrets.dsn);
+    const secretsOk = !(await sharedSecretsMissing(definition, store));
     const scopeOk = inScope(definition, directory);
     const status: DbBindingStatus = enable.disabled === true
       ? 'disabled'
       : !scopeOk
         ? 'outOfScope'
-        : !passwordOk
+        : !secretsOk
           ? 'missingSecret'
           : 'ready';
     bindings.push({
@@ -279,6 +250,7 @@ export const listProjectState = async (directory: string, env: NodeJS.ProcessEnv
     primaryId: validPrimary,
     sharedBySlug,
     sharedProblems: [...localResult.problems, ...enablesResult.problems, ...sharedResult.problems],
+    migrationProblems: [...migration.errors],
   };
 };
 
@@ -297,6 +269,9 @@ const normalizedInput = (
     database: input.database.trim(),
     username: input.username.trim(),
     sslMode: input.sslMode,
+    sslRootCert: input.sslRootCert?.trim() || undefined,
+    sslCert: input.sslCert?.trim() || undefined,
+    sslKey: input.sslKey?.trim() || undefined,
     readonly: input.readonly,
     dbhubVersion: version,
     maxRows: input.maxRows === undefined ? (current?.maxRows ?? null) : input.maxRows,
@@ -319,15 +294,16 @@ const sshRecordOf = async (
   input: DbBindingInput,
   store: DbSecretStore,
   existingRefs: DbBindingRecord['secrets'],
+  existingSsh: DbBindingRecord['ssh'],
   createdRefs: string[],
 ): Promise<{ ssh: DbBindingRecord['ssh']; refs: DbBindingRecord['secrets'] }> => {
   const refs = { ...existingRefs };
+  if (input.ssh === undefined) return { ssh: existingSsh, refs };
   if (input.ssh === null) {
     delete refs.sshPassword;
     delete refs.sshPassphrase;
     return { ssh: null, refs };
   }
-  if (!input.ssh) return { ssh: null, refs };
   const sshInput = input.ssh;
   const auth: DbSshAuthKind = sshInput.auth;
   if (auth === 'password') {
@@ -340,7 +316,9 @@ const sshRecordOf = async (
   } else {
     delete refs.sshPassword;
   }
-  if (sshInput.passphrase) {
+  if (auth !== 'key') {
+    delete refs.sshPassphrase;
+  } else if (sshInput.passphrase) {
     const ref = newSecretRef();
     await store.set(ref, sshInput.passphrase);
     createdRefs.push(ref);
@@ -380,10 +358,15 @@ export const saveProjectBinding = async (input: {
   const current = input.id ? await readBinding(input.directory, input.id) : null;
   if (input.id && !current) return { ok: false, error: 'That database binding does not exist' };
   const normalized = normalizedInput(input.input, current);
-  if (normalized.engine === 'sqlite') {
-    if (normalized.username) return { ok: false, error: 'SQLite does not use a username' };
-    if (normalized.sslMode) return { ok: false, error: 'SQLite does not use SSL' };
-  }
+  const sslIssue = connectionSslIssueOf({
+    engine: normalized.engine,
+    sslMode: normalized.sslMode,
+    sslRootCert: normalized.sslRootCert,
+    sslCert: normalized.sslCert,
+    sslKey: normalized.sslKey,
+  });
+  if (sslIssue !== null) return { ok: false, error: sslIssue };
+  if (normalized.engine === 'sqlite' && normalized.username) return { ok: false, error: 'SQLite does not use a username' };
   const createdRefs: string[] = [];
   try {
     const refs: DbBindingRecord['secrets'] = input.resetSecrets === true ? {} : { ...(current?.secrets ?? {}) };
@@ -394,7 +377,7 @@ export const saveProjectBinding = async (input: {
       createdRefs.push(ref);
       refs.dsn = ref;
     }
-    const sshResult = await sshRecordOf(input.input, store, refs, createdRefs);
+    const sshResult = await sshRecordOf(input.input, store, refs, current?.ssh ?? null, createdRefs);
     const now = new Date().toISOString();
     const record: DbBindingRecord = {
       version: 2,
@@ -406,6 +389,7 @@ export const saveProjectBinding = async (input: {
       database: normalized.database,
       username: normalized.username,
       sslMode: normalized.sslMode,
+      ...sslCertificateFieldsOf(normalized),
       readonly: normalized.readonly,
       dbhubVersion: normalized.dbhubVersion,
       maxRows: normalized.maxRows,
@@ -463,8 +447,11 @@ export const removeProjectBinding = async (input: { directory: string; id: strin
 export const enableSharedInProject = async (input: {
   directory: string;
   sharedSlug: string;
-  readonly: boolean;
+  readonly?: boolean;
   dbhubVersion?: string;
+  disabled?: boolean;
+  maxRows?: number | null;
+  queryTimeout?: number;
   id?: string | null;
   env?: NodeJS.ProcessEnv | undefined;
 }): Promise<{ ok: true; binding: DbBindingView } | { ok: false; error: string }> => {
@@ -472,20 +459,28 @@ export const enableSharedInProject = async (input: {
   const shared = await readSharedRecord(input.sharedSlug, env);
   if (!shared) return { ok: false, error: 'That shared database does not exist' };
   const existing = (await listSharedEnables(input.directory)).enables.find((entry) => entry.id === input.id);
-  const version = normalizeDbhubVersion(input.dbhubVersion);
-  const assessment = assessDbhubVersion(version, { readonly: input.readonly, ssh: Boolean(shared.ssh) });
+  const readonly = input.readonly ?? existing?.readonly ?? true;
+  const version = normalizeDbhubVersion(input.dbhubVersion ?? existing?.dbhubVersion);
+  const disabled = input.disabled ?? existing?.disabled ?? false;
+  const maxRows = input.maxRows !== undefined ? input.maxRows : existing?.maxRows;
+  const queryTimeout = input.queryTimeout !== undefined ? input.queryTimeout : existing?.queryTimeout;
+  const numberProblem = validateNumbers(maxRows, queryTimeout);
+  if (numberProblem) return { ok: false, error: numberProblem };
+  const assessment = assessDbhubVersion(version, { readonly, ssh: Boolean(shared.ssh) });
   if (!assessment.ok) return { ok: false, error: assessment.error ?? 'Unsupported dbhub version' };
   const now = new Date().toISOString();
   const record: DbSharedEnableRecord = {
     version: 2,
     id: existing?.id ?? input.id ?? newBindingId(),
     sharedSlug: input.sharedSlug,
-    readonly: input.readonly,
+    readonly,
     dbhubVersion: version,
-    disabled: false,
+    disabled,
     createdAt: existing?.createdAt ?? now,
     updatedAt: now,
   };
+  if (maxRows !== undefined) record.maxRows = maxRows;
+  if (queryTimeout !== undefined) record.queryTimeout = queryTimeout;
   const written = await writeSharedEnable(input.directory, record);
   if (!written.ok) return { ok: false, error: written.error };
   const state = await listProjectState(input.directory, env);
@@ -508,10 +503,15 @@ export const saveSharedDefinition = async (input: {
   const current = await readSharedRecord(alias, env);
   if (input.slug && !current) return { ok: false, error: 'That shared database does not exist' };
   const normalized = normalizedInput(input.input, current);
-  if (normalized.engine === 'sqlite') {
-    if (normalized.username) return { ok: false, error: 'SQLite does not use a username' };
-    if (normalized.sslMode) return { ok: false, error: 'SQLite does not use SSL' };
-  }
+  const sslIssue = connectionSslIssueOf({
+    engine: normalized.engine,
+    sslMode: normalized.sslMode,
+    sslRootCert: normalized.sslRootCert,
+    sslCert: normalized.sslCert,
+    sslKey: normalized.sslKey,
+  });
+  if (sslIssue !== null) return { ok: false, error: sslIssue };
+  if (normalized.engine === 'sqlite' && normalized.username) return { ok: false, error: 'SQLite does not use a username' };
   const createdRefs: string[] = [];
   try {
     const refs: DbSharedRecord['secrets'] = { ...(current?.secrets ?? {}) };
@@ -521,7 +521,7 @@ export const saveSharedDefinition = async (input: {
       createdRefs.push(ref);
       refs.dsn = ref;
     }
-    const sshResult = await sshRecordOf(input.input, store, refs, createdRefs);
+    const sshResult = await sshRecordOf(input.input, store, refs, current?.ssh ?? null, createdRefs);
     const now = new Date().toISOString();
     const record: DbSharedRecord = {
       version: 2,
@@ -532,6 +532,7 @@ export const saveSharedDefinition = async (input: {
       database: normalized.database,
       username: normalized.username,
       sslMode: normalized.sslMode,
+      ...sslCertificateFieldsOf(normalized),
       readonly: true,
       maxRows: normalized.maxRows,
       queryTimeout: normalized.queryTimeout,
@@ -541,8 +542,9 @@ export const saveSharedDefinition = async (input: {
       createdAt: current?.createdAt ?? now,
       updatedAt: now,
     };
-    if (input.input.projectIds && input.input.projectIds.length > 0) {
-      record.projectIds = Array.from(new Set(input.input.projectIds));
+    const projectIds = input.input.projectIds === undefined ? current?.projectIds : input.input.projectIds;
+    if (projectIds && projectIds.length > 0) {
+      record.projectIds = Array.from(new Set(projectIds));
     }
     const written = await writeSharedRecord(record, env);
     if (!written.ok) {
@@ -569,46 +571,6 @@ export const removeSharedDefinition = async (slug: string, env: NodeJS.ProcessEn
   return removed;
 };
 
-const sameConnection = (left: DbBindingRecord, right: DbSharedRecord): boolean => (
-  left.engine === right.engine
-  && left.host === right.host
-  && left.port === right.port
-  && left.database === right.database
-  && left.username === right.username
-  && left.sslMode === right.sslMode
-  && JSON.stringify(left.ssh ?? null) === JSON.stringify(right.ssh ?? null)
-);
-
-const secretValueOf = async (store: DbSecretStore, ref: string | undefined): Promise<string | null> => (
-  ref ? await store.get(ref).catch(() => null) : null
-);
-
-export const copySecretRefs = async (store: DbSecretStore, source: DbBindingRecord['secrets'], created: string[]): Promise<DbSharedRecord['secrets']> => {
-  const refs: DbSharedRecord['secrets'] = {};
-  const dsn = await secretValueOf(store, source.dsn);
-  if (source.dsn && dsn !== null) {
-    const ref = newSecretRef();
-    await store.set(ref, dsn);
-    created.push(ref);
-    refs.dsn = ref;
-  }
-  const sshPassword = await secretValueOf(store, source.sshPassword);
-  if (source.sshPassword && sshPassword !== null) {
-    const ref = newSecretRef();
-    await store.set(ref, sshPassword);
-    created.push(ref);
-    refs.sshPassword = ref;
-  }
-  const sshPassphrase = await secretValueOf(store, source.sshPassphrase);
-  if (source.sshPassphrase && sshPassphrase !== null) {
-    const ref = newSecretRef();
-    await store.set(ref, sshPassphrase);
-    created.push(ref);
-    refs.sshPassphrase = ref;
-  }
-  return refs;
-};
-
 export const saveBindingAsShared = async (input: {
   directory: string;
   id: string;
@@ -625,9 +587,12 @@ export const saveBindingAsShared = async (input: {
   try {
     if (existing) {
       if (!sameConnection(local, existing)) return { ok: false, error: 'A shared database with this name uses a different connection. Rename the binding first.' };
-      const localPassword = await secretValueOf(store, local.secrets.dsn);
-      const sharedPassword = await secretValueOf(store, existing.secrets.dsn);
-      if (localPassword !== sharedPassword) return { ok: false, error: 'A shared database with this name uses a different connection. Rename the binding first.' };
+      const sameSecrets = await Promise.all([
+        [local.secrets.dsn, existing.secrets.dsn],
+        [local.secrets.sshPassword, existing.secrets.sshPassword],
+        [local.secrets.sshPassphrase, existing.secrets.sshPassphrase],
+      ].map(async ([left, right]) => await secretValueOf(store, left) === await secretValueOf(store, right)));
+      if (sameSecrets.some((same) => !same)) return { ok: false, error: 'A shared database with this name uses a different connection. Rename the binding first.' };
       const projectId = projectIdOf(input.directory);
       if (existing.projectIds && existing.projectIds.length > 0 && !existing.projectIds.includes(projectId)) {
         return { ok: false, error: 'A shared database with this name exists, but it is not available in this project.' };
@@ -644,6 +609,7 @@ export const saveBindingAsShared = async (input: {
         database: local.database,
         username: local.username,
         sslMode: local.sslMode,
+        ...sslCertificateFieldsOf(local),
         readonly: true,
         maxRows: local.maxRows,
         queryTimeout: local.queryTimeout,
@@ -653,7 +619,9 @@ export const saveBindingAsShared = async (input: {
         createdAt: now,
         updatedAt: now,
       };
-      if (input.projectIds && input.projectIds.length > 0) record.projectIds = Array.from(new Set(input.projectIds));
+      if (input.projectIds && input.projectIds.length > 0) {
+        record.projectIds = Array.from(new Set([...input.projectIds, projectIdOf(input.directory)]));
+      }
       const written = await writeSharedRecord(record, env);
       if (!written.ok) {
         await rollbackSecrets(store, createdRefs);
@@ -686,11 +654,11 @@ export const saveBindingAsShared = async (input: {
       await rollbackSecrets(store, createdRefs);
       return { ok: false, error: writtenEnable.error };
     }
-    await rollbackSecrets(store, unreferencedSecrets([local.secrets.dsn, local.secrets.sshPassword, local.secrets.sshPassphrase], {}));
     if (previousPrimary === local.id) await writePrimaryId(input.directory, enable.id);
     const state = await listProjectState(input.directory, env);
     const bindingView = state.bindings.find((binding) => binding.id === enable.id);
     if (!bindingView) return { ok: false, error: 'Could not read back the shared database binding' };
+    await rollbackSecrets(store, unreferencedSecrets([local.secrets.dsn, local.secrets.sshPassword, local.secrets.sshPassphrase], {}));
     return { ok: true, definition: await sharedViewOf(existing, store), binding: bindingView, created };
   } catch (error) {
     await rollbackSecrets(store, createdRefs);
@@ -711,18 +679,16 @@ export const resolveBindingForSession = async (input: {
   const env = input.env ?? process.env;
   const store = dbSecretStore(env);
   const state = await listProjectState(input.directory, env);
-  let selected = state.bindings.find((binding) => binding.id === input.source || binding.alias === input.source) ?? null;
+  let selected = input.source
+    ? state.bindings.find((binding) => binding.id === input.source || binding.alias === input.source) ?? null
+    : null;
   if (input.source && !selected) {
     const candidates = state.bindings.map((binding) => binding.alias).join(', ') || '(none)';
     return { ok: false, code: 'source_not_found', message: `No database source matches "${input.source}". Available sources: ${candidates}` };
   }
-  if (!selected && !input.source) {
+  if (!input.source) {
     const sessionSelection = input.sessionId ? await readSessionSelection(dbhubDataDirOf(env), input.sessionId) : null;
-    selected = sessionSelection
-      ? state.bindings.find((binding) => binding.id === sessionSelection) ?? null
-      : null;
-    if (!selected && state.primaryId) selected = state.bindings.find((binding) => binding.id === state.primaryId) ?? null;
-    if (!selected) selected = state.bindings.find((binding) => binding.status === 'ready') ?? state.bindings[0] ?? null;
+    selected = chooseBindingForSession(state.bindings, state.primaryId, sessionSelection);
   }
   if (!selected) return { ok: false, code: 'source_not_found', message: 'No database binding is configured for this project' };
   if (selected.disabled) return { ok: false, code: 'disabled', message: `Database binding "${selected.alias}" is disabled` };
@@ -763,6 +729,7 @@ export const resolveBindingForSession = async (input: {
         username: shared.username,
         password: password ?? '',
         sslMode: shared.sslMode,
+        ...sslCertificateFieldsOf(shared),
         readonly: enable.readonly,
         dbhubVersion: enable.dbhubVersion,
         maxRows: enable.maxRows ?? shared.maxRows,
@@ -772,6 +739,7 @@ export const resolveBindingForSession = async (input: {
         shared: true,
         sharedSlug: shared.alias,
         directory: input.directory,
+        revision: `${enable.updatedAt}|${shared.updatedAt}`,
       },
       enable,
       shared,
@@ -809,6 +777,7 @@ export const resolveBindingForSession = async (input: {
       username: record.username,
       password: password ?? '',
       sslMode: record.sslMode,
+      ...sslCertificateFieldsOf(record),
       readonly: record.readonly,
       dbhubVersion: record.dbhubVersion,
       maxRows: record.maxRows,
@@ -818,6 +787,7 @@ export const resolveBindingForSession = async (input: {
       shared: false,
       sharedSlug: null,
       directory: input.directory,
+      revision: record.updatedAt,
     },
     record,
   };

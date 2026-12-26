@@ -333,8 +333,8 @@ test('editing a single binding saves without writing the primary', async () => {
       .find((entry) => entry.textContent?.trim() === 'Save binding');
     if (!save) throw new Error('Missing save button');
     await act(async () => { save.click(); });
-    await waitFor(() => fetches.some((entry) => entry.method === 'PUT'));
-    expect(fetches.find((entry) => entry.method === 'PUT')?.url).toBe('/api/db/v2/bindings/bnd_orders');
+    await waitFor(() => fetches.some((entry) => entry.method === 'PUT' && entry.url.startsWith('/api/db/v2/bindings/')));
+    expect(fetches.find((entry) => entry.method === 'PUT' && entry.url.startsWith('/api/db/v2/bindings/'))?.url).toBe('/api/db/v2/bindings/bnd_orders');
     await waitFor(() => document.body.textContent?.includes('Edit orders') === false);
     expect(spies.setPrimary).not.toHaveBeenCalled();
     expect(successSpy).toHaveBeenCalled();

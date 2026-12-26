@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto';
 import { readFile, rename, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -16,6 +17,23 @@ export const dbhubDataDirOf = (env: NodeJS.ProcessEnv = process.env): string => 
 };
 
 const selectionsPathOf = (dataDir: string): string => path.join(dataDir, FILE_NAME);
+
+const writeLocks = new Map<string, Promise<void>>();
+
+const withWriteLock = async <T>(key: string, run: () => Promise<T>): Promise<T> => {
+  const prior = writeLocks.get(key) ?? Promise.resolve();
+  let release: () => void = () => undefined;
+  const gate = new Promise<void>((resolve) => { release = resolve; });
+  const queued = prior.catch(() => undefined).then(() => gate);
+  writeLocks.set(key, queued);
+  await prior.catch(() => undefined);
+  try {
+    return await run();
+  } finally {
+    release();
+    if (writeLocks.get(key) === queued) writeLocks.delete(key);
+  }
+};
 
 const emptyFile = (): z.infer<typeof selectionFileSchema> => ({ version: 1, selections: {} });
 
@@ -42,11 +60,13 @@ export const readSessionSelection = async (dataDir: string, sessionId: string): 
 
 export const writeSessionSelection = async (dataDir: string, sessionId: string, bindingId: string | null): Promise<void> => {
   if (!sessionId) return;
-  const file = await readFileSafe(dataDir);
-  if (bindingId) file.selections[sessionId] = bindingId;
-  else delete file.selections[sessionId];
   const target = selectionsPathOf(dataDir);
-  const temp = `${target}.${process.pid}.${Date.now()}.tmp`;
-  await writeFile(temp, `${JSON.stringify(file, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
-  await rename(temp, target);
+  await withWriteLock(target, async () => {
+    const file = await readFileSafe(dataDir);
+    if (bindingId) file.selections[sessionId] = bindingId;
+    else delete file.selections[sessionId];
+    const temp = `${target}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
+    await writeFile(temp, `${JSON.stringify(file, null, 2)}\n`, { encoding: 'utf8', mode: 0o600 });
+    await rename(temp, target);
+  });
 };

@@ -53,6 +53,9 @@ export interface DbBindingView {
   database: string;
   username: string;
   sslMode: DbSslMode;
+  sslRootCert?: string;
+  sslCert?: string;
+  sslKey?: string;
   readonly: boolean;
   dbhubVersion: string;
   maxRows: number | null;
@@ -79,6 +82,9 @@ export interface DbSharedView {
   database: string;
   username: string;
   sslMode: DbSslMode;
+  sslRootCert?: string;
+  sslCert?: string;
+  sslKey?: string;
   readonly: boolean;
   maxRows: number | null;
   queryTimeout: number;
@@ -101,6 +107,9 @@ export interface DbConnectionFields {
   username: string;
   password: string;
   sslMode: DbSslMode;
+  sslRootCert?: string;
+  sslCert?: string;
+  sslKey?: string;
 }
 
 export interface DbBindingSpec extends DbConnectionFields {
@@ -129,6 +138,9 @@ export interface DbBindingInputPayload {
   username: string;
   password?: string;
   sslMode: DbSslMode;
+  sslRootCert?: string;
+  sslCert?: string;
+  sslKey?: string;
   readonly: boolean;
   dbhubVersion: string;
   maxRows: number | null;
@@ -197,6 +209,8 @@ const DB_ENGINE_BY_SCHEME: Record<string, DbEngine> = {
   'mariadb:': 'mariadb',
   'postgres:': 'postgresql',
   'postgresql:': 'postgresql',
+  'sqlserver:': 'sqlserver',
+  'mssql:': 'sqlserver',
   'oracle:': 'oracle',
   'clickhouse:': 'clickhouse',
 };
@@ -218,8 +232,20 @@ const safeDecode = (value: string): string => {
  * Returns null when the text is not a database URL we understand.
  */
 export const parseDbConnectionUrl = (raw: string): DbConnectionFields | null => {
-  const text = raw.trim().replace(/^jdbc:/, '');
+  const text = raw.trim().replace(/^jdbc:/i, '');
   if (!text || /\s/.test(text)) return null;
+  if (/^sqlite:/i.test(text)) {
+    let pathPart = text.slice('sqlite:'.length);
+    const queryIndex = pathPart.indexOf('?');
+    if (queryIndex !== -1) pathPart = pathPart.slice(0, queryIndex);
+    if (pathPart.startsWith('//')) {
+      pathPart = pathPart.slice(2);
+      pathPart = pathPart.replace(/^\/([A-Za-z]:[\\/])/, '$1');
+    }
+    const database = safeDecode(pathPart).trim();
+    if (!database) return null;
+    return { engine: 'sqlite', host: '', port: '', database, username: '', password: '', sslMode: '' };
+  }
   const colon = text.indexOf(':');
   if (colon < 1) return null;
   const engine = DB_ENGINE_BY_SCHEME[text.slice(0, colon + 1).toLowerCase()];
@@ -234,14 +260,15 @@ export const parseDbConnectionUrl = (raw: string): DbConnectionFields | null => 
 
   const host = safeDecode(url.hostname);
   if (!host) return null;
-  // Split the still-encoded path first: a database named `my%2Fdb` decodes to
-  // `my/db` and must not be truncated at the decoded slash.
   const encodedDatabase = url.pathname.replace(/^\/+/, '').split('/')[0] ?? '';
   const database = safeDecode(encodedDatabase);
-  const rawSsl = url.searchParams.get('sslmode') ?? '';
+  const rawSsl = url.searchParams.get('sslmode') ?? url.searchParams.get('sslMode') ?? '';
   const sslMode = isSslMode(rawSsl) ? (rawSsl.toLowerCase() as DbSslMode) : '';
+  const sslRootCert = url.searchParams.get('sslrootcert')?.trim() ?? '';
+  const sslCert = url.searchParams.get('sslcert')?.trim() ?? '';
+  const sslKey = url.searchParams.get('sslkey')?.trim() ?? '';
 
-  return {
+  const parsed: DbConnectionFields = {
     engine,
     host,
     port: url.port || defaultDbPortFor(engine, sslMode),
@@ -250,6 +277,10 @@ export const parseDbConnectionUrl = (raw: string): DbConnectionFields | null => 
     password: safeDecode(url.password),
     sslMode,
   };
+  if (sslRootCert) parsed.sslRootCert = sslRootCert;
+  if (sslCert) parsed.sslCert = sslCert;
+  if (sslKey) parsed.sslKey = sslKey;
+  return parsed;
 };
 
 /** Build a display/round-trip DSN from connection fields (never sent to the server). */
@@ -261,9 +292,14 @@ export const buildDbDsn = (fields: DbConnectionFields): string => {
     ? `${encodeURIComponent(fields.username)}${fields.password ? `:${encodeURIComponent(fields.password)}` : ''}@`
     : '';
   const port = fields.port.trim() ? `:${fields.port.trim()}` : '';
-  const ssl = fields.sslMode ? `?sslmode=${fields.sslMode}` : '';
+  const params = new URLSearchParams();
+  if (fields.sslMode) params.set('sslmode', fields.sslMode);
+  if (fields.sslRootCert?.trim()) params.set('sslrootcert', fields.sslRootCert.trim());
+  if (fields.sslCert?.trim()) params.set('sslcert', fields.sslCert.trim());
+  if (fields.sslKey?.trim()) params.set('sslkey', fields.sslKey.trim());
+  const query = params.toString();
   const scheme = fields.engine === 'postgresql' ? 'postgresql' : fields.engine;
-  return `${scheme}://${auth}${fields.host.trim()}${port}/${encodeURIComponent(fields.database.trim())}${ssl}`;
+  return `${scheme}://${auth}${fields.host.trim()}${port}/${encodeURIComponent(fields.database.trim())}${query ? `?${query}` : ''}`;
 };
 
 export const DBHUB_NAME_PREFIX = 'dbhub-';
@@ -343,6 +379,9 @@ export const specOfBindingView = (binding: DbBindingView): DbBindingSpec => ({
   username: binding.username,
   password: '',
   sslMode: binding.sslMode,
+  sslRootCert: binding.sslRootCert ?? '',
+  sslCert: binding.sslCert ?? '',
+  sslKey: binding.sslKey ?? '',
   readonly: binding.readonly,
   dbhubVersion: binding.dbhubVersion,
   maxRows: binding.maxRows,
@@ -366,6 +405,9 @@ export const specOfSharedView = (definition: DbSharedView): DbBindingSpec => ({
   username: definition.username,
   password: '',
   sslMode: definition.sslMode,
+  sslRootCert: definition.sslRootCert ?? '',
+  sslCert: definition.sslCert ?? '',
+  sslKey: definition.sslKey ?? '',
   readonly: true,
   dbhubVersion: DEFAULT_DBHUB_VERSION,
   maxRows: definition.maxRows,
@@ -380,14 +422,13 @@ export const specOfSharedView = (definition: DbSharedView): DbBindingSpec => ({
 
 const connectionFieldsOf = (spec: DbBindingSpec): DbBindingInputPayload => {
   const sqlite = spec.engine === 'sqlite';
-  return {
+  const payload: DbBindingInputPayload = {
     alias: spec.alias.trim().toLowerCase(),
     engine: spec.engine,
     host: sqlite ? '' : spec.host.trim(),
     port: sqlite ? '' : spec.port.trim(),
     database: spec.database.trim(),
     username: sqlite ? '' : spec.username.trim(),
-    ...(!sqlite && spec.password ? { password: spec.password } : {}),
     sslMode: sqlite ? '' : spec.sslMode,
     readonly: spec.readonly,
     dbhubVersion: spec.dbhubVersion.trim() || DEFAULT_DBHUB_VERSION,
@@ -396,6 +437,11 @@ const connectionFieldsOf = (spec: DbBindingSpec): DbBindingInputPayload => {
     ssh: sqlite ? null : sshInputOf(spec.ssh),
     tools: { explainSql: spec.tools?.explainSql === true, healthCheck: spec.tools?.healthCheck === true },
   };
+  if (!sqlite && spec.password) payload.password = spec.password;
+  if (!sqlite && spec.sslRootCert?.trim()) payload.sslRootCert = spec.sslRootCert.trim();
+  if (!sqlite && spec.sslCert?.trim()) payload.sslCert = spec.sslCert.trim();
+  if (!sqlite && spec.sslKey?.trim()) payload.sslKey = spec.sslKey.trim();
+  return payload;
 };
 
 /** Turn a form spec into the binding payload the v2 routes accept. */
@@ -404,7 +450,7 @@ export const bindingInputOf = (spec: DbBindingSpec): DbBindingInputPayload => co
 /** Turn a form spec into a shared-definition payload. */
 export const sharedInputOf = (spec: DbBindingSpec, projectIds?: string[]): SharedDbInput => ({
   ...connectionFieldsOf({ ...spec, readonly: true }),
-  ...(projectIds && projectIds.length > 0 ? { projectIds } : {}),
+  projectIds: [...(projectIds ?? [])],
 });
 
 export type DbBindingChoice = DbBindingView;

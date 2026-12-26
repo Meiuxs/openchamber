@@ -10,6 +10,8 @@ import { errorCodeOf } from './db-error.js';
 import { isValidSecretRef } from './secrets.js';
 import { SHARED_BINDING_DIR_NAME, sharedDirectoryOf } from './shared-bindings.js';
 import { resolveProjectRoot } from './project-directory.js';
+import { sslCertificateFieldsOf } from './ssl.js';
+import { addConnectionIssues, connectionIssuesOf } from './binding-validation.js';
 import { toolsSchema, withTools } from './tools-schema.js';
 import {
   DB_ENGINES,
@@ -68,6 +70,9 @@ const connectionBaseSchema = z.object({
   database: z.string().trim().min(1, 'Database is required').max(MAX_DATABASE_LENGTH, 'Database name is too long'),
   username: z.string().trim().max(MAX_USERNAME_LENGTH, 'Username is too long'),
   sslMode: z.enum(DB_SSL_MODES),
+  sslRootCert: z.string().trim().min(1).max(4096).optional(),
+  sslCert: z.string().trim().min(1).max(4096).optional(),
+  sslKey: z.string().trim().min(1).max(4096).optional(),
   readonly: z.boolean(),
   maxRows: z.number().int().min(0, 'maxRows must be a non-negative integer').nullable(),
   queryTimeout: z
@@ -82,56 +87,9 @@ const connectionBaseSchema = z.object({
   updatedAt: z.string().min(1),
 });
 
-type ConnectionBase = z.infer<typeof connectionBaseSchema>;
-
 const projectIdsSchema = z
   .array(z.string().min(1).max(MAX_PROJECT_ID_LENGTH))
   .max(MAX_SCOPE_PROJECTS, 'Too many projects');
-
-interface ValidationIssue {
-  message: string;
-  path: (string | number)[];
-}
-
-const portProblemOf = (value: string): string | null => {
-  if (!/^\d{1,5}$/.test(value)) return 'Port must be a number';
-  const port = Number(value);
-  return port >= 1 && port <= 65535 ? null : 'Port must be between 1 and 65535';
-};
-
-const connectionIssuesOf = (value: ConnectionBase): ValidationIssue[] => {
-  const issues: ValidationIssue[] = [];
-  const sqlite = value.engine === 'sqlite';
-  if (sqlite) {
-    if (value.username !== '') issues.push({ message: 'SQLite does not use a username', path: ['username'] });
-    if (value.sslMode !== '') issues.push({ message: 'SQLite does not use SSL', path: ['sslMode'] });
-    if (value.secrets.dsn !== undefined) {
-      issues.push({ message: 'SQLite does not use a password', path: ['secrets', 'dsn'] });
-    }
-    if (value.secrets.sshPassword !== undefined || value.secrets.sshPassphrase !== undefined) {
-      issues.push({ message: 'SQLite does not use SSH secrets', path: ['secrets'] });
-    }
-    if (value.ssh !== null) issues.push({ message: 'SQLite does not use SSH', path: ['ssh'] });
-    if (value.port !== '') {
-      const problem = portProblemOf(value.port);
-      if (problem) issues.push({ message: problem, path: ['port'] });
-    }
-  } else {
-    if (value.host === '') issues.push({ message: 'Host is required', path: ['host'] });
-    const problem = portProblemOf(value.port);
-    if (problem) issues.push({ message: problem, path: ['port'] });
-  }
-  return issues;
-};
-
-const addConnectionIssues = (
-  issues: ValidationIssue[],
-  context: { addIssue: (issue: { code: 'custom'; message: string; path: (string | number)[] }) => void },
-): void => {
-  for (const issue of issues) {
-    context.addIssue({ code: 'custom', message: issue.message, path: issue.path });
-  }
-};
 
 const bindingRecordSchema = connectionBaseSchema
   .extend({
@@ -206,6 +164,7 @@ const normalizeBindingRecord = (data: BindingSchemaOutput): DbBindingRecord => (
   database: data.database,
   username: data.username,
   sslMode: data.sslMode,
+  ...sslCertificateFieldsOf(data),
   readonly: data.readonly,
   dbhubVersion: data.dbhubVersion,
   maxRows: data.maxRows,
@@ -227,6 +186,7 @@ const normalizeSharedRecord = (data: SharedSchemaOutput): DbSharedRecord => {
     database: data.database,
     username: data.username,
     sslMode: data.sslMode,
+    ...sslCertificateFieldsOf(data),
     readonly: data.readonly,
     maxRows: data.maxRows,
     queryTimeout: data.queryTimeout,

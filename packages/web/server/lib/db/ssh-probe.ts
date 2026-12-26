@@ -1,4 +1,3 @@
-import { existsSync } from 'node:fs';
 import { access, constants, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import net from 'node:net';
 import os from 'node:os';
@@ -12,6 +11,7 @@ import { errorCodeOf } from './db-error.js';
 import { buildDbhubToml, type BuiltDbhubToml } from './executor.js';
 import { dbhubPackageSpecOf } from './runtime.js';
 import { diagnosticTail, scrubText } from './scrub.js';
+import { resolveSshAgentSocket } from './ssh-agent.js';
 import { dbSecretStore } from './service.js';
 import { isString } from '../shared/guards.js';
 import type { JsonValue } from '../shared/json-values.js';
@@ -30,7 +30,6 @@ const TCP_CHECK_TIMEOUT_MS = 5_000;
 const MAX_ERROR_CHARS = 600;
 const PROBE_TIMEOUT_MESSAGE = 'SQL execution timed out';
 const PROBE_ABORT_MESSAGE = 'The database request was cancelled';
-const AGENT_PIPE = '\\\\.\\pipe\\openssh-ssh-agent';
 
 export type SshProbeLayer = 'ssh' | 'db' | 'unknown';
 export type SshProbeKind = 'config' | 'connection' | 'startup' | 'timeout';
@@ -86,6 +85,7 @@ export interface SshProbeTomlInput {
   passphrase?: string;
   engine?: DbEngine;
   dbhubVersion?: string;
+  sshAgentSocket?: string;
 }
 
 type ProbeSshBinding = DbSshConfig & { password?: string; passphrase?: string };
@@ -130,11 +130,7 @@ export const sshKeyPathOf = (ssh: DbSshConfig, home: string = os.homedir()): Ssh
 export const sshAgentAvailable = (
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform,
-): boolean => {
-  if ((env.SSH_AUTH_SOCK ?? '').trim() !== '') return true;
-  if (platform === 'win32') return existsSync(AGENT_PIPE);
-  return false;
-};
+): boolean => resolveSshAgentSocket(env, platform) !== null;
 
 export const resolveSshProbeConfig = (
   input: SshProbeInput,
@@ -224,6 +220,7 @@ export const checkTcpReachable = (input: {
 });
 
 export const buildSshProbeToml = (input: SshProbeTomlInput): BuiltDbhubToml => {
+  const agentSocket = input.ssh.auth === 'agent' ? input.sshAgentSocket : undefined;
   const engine = input.engine && input.engine !== 'sqlite' ? input.engine : 'postgresql';
   const ssh: ProbeSshBinding = { ...input.ssh };
   if (ssh.auth === 'password' && input.sshPassword) ssh.password = input.sshPassword;
@@ -247,7 +244,9 @@ export const buildSshProbeToml = (input: SshProbeTomlInput): BuiltDbhubToml => {
     sharedSlug: null,
     directory: '',
   };
-  return buildDbhubToml({ binding, readonly: true, maxRows: null });
+  const tomlInput: Parameters<typeof buildDbhubToml>[0] = { binding, readonly: true, maxRows: null };
+  if (agentSocket !== undefined) tomlInput.sshAgentSocket = agentSocket;
+  return buildDbhubToml(tomlInput);
 };
 
 const probeToolResultSchema = z.object({
@@ -342,6 +341,7 @@ export const probeSshTunnel = async (input: SshProbeInput): Promise<SshProbeResu
   if (!resolved.ok) return resolved;
   const config = resolved.config;
   const checks: SshProbeCheck[] = [];
+  let agentSocketValue: string | undefined;
   const notes: string[] = [];
 
   if (config.keyPath) {
@@ -362,7 +362,8 @@ export const probeSshTunnel = async (input: SshProbeInput): Promise<SshProbeResu
   } else if (config.ssh.auth === 'agent') {
     const env = input.env ?? process.env;
     const platform = input.platform ?? process.platform;
-    const agentOk = sshAgentAvailable(env, platform);
+    const agentSocket = resolveSshAgentSocket(env, platform);
+    const agentOk = agentSocket !== null;
     const recordedAgent: SshProbeCheck = { name: 'agent', ok: agentOk };
     if (!agentOk) recordedAgent.code = 'ENOAGENT';
     checks.push(recordedAgent);
@@ -374,6 +375,7 @@ export const probeSshTunnel = async (input: SshProbeInput): Promise<SshProbeResu
         checks,
       };
     }
+    agentSocketValue = agentSocket;
   }
 
   const tcp = await checkTcpReachable({ host: config.ssh.host, port: config.ssh.port });
@@ -396,6 +398,7 @@ export const probeSshTunnel = async (input: SshProbeInput): Promise<SshProbeResu
   if (config.sshPassword) tomlInput.sshPassword = config.sshPassword;
   if (config.passphrase) tomlInput.passphrase = config.passphrase;
   if (input.engine) tomlInput.engine = input.engine;
+  if (agentSocketValue) tomlInput.sshAgentSocket = agentSocketValue;
   const built = buildSshProbeToml(tomlInput);
   const secretValues = [...built.secrets];
   if (config.sshPassword) secretValues.push(config.sshPassword);

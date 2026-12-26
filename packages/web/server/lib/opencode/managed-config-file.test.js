@@ -73,7 +73,11 @@ describe('managed OpenCode config file', () => {
       skills: [path.join(dataDir, 'skills')],
       commands: { 'new-extension': { description: expect.any(String), template: expect.stringContaining(path.join(dataDir, 'skills', 'openchamber-extensions', 'SKILL.md')) } },
       // The report tool is denied everywhere; a session another agent runs allows it.
-      permissions: [{ action: 'openchamber_report', resource: '*', effect: 'deny' }],
+      permissions: [
+        { action: 'openchamber_report', resource: '*', effect: 'deny' },
+        { action: 'dbhub_execute_sql', resource: '*', effect: 'ask' },
+        { action: 'dbhub_configure', resource: '*', effect: 'ask' },
+      ],
     });
   });
 
@@ -734,6 +738,8 @@ describe('managed OpenCode config file', () => {
       permissions: [
         { action: 'openchamber_workflow_answer', resource: '*', effect: 'deny' },
         { action: 'openchamber_report', resource: '*', effect: 'deny' },
+        { action: 'dbhub_execute_sql', resource: '*', effect: 'ask' },
+        { action: 'dbhub_configure', resource: '*', effect: 'ask' },
       ],
     });
 
@@ -777,7 +783,11 @@ describe('managed OpenCode config file', () => {
     await present.runtime.buildManagedChildEnv();
     expect(present.agentToolRuntime.materializePlugin.mock.lastCall?.[0]).toMatchObject({ includeWorkflow: true });
     // The answer tool is denied everywhere; a workflow agent's session allows it.
-    expect((await present.readConfigFile()).permissions).toEqual([{ action: 'openchamber_workflow_answer', resource: '*', effect: 'deny' }]);
+    expect((await present.readConfigFile()).permissions).toEqual([
+      { action: 'openchamber_workflow_answer', resource: '*', effect: 'deny' },
+      { action: 'dbhub_execute_sql', resource: '*', effect: 'ask' },
+      { action: 'dbhub_configure', resource: '*', effect: 'ask' },
+    ]);
 
     present.current.settings = { ...toolsOff, agentWorkflowToolEnabled: false };
     await present.runtime.refreshManagedConfigFile();

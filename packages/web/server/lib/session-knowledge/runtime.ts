@@ -453,7 +453,7 @@ export const createSessionKnowledgeRuntime = (dependencies: SessionKnowledgeDepe
       const session = await readStoredSession(sessionId).catch(() => null);
       const { toolHost, ...collected } = await collect(directory, session ? readPins(session) : null, { sessionId, nextAgent });
       const extensionText = await readExtensionInstructions(directory).catch(() => null);
-      const dbhubPolicy = await readDbhubPolicyText(directory).catch(() => '');
+      const dbhubPolicy = await readDbhubPolicyText(directory, sessionId, process.env).catch(() => '');
       const extensions = [extensionText, dbhubPolicy]
         .filter((text): text is string => typeof text === 'string' && text.trim() !== '')
         .join('\n\n');

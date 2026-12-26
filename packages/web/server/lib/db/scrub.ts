@@ -3,7 +3,7 @@ import type { JsonValue } from '../shared/json-values.js';
 
 const URL_USERINFO = /([A-Za-z][A-Za-z0-9+.-]*:\/\/)[^\s/?#]+@/g;
 
-const BOUNDARY_CHARS = '\\w@:/.-';
+const BOUNDARY_CHARS = '\\w';
 
 const escapeRegExp = (value: string): string =>
   value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');

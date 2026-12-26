@@ -39,6 +39,7 @@ import {
   sqlSummaryOf,
   type SqlExecutionResult,
 } from '@/lib/db-bindings/sql-execute';
+import { classifySql } from '@/lib/db-bindings/sql-classifier';
 import { useDbBindingStore } from '@/stores/useDbBindingStore';
 import { useSqlExecutionStore, type SqlExecutionBinding } from '@/stores/useSqlExecutionStore';
 import { useInputStore } from '@/sync/input-store';
@@ -101,7 +102,9 @@ export const useSqlExecution = (input: {
     [directoryState],
   );
   const binding = resolveEffectiveBinding(bindings, primaryId, selectedId);
-  const bindingIdentity = binding ? `${binding.id}:${binding.readonly ? 'ro' : 'rw'}` : '';
+  const bindingIdentity = binding
+    ? `${binding.id}:${binding.readonly ? 'ro' : 'rw'}:${binding.updatedAt}:${binding.engine}:${binding.host}:${binding.port}:${binding.database}`
+    : '';
   const resultKey = input.sessionId && input.messageId && bindingIdentity
     ? sqlResultKey(input.sessionId, input.messageId, bindingIdentity, input.sql)
     : '';
@@ -177,6 +180,7 @@ export const useSqlExecution = (input: {
     && binding !== null && resultKey !== '';
 
   if (!runnable || !binding) return { available: false, button: null, panel: null };
+  const needsConfirm = !binding.readonly && classifySql(input.sql) === 'write';
 
   const label = t('markdownRenderer.code.actions.executeSqlTitle');
   const bindingLabel = bindingLabelOf(binding);
@@ -196,7 +200,7 @@ export const useSqlExecution = (input: {
         data-sql-execute
         disabled={running}
         aria-label={label}
-        onClick={() => setConfirming(true)}
+        onClick={() => { if (needsConfirm) setConfirming(true); else void execute(false); }}
       >
         {running ? <Spinner className="size-3.5" /> : <Icon name="play" className="size-3.5" />}
       </Button>
@@ -272,6 +276,7 @@ export const useSqlExecution = (input: {
           )) : null}
         </div>
       ) : null}
+      {needsConfirm ? (
       <Dialog open={confirming} onOpenChange={(open) => { if (!open) setConfirming(false); }}>
         <DialogContent data-sql-confirm>
           <DialogHeader>
@@ -300,6 +305,7 @@ export const useSqlExecution = (input: {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      ) : null}
     </>
   );
 

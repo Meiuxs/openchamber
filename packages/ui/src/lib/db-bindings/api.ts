@@ -14,6 +14,12 @@ import {
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
+interface SharedEnableUpdateBody {
+  dbhubVersion: string;
+  readonly?: boolean;
+  disabled?: boolean;
+}
+
 export interface DbGatewayAvailability {
   available: boolean;
   reason?: string;
@@ -24,6 +30,7 @@ export interface DbDirectoryState {
   primaryId: string | null;
   sharedBySlug: Record<string, DbSharedView>;
   sharedProblems: string[];
+  migrationProblems?: string[];
   gateway?: DbGatewayAvailability;
 }
 
@@ -62,6 +69,9 @@ const bindingViewSchema = z.object({
   database: z.string(),
   username: z.string(),
   sslMode: sslModeSchema,
+  sslRootCert: z.string().optional(),
+  sslCert: z.string().optional(),
+  sslKey: z.string().optional(),
   readonly: z.boolean(),
   dbhubVersion: z.string(),
   maxRows: z.number().nullable(),
@@ -87,6 +97,9 @@ const sharedViewSchema = z.object({
   database: z.string(),
   username: z.string(),
   sslMode: sslModeSchema,
+  sslRootCert: z.string().optional(),
+  sslCert: z.string().optional(),
+  sslKey: z.string().optional(),
   readonly: z.boolean().optional().default(true),
   maxRows: z.number().nullable().optional().default(null),
   queryTimeout: z.number().optional().default(60),
@@ -123,6 +136,7 @@ const statePayloadSchema = z.object({
   primaryId: z.string().nullable().optional().default(null),
   sharedBySlug: z.record(z.string(), sharedViewSchema).optional().default({}),
   sharedProblems: problemsSchema.optional().default([]),
+  migrationProblems: problemsSchema.optional().default([]),
   gateway: gatewaySchema.optional().default({ available: true }),
 });
 
@@ -154,6 +168,7 @@ export const parseDbStatePayload = (payload: unknown): DbDirectoryState | null =
     primaryId: parsed.data.primaryId,
     sharedBySlug,
     sharedProblems: parsed.data.sharedProblems,
+    migrationProblems: parsed.data.migrationProblems,
     gateway: parsed.data.gateway,
   };
 };
@@ -262,22 +277,29 @@ export const savePrimaryRequest = async (
   }
 };
 
-export const bindingInputPayloadOf = (spec: DbBindingSpec): DbBindingInputPayload => ({
-  alias: spec.alias.trim().toLowerCase(),
-  engine: spec.engine,
-  host: spec.engine === 'sqlite' ? '' : spec.host.trim(),
-  port: spec.engine === 'sqlite' ? '' : spec.port.trim(),
-  database: spec.database.trim(),
-  username: spec.engine === 'sqlite' ? '' : spec.username.trim(),
-  ...(spec.engine !== 'sqlite' && spec.password ? { password: spec.password } : {}),
-  sslMode: spec.engine === 'sqlite' ? '' : spec.sslMode,
-  readonly: spec.readonly,
-  dbhubVersion: spec.dbhubVersion.trim(),
-  maxRows: spec.maxRows,
-  queryTimeout: spec.queryTimeout,
-  ssh: spec.engine === 'sqlite' ? null : sshInputOf(spec.ssh),
-  tools: { explainSql: spec.tools?.explainSql === true, healthCheck: spec.tools?.healthCheck === true },
-});
+export const bindingInputPayloadOf = (spec: DbBindingSpec): DbBindingInputPayload => {
+  const sqlite = spec.engine === 'sqlite';
+  const payload: DbBindingInputPayload = {
+    alias: spec.alias.trim().toLowerCase(),
+    engine: spec.engine,
+    host: sqlite ? '' : spec.host.trim(),
+    port: sqlite ? '' : spec.port.trim(),
+    database: spec.database.trim(),
+    username: sqlite ? '' : spec.username.trim(),
+    sslMode: sqlite ? '' : spec.sslMode,
+    readonly: spec.readonly,
+    dbhubVersion: spec.dbhubVersion.trim(),
+    maxRows: spec.maxRows,
+    queryTimeout: spec.queryTimeout,
+    ssh: sqlite ? null : sshInputOf(spec.ssh),
+    tools: { explainSql: spec.tools?.explainSql === true, healthCheck: spec.tools?.healthCheck === true },
+  };
+  if (!sqlite && spec.password) payload.password = spec.password;
+  if (!sqlite && spec.sslRootCert?.trim()) payload.sslRootCert = spec.sslRootCert.trim();
+  if (!sqlite && spec.sslCert?.trim()) payload.sslCert = spec.sslCert.trim();
+  if (!sqlite && spec.sslKey?.trim()) payload.sslKey = spec.sslKey.trim();
+  return payload;
+};
 
 export const saveBindingRequest = async (
   fetchImpl: FetchLike,
@@ -330,13 +352,16 @@ export const updateSharedEnableRequest = async (
   fetchImpl: FetchLike,
   directory: string,
   binding: Pick<DbBindingView, 'id' | 'dbhubVersion'>,
-  input: { readonly: boolean },
+  input: { readonly?: boolean; disabled?: boolean },
 ): Promise<{ ok: true; binding: DbBindingView | null } | { ok: false; error: string }> => {
   try {
+    const body: SharedEnableUpdateBody = { dbhubVersion: binding.dbhubVersion };
+    if (input.readonly !== undefined) body.readonly = input.readonly;
+    if (input.disabled !== undefined) body.disabled = input.disabled;
     const response = await fetchImpl(`/api/db/v2/bindings/${encodeURIComponent(binding.id)}`, {
       method: 'PUT',
       headers: directoryHeaders(directory, true),
-      body: JSON.stringify({ readonly: input.readonly, dbhubVersion: binding.dbhubVersion }),
+      body: JSON.stringify(body),
     });
     const payload = await response.json().catch(() => null);
     const parsed = mutationPayloadSchema.safeParse(payload);

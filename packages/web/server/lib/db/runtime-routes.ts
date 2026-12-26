@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { scrubText } from './scrub.js';
+
 import type { Application, Request, Response } from '../shared/http-contracts.js';
 import { jsonBody } from './json-body.js';
 import {
@@ -40,7 +42,7 @@ export const registerDbRuntimeRoutes = (app: Application, dependencies: DbRuntim
     try {
       res.json({ ok: true, state: sanitizedState(getStatus()) });
     } catch (error) {
-      res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'Could not read dbhub runtime status' });
+      res.status(500).json({ ok: false, error: scrubText(error instanceof Error ? error.message : 'Could not read dbhub runtime status') });
     }
   });
 
@@ -54,7 +56,7 @@ export const registerDbRuntimeRoutes = (app: Application, dependencies: DbRuntim
       const state = startInstall(requestOf(parsed.data));
       res.json({ ok: true, state: sanitizedState(state) });
     } catch (error) {
-      res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'Could not start the dbhub installation' });
+      res.status(500).json({ ok: false, error: scrubText(error instanceof Error ? error.message : 'Could not start the dbhub installation') });
     }
   });
 };

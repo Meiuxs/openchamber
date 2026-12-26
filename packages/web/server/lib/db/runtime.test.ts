@@ -130,6 +130,23 @@ test('pathEntries overrides the PATH environment for lookup', () => {
   expect(result.executable).toBe('/opt/dbhub/bin/dbhub');
 });
 
+test('a mise or global install is used before the managed install', () => {
+  const managed = managedLinuxPaths();
+  const globalPath = '/home/u/.local/share/mise/shims/dbhub';
+  const result = resolveDbhubRuntime({
+    env: { HOME: '/home/u', PATH: '/usr/bin' },
+    platform: 'linux',
+    dataDir: '/data',
+    exists: existsIn(globalPath, managed.executable),
+  });
+  expect(result).toEqual({
+    kind: 'global',
+    executable: globalPath,
+    packageSpec: '@bytebase/dbhub@2.2.0',
+    version: '2.2.0',
+  });
+});
+
 test('a managed install is used when no user dbhub exists', () => {
   const managed = managedLinuxPaths();
   const result = resolveDbhubRuntime({

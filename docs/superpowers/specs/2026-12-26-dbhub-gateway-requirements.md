@@ -73,7 +73,7 @@
 
 ## 8. 引擎、连接解析与 SSH
 
-- R36 阶段二先支持 dbhub 2.x 的 MySQL、PostgreSQL、MariaDB、SQL Server、SQLite；SQLite 使用文件路径且不需要账号密码与 SSL；Oracle 与 ClickHouse 留到阶段三。受管安装固定带 `mysql2`、`pg`、`mssql`、`mariadb` 四个驱动，SQLite 使用 Node 内置 SQLite 模块，不安装 `oracledb`、AWS SDK 等重依赖。
+- R36 阶段二先支持 dbhub 2.x 的 MySQL、PostgreSQL、MariaDB、SQL Server、SQLite；SQLite 使用文件路径且不需要账号密码与 SSL；Oracle 与 ClickHouse 留到阶段三。阶段二受管安装固定带 `mysql2`、`pg`、`mssql`、`mariadb` 四个驱动，SQLite 使用 Node 内置 SQLite 模块，不安装 `oracledb`、AWS SDK 等重依赖；阶段三接入 Oracle 与 ClickHouse 时受管安装追加 `@clickhouse/client` 与 `oracledb` 驱动，仍不安装 AWS SDK 等额外重依赖。
 - R37 连接输入解析支持 URL、`jdbc:` URL、JDBC 分号属性串、键值对与 ADO 属性串；解析失败保留原文并提示，不得部分猜测填充。
 - R38 支持授权扫描工作区内的 `.env*`、`application*.yml/yaml/properties`、`docker-compose*.yml/yaml`、`dbconfig/jdbc/database.properties` 等候选连接，先展示候选再由用户确认采纳；扫描不得持久化，不得把候选中的口令直接返回模型。
 - R39 SSH 隧道支持单跳及 dbhub 原生可表达的字段：`ssh_host`、`ssh_port`、`ssh_user`、`ssh_key`、`ssh_passphrase`、`ssh_password`、`ssh_agent`、`ssh_proxy_jump`、`ssh_host_key_fingerprint`；不支持的形态必须明确报错，不得静默降级。

@@ -13,6 +13,8 @@ import { isNumber } from '../shared/object-guards.js';
 import type { JsonObject, JsonValue } from '../shared/json-values.js';
 import { assessDbhubVersion, dbhubPackageSpecOf, normalizeDbhubVersion } from './runtime.js';
 import { scrubDbhubOutput, scrubSecrets, scrubText } from './scrub.js';
+import { connectionSslIssueOf } from './ssl.js';
+import { resolveSshAgentSocket } from './ssh-agent.js';
 import {
   DEFAULT_MAX_ROWS,
   DEFAULT_QUERY_TIMEOUT_SECONDS,
@@ -38,6 +40,7 @@ export interface BuildDbhubTomlInput {
   binding: ResolvedDbBinding;
   readonly: boolean;
   maxRows: number | null;
+  sshAgentSocket?: string | undefined;
 }
 
 export interface BuiltDbhubToml {
@@ -51,6 +54,11 @@ export const defaultMaxRowsOf = (globalDefault?: number | null): number | null =
   if (globalDefault === null) return null;
   if (!Number.isInteger(globalDefault) || globalDefault < 0) return DEFAULT_MAX_ROWS;
   return globalDefault > 0 ? globalDefault : null;
+};
+
+export const executeMaxRowsOf = (bindingMaxRows: number | null, optionDefault: number | null | undefined): number | null => {
+  if (bindingMaxRows !== null) return bindingMaxRows;
+  return defaultMaxRowsOf(optionDefault);
 };
 
 const dataDirOf = (env: NodeJS.ProcessEnv = process.env): string => {
@@ -97,6 +105,7 @@ export const buildDbhubToml = (input: BuildDbhubTomlInput): BuiltDbhubToml => {
   const pushSecret = (value: string | undefined): void => {
     if (value !== undefined && value.length > 0 && !secrets.includes(value)) secrets.push(value);
   };
+  pushSecret(binding.username);
   pushSecret(binding.password);
   if (binding.engine !== 'sqlite' && binding.password !== '') pushSecret(dsn);
 
@@ -108,6 +117,11 @@ export const buildDbhubToml = (input: BuildDbhubTomlInput): BuiltDbhubToml => {
 
   if (binding.engine !== 'sqlite' && binding.sslMode) {
     lines.push(`sslmode = ${tomlString(binding.sslMode)}`);
+  }
+  if (binding.engine === 'postgresql') {
+    if (binding.sslRootCert) lines.push(`sslrootcert = ${tomlString(binding.sslRootCert)}`);
+    if (binding.sslCert) lines.push(`sslcert = ${tomlString(binding.sslCert)}`);
+    if (binding.sslKey) lines.push(`sslkey = ${tomlString(binding.sslKey)}`);
   }
 
   const queryTimeout = Number.isInteger(binding.queryTimeout) && binding.queryTimeout > 0
@@ -128,7 +142,7 @@ export const buildDbhubToml = (input: BuildDbhubTomlInput): BuiltDbhubToml => {
       if (ssh.password) env[DBHUB_SSH_PASSWORD_ENV] = ssh.password;
       pushSecret(ssh.password);
     } else if (ssh.auth === 'agent') {
-      lines.push('ssh_agent = true');
+      if (input.sshAgentSocket) lines.push(`ssh_agent = ${tomlString(input.sshAgentSocket)}`);
     }
     if (ssh.passphrase) {
       lines.push(`ssh_passphrase = "\${${DBHUB_SSH_PASSPHRASE_ENV}}"`);
@@ -297,6 +311,17 @@ const toolCallSchema = z.object({
 
 const jsonObjectSchema = z.record(z.string(), z.json());
 
+const initializeResultSchema = z.object({
+  serverInfo: z.object({ version: z.string().min(1).optional() }).passthrough().optional(),
+  _meta: z.object({ 'io.modelcontextprotocol/serverInfo': z.object({ version: z.string().min(1).optional() }).passthrough().optional() }).passthrough().optional(),
+}).passthrough();
+
+export const dbhubVersionFromInitializeResult = (result: JsonValue | undefined): string | undefined => {
+  const parsed = initializeResultSchema.safeParse(result);
+  if (!parsed.success) return undefined;
+  return parsed.data.serverInfo?.version ?? parsed.data._meta?.['io.modelcontextprotocol/serverInfo']?.version;
+};
+
 const normalizeRow = (row: JsonValue): JsonObject => {
   const parsed = jsonObjectSchema.safeParse(row);
   return parsed.success ? parsed.data : { value: row };
@@ -409,12 +434,30 @@ export const executeDbTool = async (input: DbToolExecutionInput): Promise<DbExec
   const spec = dbhubPackageSpecOf(version);
   if (!spec.ok) return { ok: false, kind: 'request', error: spec.error };
 
+  const sslIssue = connectionSslIssueOf({
+    engine: binding.engine,
+    sslMode: binding.sslMode,
+    sslRootCert: binding.sslRootCert,
+    sslCert: binding.sslCert,
+    sslKey: binding.sslKey,
+  });
+  if (sslIssue !== null) return { ok: false, kind: 'request', error: sslIssue };
+
   if (binding.ssh && binding.ssh.auth === 'key' && !binding.ssh.keyPath) {
     return {
       ok: false,
       kind: 'request',
       error: 'The SSH key path is missing; configure SSH in the database binding',
     };
+  }
+
+  let sshAgentSocket: string | undefined;
+  if (binding.ssh && binding.ssh.auth === 'agent') {
+    const socket = resolveSshAgentSocket();
+    if (socket === null) {
+      return { ok: false, kind: 'request', error: 'SSH agent is not available on this host; use a private key or an SSH password instead' };
+    }
+    sshAgentSocket = socket;
   }
 
   const validatedArgs = toolArgumentsOf(input);
@@ -428,7 +471,9 @@ export const executeDbTool = async (input: DbToolExecutionInput): Promise<DbExec
     ? null
     : normalizeMaxRows(input.maxRows !== undefined ? input.maxRows : (binding.maxRows ?? null));
 
-  const built = buildDbhubToml({ binding, readonly, maxRows });
+  const tomlInput: BuildDbhubTomlInput = { binding, readonly, maxRows };
+  if (sshAgentSocket) tomlInput.sshAgentSocket = sshAgentSocket;
+  const built = buildDbhubToml(tomlInput);
   const missing = missingPlaceholders(built.toml, built.env);
   if (missing.length > 0) {
     return {
@@ -468,6 +513,7 @@ export const executeDbTool = async (input: DbToolExecutionInput): Promise<DbExec
   };
   if (input.signal) sessionInput.signal = input.signal;
 
+  let reportedDbhubVersion: string | undefined;
   let session: Awaited<ReturnType<typeof runDbhubSession<{ text: string; isError: boolean }>>>;
   try {
     session = await runDbhubSession(
@@ -479,6 +525,8 @@ export const executeDbTool = async (input: DbToolExecutionInput): Promise<DbExec
           clientInfo: { name: 'openchamber-dbhub-gateway', version: '0.0.0' },
         });
         if (initialized.error) throw new Error(initialized.error.message ?? 'initialize failed');
+        const reportedVersion = dbhubVersionFromInitializeResult(initialized.result);
+        if (reportedVersion) reportedDbhubVersion = reportedVersion;
         rpc.notify('notifications/initialized');
         const call = await rpc.request('tools/call', {
           name: input.tool,
@@ -507,6 +555,7 @@ export const executeDbTool = async (input: DbToolExecutionInput): Promise<DbExec
   }
 
   const parsedResult = parseGatewayToolEnvelope(session.value.text, session.value.isError, built.secrets);
+  if (parsedResult.ok && reportedDbhubVersion) parsedResult.dbhubVersion = reportedDbhubVersion;
   if (!parsedResult.ok || exportKind === null) return parsedResult;
 
   const exported = await writeExport({
@@ -518,7 +567,9 @@ export const executeDbTool = async (input: DbToolExecutionInput): Promise<DbExec
   if (!exported.ok) {
     const failure = errorLimit(`Export failed: ${scrubText(exported.error, built.secrets)}`);
     const messages = parsedResult.messages ? [...parsedResult.messages, failure] : [failure];
-    return { ok: true, statements: parsedResult.statements, messages };
+    const exportedResult: Extract<DbExecuteResult, { ok: true }> = { ok: true, statements: parsedResult.statements, messages };
+    if (reportedDbhubVersion) exportedResult.dbhubVersion = reportedDbhubVersion;
+    return exportedResult;
   }
   const result: Extract<DbExecuteResult, { ok: true }> = {
     ok: true,
@@ -526,5 +577,6 @@ export const executeDbTool = async (input: DbToolExecutionInput): Promise<DbExec
     exported: exported.exported,
   };
   if (parsedResult.messages && parsedResult.messages.length > 0) result.messages = parsedResult.messages;
+  if (reportedDbhubVersion) result.dbhubVersion = reportedDbhubVersion;
   return result;
 };

@@ -16,6 +16,7 @@ const EMPTY_STATE: DbDirectoryState = {
   primaryId: null,
   sharedBySlug: {},
   sharedProblems: [],
+  migrationProblems: [],
 };
 
 /**

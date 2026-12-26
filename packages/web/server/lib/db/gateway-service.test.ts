@@ -1,9 +1,10 @@
-import { mkdir, mkdtemp, readFile, readdir, rm, stat } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, readdir, rm, stat, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
 import { afterEach, describe, expect, test } from 'vitest';
 
+import { readBinding, readSharedRecord, writeBinding } from './bindings.js';
 import { materializeDbhubGatewayPlugin } from './gateway-plugin.js';
 import { createDbhubGatewayService } from './gateway-service.js';
 import { buildDbhubPolicyText, readDbhubPolicyText } from './policy.js';
@@ -180,7 +181,8 @@ describe('dbhub gateway service', () => {
     if (!result.ok) return;
     expect(result.created).toBe(true);
     expect(result.binding.sharedSlug).toBe('orders');
-    expect(result.binding.status).toBe('outOfScope');
+    expect(result.binding.status).toBe('ready');
+    expect(result.definition.projectIds).toContain('path_test_project');
     expect(result.definition.hasPassword).toBe(true);
     const state = await listProjectState(project, env);
     expect(state.bindings).toHaveLength(1);
@@ -192,7 +194,7 @@ describe('dbhub gateway service', () => {
   test('policy text lists configured sources without secrets', async () => {
     const { project, env } = await createProject();
     await saveProjectBinding({ directory: project, input: localInput(), env });
-    const policy = await readDbhubPolicyText(project);
+    const policy = await readDbhubPolicyText(project, null, env);
     expect(policy).toContain('dbhub_execute_sql');
     expect(policy).toContain('orders');
     expect(policy).toContain('db.internal:5432/orders');
@@ -212,5 +214,154 @@ describe('dbhub gateway service', () => {
     expect(source).toContain('ctx.permission.assert');
     expect(source).not.toContain('CANARY_DB_PASS_7531');
     expect(source).not.toContain('OPENCHAMBER_DATA_DIR');
+  });
+
+  test('approval tokens stop working after the binding changes', async () => {
+    const { project, env } = await createProject();
+    const saved = await saveProjectBinding({ directory: project, input: localInput({ readonly: false }), env });
+    expect(saved.ok).toBe(true);
+    if (!saved.ok) return;
+    const service = createDbhubGatewayService({
+      resolveSessionDirectory: async () => project,
+      readSettings: () => ({ defaultMaxRows: 200 }),
+      env,
+    });
+    const write = await service.handleToolCall({
+      tool: 'dbhub_execute_sql',
+      args: { sql: 'UPDATE orders SET status = 1' },
+      sessionID: 'ses_1',
+    });
+    expect(write.status).toBe('approval_required');
+    if (write.status !== 'approval_required') return;
+    const record = await readBinding(project, saved.binding.id);
+    expect(record).not.toBeNull();
+    if (record === null) return;
+    const advanced = await writeBinding(project, { ...record, updatedAt: new Date(Date.now() + 1000).toISOString() });
+    expect(advanced.ok).toBe(true);
+    const approved = await service.handleApproval({ token: write.token, approved: true });
+    expect(approved.ok).toBe(false);
+    expect(approved.code).toBe('binding_changed');
+  });
+
+  test('SSL modes and certificates are validated per engine before saving', async () => {
+    const { project, env } = await createProject();
+    const prefer = await saveProjectBinding({ directory: project, input: localInput({ sslMode: 'prefer' }), env });
+    expect(prefer.ok).toBe(false);
+    const sqlserver = await saveProjectBinding({
+      directory: project,
+      input: localInput({ engine: 'sqlserver', port: '1433', sslMode: 'verify-ca' }),
+      env,
+    });
+    expect(sqlserver.ok).toBe(false);
+    const rootCertWithoutVerify = await saveProjectBinding({
+      directory: project,
+      input: localInput({ sslMode: 'require', sslRootCert: '/certs/ca.pem' }),
+      env,
+    });
+    expect(rootCertWithoutVerify.ok).toBe(false);
+    const partialClientCert = await saveProjectBinding({
+      directory: project,
+      input: localInput({ sslMode: 'verify-full', sslCert: '/certs/client.crt' }),
+      env,
+    });
+    expect(partialClientCert.ok).toBe(false);
+    const valid = await saveProjectBinding({
+      directory: project,
+      input: localInput({
+        sslMode: 'verify-full',
+        sslRootCert: '/certs/ca.pem',
+        sslCert: '/certs/client.crt',
+        sslKey: '/certs/client.key',
+      }),
+      env,
+    });
+    expect(valid.ok).toBe(true);
+    if (valid.ok) {
+      expect(valid.binding.sslRootCert).toBe('/certs/ca.pem');
+      expect(valid.binding.sslCert).toBe('/certs/client.crt');
+      expect(valid.binding.sslKey).toBe('/certs/client.key');
+    }
+  });
+
+  test('shared definitions report missing SSH secrets in project status', async () => {
+    const { project, env } = await createProject();
+    const saved = await saveSharedDefinition({
+      input: {
+        ...localInput({ alias: 'shared-ssh' }),
+        ssh: { host: 'jump.internal', port: 22, user: 'ops', auth: 'password', password: '{{SECRET_6hs24fxs}}' },
+      },
+      env,
+    });
+    expect(saved.ok).toBe(true);
+    if (!saved.ok) return;
+    const enabled = await enableSharedInProject({ directory: project, sharedSlug: 'shared-ssh', readonly: true, env });
+    expect(enabled.ok).toBe(true);
+    const shared = await readSharedRecord('shared-ssh', env);
+    expect(shared?.secrets.sshPassword).toBeTruthy();
+    if (shared?.secrets.sshPassword) await dbSecretStore(env).delete(shared.secrets.sshPassword);
+    const state = await listProjectState(project, env);
+    expect(state.bindings.find((binding) => binding.alias === 'shared-ssh')?.status).toBe('missingSecret');
+  });
+
+  test('updating a shared enable preserves disabled, maxRows and queryTimeout', async () => {
+    const { project, env } = await createProject();
+    const saved = await saveSharedDefinition({ input: localInput({ alias: 'shared-orders' }), env });
+    expect(saved.ok).toBe(true);
+    const created = await enableSharedInProject({
+      directory: project,
+      sharedSlug: 'shared-orders',
+      readonly: false,
+      disabled: true,
+      maxRows: 25,
+      queryTimeout: 30,
+      env,
+    });
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    const updated = await enableSharedInProject({
+      directory: project,
+      id: created.binding.id,
+      sharedSlug: 'shared-orders',
+      readonly: true,
+      dbhubVersion: '2.2.0',
+      env,
+    });
+    expect(updated.ok).toBe(true);
+    if (!updated.ok) return;
+    expect(updated.binding.readonly).toBe(true);
+    expect(updated.binding.disabled).toBe(true);
+    expect(updated.binding.maxRows).toBe(25);
+    expect(updated.binding.queryTimeout).toBe(30);
+  });
+
+  test('project state migrates legacy hub bindings on read and reports cleanup problems', async () => {
+    const { project, env } = await createProject();
+    await mkdir(path.join(project, '.opencode', 'dbhub'), { recursive: true });
+    await writeFile(
+      path.join(project, '.opencode', 'dbhub', 'dbhub-orders.toml'),
+      '[[sources]]\nid = "default"\ndsn = "postgresql://report:pw@pg.example.com:5432/billing?sslmode=verify-full"\n\n[[tools]]\nname = "execute_sql"\nsource = "default"\nreadonly = true\n',
+      'utf8',
+    );
+    await writeFile(
+      path.join(project, '.opencode', 'opencode.json'),
+      JSON.stringify({
+        mcp: {
+          servers: {
+            'dbhub-orders': {
+              type: 'local',
+              command: ['npx', '-y', '@bytebase/dbhub@2.2.0', '--config', '.opencode/dbhub/dbhub-orders.toml', '--transport', 'stdio'],
+              environment: { OPENCHAMBER_DB_READONLY: '1' },
+            },
+          },
+        },
+      }),
+      'utf8',
+    );
+    const state = await listProjectState(project, env);
+    expect(state.migrationProblems).toEqual([]);
+    expect(state.bindings.some((binding) => binding.alias === 'orders')).toBe(true);
+    expect(await readFile(path.join(project, '.opencode', 'opencode.json'), 'utf8')).not.toContain('"dbhub-orders"');
+    const legacyFiles = await readdir(path.join(project, '.opencode', 'dbhub')).catch(() => []);
+    expect(legacyFiles).not.toContain('dbhub-orders.toml');
   });
 });

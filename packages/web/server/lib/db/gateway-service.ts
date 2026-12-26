@@ -9,6 +9,7 @@ import { runConfigure, type ConfigureDeps } from './configure.js';
 import { executeDbTool } from './executor.js';
 import { scrubText } from './scrub.js';
 import { readDbhubOptions } from './options.js';
+import { effectiveBindingIdOf } from './binding-selection.js';
 import { listProjectState, resolveBindingForSession } from './service.js';
 import { dbhubDataDirOf, readSessionSelection } from './session-selection.js';
 import {
@@ -63,6 +64,7 @@ type PendingApproval =
     sessionId: string;
     directory: string;
     bindingId: string;
+    bindingRevision: string | null;
     source: string | null;
     expiresAt: number;
   }
@@ -81,6 +83,7 @@ type PendingApproval =
     directory: string;
     args: JsonObject;
     bindingId: string;
+    bindingRevision: string | null;
     expiresAt: number;
   };
 
@@ -140,7 +143,7 @@ const endpointOf = (binding: ResolvedDbBinding): string => {
 
 const secretsOf = (binding: ResolvedDbBinding | null): string[] => {
   if (!binding) return [];
-  const values = [binding.password, binding.ssh?.password, binding.ssh?.passphrase];
+  const values = [binding.username, binding.password, binding.ssh?.password, binding.ssh?.passphrase];
   return values.filter((value): value is string => isString(value) && value.length > 0);
 };
 
@@ -198,11 +201,8 @@ export const createDbhubGatewayService = (deps: DbhubGatewayServiceDeps) => {
 
   const handleListSources = async (request: GatewayToolRequest, directory: string): Promise<GatewayToolOutcome> => {
     const state = await listProjectState(directory, env);
-    let activeId: string | null = null;
     const selected = await readSessionSelection(dataDir, request.sessionID);
-    if (selected && state.bindings.some((binding) => binding.id === selected)) activeId = selected;
-    else if (state.primaryId) activeId = state.primaryId;
-    else activeId = state.bindings.find((binding) => binding.status === 'ready')?.id ?? state.bindings[0]?.id ?? null;
+    const activeId = effectiveBindingIdOf(state.bindings, state.primaryId, selected);
     const sources = state.bindings.map((binding) => {
       const source: JsonObject = {
         source: binding.id,
@@ -293,6 +293,7 @@ export const createDbhubGatewayService = (deps: DbhubGatewayServiceDeps) => {
       sessionId: request.sessionID,
       directory,
       bindingId: binding.bindingId,
+      bindingRevision: binding.revision ?? null,
       source,
       expiresAt: Date.now() + APPROVAL_TTL_MS,
     };
@@ -353,6 +354,7 @@ export const createDbhubGatewayService = (deps: DbhubGatewayServiceDeps) => {
         directory,
         args: result.args,
         bindingId: result.bindingId,
+        bindingRevision: result.bindingRevision ?? null,
         expiresAt,
       });
     }
@@ -410,18 +412,21 @@ export const createDbhubGatewayService = (deps: DbhubGatewayServiceDeps) => {
       return resumed.status === 'done' ? resumed.outcome : errorOutcome('configure_failed', 'The configuration scan could not be completed');
     }
     if (pending.kind === 'configure_overwrite') {
-      const resumed = await runConfigure(pending.args, {
+      const resumeInput: Parameters<typeof runConfigure>[1] = {
         directory,
         env,
         deps: configureDeps,
         approvalGranted: 'overwrite',
         expectedBindingId: pending.bindingId,
-      });
+      };
+      if (pending.bindingRevision !== null) resumeInput.expectedBindingRevision = pending.bindingRevision;
+      const resumed = await runConfigure(pending.args, resumeInput);
       return resumed.status === 'done' ? resumed.outcome : errorOutcome('configure_failed', 'The database configuration update could not be completed');
     }
     const resolved = await resolveBindingForSession(resolveInputOf(directory, pending.sessionId, pending.source, env));
     if (!resolved.ok) return errorOutcome(resolved.code, resolved.message);
     if (resolved.binding.bindingId !== pending.bindingId) return errorOutcome('binding_changed', 'The database binding changed before approval completed');
+    if ((resolved.binding.revision ?? null) !== pending.bindingRevision) return errorOutcome('binding_changed', 'The database binding changed before approval completed');
     if (resolved.binding.readonly) return errorOutcome('binding_changed', 'The database binding is now read-only; the write was not sent');
     if (classifySql(pending.args.sql) !== 'write') return errorOutcome('binding_changed', 'The approved statement is no longer a write statement; try again');
     const settings = await readSettingsNow();

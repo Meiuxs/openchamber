@@ -163,27 +163,19 @@ test('a settled native SQL block offers Run while streaming, peek and missing bi
   await unmount(missing);
 });
 
-test('native SQL Run confirms then executes and records the result for AI', async () => {
+test('native SQL Run executes directly on a read-only binding and records the result for AI', async () => {
   const view = await mount(SQL);
   try {
     const run = view.element.querySelector<HTMLElement>('[data-sql-execute]');
     expect(run).not.toBeNull();
     await act(async () => { run?.click(); });
-
-    const confirm = document.querySelector<HTMLElement>('[data-sql-confirm]');
-    expect(confirm).not.toBeNull();
-    expect(confirm?.textContent).toContain('This binding is read-only');
-    expect(fetchCalls.filter((call) => call.url.endsWith('/api/db/v2/execute'))).toHaveLength(0);
-
-    const action = document.querySelector<HTMLElement>('[data-sql-confirm-action]');
-    expect(action).not.toBeNull();
-    await act(async () => { action?.click(); });
     await waitFor(() => view.element.querySelector('[data-sql-result]') !== null);
 
+    expect(document.querySelector('[data-sql-confirm]')).toBeNull();
     const executeCalls = fetchCalls.filter((call) => call.url.endsWith('/api/db/v2/execute'));
     expect(executeCalls).toHaveLength(1);
     expect(JSON.parse(String(executeCalls[0]?.init.body))).toEqual({
-      source: 'dbh_orders', sessionId, sql: 'SELECT 1 AS n;', confirmWrite: true,
+      source: 'dbh_orders', sessionId, sql: 'SELECT 1 AS n;', confirmWrite: false,
     });
     expect(new Headers(executeCalls[0]?.init.headers).get('x-opencode-directory')).toBe(directory);
 

@@ -100,21 +100,23 @@ export const DbConnectionFields: React.FC<DbConnectionFieldsProps> = ({
       ? { name: text.trim(), description: '' }
       : { name: text.slice(0, at).trim(), description: text.slice(at + 1).trim() };
   };
-  const sslValues = [SSL_DEFAULT, ...DB_SSL_MODES.filter((mode) => mode !== '')];
+  const sslValues = [SSL_DEFAULT, ...DB_SSL_MODES.filter((mode) => mode !== '' && mode !== 'prefer')];
   const selectedSsl = draft.sslMode === '' ? SSL_DEFAULT : draft.sslMode;
 
   const changeEngine = (engine: DbEngine) => {
     if (engine === draft.engine) return;
     if (engine === 'sqlite') {
-      patch({ engine, host: '', port: '', username: '', password: '', sslMode: '', ssh: null });
+      patch({ engine, host: '', port: '', username: '', password: '', sslMode: '', sslRootCert: '', sslCert: '', sslKey: '', ssh: null });
       return;
     }
-    patch({
-      engine,
-      port: isDefaultDbPortFor(draft.engine, draft.port, draft.sslMode)
-        ? defaultDbPortFor(engine, draft.sslMode)
-        : draft.port,
-    });
+    const port = isDefaultDbPortFor(draft.engine, draft.port, draft.sslMode)
+      ? defaultDbPortFor(engine, draft.sslMode)
+      : draft.port;
+    if (engine !== 'postgresql') {
+      patch({ engine, port, sslRootCert: '', sslCert: '', sslKey: '' });
+      return;
+    }
+    patch({ engine, port });
   };
 
   const changeSslMode = (value: string) => {
@@ -293,6 +295,40 @@ export const DbConnectionFields: React.FC<DbConnectionFieldsProps> = ({
                 {splitSslOption(sslOptionText(selectedSsl)).description || t('settings.db.dialog.sslHint')}
               </span>
             </label>
+            {draft.engine === 'postgresql' ? (
+              <>
+                <label className="col-span-2 space-y-1">
+                  <span className="typography-meta text-muted-foreground">{t('settings.db.dialog.sslRootCertLabel')}</span>
+                  <Input
+                    value={draft.sslRootCert ?? ''}
+                    onChange={(e) => patch({ sslRootCert: e.target.value })}
+                    placeholder="~/.config/openchamber/certs/ca.pem"
+                    spellCheck={false}
+                    autoComplete="off"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="typography-meta text-muted-foreground">{t('settings.db.dialog.sslCertLabel')}</span>
+                  <Input
+                    value={draft.sslCert ?? ''}
+                    onChange={(e) => patch({ sslCert: e.target.value })}
+                    placeholder="~/.config/openchamber/certs/client.crt"
+                    spellCheck={false}
+                    autoComplete="off"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="typography-meta text-muted-foreground">{t('settings.db.dialog.sslKeyLabel')}</span>
+                  <Input
+                    value={draft.sslKey ?? ''}
+                    onChange={(e) => patch({ sslKey: e.target.value })}
+                    placeholder="~/.config/openchamber/certs/client.key"
+                    spellCheck={false}
+                    autoComplete="off"
+                  />
+                </label>
+              </>
+            ) : null}
           </>
         )}
       </div>

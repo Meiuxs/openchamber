@@ -11,7 +11,7 @@ import type { JsonObject } from '../shared/json-values.js';
 const envelopeSchema = z.object({
   jsonrpc: z.string().optional(),
   id: z.union([z.number(), z.string()]).optional(),
-  result: z.unknown().optional(),
+  result: z.json().optional(),
   error: z.object({ message: z.string().optional() }).optional(),
 });
 
@@ -64,6 +64,9 @@ const CHILD_ENV_ALLOWLIST = [
   'http_proxy',
   'https_proxy',
   'no_proxy',
+  'SSH_AUTH_SOCK',
+  'SSH_AGENT_PID',
+  'NODE_EXTRA_CA_CERTS',
 ] as const;
 
 export const buildChildEnv = (extra?: Record<string, string>): NodeJS.ProcessEnv => {
@@ -198,6 +201,9 @@ export const runDbhubSession = async <T>(
       settled = true;
       clearTimeout(timer);
       if (abortListener && input.signal) input.signal.removeEventListener('abort', abortListener);
+      const message = result.ok ? 'dbhub session ended' : result.error;
+      for (const answer of pending.values()) answer({ jsonrpc: '2.0', error: { message } });
+      pending.clear();
       void killTree(child).finally(() => resolve(result));
     };
 
@@ -303,7 +309,7 @@ const spawnDbhub = (plan: DbhubLaunchPlan, env: NodeJS.ProcessEnv) => {
     if (!shim || !interpreter) {
       return { error: 'Could not locate npx on PATH. Install Node.js or add its directory to PATH.' };
     }
-    const quote = (value: string) => `"${value.replace(/"/g, '\\"')}"`;
+    const quote = (value: string) => `"${value.replace(/"/g, '""')}"`;
     const line = [quote(shim), ...plan.args.map(quote)].join(' ');
     return {
       child: spawn(interpreter, ['/d', '/s', '/c', `"${line}"`], {
@@ -330,7 +336,7 @@ const spawnDbhubExecutable = (executable: string, args: string[], env: NodeJS.Pr
     if (!interpreter) {
       return { error: 'Could not locate the Windows command interpreter to start dbhub.' };
     }
-    const quote = (value: string) => `"${value.replace(/"/g, '\\"')}"`;
+    const quote = (value: string) => `"${value.replace(/"/g, '""')}"`;
     const line = [quote(executable), ...args.map(quote)].join(' ');
     return {
       child: spawn(interpreter, ['/d', '/s', '/c', `"${line}"`], {

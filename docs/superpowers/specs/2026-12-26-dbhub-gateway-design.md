@@ -325,7 +325,7 @@ source = "default"
 
 - `runtime.ts` 解析顺序：环境变量显式覆盖、PATH 中可用 `dbhub`、mise/全局安装、数据目录受管安装，最后才是 `npx -y @bytebase/dbhub@<version>` 回退。
 - 默认版本常量固定为 2.2.0；`packageSpecFor` 继续校验版本格式但默认值改为 2.2.0。只读与 SSH 要求至少 1.4.0；低于 1.0.0 拒绝；1.0.0–1.3.x 与未实测版本在 UI 警告。校验在保存与执行前都做，不静默降级成会被忽略的写法。
-- 受管安装：阶段二提供，入口在数据库设置页顶部状态条以及绑定测试或工具调用缺件的就地提示；数据目录下固定版本安装，带 `mysql2`、`pg`、`mssql`、`mariadb` 四个驱动，SQLite 使用 Node 内置模块，不装 `oracledb` 与 AWS SDK 等重依赖；复用 npm 包解析与内网 registry，显示安装阶段与失败原因；失败后可显式用配置的镜像重试；不自动更新、不覆盖用户自装版本。安装状态走内存快照，刷新页面不丢、服务重启后重新检测。
+- 受管安装：阶段二提供，入口在数据库设置页顶部状态条以及绑定测试或工具调用缺件的就地提示；数据目录下固定版本安装，阶段二带 `mysql2`、`pg`、`mssql`、`mariadb` 四个驱动，SQLite 使用 Node 内置模块，不装 `oracledb` 与 AWS SDK 等重依赖；阶段三接入 Oracle 与 ClickHouse 时追加 `@clickhouse/client` 与 `oracledb`，仍不装 AWS SDK；复用 npm 包解析与内网 registry，显示安装阶段与失败原因；失败后可显式用配置的镜像重试；不自动更新、不覆盖用户自装版本。安装状态走内存快照，刷新页面不丢、服务重启后重新检测。
 
 ## 15. 测试与验证
 
@@ -353,7 +353,7 @@ source = "default"
 - `defaultMaxRows` 初始 200，`queryTimeout` 默认 60 秒；无系统钥匙串时降级到数据目录 0600 文件并显示降级存储。
 - 导出默认落数据目录、不自动清理、`exportDir` 为全局设置；SQL 代码块面板不新增文件导出。
 - 模型不能删除绑定或跨项目复制；扫描、覆盖在保存前确认；运行时缺失时允许保存未验证连接。
-- 阶段二引擎为 MySQL、PostgreSQL、MariaDB、SQL Server、SQLite；固定安装四个 npm 驱动加 Node 内置 SQLite；Oracle 与 ClickHouse 留到阶段三。
+- 阶段二引擎为 MySQL、PostgreSQL、MariaDB、SQL Server、SQLite；固定安装四个 npm 驱动加 Node 内置 SQLite；Oracle 与 ClickHouse 留到阶段三，接管安装时再追加对应驱动。
 - 共享定义修改后立即生效，去掉重新加载流程；`@` 引用使用数据库分组与可见 chip，提交为 `@db:<句柄>`。
 
 实现前仍需实测，不等同于产品决策：

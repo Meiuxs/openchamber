@@ -51,8 +51,9 @@ export const SharedPointerDialog: React.FC<SharedPointerDialogProps> = ({
     }
   };
 
+  const sqliteLabel = binding.database.replaceAll('\\', '/').split('/').filter(Boolean).pop() ?? 'sqlite file';
   const endpoint = binding.engine === 'sqlite'
-    ? binding.database
+    ? sqliteLabel
     : `${binding.host}:${binding.port}`;
 
   return (
@@ -68,7 +69,7 @@ export const SharedPointerDialog: React.FC<SharedPointerDialogProps> = ({
             <dt className="text-muted-foreground">{t('settings.db.dialog.hostLabel')}</dt>
             <dd className="font-mono">{endpoint}</dd>
             <dt className="text-muted-foreground">{t('settings.db.dialog.databaseLabel')}</dt>
-            <dd className="font-mono">{binding.database}</dd>
+            <dd className="font-mono">{binding.engine === 'sqlite' ? sqliteLabel : binding.database}</dd>
             <dt className="text-muted-foreground">{t('settings.sharedDb.enable.modeLabel')}</dt>
             <dd>{t(readonly ? 'settings.db.grid.readonly' : 'settings.db.grid.readwrite')}</dd>
             <dt className="text-muted-foreground">{t('settings.mcp.grid.scope.project')}</dt>

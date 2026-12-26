@@ -103,6 +103,7 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
   const [copyTarget, setCopyTarget] = React.useState<DbBindingView | null>(null);
   const gateway = directoryState?.gateway;
   const gatewayAvailable = gateway?.available !== false;
+  const configProblems = [...(directoryState?.migrationProblems ?? []), ...(directoryState?.sharedProblems ?? [])];
 
   React.useEffect(() => {
     void loadState(settingsDirectory);
@@ -130,7 +131,7 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
     // would start processes the user did not ask for.
     if (view !== 'project' || !settingsDirectory) return;
     const targets = bindings
-      .filter((binding) => !binding.disabled && binding.status !== 'disabled')
+      .filter((binding) => isUsableDbBinding(binding))
       .map((binding) => ({
         directory: settingsDirectory,
         bindingId: binding.id,
@@ -186,7 +187,7 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
     setTestingAll(true);
     try {
       const targets = bindings
-        .filter((binding) => !binding.disabled && binding.status !== 'disabled')
+        .filter((binding) => isUsableDbBinding(binding))
         .map((binding) => ({ directory: settingsDirectory, bindingId: binding.id }));
       await probeInBatches(targets, 3, (target) => probeHealth({ ...target, force: true }));
     } finally {
@@ -339,6 +340,26 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
     }
   };
 
+  const handleToggleSharedDisabled = async (binding: DbBindingView, disabled: boolean) => {
+    if (!settingsDirectory) return;
+    try {
+      const result = await updateSharedEnableRequest(runtimeFetch, settingsDirectory, binding, { disabled });
+      if (!result.ok) {
+        toast.error(t('settings.sharedDb.toast.saveFailed'), { description: result.error });
+        return;
+      }
+      await loadState(settingsDirectory);
+      forgetHealth(settingsDirectory, binding.id);
+      toast.success(disabled
+        ? t('settings.sharedDb.toast.disabled', { name: binding.alias })
+        : t('settings.sharedDb.toast.enabled', { name: binding.alias }));
+    } catch (error) {
+      toast.error(t('settings.sharedDb.toast.saveFailed'), {
+        description: error instanceof Error ? error.message : undefined,
+      });
+    }
+  };
+
   const handleRemoveShared = async (binding: DbBindingView): Promise<boolean> => {
     if (!settingsDirectory) return false;
     try {
@@ -413,6 +434,21 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
       <DatabaseScopeSwitcher view={view} />
       <GatewayAvailabilityBanner gateway={gateway} />
       <RuntimeBanner />
+      {configProblems.length > 0 ? (
+        <div role="alert" className="mb-4 rounded-lg border border-amber-500/40 bg-amber-500/10 px-3 py-2">
+          <p className="typography-meta font-medium text-amber-700 dark:text-amber-300">
+            {t('settings.db.problems.title')}
+          </p>
+          <p className="mt-1 typography-micro text-muted-foreground">
+            {t('settings.db.problems.description')}
+          </p>
+          <ul className="mt-2 list-disc ps-5 typography-micro text-muted-foreground">
+            {configProblems.map((problem, index) => (
+              <li key={`${index}:${problem}`} className="break-words">{problem}</li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
       <DatabaseTransferActions
         scope="project"
         directory={settingsDirectory}
@@ -521,6 +557,7 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
           onTestBinding={(binding) => { void handleTestBinding(binding); }}
           onSetPrimary={(bindingId) => { void handleSetPrimary(bindingId); }}
           onSwitchSharedMode={(binding, readonly) => { void handleSwitchSharedMode(binding, readonly); }}
+          onToggleSharedDisabled={(binding, disabled) => { void handleToggleSharedDisabled(binding, disabled); }}
           onRemoveShared={(binding) => { void handleRemoveShared(binding); }}
           onCopyToProject={setCopyTarget}
           onSaveAsShared={(binding) => { void handleSaveAsShared(binding); }}

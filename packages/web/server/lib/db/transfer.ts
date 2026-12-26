@@ -20,6 +20,7 @@ import {
 import { isVirtualProjectDirectory } from './gateway-availability.js';
 import { resolveProjectRoot } from './project-directory.js';
 import { assessDbhubVersion, normalizeDbhubVersion } from './runtime.js';
+import { connectionSslIssueOf, sslCertificateFieldsOf } from './ssl.js';
 import { dbSecretStore } from './service.js';
 import {
   DB_ENGINES,
@@ -61,6 +62,9 @@ export interface DbTransferConnection {
   database: string;
   username: string;
   sslMode: DbSslMode;
+  sslRootCert?: string;
+  sslCert?: string;
+  sslKey?: string;
   readonly: boolean;
   dbhubVersion?: string;
   maxRows: number | null;
@@ -123,6 +127,7 @@ const connectionTransferOf = (record: DbBindingRecord | DbSharedRecord): DbTrans
     database: record.database,
     username: record.username,
     sslMode: record.sslMode,
+    ...sslCertificateFieldsOf(record),
     readonly: record.readonly,
     maxRows: record.maxRows,
     queryTimeout: record.queryTimeout,
@@ -226,6 +231,9 @@ const connectionImportSchema = z.object({
   database: z.string().trim().min(1).max(255),
   username: z.string().max(255).optional().default(''),
   sslMode: z.enum(DB_SSL_MODES).optional().default(''),
+  sslRootCert: z.string().max(4096).optional(),
+  sslCert: z.string().max(4096).optional(),
+  sslKey: z.string().max(4096).optional(),
   readonly: z.boolean().optional().default(true),
   dbhubVersion: z.string().max(64).optional().default(DBHUB_DEFAULT_VERSION),
   maxRows: z.number().int().min(0).nullable().optional().default(null),
@@ -274,6 +282,9 @@ interface SanitizedConnection {
   database: string;
   username: string;
   sslMode: DbSslMode;
+  sslRootCert?: string;
+  sslCert?: string;
+  sslKey?: string;
   readonly: boolean;
   dbhubVersion: string;
   maxRows: number | null;
@@ -294,6 +305,23 @@ const sanitizeConnection = (
   const ssh = entry.engine === 'sqlite' ? null : sshRecordOf(entry.ssh);
   const assessment = assessDbhubVersion(version, { readonly, ssh: ssh !== null });
   if (!assessment.ok) return { ok: false, error: assessment.error ?? 'Unsupported dbhub version' };
+  const sslRootCert = entry.sslRootCert?.trim() ?? '';
+  const sslCert = entry.sslCert?.trim() ?? '';
+  const sslKey = entry.sslKey?.trim() ?? '';
+  if (entry.engine === 'sqlite' && (entry.sslMode !== '' || sslRootCert !== '' || sslCert !== '' || sslKey !== '')) {
+    return { ok: false, error: 'SQLite does not use SSL' };
+  }
+  if (entry.engine !== 'postgresql' && (sslRootCert !== '' || sslCert !== '' || sslKey !== '')) {
+    return { ok: false, error: 'sslrootcert, sslcert and sslkey are only supported for PostgreSQL' };
+  }
+  const sslIssue = connectionSslIssueOf({
+    engine: entry.engine,
+    sslMode: entry.engine === 'sqlite' ? '' : entry.sslMode,
+    sslRootCert,
+    sslCert,
+    sslKey,
+  });
+  if (sslIssue !== null) return { ok: false, error: sslIssue };
   const tools = normalizeDbTools(entry.tools);
   const value: SanitizedConnection = {
     alias,
@@ -303,6 +331,7 @@ const sanitizeConnection = (
     database: entry.database.trim(),
     username: entry.engine === 'sqlite' ? '' : entry.username.trim(),
     sslMode: entry.engine === 'sqlite' ? '' : entry.sslMode,
+    ...sslCertificateFieldsOf({ sslRootCert, sslCert, sslKey }),
     readonly,
     dbhubVersion: version,
     maxRows: entry.maxRows,
@@ -348,30 +377,6 @@ const releaseSecrets = async (store: ReturnType<typeof dbSecretStore>, secrets: 
   }
 };
 
-const removeByAlias = async (
-  directory: string,
-  env: NodeJS.ProcessEnv,
-  store: ReturnType<typeof dbSecretStore>,
-  alias: string,
-): Promise<{ ok: true; existingLocal: DbBindingRecord | null; existingEnable: DbSharedEnableRecord | null } | { ok: false; error: string }> => {
-  const existingLocal = (await listBindings(directory)).bindings.find((binding) => binding.alias === alias) ?? null;
-  const existingEnable = (await listSharedEnables(directory)).enables.find((entry) => entry.sharedSlug === alias) ?? null;
-  if (existingLocal) {
-    const removed = await deleteBinding(directory, existingLocal.id);
-    if (!removed.ok) return { ok: false, error: removed.error };
-    const primary = await readPrimaryId(directory);
-    if (primary === existingLocal.id) await writePrimaryId(directory, null);
-    await releaseSecrets(store, existingLocal.secrets);
-  }
-  if (existingEnable) {
-    const removed = await deleteSharedEnable(directory, existingEnable.id);
-    if (!removed.ok) return { ok: false, error: removed.error };
-    const primary = await readPrimaryId(directory);
-    if (primary === existingEnable.id) await writePrimaryId(directory, null);
-  }
-  return { ok: true, existingLocal, existingEnable };
-};
-
 const importProjectEntry = async (input: {
   entry: unknown;
   index: number;
@@ -400,8 +405,9 @@ const importProjectEntry = async (input: {
     const existingLocal = (await listBindings(directory)).bindings.find((binding) => binding.alias === slug) ?? null;
     const existingEnable = (await listSharedEnables(directory)).enables.find((entryItem) => entryItem.sharedSlug === slug) ?? null;
     if ((existingLocal || existingEnable) && conflict === 'skip') return { status: 'skipped' };
-    if ((existingLocal || existingEnable) && conflict === 'replace') {
-      const removed = await removeByAlias(directory, env, store, slug);
+    const previousPrimary = await readPrimaryId(directory);
+    if (existingLocal && conflict === 'replace') {
+      const removed = await deleteBinding(directory, existingLocal.id);
       if (!removed.ok) return { status: 'error', error: `binding ${index + 1}: ${removed.error}` };
     }
     const now = new Date().toISOString();
@@ -418,7 +424,17 @@ const importProjectEntry = async (input: {
     if (data.maxRows !== undefined) record.maxRows = data.maxRows;
     if (data.queryTimeout !== undefined) record.queryTimeout = data.queryTimeout;
     const written = await writeSharedEnable(directory, record);
-    if (!written.ok) return { status: 'error', error: `binding ${index + 1}: ${written.error}` };
+    if (!written.ok) {
+      if (existingLocal && conflict === 'replace') {
+        await writeBinding(directory, existingLocal).catch(() => undefined);
+        await writePrimaryId(directory, previousPrimary).catch(() => undefined);
+      }
+      return { status: 'error', error: `binding ${index + 1}: ${written.error}` };
+    }
+    if (previousPrimary === existingLocal?.id || previousPrimary === existingEnable?.id) {
+      await writePrimaryId(directory, record.id).catch(() => undefined);
+    }
+    if (existingLocal && conflict === 'replace') await releaseSecrets(store, existingLocal.secrets);
     return { status: 'imported' };
   }
   const parsed = connectionImportSchema.safeParse(entry);
@@ -429,17 +445,17 @@ const importProjectEntry = async (input: {
   const existingLocal = (await listBindings(directory)).bindings.find((binding) => binding.alias === value.alias) ?? null;
   const existingEnable = (await listSharedEnables(directory)).enables.find((entryItem) => entryItem.sharedSlug === value.alias) ?? null;
   if ((existingLocal || existingEnable) && conflict === 'skip') return { status: 'skipped' };
+  const previousPrimary = await readPrimaryId(directory);
   if (existingEnable) {
     if (conflict !== 'replace') return { status: 'skipped' };
     const removed = await deleteSharedEnable(directory, existingEnable.id);
     if (!removed.ok) return { status: 'error', error: `binding ${index + 1}: ${removed.error}` };
-    const primary = await readPrimaryId(directory);
-    if (primary === existingEnable.id) await writePrimaryId(directory, null);
   }
   const now = new Date().toISOString();
+  const recordId = existingLocal && conflict === 'replace' ? existingLocal.id : newBindingId();
   const record: DbBindingRecord = {
     version: 2,
-    id: existingLocal && conflict === 'replace' ? existingLocal.id : newBindingId(),
+    id: recordId,
     alias: value.alias,
     engine: value.engine,
     host: value.host,
@@ -447,6 +463,7 @@ const importProjectEntry = async (input: {
     database: value.database,
     username: value.username,
     sslMode: value.sslMode,
+    ...sslCertificateFieldsOf(value),
     readonly: value.readonly,
     dbhubVersion: value.dbhubVersion,
     maxRows: value.maxRows,
@@ -458,7 +475,14 @@ const importProjectEntry = async (input: {
   };
   if (value.tools) record.tools = value.tools;
   const written = await writeBinding(directory, record);
-  if (!written.ok) return { status: 'error', error: `binding ${index + 1}: ${written.error}` };
+  if (!written.ok) {
+    if (existingEnable) {
+      await writeSharedEnable(directory, existingEnable).catch(() => undefined);
+      await writePrimaryId(directory, previousPrimary).catch(() => undefined);
+    }
+    return { status: 'error', error: `binding ${index + 1}: ${written.error}` };
+  }
+  if (previousPrimary === existingEnable?.id) await writePrimaryId(directory, record.id).catch(() => undefined);
   if (existingLocal && conflict === 'replace') await releaseSecrets(store, existingLocal.secrets);
   return { status: 'imported' };
 };
@@ -492,6 +516,7 @@ const importSharedEntry = async (input: {
     database: value.database,
     username: value.username,
     sslMode: value.sslMode,
+    ...sslCertificateFieldsOf(value),
     readonly: true,
     maxRows: value.maxRows,
     queryTimeout: value.queryTimeout,

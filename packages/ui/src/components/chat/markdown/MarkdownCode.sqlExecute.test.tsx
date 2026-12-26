@@ -101,7 +101,7 @@ const confirmRun = async () => {
 
 const runSql = async () => {
   await clickRun();
-  await confirmRun();
+  if (document.querySelector('[data-sql-confirm-action]')) await confirmRun();
 };
 
 const assistantCode = (content: string, props: { settled?: boolean; purpose?: 'copy' } = {}) => (
@@ -118,6 +118,7 @@ const assistantCode = (content: string, props: { settled?: boolean; purpose?: 'c
 );
 
 const SQL = '```sql\nSELECT 1 AS n;\n```';
+const WRITE_SQL = '```sql\nUPDATE orders SET status = 1;\n```';
 
 test('a settled assistant SQL block offers Run', async () => {
   seedBindings([bindingServer(true)]);
@@ -154,22 +155,18 @@ test('a user message SQL block can run through the column session', async () => 
   expect(executeButton()).not.toBeNull();
 });
 
-test('a read-only binding asks for confirmation and records the result for AI', async () => {
+test('a read-only binding executes directly and records the result for AI', async () => {
   seedBindings([bindingServer(true)]);
   await render(assistantCode(SQL));
   await clickRun();
 
-  expect(document.querySelector('[data-sql-confirm]')).not.toBeNull();
-  expect(document.querySelector('[data-sql-confirm]')?.textContent).toContain('This binding is read-only');
-  expect(fetchCalls.filter((call) => call.url.endsWith('/api/db/v2/execute'))).toHaveLength(0);
-
-  await confirmRun();
+  expect(document.querySelector('[data-sql-confirm]')).toBeNull();
   await waitFor(() => host.querySelector('[data-sql-result]') !== null);
 
   const executeCalls = fetchCalls.filter((call) => call.url.endsWith('/api/db/v2/execute'));
   expect(executeCalls).toHaveLength(1);
   expect(JSON.parse(String(executeCalls[0]?.init.body))).toEqual({
-    source: 'dbh_orders', sessionId: 'parent-1', sql: 'SELECT 1 AS n;', confirmWrite: true,
+    source: 'dbh_orders', sessionId: 'parent-1', sql: 'SELECT 1 AS n;', confirmWrite: false,
   });
   expect(new Headers(executeCalls[0]?.init.headers).get('x-opencode-directory')).toBe('/repo');
 
@@ -184,9 +181,19 @@ test('a read-only binding asks for confirmation and records the result for AI', 
   expect(parts[0]?.text).toContain('n\n1');
 });
 
-test('a read/write binding asks for confirmation first', async () => {
+test('a read/write binding executes read statements directly', async () => {
   seedBindings([bindingServer(false)]);
   await render(assistantCode(SQL));
+  await clickRun();
+
+  expect(document.querySelector('[data-sql-confirm]')).toBeNull();
+  await waitFor(() => host.querySelector('[data-sql-result]') !== null);
+  expect(fetchCalls.filter((call) => call.url.endsWith('/api/db/v2/execute'))).toHaveLength(1);
+});
+
+test('a read/write binding asks for confirmation before a write', async () => {
+  seedBindings([bindingServer(false)]);
+  await render(assistantCode(WRITE_SQL));
   await clickRun();
 
   expect(document.querySelector('[data-sql-confirm]')).not.toBeNull();
@@ -196,7 +203,9 @@ test('a read/write binding asks for confirmation first', async () => {
   await confirmRun();
   await waitFor(() => host.querySelector('[data-sql-result]') !== null);
 
-  expect(fetchCalls.filter((call) => call.url.endsWith('/api/db/v2/execute'))).toHaveLength(1);
+  const executeCalls = fetchCalls.filter((call) => call.url.endsWith('/api/db/v2/execute'));
+  expect(executeCalls).toHaveLength(1);
+  expect(JSON.parse(String(executeCalls[0]?.init.body))).toMatchObject({ sql: 'UPDATE orders SET status = 1;', confirmWrite: true });
 });
 
 test('a rejected write on a read-only binding is localized and still reaches the AI context', async () => {

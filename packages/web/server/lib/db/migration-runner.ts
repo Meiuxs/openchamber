@@ -1,0 +1,38 @@
+import path from 'node:path';
+
+import { dbGatewayAvailabilityFor, isVirtualProjectDirectory } from './gateway-availability.js';
+import type { MigrationResult } from './migration.js';
+import type { DbSecretStore } from './secrets.js';
+import { dbhubDataDirOf } from './session-selection.js';
+
+const migrationRuns = new Map<string, Promise<MigrationResult>>();
+
+const emptyMigration = (): MigrationResult => ({
+  migratedBindings: 0,
+  migratedShared: 0,
+  migratedSharedEnables: 0,
+  skipped: [],
+  errors: [],
+});
+
+export const runProjectMigration = async (input: {
+  directory: string;
+  env: NodeJS.ProcessEnv;
+  secretStore: DbSecretStore;
+}): Promise<MigrationResult> => {
+  const { directory, env, secretStore } = input;
+  if (!path.isAbsolute(directory) || isVirtualProjectDirectory(directory) || !dbGatewayAvailabilityFor(directory).available) return emptyMigration();
+  const key = `${path.resolve(directory)}|${dbhubDataDirOf(env)}`;
+  let run = migrationRuns.get(key);
+  if (!run) {
+    run = import('./migration.js')
+      .then((module) => module.migrateProject({ directory, secretStore, env }))
+      .catch((cause) => {
+        const result = emptyMigration();
+        result.errors.push(cause instanceof Error ? cause.message : 'Database migration failed');
+        return result;
+      });
+    migrationRuns.set(key, run);
+  }
+  return await run;
+};

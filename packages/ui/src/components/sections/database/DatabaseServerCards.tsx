@@ -50,6 +50,7 @@ interface DatabaseServerCardsProps {
   onTestBinding: (binding: DbBindingView) => void;
   onSetPrimary: (bindingId: string | null) => void;
   onSwitchSharedMode: (binding: DbBindingView, readonly: boolean) => void;
+  onToggleSharedDisabled: (binding: DbBindingView, disabled: boolean) => void;
   onRemoveShared: (binding: DbBindingView) => void;
   onCopySource?: (bindingId: string) => void;
   onCopyToProject?: (binding: DbBindingView) => void;
@@ -69,6 +70,7 @@ export const DatabaseServerCards: React.FC<DatabaseServerCardsProps> = ({
   onTestBinding,
   onSetPrimary,
   onSwitchSharedMode,
+  onToggleSharedDisabled,
   onRemoveShared,
   onCopySource,
   onCopyToProject,
@@ -166,6 +168,13 @@ export const DatabaseServerCards: React.FC<DatabaseServerCardsProps> = ({
                   icon: 'arrow-left-right' as const,
                   onSelect: () => onSwitchSharedMode(binding, !binding.readonly),
                 },
+                ...(sharedDefinition !== null
+                  ? [{
+                    label: t(disabled ? 'settings.sharedDb.project.action.enable' : 'settings.sharedDb.project.action.disable'),
+                    icon: disabled ? 'play' as const : 'pause' as const,
+                    onSelect: () => onToggleSharedDisabled(binding, !disabled),
+                  }]
+                  : []),
                 ...primaryActions,
                 {
                   label: t('settings.sharedDb.project.action.remove'),

@@ -336,7 +336,7 @@ describe('v2 binding forms', () => {
       queryTimeout: 30,
       projectIds: ['path_a'],
     });
-    expect('projectIds' in sharedInputOf(spec)).toBe(false);
+    expect(sharedInputOf(spec).projectIds).toEqual([]);
   });
 });
 
@@ -419,5 +419,17 @@ describe('session binding choice', () => {
     });
     expect(note?.text).toBe('Session DB: orders (bnd_orders) at db.a:3306/orders [read-only]');
     expect(bindingSignatureOf(bindings[0]!)).toBe('bnd_orders|ro|mysql|db.a|3306|orders|u||');
+  });
+});
+
+test('parseDbConnectionUrl accepts SQL Server, SQLite and PostgreSQL certificate fields', () => {
+  expect(parseDbConnectionUrl('jdbc:sqlserver://db.internal:1433/orders')).toMatchObject({ engine: 'sqlserver', host: 'db.internal', port: '1433', database: 'orders' });
+  expect(parseDbConnectionUrl('sqlite:///data/orders.db')).toMatchObject({ engine: 'sqlite', database: '/data/orders.db' });
+  expect(parseDbConnectionUrl('postgresql://u:p@db.internal:5432/orders?sslmode=verify-full&sslrootcert=%2Fcerts%2Fca.pem&sslcert=%2Fcerts%2Fclient.crt&sslkey=%2Fcerts%2Fclient.key')).toMatchObject({
+    engine: 'postgresql',
+    sslMode: 'verify-full',
+    sslRootCert: '/certs/ca.pem',
+    sslCert: '/certs/client.crt',
+    sslKey: '/certs/client.key',
   });
 });

@@ -147,6 +147,9 @@ export const BindingDialog: React.FC<BindingDialogProps> = ({
     setDraft((prev) => ({
       ...prev,
       ...parsed,
+      sslRootCert: parsed.sslRootCert ?? '',
+      sslCert: parsed.sslCert ?? '',
+      sslKey: parsed.sslKey ?? '',
       alias: !aliasTouched.current
         ? suggestBindingAlias(parsed.database || parsed.host, existingAliases)
         : prev.alias,
@@ -210,8 +213,32 @@ export const BindingDialog: React.FC<BindingDialogProps> = ({
     return false;
   };
 
+  const draftDirty = React.useMemo(() => {
+    const snapshot = (value: DbBindingSpec): string => JSON.stringify([
+      value.alias,
+      value.engine,
+      value.host,
+      value.port,
+      value.database,
+      value.username,
+      value.password,
+      value.sslMode,
+      value.sslRootCert ?? '',
+      value.sslCert ?? '',
+      value.sslKey ?? '',
+      value.readonly,
+      value.dbhubVersion,
+      value.maxRows,
+      value.queryTimeout,
+      value.ssh,
+      value.tools?.explainSql === true,
+      value.tools?.healthCheck === true,
+    ]);
+    return snapshot(draft) !== snapshot(spec);
+  }, [draft, spec]);
+
   const handleTest = async () => {
-    if (!existingId) return;
+    if (!existingId || draftDirty) return;
     if (!ensureComplete()) return;
     const run = ++testRunRef.current;
     setTest({ kind: 'running' });
@@ -225,7 +252,7 @@ export const BindingDialog: React.FC<BindingDialogProps> = ({
   };
 
   const handleSshTest = async () => {
-    if (!existingId || !draft.ssh) return;
+    if (!existingId || draftDirty || !draft.ssh) return;
     const run = ++testRunRef.current;
     setSshTest({ kind: 'running' });
     const result = mode === 'shared'
@@ -414,10 +441,10 @@ export const BindingDialog: React.FC<BindingDialogProps> = ({
           )
         ) : null}
 
-        {existingId === null ? (
+        {existingId === null || draftDirty ? (
           <p className="typography-micro text-muted-foreground">{t('settings.db.dialog.testAfterSave')}</p>
         ) : null}
-        {existingId === null && draft.ssh ? (
+        {(existingId === null || draftDirty) && draft.ssh ? (
           <p className="typography-micro text-muted-foreground">{t('settings.db.dialog.sshTestAfterSave')}</p>
         ) : null}
 
@@ -428,7 +455,7 @@ export const BindingDialog: React.FC<BindingDialogProps> = ({
               variant="outline"
               size="sm"
               onClick={() => void handleSshTest()}
-              disabled={sshTest.kind === 'running' || existingId === null}
+              disabled={sshTest.kind === 'running' || existingId === null || draftDirty}
             >
               {sshTest.kind === 'running' ? t('settings.db.dialog.testing') : t('settings.db.dialog.sshTest')}
             </Button>
@@ -438,7 +465,7 @@ export const BindingDialog: React.FC<BindingDialogProps> = ({
             variant="outline"
             size="sm"
             onClick={() => void handleTest()}
-            disabled={test.kind === 'running' || existingId === null}
+            disabled={test.kind === 'running' || existingId === null || draftDirty}
           >
             {test.kind === 'running' ? t('settings.db.dialog.testing') : t('settings.db.dialog.test')}
           </Button>

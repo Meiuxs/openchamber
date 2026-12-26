@@ -60,6 +60,9 @@ export interface DbBindingRecord {
   database: string;
   username: string;
   sslMode: DbSslMode;
+  sslRootCert?: string;
+  sslCert?: string;
+  sslKey?: string;
   readonly: boolean;
   dbhubVersion: string;
   maxRows: number | null;
@@ -80,6 +83,9 @@ export interface DbSharedRecord {
   database: string;
   username: string;
   sslMode: DbSslMode;
+  sslRootCert?: string;
+  sslCert?: string;
+  sslKey?: string;
   readonly: boolean;
   maxRows: number | null;
   queryTimeout: number;
@@ -113,6 +119,9 @@ export interface DbBindingInput {
   username: string;
   password?: string;
   sslMode: DbSslMode;
+  sslRootCert?: string;
+  sslCert?: string;
+  sslKey?: string;
   readonly: boolean;
   dbhubVersion: string;
   maxRows?: number | null;
@@ -144,6 +153,9 @@ export interface DbBindingView {
   database: string;
   username: string;
   sslMode: DbSslMode;
+  sslRootCert?: string;
+  sslCert?: string;
+  sslKey?: string;
   readonly: boolean;
   dbhubVersion: string;
   maxRows: number | null;
@@ -185,6 +197,9 @@ export interface DbSharedView {
   database: string;
   username: string;
   sslMode: DbSslMode;
+  sslRootCert?: string;
+  sslCert?: string;
+  sslKey?: string;
   readonly: boolean;
   maxRows: number | null;
   queryTimeout: number;
@@ -208,6 +223,9 @@ export interface ResolvedDbBinding {
   username: string;
   password: string;
   sslMode: DbSslMode;
+  sslRootCert?: string;
+  sslCert?: string;
+  sslKey?: string;
   readonly: boolean;
   dbhubVersion: string;
   maxRows: number | null;
@@ -217,6 +235,7 @@ export interface ResolvedDbBinding {
   shared: boolean;
   sharedSlug: string | null;
   directory: string;
+  revision?: string;
 }
 
 export interface DbStatementResult {
@@ -228,7 +247,7 @@ export interface DbStatementResult {
 }
 
 export type DbExecuteResult =
-  | { ok: true; statements: DbStatementResult[]; messages?: string[]; exported?: { rows: number; paths: string[] } }
+  | { ok: true; statements: DbStatementResult[]; messages?: string[]; exported?: { rows: number; paths: string[] }; dbhubVersion?: string }
   | { ok: false; kind: 'request' | 'tool' | 'transport'; error: string; code?: string };
 
 export interface DbToolExecutionInput {

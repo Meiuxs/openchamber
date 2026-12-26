@@ -67,14 +67,24 @@ test('a reader reports overflow before splitting oversized output', () => {
 
 test('the child environment keeps runtime entries and drops unrelated variables', () => {
   const previousSecret = process.env.OPENCHAMBER_TEST_SECRET_TOKEN;
+  const previousAgent = process.env.SSH_AUTH_SOCK;
+  const previousCa = process.env.NODE_EXTRA_CA_CERTS;
   process.env.OPENCHAMBER_TEST_SECRET_TOKEN = 'session-secret-1';
+  process.env.SSH_AUTH_SOCK = '/tmp/agent.sock';
+  process.env.NODE_EXTRA_CA_CERTS = '/tmp/ca.pem';
   try {
     const env = buildChildEnv({ OPENCHAMBER_DB_DSN: 'postgresql://u:p@h/db' });
     expect(env.OPENCHAMBER_DB_DSN).toBe('postgresql://u:p@h/db');
     expect(env.OPENCHAMBER_TEST_SECRET_TOKEN).toBeUndefined();
+    expect(env.SSH_AUTH_SOCK).toBe('/tmp/agent.sock');
+    expect(env.NODE_EXTRA_CA_CERTS).toBe('/tmp/ca.pem');
   } finally {
     if (previousSecret === undefined) delete process.env.OPENCHAMBER_TEST_SECRET_TOKEN;
     else process.env.OPENCHAMBER_TEST_SECRET_TOKEN = previousSecret;
+    if (previousAgent === undefined) delete process.env.SSH_AUTH_SOCK;
+    else process.env.SSH_AUTH_SOCK = previousAgent;
+    if (previousCa === undefined) delete process.env.NODE_EXTRA_CA_CERTS;
+    else process.env.NODE_EXTRA_CA_CERTS = previousCa;
   }
 });
 

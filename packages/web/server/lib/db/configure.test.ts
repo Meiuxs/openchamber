@@ -5,7 +5,7 @@ import path from 'node:path';
 import { afterEach, describe, expect, test } from 'vitest';
 
 import type { JsonObject } from '../shared/json-values.js';
-import { readBinding } from './bindings.js';
+import { readBinding, writeBinding } from './bindings.js';
 import { parseConnectionString, runConfigure, scanProjectConfigs, type ConfigureDeps, type ScanCandidate } from './configure.js';
 import { createDbhubGatewayService } from './gateway-service.js';
 import { dbSecretStore, listProjectState, resolveBindingForSession, saveProjectBinding } from './service.js';
@@ -48,7 +48,7 @@ const runCfg = (
   env: NodeJS.ProcessEnv,
   args: JsonObject,
   deps?: ConfigureDeps,
-  extra?: { approvalGranted?: 'scan' | 'overwrite'; expectedBindingId?: string },
+  extra?: { approvalGranted?: 'scan' | 'overwrite'; expectedBindingId?: string; expectedBindingRevision?: string },
 ) => runConfigure(args, { directory: project, env, deps, ...extra });
 
 const probeRecorder = (result: DbProbeResult = { ok: true, detail: 'server ready' }) => {
@@ -402,11 +402,19 @@ describe('dbhub_configure flows', () => {
     expect(created.ok).toBe(true);
     if (!created.ok) return;
     const allowedProbe = probeRecorder();
-    const allowed = await runCfg(project, env, {
+    const pending = await runCfg(project, env, {
       source: created.binding.id,
       sshHost: 'jump2.internal',
       sshAuthKind: 'password',
+      overwrite: true,
     }, allowedProbe.deps);
+    expect(pending.status).toBe('approval');
+    if (pending.status !== 'approval') return;
+    const allowed = await runCfg(project, env, pending.args, allowedProbe.deps, {
+      approvalGranted: 'overwrite',
+      expectedBindingId: pending.bindingId ?? '',
+      expectedBindingRevision: pending.bindingRevision ?? '',
+    });
     expect(allowed.status).toBe('done');
     if (allowed.status !== 'done') return;
     expect(allowed.outcome.ok).toBe(true);
@@ -443,7 +451,14 @@ describe('dbhub_configure flows', () => {
     expect(record?.ssh?.host).toBe('jump.internal');
 
     const clearedProbe = probeRecorder();
-    const cleared = await runCfg(project, env, { source: id, sshOff: true }, clearedProbe.deps);
+    const pendingClear = await runCfg(project, env, { source: id, sshOff: true, overwrite: true }, clearedProbe.deps);
+    expect(pendingClear.status).toBe('approval');
+    if (pendingClear.status !== 'approval') return;
+    const cleared = await runCfg(project, env, pendingClear.args, clearedProbe.deps, {
+      approvalGranted: 'overwrite',
+      expectedBindingId: pendingClear.bindingId ?? '',
+      expectedBindingRevision: pendingClear.bindingRevision ?? '',
+    });
     expect(cleared.status).toBe('done');
     if (cleared.status !== 'done') return;
     expect(cleared.outcome.ok).toBe(true);
@@ -666,6 +681,45 @@ describe('gateway service configure approvals', () => {
     const changed = await service.handleApproval({ token: staleRequest.token, approved: true });
     expect(changed.code).toBe('session_changed');
     expect(scanCalls).toBe(1);
+  });
+
+  test('SSL changes require overwrite approval and stop if the binding changed meanwhile', async () => {
+    const { project, env } = await makeProject();
+    const created = await saveProjectBinding({ directory: project, input: baseInput(), env });
+    expect(created.ok).toBe(true);
+    if (!created.ok) return;
+    const id = created.binding.id;
+    const service = createDbhubGatewayService({
+      resolveSessionDirectory: async () => project,
+      readSettings: () => ({ defaultMaxRows: 200 }),
+      env,
+      configureDeps: { probe: async () => ({ ok: true }) },
+    });
+
+    const unconfirmed = await service.handleToolCall({
+      tool: 'dbhub_configure',
+      args: { source: id, sslMode: 'verify-full' },
+      sessionID: 'ses_ssl',
+    });
+    expect(unconfirmed.ok).toBe(false);
+    expect(unconfirmed.code).toBe('confirmation_required');
+
+    const pending = await service.handleToolCall({
+      tool: 'dbhub_configure',
+      args: { source: id, sslMode: 'verify-full', overwrite: true },
+      sessionID: 'ses_ssl',
+    });
+    expect(pending.status).toBe('approval_required');
+    if (pending.status !== 'approval_required') return;
+    const record = await readBinding(project, id);
+    expect(record).not.toBeNull();
+    if (record === null) return;
+    const advanced = await writeBinding(project, { ...record, updatedAt: new Date(Date.now() + 1000).toISOString() });
+    expect(advanced.ok).toBe(true);
+    const approved = await service.handleApproval({ token: pending.token, approved: true });
+    expect(approved.ok).toBe(false);
+    expect(approved.code).toBe('binding_changed');
+    expect((await readBinding(project, id))?.sslMode).toBe('require');
   });
 
   test('overwrite requires approval and saves only after the approved resume', async () => {

@@ -66,7 +66,7 @@ export const probeBinding = async (input: ProbeBindingInput): Promise<DbProbeRes
     return { ok: false, kind: 'config', error: 'SQLite does not use a username or password' };
   }
 
-  const secrets = [binding.password, binding.ssh?.password, binding.ssh?.passphrase]
+  const secrets = [binding.username, binding.password, binding.ssh?.password, binding.ssh?.passphrase]
     .filter((value): value is string => typeof value === 'string' && value.length > 0);
   const timeoutMs = input.timeoutMs ?? (binding.ssh ? PROBE_TIMEOUT_SSH_MS : PROBE_TIMEOUT_MS);
   const startedAt = Date.now();
@@ -84,7 +84,7 @@ export const probeBinding = async (input: ProbeBindingInput): Promise<DbProbeRes
   const elapsedMs = Math.max(0, Date.now() - startedAt);
 
   if (result.ok) {
-    return { ok: true, detail: `dbhub ${version} (${elapsedMs} ms)` };
+    return { ok: true, detail: `dbhub ${result.dbhubVersion ?? version} (${elapsedMs} ms)` };
   }
   if (result.kind === 'request') {
     const tail = probeErrorText(result.error, secrets);

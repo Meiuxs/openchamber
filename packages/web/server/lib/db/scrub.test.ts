@@ -41,7 +41,7 @@ describe('scrubSecrets', () => {
     const secret = 'hunter2';
     const text = 'value hunter2; myhunter2; hunter2x; x-hunter2; /hunter2; hunter2@host';
     const scrubbed = scrubSecrets(text, [secret]);
-    expect(scrubbed).toBe('value ****; myhunter2; hunter2x; x-hunter2; /hunter2; hunter2@host');
+    expect(scrubbed).toBe('value ****; myhunter2; hunter2x; x-****; /****; ****@host');
   });
 
   test('replaces the URI-encoded form of a secret', () => {
@@ -53,7 +53,7 @@ describe('scrubSecrets', () => {
 
   test('a one-character secret does not corrupt words and URL userinfo still collapses', () => {
     const text = 'max index x-path mysql://u:x@host/db x';
-    expect(scrubSecrets(text, ['x'])).toBe('max index x-path mysql://****:****@host/db ****');
+    expect(scrubSecrets(text, ['x'])).toBe('max index ****-path mysql://****:****@host/db ****');
   });
 
   test('is safe with empty or missing secrets and ignores empty secret values', () => {

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { dbhubPermissionHookPrelude } from '../fork/dbhub-permissions.js';
 import { policyFilePaths, readEnterprisePolicy } from '../enterprise-mode.js';
 import type { EnterprisePolicy } from '../enterprise-mode.js';
 import { jsonObjectSchema } from '../routing/safety-action.js';
@@ -99,7 +100,7 @@ const askSafetyNet = async (target, event) => {
 `;
 
 export const createPermissionHookSetupCode = ({ callbackExpr, isActiveExpr = 'true' }: { callbackExpr: string; isActiveExpr?: string }) => `    await ctx.permission.hook("evaluate", async (event) => {
-      if (event.effect !== "ask") return
+${dbhubPermissionHookPrelude(isActiveExpr)}      if (event.effect !== "ask") return
       if (!(${isActiveExpr})) return
       // A chain that cannot be read leaves the request to the rules: it asks.
       const mode = await permissionModeOf(ctx, event.sessionID).then(limitPermissionMode, () => null)

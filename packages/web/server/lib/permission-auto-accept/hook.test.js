@@ -207,6 +207,38 @@ describe('permission hook plugin', () => {
     expect(fetch).not.toHaveBeenCalled();
   });
 
+  it('forces dbhub approval actions to ask unless the session mode is auto, ignoring allow rules', async () => {
+    const fetchMock = vi.fn();
+    vi.stubGlobal('fetch', fetchMock);
+    const sessions = {
+      ask: { metadata: { permissions: { mode: 'ask' } } },
+      safety: { metadata: { permissions: { mode: 'safety' } } },
+      auto: { metadata: { permissions: { mode: 'auto' } } },
+      none: {},
+    };
+    const { evaluate } = await setup(sessions);
+    await withCallbackEnv(async () => {
+      for (const action of ['dbhub_execute_sql', 'dbhub_configure']) {
+        const asked = shellEvent({ action, effect: 'allow', sessionID: 'ask' });
+        await evaluate(asked);
+        expect(asked.effect).toBe('ask');
+        const safety = shellEvent({ action, effect: 'allow', sessionID: 'safety' });
+        await evaluate(safety);
+        expect(safety.effect).toBe('ask');
+        const unmoded = shellEvent({ action, effect: 'allow', sessionID: 'none' });
+        await evaluate(unmoded);
+        expect(unmoded.effect).toBe('ask');
+        const missing = shellEvent({ action, effect: 'allow', sessionID: 'ses_gone' });
+        await evaluate(missing);
+        expect(missing.effect).toBe('ask');
+        const auto = shellEvent({ action, effect: 'ask', sessionID: 'auto' });
+        await evaluate(auto);
+        expect(auto.effect).toBe('allow');
+      }
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
   it('keeps what the rules say when the session cannot be read', async () => {
     const { evaluate } = await setup({ ses_child: { parentID: 'ses_gone' }, ses_gone: new Error('session gone') });
     const allowed = shellEvent();

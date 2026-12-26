@@ -1,7 +1,7 @@
 import { z } from 'zod';
 
 import { classifySql } from './classifier.js';
-import { executeDbTool } from './executor.js';
+import { executeDbTool, executeMaxRowsOf } from './executor.js';
 import { jsonBody } from './json-body.js';
 import { readDbhubOptions, writeDbhubOptions } from './options.js';
 import {
@@ -16,6 +16,7 @@ import {
   saveSharedDefinition,
   sharedViewOf,
 } from './service.js';
+import { sharedSecretsMissing } from './binding-status.js';
 import { dbGatewayAvailabilityFor } from './gateway-availability.js';
 import { probeProjectBinding, probeSharedDefinition } from './service-probe.js';
 import { registerDbTransferRoutes } from './transfer-routes.js';
@@ -30,10 +31,10 @@ import {
   type SshProbeResult,
 } from './ssh-probe.js';
 import { scrubText } from './scrub.js';
+import { sslCertificateFieldsOf } from './ssl.js';
 import {
   DB_ENGINES,
   DB_SSL_MODES,
-  DEFAULT_MAX_ROWS,
   type DbBindingInput,
   type DbSharedInput,
 } from './types.js';
@@ -69,6 +70,9 @@ const bindingInputSchema = z.object({
   username: z.string(),
   password: z.string().optional(),
   sslMode: z.enum(DB_SSL_MODES),
+  sslRootCert: z.string().optional(),
+  sslCert: z.string().optional(),
+  sslKey: z.string().optional(),
   readonly: z.boolean().optional(),
   dbhubVersion: z.string().optional(),
   maxRows: z.number().int().min(0).nullable().optional(),
@@ -132,6 +136,7 @@ const inputOfParsed = (parsed: z.infer<typeof bindingInputSchema>): DbBindingInp
     database: parsed.database.trim(),
     username: parsed.username.trim(),
     sslMode: parsed.sslMode,
+    ...sslCertificateFieldsOf(parsed),
     readonly: parsed.readonly !== false,
     dbhubVersion: parsed.dbhubVersion || '2.2.0',
     ssh,
@@ -150,8 +155,9 @@ const inputOfParsed = (parsed: z.infer<typeof bindingInputSchema>): DbBindingInp
 
 const sharedInputOf = (data: z.infer<typeof sharedInputSchema>): DbSharedInput => {
   const input: DbSharedInput = inputOfParsed(data);
-  const projectIds = data.projectIds?.filter((entry) => entry.trim() !== '');
-  if (projectIds && projectIds.length > 0) input.projectIds = projectIds;
+  if (data.projectIds !== undefined) {
+    input.projectIds = data.projectIds.filter((entry) => entry.trim() !== '');
+  }
   return input;
 };
 
@@ -209,7 +215,7 @@ export const registerDbV2Routes = (app: Application, dependencies: DbRouteDepend
         res.setHeader('Cache-Control', 'no-store');
         res.json({ ok: true, ...state, gateway: dbGatewayAvailabilityFor(directory.directory) });
       } catch (error) {
-        res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'Could not list database bindings' });
+        res.status(500).json({ ok: false, error: scrubText(error instanceof Error ? error.message : 'Could not list database bindings') });
       }
     })();
   });
@@ -257,7 +263,7 @@ export const registerDbV2Routes = (app: Application, dependencies: DbRouteDepend
         }
         res.json({ ok: true, binding: result.binding });
       } catch (error) {
-        res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'Could not save database binding' });
+        res.status(500).json({ ok: false, error: scrubText(error instanceof Error ? error.message : 'Could not save database binding') });
       }
     })();
   });
@@ -273,7 +279,13 @@ export const registerDbV2Routes = (app: Application, dependencies: DbRouteDepend
         const id = String(req.params.id ?? '');
         const enables = await listSharedEnables(directory.directory);
         const enable = enables.enables.find((entry) => entry.id === id);
-        const updateBodySchema = z.object({ readonly: z.boolean().optional(), dbhubVersion: z.string().optional() }).passthrough();
+        const updateBodySchema = z.object({
+          readonly: z.boolean().optional(),
+          dbhubVersion: z.string().optional(),
+          disabled: z.boolean().optional(),
+          maxRows: z.number().int().min(0).nullable().optional(),
+          queryTimeout: z.number().int().min(1).max(300).optional(),
+        }).passthrough();
         const parsedBody = updateBodySchema.safeParse(req.body);
         if (!parsedBody.success) {
           res.status(400).json({ ok: false, error: parsedBody.error.issues[0]?.message ?? 'A valid database binding is required' });
@@ -282,13 +294,17 @@ export const registerDbV2Routes = (app: Application, dependencies: DbRouteDepend
         const body = parsedBody.data;
         res.setHeader('Cache-Control', 'no-store');
         if (enable) {
-          const result = await enableSharedInProject({
+          const updateInput: Parameters<typeof enableSharedInProject>[0] = {
             directory: directory.directory,
             id,
             sharedSlug: enable.sharedSlug,
-            readonly: body.readonly !== false,
+            readonly: body.readonly ?? enable.readonly,
             dbhubVersion: body.dbhubVersion || enable.dbhubVersion,
-          });
+          };
+          if (body.disabled !== undefined) updateInput.disabled = body.disabled;
+          if (body.maxRows !== undefined) updateInput.maxRows = body.maxRows;
+          if (body.queryTimeout !== undefined) updateInput.queryTimeout = body.queryTimeout;
+          const result = await enableSharedInProject(updateInput);
           if (!result.ok) {
             res.status(400).json({ ok: false, error: result.error });
             return;
@@ -309,7 +325,7 @@ export const registerDbV2Routes = (app: Application, dependencies: DbRouteDepend
         }
         res.json({ ok: true, binding: result.binding });
       } catch (error) {
-        res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'Could not update database binding' });
+        res.status(500).json({ ok: false, error: scrubText(error instanceof Error ? error.message : 'Could not update database binding') });
       }
     })();
   });
@@ -330,7 +346,7 @@ export const registerDbV2Routes = (app: Application, dependencies: DbRouteDepend
         }
         res.json(result);
       } catch (error) {
-        res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'Could not remove database binding' });
+        res.status(500).json({ ok: false, error: scrubText(error instanceof Error ? error.message : 'Could not remove database binding') });
       }
     })();
   });
@@ -362,7 +378,7 @@ export const registerDbV2Routes = (app: Application, dependencies: DbRouteDepend
         }
         res.json(result);
       } catch (error) {
-        res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'Could not save the binding as shared' });
+        res.status(500).json({ ok: false, error: scrubText(error instanceof Error ? error.message : 'Could not save the binding as shared') });
       }
     })();
   });
@@ -380,7 +396,7 @@ export const registerDbV2Routes = (app: Application, dependencies: DbRouteDepend
         if (result.ok) res.json({ ok: true, detail: result.detail ?? '' });
         else res.status(400).json({ ok: false, kind: result.kind ?? 'connection', error: result.error ?? 'Connection test failed' });
       } catch (error) {
-        res.status(500).json({ ok: false, kind: 'startup', error: error instanceof Error ? error.message : 'Connection test failed' });
+        res.status(500).json({ ok: false, kind: 'startup', error: scrubText(error instanceof Error ? error.message : 'Connection test failed') });
       }
     })();
   });
@@ -397,7 +413,7 @@ export const registerDbV2Routes = (app: Application, dependencies: DbRouteDepend
         const result = await probeProjectBindingSsh({ directory: directory.directory, id: String(req.params.id ?? '') });
         sendSshProbe(res, result);
       } catch (error) {
-        res.status(500).json({ ok: false, kind: 'startup', error: error instanceof Error ? error.message : 'SSH tunnel test failed' });
+        res.status(500).json({ ok: false, kind: 'startup', error: scrubText(error instanceof Error ? error.message : 'SSH tunnel test failed') });
       }
     })();
   });
@@ -429,7 +445,7 @@ export const registerDbV2Routes = (app: Application, dependencies: DbRouteDepend
         }
         res.json({ ok: true, bindingId });
       } catch (error) {
-        res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'Could not save the primary binding' });
+        res.status(500).json({ ok: false, error: scrubText(error instanceof Error ? error.message : 'Could not save the primary binding') });
       }
     })();
   });
@@ -442,12 +458,12 @@ export const registerDbV2Routes = (app: Application, dependencies: DbRouteDepend
         const views = [];
         for (const definition of result.definitions) {
           const view = await sharedViewOf(definition, store);
-          views.push({ ...view, status: definition.secrets.dsn && !(await store.get(definition.secrets.dsn).catch(() => null)) ? 'missingSecret' : 'ready' });
+          views.push({ ...view, status: await sharedSecretsMissing(definition, store) ? 'missingSecret' : 'ready' });
         }
         res.setHeader('Cache-Control', 'no-store');
         res.json({ ok: true, definitions: views, problems: result.problems });
       } catch (error) {
-        res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'Could not list shared databases' });
+        res.status(500).json({ ok: false, error: scrubText(error instanceof Error ? error.message : 'Could not list shared databases') });
       }
     })();
   });
@@ -468,7 +484,7 @@ export const registerDbV2Routes = (app: Application, dependencies: DbRouteDepend
         }
         res.json({ ok: true, definition: result.definition });
       } catch (error) {
-        res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'Could not save shared database' });
+        res.status(500).json({ ok: false, error: scrubText(error instanceof Error ? error.message : 'Could not save shared database') });
       }
     })();
   });
@@ -489,7 +505,7 @@ export const registerDbV2Routes = (app: Application, dependencies: DbRouteDepend
         }
         res.json({ ok: true, definition: result.definition });
       } catch (error) {
-        res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'Could not save shared database' });
+        res.status(500).json({ ok: false, error: scrubText(error instanceof Error ? error.message : 'Could not save shared database') });
       }
     })();
   });
@@ -505,7 +521,7 @@ export const registerDbV2Routes = (app: Application, dependencies: DbRouteDepend
         }
         res.json(result);
       } catch (error) {
-        res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'Could not remove shared database' });
+        res.status(500).json({ ok: false, error: scrubText(error instanceof Error ? error.message : 'Could not remove shared database') });
       }
     })();
   });
@@ -518,7 +534,7 @@ export const registerDbV2Routes = (app: Application, dependencies: DbRouteDepend
         if (result.ok) res.json({ ok: true, detail: result.detail ?? '' });
         else res.status(400).json({ ok: false, kind: result.kind ?? 'connection', error: result.error ?? 'Connection test failed' });
       } catch (error) {
-        res.status(500).json({ ok: false, kind: 'startup', error: error instanceof Error ? error.message : 'Connection test failed' });
+        res.status(500).json({ ok: false, kind: 'startup', error: scrubText(error instanceof Error ? error.message : 'Connection test failed') });
       }
     })();
   });
@@ -529,7 +545,7 @@ export const registerDbV2Routes = (app: Application, dependencies: DbRouteDepend
         const result = await probeSharedDefinitionSsh({ slug: String(req.params.slug ?? '') });
         sendSshProbe(res, result);
       } catch (error) {
-        res.status(500).json({ ok: false, kind: 'startup', error: error instanceof Error ? error.message : 'SSH tunnel test failed' });
+        res.status(500).json({ ok: false, kind: 'startup', error: scrubText(error instanceof Error ? error.message : 'SSH tunnel test failed') });
       }
     })();
   });
@@ -570,12 +586,13 @@ export const registerDbV2Routes = (app: Application, dependencies: DbRouteDepend
           res.status(400).json({ ok: false, error: 'Write confirmation is required' });
           return;
         }
+        const options = await readDbhubOptions();
         const result = await executeDbTool({
           binding: resolved.binding,
           readonlyOverride: readonly,
           tool: 'execute_sql',
           arguments: { sql },
-          maxRows: resolved.binding.maxRows ?? DEFAULT_MAX_ROWS,
+          maxRows: executeMaxRowsOf(resolved.binding.maxRows, options.defaultMaxRows),
         });
         res.setHeader('Cache-Control', 'no-store');
         if (result.ok) {
@@ -584,7 +601,7 @@ export const registerDbV2Routes = (app: Application, dependencies: DbRouteDepend
             : { ok: true, statements: result.statements });
           return;
         }
-        const message = scrubText(result.error, [resolved.binding.password, resolved.binding.ssh?.password, resolved.binding.ssh?.passphrase].filter((value): value is string => Boolean(value)));
+        const message = scrubText(result.error, [resolved.binding.username, resolved.binding.password, resolved.binding.ssh?.password, resolved.binding.ssh?.passphrase].filter((value): value is string => Boolean(value)));
         if (result.kind === 'request') {
           res.status(400).json({ ok: false, error: message });
           return;
@@ -595,7 +612,7 @@ export const registerDbV2Routes = (app: Application, dependencies: DbRouteDepend
         }
         res.json(result.code ? { ok: false, error: message, code: result.code } : { ok: false, error: message });
       } catch (error) {
-        res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'SQL execution failed' });
+        res.status(500).json({ ok: false, error: scrubText(error instanceof Error ? error.message : 'SQL execution failed') });
       }
     })();
   });
@@ -606,7 +623,7 @@ export const registerDbV2Routes = (app: Application, dependencies: DbRouteDepend
         res.setHeader('Cache-Control', 'no-store');
         res.json({ ok: true, options: await readDbhubOptions(), secretStorage: dbSecretStore().kind });
       } catch (error) {
-        res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'Could not read database options' });
+        res.status(500).json({ ok: false, error: scrubText(error instanceof Error ? error.message : 'Could not read database options') });
       }
     })();
   });
@@ -631,7 +648,7 @@ export const registerDbV2Routes = (app: Application, dependencies: DbRouteDepend
         }
         res.json({ ok: true, options: result.options, secretStorage: dbSecretStore().kind });
       } catch (error) {
-        res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'Could not save database options' });
+        res.status(500).json({ ok: false, error: scrubText(error instanceof Error ? error.message : 'Could not save database options') });
       }
     })();
   });
@@ -649,7 +666,7 @@ export const registerDbV2Routes = (app: Application, dependencies: DbRouteDepend
         res.setHeader('Cache-Control', 'no-store');
         res.json({ ok: true, bindingId });
       } catch (error) {
-        res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'Could not read session selection' });
+        res.status(500).json({ ok: false, error: scrubText(error instanceof Error ? error.message : 'Could not read session selection') });
       }
     })();
   });
@@ -680,7 +697,7 @@ export const registerDbV2Routes = (app: Application, dependencies: DbRouteDepend
         res.setHeader('Cache-Control', 'no-store');
         res.json({ ok: true, bindingId });
       } catch (error) {
-        res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'Could not save session selection' });
+        res.status(500).json({ ok: false, error: scrubText(error instanceof Error ? error.message : 'Could not save session selection') });
       }
     })();
   });

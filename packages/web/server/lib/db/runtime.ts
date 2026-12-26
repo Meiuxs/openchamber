@@ -109,7 +109,7 @@ export const assessDbhubVersion = (
   return { ok: true };
 };
 
-export type DbhubRuntimeKind = 'override' | 'path' | 'managed' | 'npx';
+export type DbhubRuntimeKind = 'override' | 'path' | 'global' | 'managed' | 'npx';
 
 export interface DbhubRuntimeResolution {
   kind: DbhubRuntimeKind;
@@ -208,6 +208,24 @@ const findDbhubOnPath = (
   return null;
 };
 
+const findDbhubGlobal = (
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform,
+  exists: (candidate: string) => boolean,
+): string | null => {
+  const home = (platform === 'win32' ? envValueOf(env, 'USERPROFILE') : envValueOf(env, 'HOME'))?.trim() ?? '';
+  if (home === '') return null;
+  const pathApi = pathApiOf(platform);
+  const relative = platform === 'win32'
+    ? ['AppData\\Roaming\\npm\\dbhub.cmd', 'AppData\\Local\\pnpm\\dbhub.cmd', '.local\\bin\\dbhub.exe']
+    : ['.local/share/mise/shims/dbhub', '.asdf/shims/dbhub', '.local/bin/dbhub', '.npm-global/bin/dbhub'];
+  for (const candidate of relative) {
+    const full = pathApi.join(home, ...candidate.split(platform === 'win32' ? '\\' : '/'));
+    if (exists(full)) return full;
+  }
+  return null;
+};
+
 export const resolveDbhubRuntime = (options: ResolveDbhubRuntimeOptions = {}): DbhubRuntimeResolution => {
   const env = options.env ?? process.env;
   const platform = options.platform ?? process.platform;
@@ -224,6 +242,11 @@ export const resolveDbhubRuntime = (options: ResolveDbhubRuntimeOptions = {}): D
   const pathExecutable = findDbhubOnPath(env, platform, exists, options.pathEntries);
   if (pathExecutable !== null) {
     return { kind: 'path', executable: pathExecutable, packageSpec, version };
+  }
+
+  const globalExecutable = findDbhubGlobal(env, platform, exists);
+  if (globalExecutable !== null) {
+    return { kind: 'global', executable: globalExecutable, packageSpec, version };
   }
 
   const dataDir = options.dataDir ?? dbhubDataDirOf(env, platform);

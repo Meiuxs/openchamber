@@ -1,5 +1,7 @@
 import { z } from 'zod';
 
+import { scrubText } from './scrub.js';
+
 import { copyBindingToProject } from './binding-copy.js';
 import { jsonBody } from './json-body.js';
 import { exportDbTransfer, importDbTransfer } from './transfer.js';
@@ -47,7 +49,7 @@ export const registerDbTransferRoutes = (app: Application, dependencies: DbRoute
         }
         res.json({ ok: true, binding: result.binding });
       } catch (error) {
-        res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'Could not copy the database binding' });
+        res.status(500).json({ ok: false, error: scrubText(error instanceof Error ? error.message : 'Could not copy the database binding') });
       }
     })();
   });
@@ -82,7 +84,7 @@ export const registerDbTransferRoutes = (app: Application, dependencies: DbRoute
         }
         res.json({ ok: true, data: result.data });
       } catch (error) {
-        res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'Could not export databases' });
+        res.status(500).json({ ok: false, error: scrubText(error instanceof Error ? error.message : 'Could not export databases') });
       }
     })();
   });
@@ -123,7 +125,7 @@ export const registerDbTransferRoutes = (app: Application, dependencies: DbRoute
         }
         res.json(result);
       } catch (error) {
-        res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'Could not import databases' });
+        res.status(500).json({ ok: false, error: scrubText(error instanceof Error ? error.message : 'Could not import databases') });
       }
     })();
   });

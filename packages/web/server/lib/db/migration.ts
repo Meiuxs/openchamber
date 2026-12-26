@@ -20,19 +20,20 @@ import {
   writeSharedEnable,
   writeSharedRecord,
 } from './bindings.js';
-import { isBoolean, isPlainObject, isString } from '../shared/guards.js';
+import { isPlainObject, isString } from '../shared/guards.js';
 import { isNumber } from '../shared/object-guards.js';
-import { parseJsonFileText, stripByteOrderMark, type JsonObject, type JsonValue } from '../shared/json-values.js';
+import { parseJsonFileText, type JsonObject, type JsonValue } from '../shared/json-values.js';
+import { sslCertificateFieldsOf } from './ssl.js';
 import { errorCodeOf } from './db-error.js';
 import { DB_ENGINE_DEFAULT_PORTS, engineForScheme } from './engine-detect.js';
 import { newSecretRef, type DbSecretStore } from './secrets.js';
 import { SHARED_BINDING_DIR_NAME } from './shared-bindings.js';
+import { parseLegacyToml, stringValueOf, type TomlScalar } from './migration-toml.js';
 import {
   DBHUB_DEFAULT_VERSION,
   DB_ENGINES,
   DB_SSL_MODES,
   DEFAULT_QUERY_TIMEOUT_SECONDS,
-  MAX_QUERY_TIMEOUT_SECONDS,
   type DbBindingRecord,
   type DbEngine,
   type DbSecretRefs,
@@ -114,131 +115,6 @@ const secretRefsOf = (secrets: DbSecretRefs): string[] => (
   [secrets.dsn, secrets.sshPassword, secrets.sshPassphrase].filter((ref): ref is string => typeof ref === 'string')
 );
 
-type TomlScalar = string | boolean | number;
-
-interface TomlTable {
-  path: string;
-  values: Record<string, TomlScalar>;
-}
-
-const stripTomlComment = (line: string): string => {
-  let quote: '"' | "'" | null = null;
-  let escaped = false;
-  for (let index = 0; index < line.length; index += 1) {
-    const char = line[index];
-    if (quote === '"') {
-      if (escaped) escaped = false;
-      else if (char === '\\') escaped = true;
-      else if (char === '"') quote = null;
-      continue;
-    }
-    if (quote === "'") {
-      if (char === "'") quote = null;
-      continue;
-    }
-    if (char === '"' || char === "'") {
-      quote = char;
-      continue;
-    }
-    if (char === '#') return line.slice(0, index);
-  }
-  return line;
-};
-
-const parseTomlScalar = (raw: string): TomlScalar | null => {
-  const value = raw.trim();
-  if (value === 'true') return true;
-  if (value === 'false') return false;
-  if (value.startsWith('"') && value.endsWith('"') && value.length >= 2) {
-    try {
-      const parsed: JsonValue = parseJsonFileText(value);
-      return isString(parsed) ? parsed : null;
-    } catch {
-      return null;
-    }
-  }
-  if (value.startsWith("'") && value.endsWith("'") && value.length >= 2) {
-    return value.slice(1, -1);
-  }
-  if (/^[+-]?\d+$/.test(value)) {
-    const number = Number(value);
-    return Number.isSafeInteger(number) ? number : null;
-  }
-  return null;
-};
-
-const parseTomlTables = (text: string): TomlTable[] => {
-  const tables: TomlTable[] = [];
-  let current: TomlTable | null = null;
-  for (const rawLine of stripByteOrderMark(text).split(/\r?\n/)) {
-    const line = stripTomlComment(rawLine).trim();
-    if (line === '') continue;
-    const arrayHeader = /^\[\[\s*([A-Za-z0-9_.-]+)\s*\]\]$/.exec(line);
-    if (arrayHeader?.[1]) {
-      current = { path: arrayHeader[1], values: {} };
-      tables.push(current);
-      continue;
-    }
-    const tableHeader = /^\[\s*([A-Za-z0-9_.-]+)\s*\]$/.exec(line);
-    if (tableHeader?.[1]) {
-      current = { path: tableHeader[1], values: {} };
-      tables.push(current);
-      continue;
-    }
-    if (!current) continue;
-    const assignment = /^([A-Za-z0-9_.-]+)\s*=\s*(.+)$/.exec(line);
-    if (!assignment?.[1] || assignment[2] === undefined) continue;
-    const value = parseTomlScalar(assignment[2]);
-    if (value !== null) current.values[assignment[1]] = value;
-  }
-  return tables;
-};
-
-interface LegacyTomlData {
-  dsn: string | null;
-  ssh: Record<string, TomlScalar>;
-  readonly: boolean | null;
-  maxRows: number | null;
-  queryTimeout: number | null;
-}
-
-const parseLegacyToml = (text: string): LegacyTomlData => {
-  const tables = parseTomlTables(text);
-  const sourceTables = tables.filter((table) => table.path === 'sources' || table.path.startsWith('sources.'));
-  const source = sourceTables.find((table) => isString(table.values.dsn) && table.values.dsn.trim() !== '') ?? null;
-  const toolTables = tables.filter((table) => table.path === 'tools' || table.path.startsWith('tools.'));
-  const executeTool = toolTables.find((table) => table.values.name === 'execute_sql') ?? null;
-  const toolReadonly = executeTool?.values.readonly;
-  const readonly = isBoolean(toolReadonly) ? toolReadonly : null;
-  const rawMaxRows = executeTool?.values.max_rows ?? source?.values.max_rows;
-  const maxRows = isNumber(rawMaxRows) && Number.isInteger(rawMaxRows) && rawMaxRows >= 0 ? rawMaxRows : null;
-  const rawTimeout = executeTool?.values.query_timeout ?? source?.values.query_timeout;
-  const queryTimeout = isNumber(rawTimeout)
-    && Number.isInteger(rawTimeout)
-    && rawTimeout >= 1
-    && rawTimeout <= MAX_QUERY_TIMEOUT_SECONDS
-    ? rawTimeout
-    : null;
-  const ssh: Record<string, TomlScalar> = {};
-  if (source) {
-    for (const [key, value] of Object.entries(source.values)) {
-      if (key.startsWith('ssh_')) ssh[key] = value;
-    }
-  }
-  const sourceDsn = source?.values.dsn;
-  return {
-    dsn: isString(sourceDsn) ? sourceDsn : null,
-    ssh,
-    readonly,
-    maxRows,
-    queryTimeout,
-  };
-};
-
-const stringValueOf = (value: TomlScalar | undefined): string => (
-  isString(value) ? value.trim() : ''
-);
-
 interface LegacySshResult {
   config: DbSshConfig | null;
   password: string;
@@ -296,6 +172,9 @@ interface ParsedDsn {
   username: string;
   credential: string;
   sslMode: DbSslMode;
+  sslRootCert?: string;
+  sslCert?: string;
+  sslKey?: string;
 }
 
 const safeDecode = (value: string): string => {
@@ -393,7 +272,7 @@ const parseDsn = (raw: string): ParsedDsn | null => {
   const encodedDatabase = url.pathname.replace(/^\/+/, '').split('/')[0] ?? '';
   const database = safeDecode(encodedDatabase) || safeDecode(url.searchParams.get('database') ?? '');
   if (database === '') return null;
-  return {
+  const parsed: ParsedDsn = {
     engine,
     host,
     port: url.port || DB_ENGINE_DEFAULT_PORTS[engine],
@@ -402,6 +281,13 @@ const parseDsn = (raw: string): ParsedDsn | null => {
     credential: safeDecode(url.password),
     sslMode: parseSslMode(url.searchParams.get('sslmode') ?? url.searchParams.get('sslMode') ?? ''),
   };
+  const sslRootCert = url.searchParams.get('sslrootcert')?.trim() ?? '';
+  const sslCert = url.searchParams.get('sslcert')?.trim() ?? '';
+  const sslKey = url.searchParams.get('sslkey')?.trim() ?? '';
+  if (sslRootCert !== '') parsed.sslRootCert = sslRootCert;
+  if (sslCert !== '') parsed.sslCert = sslCert;
+  if (sslKey !== '') parsed.sslKey = sslKey;
+  return parsed;
 };
 
 const commandPartsOf = (entry: JsonObject): string[] => {
@@ -1087,6 +973,11 @@ const migrateProjectConfig = async (input: {
       database: parsed.database,
       username: parsed.username,
       sslMode: parsed.sslMode,
+      ...sslCertificateFieldsOf({
+        sslRootCert: toml.sslRootCert ?? parsed.sslRootCert,
+        sslCert: toml.sslCert ?? parsed.sslCert,
+        sslKey: toml.sslKey ?? parsed.sslKey,
+      }),
       readonly,
       dbhubVersion,
       maxRows: toml.maxRows,

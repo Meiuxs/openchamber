@@ -24,8 +24,10 @@ const PLUGIN_SOURCE = `const readConnection = () => {
   const base = process.env.OPENCHAMBER_AGENT_TOOL_URL
   const token = process.env.OPENCHAMBER_AGENT_TOOL_TOKEN
   if (!base || !token || !URL.canParse(base)) return null
-  const toolUrl = new URL('../dbhub/tool', base).href
-  const approvalUrl = new URL('../dbhub/approval', base).href
+  const root = new URL(base)
+  const basePath = root.pathname.replace(/\\/agent-tool\\/?$/, '')
+  const toolUrl = new URL((basePath || '') + '/dbhub/tool', root.origin).href
+  const approvalUrl = new URL((basePath || '') + '/dbhub/approval', root.origin).href
   return { toolUrl, approvalUrl, token }
 }
 
@@ -179,6 +181,9 @@ export default {
             password: { type: 'string', description: 'Only a password the user already gave in this conversation; omit to keep the stored credential' },
             dsn: { type: 'string', description: 'Only a connection URL, JDBC string or property string the user already pasted in this conversation' },
             sslMode: { type: 'string', enum: ${JSON.stringify(DB_SSL_MODES)}, description: 'SSL mode; empty string disables SSL settings' },
+            sslRootCert: { type: 'string', description: 'PostgreSQL CA certificate file path on the OpenChamber host' },
+            sslCert: { type: 'string', description: 'PostgreSQL client certificate file path on the OpenChamber host' },
+            sslKey: { type: 'string', description: 'PostgreSQL client key file path on the OpenChamber host' },
             readonly: { type: 'boolean', description: 'Only true or omitted; read-only cannot be turned off from chat' },
             maxRows: { anyOf: [{ type: 'integer', minimum: 0 }, { type: 'null' }], description: 'Row cap override, or null for the global default' },
             queryTimeout: { type: 'integer', minimum: 1, maximum: 300, description: 'Query timeout in seconds' },

@@ -7,8 +7,10 @@ import { expect, test } from 'vitest';
 import {
   buildDbhubDsn,
   buildDbhubToml,
+  dbhubVersionFromInitializeResult,
   defaultMaxRowsOf,
   executeDbTool,
+  executeMaxRowsOf,
   parseGatewayToolEnvelope,
   resolveExportDir,
 } from './executor.js';
@@ -161,9 +163,15 @@ test('SSH key and agent authentication map to their dbhub fields', () => {
   const agentBinding = bindingOf({
     ssh: { host: 'bastion', port: 22, user: 'jump', auth: 'agent' },
   });
-  const agentBuilt = buildDbhubToml({ binding: agentBinding, readonly: true, maxRows: null });
-  expect(agentBuilt.toml).toContain('ssh_agent = true');
+  const agentBuilt = buildDbhubToml({ binding: agentBinding, readonly: true, maxRows: null, sshAgentSocket: '/tmp/ssh-agent.sock' });
+  expect(agentBuilt.toml).toContain('ssh_agent = "/tmp/ssh-agent.sock"');
   expect(agentBuilt.toml).not.toContain('ssh_password');
+});
+
+test('the actual dbhub version is read from the initialize result', () => {
+  expect(dbhubVersionFromInitializeResult({ serverInfo: { name: 'dbhub', version: '2.2.0' } })).toBe('2.2.0');
+  expect(dbhubVersionFromInitializeResult({ _meta: { 'io.modelcontextprotocol/serverInfo': { version: '2.3.0' } } })).toBe('2.3.0');
+  expect(dbhubVersionFromInitializeResult({})).toBeUndefined();
 });
 
 test('default max rows resolves the global setting', () => {
@@ -173,6 +181,9 @@ test('default max rows resolves the global setting', () => {
   expect(defaultMaxRowsOf(null)).toBeNull();
   expect(defaultMaxRowsOf(-1)).toBe(200);
   expect(defaultMaxRowsOf(1.5)).toBe(200);
+  expect(executeMaxRowsOf(null, 75)).toBe(75);
+  expect(executeMaxRowsOf(0, 75)).toBe(0);
+  expect(executeMaxRowsOf(10, 75)).toBe(10);
 });
 
 test('the export directory resolves defaults, home and relative paths', () => {
