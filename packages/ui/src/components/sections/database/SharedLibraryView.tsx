@@ -23,26 +23,24 @@ import {
 import { useSettingsDirectory } from '@/hooks/useSettingsDirectory';
 import { useI18n } from '@/lib/i18n';
 import { createProjectIdFromPath } from '@/lib/projectId';
+import { runtimeFetch } from '@/lib/runtime-fetch';
 import { useUIStore } from '@/stores/useUIStore';
 import { useDbHealthStore } from '@/stores/useDbHealthStore';
 import { useDbSharedStore } from '@/stores/useDbSharedStore';
-import { useMcpConfigStore } from '@/stores/useMcpConfigStore';
 import { useProjectsStore } from '@/stores/useProjectsStore';
 import {
   DEFAULT_DBHUB_VERSION,
-  bindingNameOf,
-  bindingSlugOf,
-  specOfSharedDefinition,
   sharedInputOf,
+  specOfSharedView,
   type DbBindingSpec,
-  type SharedDbDefinition,
-  type SharedDbProblem,
+  type DbSharedView,
 } from '@/lib/db-bindings/dsn';
+import { enableSharedBindingRequest, requestDbState } from '@/lib/db-bindings/api';
 import { sharedHealthKeyOf } from '@/lib/db-bindings/health';
 
 import { BindingDialog } from './BindingDialog';
 import { DatabaseHealthPill } from './DatabaseHealthPill';
-import { emptySpec } from './bindingSpec';
+import { ENGINE_LABELS, emptySpec } from './bindingSpec';
 import { healthBadgeOf } from './healthPresentation';
 import {
   isSharedScopeSupportedDirectory,
@@ -80,17 +78,14 @@ export const SharedLibraryView: React.FC = () => {
     [settingsDirectory],
   );
   const [search, setSearch] = React.useState('');
-  const [dialog, setDialog] = React.useState<{ definition: SharedDbDefinition | null; alias?: string } | null>(null);
-  const [deleteTarget, setDeleteTarget] = React.useState<{ alias: string } | null>(null);
+  const [dialog, setDialog] = React.useState<{ definition: DbSharedView | null } | null>(null);
+  const [deleteTarget, setDeleteTarget] = React.useState<{ slug: string; alias: string } | null>(null);
   const [deleteConfirm, setDeleteConfirm] = React.useState('');
   const [deleting, setDeleting] = React.useState(false);
-  const [replacing, setReplacing] = React.useState<string | null>(null);
 
   const dialogSpec = React.useMemo(() => {
-    if (dialog?.definition) return specOfSharedDefinition(dialog.definition);
-    const spec = emptySpec();
-    if (dialog?.alias) spec.alias = dialog.alias;
-    return spec;
+    if (dialog?.definition) return specOfSharedView(dialog.definition);
+    return emptySpec();
   }, [dialog]);
 
   React.useEffect(() => {
@@ -102,29 +97,15 @@ export const SharedLibraryView: React.FC = () => {
     const query = search.trim().toLowerCase();
     return allDefinitions
       .filter((definition) => !query
-        || definition.alias.includes(query)
+        || definition.alias.toLowerCase().includes(query)
         || definition.host.toLowerCase().includes(query)
-        || definition.database.toLowerCase().includes(query))
+        || definition.database.toLowerCase().includes(query)
+        || definition.engine.toLowerCase().includes(query))
       .sort((left, right) => left.alias.localeCompare(right.alias));
   }, [allDefinitions, search]);
-  const problemByAlias = React.useMemo(() => {
-    const map = new Map<string, SharedDbProblem>();
-    for (const problem of problems) {
-      if (!map.has(problem.alias)) map.set(problem.alias, problem);
-    }
-    return map;
-  }, [problems]);
-  const orphanProblems = React.useMemo(() => {
-    const seen = new Set<string>();
-    return problems.filter((problem) => {
-      if (definitionsBySlug[problem.alias] || seen.has(problem.alias)) return false;
-      seen.add(problem.alias);
-      return true;
-    });
-  }, [problems, definitionsBySlug]);
 
   const distributeToProjects = async (
-    definition: SharedDbDefinition,
+    definition: DbSharedView,
     projectIds: readonly string[],
   ): Promise<string | undefined> => {
     const { targets, missing, unsupported } = resolveScopeProjects(
@@ -133,16 +114,26 @@ export const SharedLibraryView: React.FC = () => {
     );
     const parts: string[] = [];
     if (targets.length > 0) {
-      const mcp = useMcpConfigStore.getState();
       const outcome = await distributeSharedPointer({
         definition,
         targets: targets.map((project) => ({ label: projectLabelOf(project), directory: project.path })),
         version: DEFAULT_DBHUB_VERSION,
-        npmRegistry,
         deps: {
-          loadProject: (directory) => mcp.loadMcpConfigs({ force: true, directory }),
-          existingServerOf: (directory) => mcp.getMcpByName(bindingNameOf(definition.alias), directory),
-          createPointer: (draft, directory) => mcp.createMcp(draft, directory),
+          loadProject: async (directory) => {
+            try {
+              return (await requestDbState(runtimeFetch, directory)).bindings;
+            } catch {
+              return null;
+            }
+          },
+          enableShared: async (input) => {
+            const result = await enableSharedBindingRequest(runtimeFetch, input.directory, {
+              sharedSlug: input.sharedSlug,
+              readonly: input.readonly,
+              dbhubVersion: input.dbhubVersion,
+            });
+            return result.ok ? { ok: true } : { ok: false, message: result.error };
+          },
         },
       });
       if (outcome.enabled.length > 0) parts.push(t('settings.sharedDb.distribute.done', { projects: outcome.enabled.join(', ') }));
@@ -165,10 +156,9 @@ export const SharedLibraryView: React.FC = () => {
     projectIds?: string[],
     options?: { distribute: boolean },
   ) => {
-    const baseInput = sharedInputOf(draft);
-    const input = projectIds ? { ...baseInput, projectIds } : baseInput;
+    const input = sharedInputOf(draft, projectIds);
     const result = dialog?.definition
-      ? await updateShared(dialog.definition.alias, input)
+      ? await updateShared(dialog.definition.slug, input)
       : await createShared(input);
     if (!result.ok) return { ok: false as const, error: result.error };
     let notice: string | undefined;
@@ -180,19 +170,19 @@ export const SharedLibraryView: React.FC = () => {
     return { ok: true as const };
   };
 
-  const scopeLabelOf = (definition: SharedDbDefinition): string => {
+  const scopeLabelOf = (definition: DbSharedView): string => {
     const count = definition.projectIds?.length ?? 0;
     return count > 0 ? t(scopeCountKey(count), { count }) : t('settings.sharedDb.scope.all');
   };
 
-  const scopeNamesOf = (definition: SharedDbDefinition): string | undefined => {
+  const scopeNamesOf = (definition: DbSharedView): string | undefined => {
     const ids = definition.projectIds ?? [];
     if (ids.length === 0) return undefined;
     const byId = new Map(projects.map((project) => [project.id, projectLabelOf(project)]));
     return ids.map((id) => byId.get(id) ?? id).join(', ');
   };
 
-  const handleTestShared = async (definition: SharedDbDefinition) => {
+  const handleTestShared = async (definition: DbSharedView) => {
     const entry = await probeSharedDefinition(definition, { force: true });
     if (!entry) return;
     if (entry.ok) {
@@ -208,33 +198,17 @@ export const SharedLibraryView: React.FC = () => {
     if (!deleteTarget) return;
     setDeleting(true);
     try {
-      const result = await removeShared(deleteTarget.alias);
+      const result = await removeShared(deleteTarget.slug);
       if (!result.ok) {
         toast.error(t('settings.sharedDb.toast.deleteFailed'), { description: result.error });
         return;
       }
-      forgetSharedHealth(deleteTarget.alias);
+      forgetSharedHealth(deleteTarget.slug);
       toast.success(t('settings.sharedDb.toast.deleted', { name: deleteTarget.alias }));
       setDeleteTarget(null);
       setDeleteConfirm('');
     } finally {
       setDeleting(false);
-    }
-  };
-
-  const handleReplaceProblem = async (problem: SharedDbProblem) => {
-    if (replacing) return;
-    setReplacing(problem.alias);
-    try {
-      const result = await removeShared(problem.alias);
-      if (!result.ok) {
-        toast.error(t('settings.sharedDb.toast.deleteFailed'), { description: result.error });
-        return;
-      }
-      forgetSharedHealth(problem.alias);
-      setDialog({ definition: null, alias: problem.alias });
-    } finally {
-      setReplacing(null);
     }
   };
 
@@ -272,26 +246,25 @@ export const SharedLibraryView: React.FC = () => {
           settingsItem="db.shared.create"
         />
         {definitions.map((definition) => {
-          const health = healthByKey[sharedHealthKeyOf(definition.alias)];
+          const health = healthByKey[sharedHealthKeyOf(definition.slug)];
           const badge = healthBadgeOf(health, t);
-          const problem = problemByAlias.get(definition.alias);
           return (
             <SettingsCard
-              key={definition.alias}
+              key={definition.slug}
               icon={<SettingsCardIcon name="database-2" />}
               title={definition.alias}
-              subtitle={`${definition.host}:${definition.port}/${definition.database}`}
-              description={problem?.error ?? (badge && health && !health.ok ? badge.description : undefined)}
+              subtitle={definition.engine === 'sqlite'
+                ? definition.database
+                : `${definition.host}:${definition.port}/${definition.database}`}
+              description={badge && health && !health.ok ? badge.description : undefined}
               badges={(
                 <>
-                  <SettingsCardChip>{definition.engine === 'mysql' ? 'MySQL' : 'PostgreSQL'}</SettingsCardChip>
+                  <SettingsCardChip>{ENGINE_LABELS[definition.engine]}</SettingsCardChip>
                   <SettingsCardPill tone="info">
                     <span title={scopeNamesOf(definition)}>{scopeLabelOf(definition)}</span>
                   </SettingsCardPill>
-                  {problem ? (
-                    <SettingsCardPill tone="error">
-                      <span title={problem.error}>{t('settings.sharedDb.problems.badge')}</span>
-                    </SettingsCardPill>
+                  {definition.status === 'missingSecret' ? (
+                    <SettingsCardPill tone="error">{t('settings.db.grid.status.missingSecret')}</SettingsCardPill>
                   ) : null}
                   <DatabaseHealthPill entry={health} />
                 </>
@@ -302,42 +275,23 @@ export const SharedLibraryView: React.FC = () => {
               actions={[
                 { label: t('settings.db.grid.action.test'), icon: 'refresh', onSelect: () => void handleTestShared(definition) },
                 { label: t('settings.sharedDb.grid.action.edit'), icon: 'edit', onSelect: () => setDialog({ definition }) },
-                { label: t('settings.common.actions.delete'), icon: 'delete-bin', destructive: true, onSelect: () => setDeleteTarget({ alias: definition.alias }) },
+                { label: t('settings.common.actions.delete'), icon: 'delete-bin', destructive: true, onSelect: () => setDeleteTarget({ slug: definition.slug, alias: definition.alias }) },
               ]}
             />
           );
         })}
       </div>
 
-      {orphanProblems.length > 0 ? (
+      {problems.length > 0 ? (
         <section className="pt-6">
           <h3 className="typography-ui-label font-medium">{t('settings.sharedDb.problems.title')}</h3>
-          <div className={`${SETTINGS_CARD_GRID_CLASS} pt-3`}>
-            {orphanProblems.map((problem) => (
-              <SettingsCard
-                key={problem.alias}
-                icon={<SettingsCardIcon name="database-2" />}
-                title={problem.alias}
-                subtitle={problem.error}
-                description={t('settings.sharedDb.problems.description')}
-                badges={(
-                  <SettingsCardPill tone="error">{t('settings.sharedDb.problems.badge')}</SettingsCardPill>
-                )}
-                actionsLabel={t('settings.mcp.grid.actionsAria', { name: problem.alias })}
-                actions={[
-                  {
-                    label: t('settings.sharedDb.problems.replace'),
-                    icon: 'refresh',
-                    onSelect: () => void handleReplaceProblem(problem),
-                  },
-                  {
-                    label: t('settings.common.actions.delete'),
-                    icon: 'delete-bin',
-                    destructive: true,
-                    onSelect: () => setDeleteTarget({ alias: problem.alias }),
-                  },
-                ]}
-              />
+          <p className="pb-2 typography-micro text-muted-foreground">{t('settings.sharedDb.problems.description')}</p>
+          <div className="space-y-2">
+            {problems.map((problem, index) => (
+              <div key={`${index}:${problem}`} className="flex items-start gap-2 rounded-lg border border-border px-3 py-2">
+                <SettingsCardPill tone="error">{t('settings.sharedDb.problems.badge')}</SettingsCardPill>
+                <span className="min-w-0 break-words typography-meta text-muted-foreground">{problem}</span>
+              </div>
             ))}
           </div>
         </section>
@@ -348,16 +302,21 @@ export const SharedLibraryView: React.FC = () => {
           open
           mode="shared"
           spec={dialogSpec}
-          existingName={dialog.definition ? bindingNameOf(dialog.definition.alias) : null}
-          existingAliases={Object.keys(definitionsBySlug).filter((alias) => alias !== dialog.alias)}
+          existingId={dialog.definition ? dialog.definition.slug : null}
+          existingAliases={allDefinitions
+            .filter((definition) => definition.slug !== dialog.definition?.slug)
+            .map((definition) => definition.alias)}
           directory={null}
           npmRegistry={npmRegistry}
           isPrimary={false}
           showPrimarySwitch={false}
-          aliasLocked={dialog.definition !== null || Boolean(dialog.alias)}
+          aliasLocked={dialog.definition !== null}
           sharedProjectIds={dialog.definition?.projectIds ?? null}
           defaultProjectId={currentProjectId}
-          onSaved={(name) => forgetSharedHealth(bindingSlugOf(name))}
+          onSaved={(saved) => {
+            if (saved.id) forgetSharedHealth(saved.id);
+            forgetSharedHealth(saved.alias);
+          }}
           onSave={handleSave}
           onClose={() => setDialog(null)}
         />

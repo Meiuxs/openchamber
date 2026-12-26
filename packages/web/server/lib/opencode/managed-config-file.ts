@@ -1,6 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
 import { appendManagedCommand, appendManagedMcp, appendManagedPermissions, appendManagedPolicies, appendManagedPlugin, appendManagedSkills, type ManagedPluginEntry } from './managed-plugin-config.js';
 import { managedPermissionRules } from '../agent-tool/runtime.js';
+import { dbhubManagedPermissionRules } from '../fork/dbhub-permissions.js';
 import { isLimitFailoverConfigured } from '../limit-failover/policy.js';
 import { isSharingAvailable } from '../share-pages/relay-client.js';
 import { materializeSessionTitlePlugin } from './session-title-plugin.js';
@@ -176,6 +177,7 @@ export const createManagedConfigRuntime = ({
       directories.push(await agentToolRuntime.materializePlugin({ includeControl, includeSchedule, includeWeb, includeMemory, includeKnowledge, includeNotify, includeRender, includeShare, includeImage, includeSecret, includeUsage, includeTerminal, includeActions, includeWorkflow }, targetDir));
       permissions = managedPermissionRules({ includeControl, includeWorkflow });
     }
+    permissions = [...permissions, ...dbhubManagedPermissionRules()];
     if (agentToolRuntime && limitFailoverRuntime && isLimitFailoverConfigured(settings)) {
       directories.push(await limitFailoverRuntime.materializePlugin(targetDir));
     }
@@ -286,6 +288,7 @@ export const createManagedConfigRuntime = ({
     }
     if (enabled.policies.length > 0) content = appendManagedPolicies(content, enabled.policies);
     if (agentToolRuntime) content = appendManagedPermissions(content, managedPermissionRules({ includeControl: true, includeWorkflow: true }));
+    content = appendManagedPermissions(content, dbhubManagedPermissionRules());
     content = appendManagedSkills(content, enabled.skills);
     for (const [name, command] of Object.entries(enabled.commands)) content = appendManagedCommand(content, name, command);
     content = appendManagedMcp(content, enabled.mcp);

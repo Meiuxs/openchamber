@@ -2,91 +2,63 @@
 
 ## Purpose
 
-This module owns the project-level database bindings the web server exposes
-under `/api/db/*`: the dbhub configuration files a binding runs with, the
-one-shot connection probes, SQL execution, and the shared database library.
+This module owns the project database bindings exposed under `/api/db/*` and the
+OpenCode-hosted dbhub gateway. Bindings store connection metadata without secrets;
+the server resolves secrets only while probing or spawning one-shot dbhub processes,
+and the OpenCode plugin exposes a fixed tool surface to every session.
 
 ## Structure
 
-- `binding-config.ts`: writes and removes one `dbhub.toml` per binding under
-  `<project>/.opencode/dbhub/`, and stores the project's default binding in
-  `primary.json` beside those files.
-- `dbhub-probe.ts`: boots a one-shot dbhub stdio process against a config file
-  and classifies the failure when it cannot answer.
-- `dbhub-session.ts`: the stdio MCP session and `npx` package resolution the
-  probe runs on.
-- `db-execute.ts`: parses and executes SQL against a binding.
-- `shared-bindings.ts`: the shared database library persisted in the data
-  directory, with one readonly and one readwrite TOML per definition.
-- `db-test-routes.ts`, `db-shared-routes.ts`: Express route registration.
+- `bindings.ts`: v2 project binding records, shared enable records, primary binding,
+  and the shared database library under `<data-dir>/dbhub-shared/`.
+- `secrets.ts`: protected secret storage with a 0600 data-directory fallback and
+  random `dbhsec_` references.
+- `migration.ts`: idempotent v1 MCP/TOML to v2 migration.
+- `classifier.ts`, `scrub.ts`, `export.ts`: SQL read/write classification, output
+  scrubbing, and CSV/JSON export helpers.
+- `executor.ts`, `probe.ts`, `dbhub-session.ts`: one-shot TOML generation, stdio MCP
+  calls, output bounds, process tree cleanup, and effective-connection probes.
+- `gateway-plugin.ts`, `gateway-runtime.ts`, `gateway-service.ts`: generated OpenCode
+  plugin, authenticated `/api/openchamber/dbhub/*` routes, approval tokens, and tool
+  dispatch.
+- `db-v2-routes.ts`, `service.ts`, `session-selection.ts`, `options.ts`, `policy.ts`:
+  UI HTTP API, session binding resolution, global options, and session policy text.
+- Legacy `binding-config.ts`, `shared-bindings.ts`, `dbhub-probe.ts`, `db-execute.ts`,
+  `db-test-routes.ts`, `db-shared-routes.ts` remain for gateway-unavailable runtimes.
 
 ## Invariants
 
-- A binding's TOML is part of the binding, keyed by its MCP entry name. dbhub
-  2.x dropped the `--readonly` flag in favour of per-tool configuration, so the
-  file carries the mode instead of the command line.
-- Binding paths are fixed under the project: the directory must be an absolute,
-  existing directory (not a symlink), `.opencode` and `.opencode/dbhub` must be
-  real directories inside it (never symlinks), and the target TOML or
-  `primary.json` must be a regular file (never a symlink or directory). Writes
-  go through a uniquely named temporary file in the same directory with mode
-  `0600`, then rename over the target; a failed write removes its temporary
-  file. The API is not a general file-write surface, and the binding alias is
-  validated against `^[a-z0-9][a-z0-9-]*$`.
-- The project's default binding lives next to the TOMLs in `primary.json`
-  instead of inside the MCP entry. Changing it must not rewrite any entry,
-  because every entry change restarts the project's opencode instance.
-  `PUT /api/db/primary` requires a non-empty alias and accepts only bindings
-  that currently exist (including shared pointer entries); `readPrimaryBinding`
-  ignores aliases whose binding no longer exists. Removing a binding clears
-  `primary.json` when it was the default.
-- A probe failure is sorted into the three things a user can act on: a
-  `config` failure means there was nothing to run, `connection` means the
-  database refused the probe, `startup` means dbhub never came up, and
-  `timeout` means the probe ran out of time. Startup patterns are matched before
-  connection patterns, so an npx install failure that happens to include
-  `ECONNREFUSED` is still `startup`. An exit that matches nothing is more
-  likely dbhub failing to start than a database that answered, so it
-  classifies as `startup`.
-- Probing a candidate TOML persists nothing: the payload goes to a temp
-  directory that is removed on every exit path, and a cleanup failure is
-  swallowed so it cannot replace the probe result. Probing an existing entry
-  reads exactly the `--config` the MCP process will load.
-- `runDbhubSession` decodes stdout and stderr incrementally with
-  `StringDecoder('utf8')`, so multi-byte characters split across chunk
-  boundaries survive; stdout lines are bounded by `maxStdoutBytes`. It handles
-  `child.stdin` errors and kills the whole process tree (POSIX process group or
-  Windows `taskkill /T /F`), waiting for exit.
-- Shared definitions live in `<data-dir>/dbhub-shared/` (`OPENCHAMBER_DATA_DIR`
-  or `~/.config/openchamber`). The store validates that the directory is
-  absolute, ends in `dbhub-shared`, and is a real directory (not a symlink);
-  only `<slug>.json`, `<slug>.readonly.toml`, and `<slug>.readwrite.toml` are
-  read or written. Field lengths are bounded by the persisted zod schema, so a
-  record accepted on create cannot disappear on read. Writes are serialized
-  per slug, temporary names are unique, both TOML files and the JSON are
-  replaced atomically, and a failed write restores the previous contents. The
-  JSON record is the source of truth; the TOML files are validated for
-  structure and matching `readonly` mode, and corrupt JSON or TOML is reported
-  in `problems` instead of being silently skipped. `projectIds` is omitted when
-  empty, meaning all projects; a missing or empty list is equivalent.
-- Shared definitions are hub-local. Node and isolated space projects live on
-  other runtimes or paths and cannot enable, distribute, or probe shared
-  bindings; project directories resolved for `/api/db/*` must be local hub
-  directories, and the node/space dispatcher handles isolated paths before
-  these routes.
-- Route bodies are parsed with zod before the typed module sees them. Requests
-  must use `application/json`; malformed JSON gets a JSON error, and body limits
-  apply per route (`16kb` for binding/test/probe, `4kb` for primary, `128kb` for
-  execute). The URL-encoded parser is skipped for `/api/db` and `/api/db/*`, so
-  the global `50mb` URL-encoded parser cannot bypass those limits. Every shared
-  route response sets `Cache-Control: no-store` because definitions carry
-  credentials, and `openchamber` db route responses are mounted behind the
-  server API auth gate.
-- `GET /api/db/shared` returns all definitions plus `problems`; visibility
-  scoping (`projectIds`) is enforced by the UI, not as an API access boundary.
-- The UI duplicate/stale stores are named `useDbBindingStore` (bindings,
-  selection, primary), `useDbSharedStore` (shared definitions, `ensureLoaded`,
-  `reload`, CRUD, `resetForRuntimeSwitch`), `useDbHealthStore` (probe/health
-  cache), and `useSqlExecutionStore` (SQL results). All are reset on runtime
-  endpoint switch. Database UI strings live in `db-bindings.i18n.ts` and are
-  complete across all 17 locales.
+- Project metadata stores no secret. TOML generated for a call carries placeholder
+  environment references only; real secrets live in the child process environment and
+  never enter project files, HTTP reads, logs, or model output.
+- A secret is written before the metadata that references it. Failed writes release
+  newly created secrets and preserve the previous binding; deleting a binding releases
+  only references no longer used.
+- Migration writes and verifies the v2 record before removing legacy files or MCP
+  entries. A secret-store failure leaves the legacy configuration untouched.
+- The generated TOML always declares both `execute_sql` and `search_objects`. Only
+  execute_sql carries `readonly` and `max_rows`.
+- Read-only bindings execute through readonly TOML and let dbhub reject writes
+  natively. Read-only statements on read/write bindings also run through readonly
+  TOML. Writes on read/write bindings need a server-issued approval token; the token
+  is single use, expires after two minutes, and is revalidated against the binding
+  revision and SQL classification after approval.
+- Managed permission rules force `dbhub_execute_sql` and `dbhub_configure` to `ask`.
+  The safety classifier is bypassed for those actions; only the session `auto`
+  permission mode can auto-approve through the existing permission hook.
+- Defaults are `defaultMaxRows = 200`, `queryTimeout = 60`, and an export directory
+  under `<data-dir>/dbhub-exports/`. Exports are not capped unless the call passes
+  `maxRows`; write failures fall back to inline results.
+- Every tool call uses a fresh dbhub process with bounded stdout, incremental UTF-8
+  decoding, and full process-tree kill on timeout or abort. Temporary TOMLs live under
+  `<data-dir>/dbhub/tmp/` and are removed after the call and swept at startup.
+- Gateway tool calls resolve the project from `sessionID`; missing session context
+  never falls back to process cwd. Source handles are immutable binding ids; explicit
+  source wins over session selection, project primary, then the first usable binding.
+- Shared definitions are resolved at call time and checked against `projectIds` on the
+  server. Updating a shared definition takes effect on the next call without reloading
+  OpenCode config.
+- Gateway-unavailable projects keep the legacy route path and never receive automatic
+  secret write-back. UI reads only metadata and `hasPassword` flags.
+- All routes keep `Cache-Control: no-store`, parse bodies with zod and per-route size
+  limits, and are mounted behind the existing server API auth gate.

@@ -2,24 +2,28 @@ import { describe, expect, test } from 'bun:test';
 
 import type { DbHealthEntry } from '@/lib/db-bindings/health';
 import { sharedHealthKeyOf } from '@/lib/db-bindings/health';
-import type { SharedDbDefinition } from '@/lib/db-bindings/dsn';
+import type { DbSharedView } from '@/lib/db-bindings/dsn';
 
 import { createDbHealthStore } from './useDbHealthStore';
 
-const definition: SharedDbDefinition = {
+const definition: DbSharedView = {
+  slug: 'team',
   alias: 'team',
   engine: 'mysql',
   host: 'db.local',
   port: '3306',
   database: 'app',
   username: 'u',
-  password: 'p',
   sslMode: '',
-  version: 1,
+  readonly: true,
+  maxRows: null,
+  queryTimeout: 60,
+  ssh: null,
+  hasPassword: true,
+  hasSshPassword: false,
+  hasSshPassphrase: false,
   createdAt: '2026-12-01T00:00:00.000Z',
   updatedAt: '2026-12-03T09:30:00.000Z',
-  readonlyConfigPath: '/data/team.readonly.toml',
-  readwriteConfigPath: '/data/team.readwrite.toml',
 };
 
 const okEntry = (at: number): DbHealthEntry => ({ ok: true, at, source: 'probe' });
@@ -28,14 +32,14 @@ const harness = (options: { start?: number } = {}) => {
   let now = options.start ?? 1_000;
   const bindingCalls: string[] = [];
   const sharedCalls: string[] = [];
-  let bindingResult: (alias: string) => Promise<DbHealthEntry> = async () => okEntry(now);
+  let bindingResult: (bindingId: string) => Promise<DbHealthEntry> = async () => okEntry(now);
   const store = createDbHealthStore({
     probeBinding: async (input) => {
-      bindingCalls.push(input.alias);
-      return await bindingResult(input.alias);
+      bindingCalls.push(input.bindingId);
+      return await bindingResult(input.bindingId);
     },
     probeShared: async (shared) => {
-      sharedCalls.push(shared.alias);
+      sharedCalls.push(typeof shared === 'string' ? shared : (shared.slug ?? shared.alias ?? ''));
       return okEntry(now);
     },
   }, { now: () => now });
@@ -43,7 +47,7 @@ const harness = (options: { start?: number } = {}) => {
     store,
     bindingCalls,
     sharedCalls,
-    setBindingResult: (next: (alias: string) => Promise<DbHealthEntry>) => {
+    setBindingResult: (next: (bindingId: string) => Promise<DbHealthEntry>) => {
       bindingResult = next;
     },
     advance: (ms: number) => {
@@ -52,7 +56,7 @@ const harness = (options: { start?: number } = {}) => {
   };
 };
 
-const input = { directory: '/work/api', name: 'dbhub-orders', alias: 'orders' };
+const input = { directory: '/work/api', bindingId: 'bnd_orders' };
 
 describe('useDbHealthStore', () => {
   test('probes once and serves the cached result inside the TTL', async () => {
@@ -64,8 +68,8 @@ describe('useDbHealthStore', () => {
 
     expect(first?.ok).toBe(true);
     expect(second).toEqual(first);
-    expect(bindingCalls).toEqual(['orders']);
-    expect(store.getState().getHealth(input.directory, input.name)?.ok).toBe(true);
+    expect(bindingCalls).toEqual(['bnd_orders']);
+    expect(store.getState().getHealth(input.directory, input.bindingId)?.ok).toBe(true);
   });
 
   test('probes again once the cached result is stale', async () => {
@@ -75,7 +79,7 @@ describe('useDbHealthStore', () => {
     advance(60_000);
     await store.getState().probe(input);
 
-    expect(bindingCalls).toEqual(['orders', 'orders']);
+    expect(bindingCalls).toEqual(['bnd_orders', 'bnd_orders']);
   });
 
   test('a forced probe ignores the cached result', async () => {
@@ -84,7 +88,7 @@ describe('useDbHealthStore', () => {
     await store.getState().probe(input);
     await store.getState().probe({ ...input, force: true });
 
-    expect(bindingCalls).toEqual(['orders', 'orders']);
+    expect(bindingCalls).toEqual(['bnd_orders', 'bnd_orders']);
   });
 
   test('an unforced probe reuses an in-flight request', async () => {
@@ -99,9 +103,9 @@ describe('useDbHealthStore', () => {
     release(okEntry(1_000));
     const [a, b] = await Promise.all([first, second]);
 
-    expect(bindingCalls).toEqual(['orders']);
+    expect(bindingCalls).toEqual(['bnd_orders']);
     expect(a).toEqual(b);
-    expect(store.getState().probing['/work/api::dbhub-orders']).toBe(false);
+    expect(store.getState().probing['/work/api::bnd_orders']).toBe(false);
   });
 
   test('a forced probe supersedes an in-flight one and stale answers do not win', async () => {
@@ -122,9 +126,9 @@ describe('useDbHealthStore', () => {
     releaseFirst({ ok: false, error: 'stale', at: 1_000, source: 'probe' });
     await first;
 
-    expect(bindingCalls).toEqual(['orders', 'orders']);
-    expect(store.getState().getHealth(input.directory, input.name)).toEqual(current);
-    expect(store.getState().probing['/work/api::dbhub-orders']).toBe(false);
+    expect(bindingCalls).toEqual(['bnd_orders', 'bnd_orders']);
+    expect(store.getState().getHealth(input.directory, input.bindingId)).toEqual(current);
+    expect(store.getState().probing['/work/api::bnd_orders']).toBe(false);
   });
 
   test('forgetting a binding invalidates its in-flight probe', async () => {
@@ -133,12 +137,12 @@ describe('useDbHealthStore', () => {
     setBindingResult(() => new Promise((resolve) => { release = resolve; }));
 
     const pending = store.getState().probe(input);
-    store.getState().forget(input.directory, input.name);
+    store.getState().forget(input.directory, input.bindingId);
     release(okEntry(1_000));
     await pending;
 
-    expect(store.getState().getHealth(input.directory, input.name)).toBeUndefined();
-    expect(store.getState().probing['/work/api::dbhub-orders']).toBeUndefined();
+    expect(store.getState().getHealth(input.directory, input.bindingId)).toBeUndefined();
+    expect(store.getState().probing['/work/api::bnd_orders']).toBeUndefined();
   });
 
   test('records a failed probe instead of dropping it', async () => {
@@ -148,7 +152,7 @@ describe('useDbHealthStore', () => {
     const entry = await store.getState().probe(input);
 
     expect(entry?.ok).toBe(false);
-    expect(store.getState().getHealth(input.directory, input.name)).toEqual({
+    expect(store.getState().getHealth(input.directory, input.bindingId)).toEqual({
       ok: false,
       kind: 'connection',
       error: 'connect ECONNREFUSED',
@@ -162,7 +166,7 @@ describe('useDbHealthStore', () => {
 
     store.getState().recordQuery({ ...input, ok: false, error: 'dbhub exited before answering' });
 
-    expect(store.getState().getHealth(input.directory, input.name)).toEqual({
+    expect(store.getState().getHealth(input.directory, input.bindingId)).toEqual({
       ok: false,
       error: 'dbhub exited before answering',
       at: 1_000,
@@ -180,25 +184,29 @@ describe('useDbHealthStore', () => {
     release(okEntry(1_000));
     await pending;
 
-    expect(store.getState().getHealth(input.directory, input.name)).toEqual({
+    expect(store.getState().getHealth(input.directory, input.bindingId)).toEqual({
       ok: false,
       kind: 'connection',
       error: 'ECONNREFUSED',
       at: 1_000,
       source: 'execute',
     });
-    expect(store.getState().probing['/work/api::dbhub-orders']).toBeUndefined();
+    expect(store.getState().probing['/work/api::bnd_orders']).toBeUndefined();
   });
 
   test('forgets a binding and its shared definition separately', async () => {
-    const { store } = harness();
+    const { store, sharedCalls } = harness();
     await store.getState().probe(input);
     await store.getState().probeShared(definition);
+    expect(sharedCalls).toEqual(['team']);
 
-    store.getState().forget(input.directory, input.name);
+    store.getState().forget(input.directory, input.bindingId);
 
-    expect(store.getState().getHealth(input.directory, input.name)).toBeUndefined();
-    expect(store.getState().getHealth(null, `shared:${definition.alias}`)).toBeDefined();
-    expect(store.getState().byKey[sharedHealthKeyOf(definition.alias)]?.ok).toBe(true);
+    expect(store.getState().getHealth(input.directory, input.bindingId)).toBeUndefined();
+    expect(store.getState().getHealth(null, 'shared:team')).toBeDefined();
+    expect(store.getState().byKey[sharedHealthKeyOf('team')]?.ok).toBe(true);
+
+    store.getState().forgetShared('team');
+    expect(store.getState().byKey[sharedHealthKeyOf('team')]).toBeUndefined();
   });
 });

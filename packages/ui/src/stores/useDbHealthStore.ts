@@ -7,26 +7,26 @@ import {
   probeBindingHealth,
   probeSharedHealth,
   sharedHealthKeyOf,
+  sharedSlugOf,
   type DbHealthEntry,
   type DbHealthKind,
   type DbHealthSource,
 } from '@/lib/db-bindings/health';
-import type { SharedDbDefinition } from '@/lib/db-bindings/dsn';
+import type { DbSharedView } from '@/lib/db-bindings/dsn';
 import { runtimeFetch } from '@/lib/runtime-fetch';
 
 interface DbHealthProbeInput {
   directory: string;
-  /** MCP entry name, used as the cache key. */
-  name: string;
-  /** Binding name without the `dbhub-` prefix, what the server resolves. */
-  alias: string;
-  dbhubVersion?: string;
+  /** Immutable binding id, used as the cache key. */
+  bindingId: string;
   force?: boolean;
 }
 
+type SharedProbeTarget = Pick<DbSharedView, 'slug' | 'alias'> | string;
+
 interface DbHealthProbeDeps {
   probeBinding: (input: DbHealthProbeInput) => Promise<DbHealthEntry>;
-  probeShared: (definition: SharedDbDefinition) => Promise<DbHealthEntry>;
+  probeShared: (definition: SharedProbeTarget) => Promise<DbHealthEntry>;
 }
 
 interface DbHealthStoreOptions {
@@ -37,23 +37,23 @@ interface DbHealthStoreOptions {
 interface DbHealthState {
   byKey: Record<string, DbHealthEntry>;
   probing: Record<string, boolean>;
-  getHealth: (directory: string | null, name: string) => DbHealthEntry | undefined;
+  getHealth: (directory: string | null, bindingId: string) => DbHealthEntry | undefined;
   probe: (input: DbHealthProbeInput) => Promise<DbHealthEntry | null>;
   probeShared: (
-    definition: SharedDbDefinition,
+    definition: SharedProbeTarget,
     options?: { force?: boolean },
   ) => Promise<DbHealthEntry | null>;
   /** A real query's transport-level outcome, no probe process involved. */
   recordQuery: (input: {
     directory: string;
-    name: string;
+    bindingId: string;
     ok: boolean;
     error?: string;
     kind?: DbHealthKind;
   }) => void;
-  recordEntry: (directory: string | null, name: string, entry: DbHealthEntry) => void;
-  forget: (directory: string | null, name: string) => void;
-  forgetShared: (alias: string) => void;
+  recordEntry: (directory: string | null, bindingId: string, entry: DbHealthEntry) => void;
+  forget: (directory: string | null, bindingId: string) => void;
+  forgetShared: (slugOrAlias: string) => void;
   resetForRuntimeSwitch: () => void;
 }
 
@@ -127,24 +127,24 @@ export const createDbHealthStore = (
       byKey: {},
       probing: {},
 
-      getHealth: (directory, name) => get().byKey[healthKeyOf(directory, name)],
+      getHealth: (directory, bindingId) => get().byKey[healthKeyOf(directory, bindingId)],
 
       probe: async (input) => {
-        const key = healthKeyOf(input.directory, input.name);
+        const key = healthKeyOf(input.directory, input.bindingId);
         const cached = get().byKey[key];
         if (!input.force && isHealthFresh(cached, now(), ttlMs)) return cached ?? null;
         return await runProbe(key, 'probe', () => deps.probeBinding(input), input.force === true);
       },
 
       probeShared: async (definition, probeOptions) => {
-        const key = sharedHealthKeyOf(definition.alias);
+        const key = sharedHealthKeyOf(sharedSlugOf(definition));
         const cached = get().byKey[key];
         if (!probeOptions?.force && isHealthFresh(cached, now(), ttlMs)) return cached ?? null;
         return await runProbe(key, 'probe', () => deps.probeShared(definition), probeOptions?.force === true);
       },
 
-      recordQuery: ({ directory, name, ok, error, kind }) => {
-        const key = healthKeyOf(directory, name);
+      recordQuery: ({ directory, bindingId, ok, error, kind }) => {
+        const key = healthKeyOf(directory, bindingId);
         bumpGeneration(key);
         inFlight.delete(key);
         set((state) => {
@@ -166,13 +166,13 @@ export const createDbHealthStore = (
         });
       },
 
-      recordEntry: (directory, name, entry) => {
-        const key = healthKeyOf(directory, name);
+      recordEntry: (directory, bindingId, entry) => {
+        const key = healthKeyOf(directory, bindingId);
         set((state) => ({ byKey: { ...state.byKey, [key]: entry } }));
       },
 
-      forget: (directory, name) => {
-        const key = healthKeyOf(directory, name);
+      forget: (directory, bindingId) => {
+        const key = healthKeyOf(directory, bindingId);
         bumpGeneration(key);
         inFlight.delete(key);
         set((state) => {
@@ -184,8 +184,8 @@ export const createDbHealthStore = (
         });
       },
 
-      forgetShared: (alias) => {
-        const key = sharedHealthKeyOf(alias);
+      forgetShared: (slugOrAlias) => {
+        const key = sharedHealthKeyOf(slugOrAlias);
         bumpGeneration(key);
         inFlight.delete(key);
         set((state) => {

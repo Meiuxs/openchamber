@@ -1,4 +1,4 @@
-import type { Application } from '../shared/http-contracts.js';
+import type { Application, ExpressFactory } from '../shared/http-contracts.js';
 
 import { codeGraphRestartHint } from '../codegraph/restart-hint.js';
 import { createCodeGraphInstructions, withCodeGraphInstruction } from '../codegraph/instructions.js';
@@ -9,6 +9,7 @@ import { createIssueDispatcher } from '../local/dispatcher.js';
 import { createServerRateGateRuntime } from '../rate-gate/server-runtime.js';
 import type { RateGateFailoverMove } from '../rate-gate/runtime.js';
 import { configureWorktreeLocationSettings } from './worktree-location.js';
+import { createDbhubGatewayRuntime, type DbhubGatewayRuntimeDeps } from '../db/gateway-runtime.js';
 
 export const BUILTIN_CODEGRAPH_GUEST_ID = 'openchamber-builtin-codegraph';
 
@@ -45,6 +46,7 @@ export type ForkRuntimeOptions = {
 
 export const createForkRuntime = (options: ForkRuntimeOptions) => {
   let codeGraph: CodeGraphWiring | null = null;
+  let dbhubGateway: ReturnType<typeof createDbhubGatewayRuntime> | null = null;
   let instructions: ((directory: string) => Promise<string>) | null = null;
   let serviceEnv: () => Record<string, string> = () => ({});
   let refreshTimer: ReturnType<typeof setTimeout> | null = null;
@@ -87,9 +89,14 @@ export const createForkRuntime = (options: ForkRuntimeOptions) => {
       onRuntimeChanged: async () => { scheduleRuntimeChange(); },
     });
     codeGraph = wiring;
+    dbhubGateway = createDbhubGatewayRuntime({ instanceDir });
     instructions = createCodeGraphInstructions({}).text;
     serviceEnv = () => wiring.serviceEnv();
-    return { rateGateRuntime, listManagedMcpServers: wiring.mcpServers };
+    return {
+      rateGateRuntime,
+      listManagedMcpServers: wiring.mcpServers,
+      dbhubPluginEntries: async () => dbhubGateway ? dbhubGateway.pluginEntries() : [],
+    };
   };
 
   const registerRoutes = (
@@ -99,6 +106,10 @@ export const createForkRuntime = (options: ForkRuntimeOptions) => {
   ) => {
     if (!codeGraph) return;
     registerCodeGraphProjectRoutes(codeGraph, app, { path: pathModule, listConfiguredProjects });
+  };
+
+  const registerDbhubRoutes = (app: Application, express: Pick<ExpressFactory, 'json'>, deps: DbhubGatewayRuntimeDeps): void => {
+    dbhubGateway?.registerRoutes(app, express, deps);
   };
 
   const skipsBodyParsing = (request: { path?: string }): boolean => {
@@ -127,6 +138,7 @@ export const createForkRuntime = (options: ForkRuntimeOptions) => {
   return {
     startServer,
     registerRoutes,
+    registerDbhubRoutes,
     guestInstructions,
     startIssueDispatch,
     skipsBodyParsing,

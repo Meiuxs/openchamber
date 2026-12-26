@@ -11,9 +11,7 @@ import {
 import { listDbBindings, resolveEffectiveBinding } from '@/lib/db-bindings/dsn';
 import { useI18n } from '@/lib/i18n';
 import { cn } from '@/lib/utils';
-import { selectMcpServersForDirectory, useMcpConfigStore } from '@/stores/useMcpConfigStore';
 import { useDbBindingStore } from '@/stores/useDbBindingStore';
-import { useDbSharedStore } from '@/stores/useDbSharedStore';
 
 interface SessionDbBindingPickerProps {
   directory?: string;
@@ -24,8 +22,9 @@ interface SessionDbBindingPickerProps {
 
 /**
  * Which bound database this session is meant to use. It is a preference: the
- * picker only changes what the session prompt points the agent at, and every
- * binding's tools stay available (see the design note in docs/superpowers/specs).
+ * picker persists the session's source handle on the server and only changes
+ * what the session prompt points the agent at; every usable source stays
+ * available through the dbhub gateway tools.
  */
 export const SessionDbBindingPicker: React.FC<SessionDbBindingPickerProps> = React.memo(({
   directory,
@@ -34,31 +33,40 @@ export const SessionDbBindingPicker: React.FC<SessionDbBindingPickerProps> = Rea
   iconSizeClass,
 }) => {
   const { t } = useI18n();
-  // Select the stable array, then filter outside the selector (a selector that
-  // builds a new array re-renders forever under useSyncExternalStore).
-  const allServers = useMcpConfigStore((state) => selectMcpServersForDirectory(state, directory ?? null));
-  const sharedBySlug = useDbSharedStore((state) => state.definitionsBySlug);
-  const ensureShared = useDbSharedStore((state) => state.ensureLoaded);
-  React.useEffect(() => {
-    void ensureShared();
-  }, [ensureShared]);
-  const bindings = React.useMemo(() => listDbBindings(allServers, sharedBySlug), [allServers, sharedBySlug]);
-  const primaryEntry = useDbBindingStore((state) =>
-    directory ? (state.primaryByDirectory[directory] ?? null) : null);
-  const selectedEntry = useDbBindingStore((state) =>
-    sessionId ? (state.selectionBySession[sessionId] ?? null) : null);
+  const directoryState = useDbBindingStore((state) => (
+    directory ? state.stateByDirectory[directory] : undefined
+  ));
+  const selectedId = useDbBindingStore((state) => (
+    sessionId ? (state.selectionBySession[sessionId] ?? null) : null
+  ));
   const setSelection = useDbBindingStore((state) => state.setSelection);
 
+  React.useEffect(() => {
+    if (!sessionId) return;
+    const store = useDbBindingStore.getState();
+    if (directory) void store.ensureState(directory);
+    void store.loadSelection(directory ?? null, sessionId);
+  }, [directory, sessionId]);
+
+  const bindings = React.useMemo(
+    () => listDbBindings(directoryState?.bindings ?? []),
+    [directoryState],
+  );
+
   if (!sessionId || bindings.length === 0) return null;
-  const effective = resolveEffectiveBinding(bindings, primaryEntry, selectedEntry);
+  const primaryId = directoryState?.primaryId ?? null;
+  const effective = resolveEffectiveBinding(bindings, primaryId, selectedId);
   if (!effective) return null;
 
-  const label = effective.spec.alias.trim() || effective.entryName;
-  const hasPrimary = Boolean(primaryEntry && bindings.some((binding) => binding.entryName === primaryEntry));
-  const usingDefault = !selectedEntry || !bindings.some((binding) => binding.entryName === selectedEntry);
+  const label = effective.alias.trim() || effective.id;
+  const hasPrimary = Boolean(primaryId && bindings.some((binding) => binding.id === primaryId));
+  const usingDefault = !selectedId || !bindings.some((binding) => binding.id === selectedId);
   const defaultAlias = (hasPrimary
-    ? bindings.find((binding) => binding.entryName === primaryEntry)?.spec.alias
-    : bindings[0]?.spec.alias) || effective.entryName;
+    ? bindings.find((binding) => binding.id === primaryId)?.alias
+    : bindings[0]?.alias) || effective.id;
+  const select = (bindingId: string | null) => {
+    void setSelection(sessionId, bindingId, directory ?? null);
+  };
 
   return (
     <DropdownMenu>
@@ -75,7 +83,7 @@ export const SessionDbBindingPicker: React.FC<SessionDbBindingPickerProps> = Rea
       </DropdownMenuTrigger>
       <DropdownMenuContent align="start" className="w-64">
         <DropdownMenuLabel>{t('settings.db.picker.label')}</DropdownMenuLabel>
-        <DropdownMenuItem onSelect={() => setSelection(sessionId, null)}>
+        <DropdownMenuItem onSelect={() => select(null)}>
           <span className="flex min-w-0 flex-1 flex-col">
             <span className="truncate">
               {hasPrimary || bindings.length === 1
@@ -87,15 +95,18 @@ export const SessionDbBindingPicker: React.FC<SessionDbBindingPickerProps> = Rea
           {usingDefault ? <Icon name="check" className="ms-2 size-3.5 shrink-0" /> : null}
         </DropdownMenuItem>
         {bindings.map((binding) => {
-          const isSelected = !usingDefault && effective.entryName === binding.entryName;
+          const isSelected = !usingDefault && effective.id === binding.id;
+          const endpoint = binding.engine === 'sqlite'
+            ? binding.database
+            : `${binding.host}:${binding.port}/${binding.database}`;
           return (
-            <DropdownMenuItem key={binding.entryName} onSelect={() => setSelection(sessionId, binding.entryName)}>
+            <DropdownMenuItem key={binding.id} onSelect={() => select(binding.id)}>
               <span className="flex min-w-0 flex-1 flex-col">
-                <span className="truncate">{binding.spec.alias || binding.entryName}</span>
+                <span className="truncate">{binding.alias || binding.id}</span>
                 <span className="truncate typography-micro text-muted-foreground">
-                  {binding.spec.host}:{binding.spec.port}/{binding.spec.database}
+                  {endpoint}
                   {' · '}
-                  {binding.spec.readonly ? t('settings.db.grid.readonly') : t('settings.db.grid.readwrite')}
+                  {binding.readonly ? t('settings.db.grid.readonly') : t('settings.db.grid.readwrite')}
                 </span>
               </span>
               {isSelected ? <Icon name="check" className="ms-2 size-3.5 shrink-0" /> : null}

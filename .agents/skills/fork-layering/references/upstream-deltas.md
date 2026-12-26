@@ -38,8 +38,12 @@ fork-owned and needs no seam.
 
 | File | Upstream delta after | Fork module |
 |---|---|---|
-| `packages/web/server/runtime.ts` | 83+/31- | `packages/web/server/lib/fork/runtime.ts` |
+| `packages/web/server/runtime.ts` | 91+/31- | `packages/web/server/lib/fork/runtime.ts` (also registers dbhub gateway routes and plugin entries) |
 | `packages/web/server/lib/server-frame/feature-routes-runtime.ts` | 30+/0- | `lib/fork/routes.ts` (databases and branch comparison), `lib/fork/source-control-cache.ts`, `lib/fork/gitlab-issue-runtime.ts` |
+| `packages/web/server/lib/opencode/managed-config-file.ts` | 3+/0- | `lib/fork/dbhub-permissions.ts` (appends managed ask rules for dbhub tools) |
+| `packages/web/server/lib/routing/runtime.ts` | 2+/0- | `lib/fork/dbhub-permissions.ts` (dbhub actions always ask, bypassing the safety classifier) |
+| `packages/web/server/lib/routing/contracts.ts` | 1+/1- | Type contract: `HookPermissionVerdict.reason` adds `dbhub` |
+| `packages/web/server/lib/session-knowledge/runtime.ts` | 8+/1- | Integration point: appends `readDbhubPolicyText(directory)` to the extensions instruction entry |
 | `packages/web/server/lib/opencode/mcp.ts` | 22+/6- | `lib/fork/managed-mcp.ts` (five call points) |
 | `packages/web/server/lib/settings/settings-normalization-runtime.ts` | 17+/0- | `lib/fork/settings-normalization.ts` |
 | `packages/web/server/lib/settings/settings-reconciliation.ts` | 2+/1- | `lib/fork/managed-plugin-settings.ts` |

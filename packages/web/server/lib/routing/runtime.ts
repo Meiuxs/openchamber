@@ -7,6 +7,7 @@ import { jsonObjectSchema, safetyActionFor } from './safety-action.js';
 import type { SafetyAction, ToolCallInput } from './safety-action.js';
 import { holdMessage, safetyRuleFor } from './safety-rules.js';
 import { registerPermissionEvaluateRoute } from '../permission-auto-accept/hook.js';
+import { isDbhubApprovalAction } from '../fork/dbhub-permissions.js';
 import {
   CLASSIFIER_SOURCES,
   classifierEndpoint,
@@ -473,6 +474,7 @@ export function createRoutingRuntime({
   };
 
   const evaluateHookPermission = async (event: HookPermissionEvent): Promise<HookPermissionVerdict> => {
+    if (isDbhubApprovalAction(event.action)) return { effect: 'ask', reason: 'dbhub', kind: null };
     let call: ToolCallInput | null = null;
     if (event.source) {
       try {

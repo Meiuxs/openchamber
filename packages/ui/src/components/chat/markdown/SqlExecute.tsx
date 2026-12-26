@@ -22,7 +22,11 @@ import { copyTextToClipboard } from '@/lib/clipboard';
 import { useI18n } from '@/lib/i18n';
 import { runtimeFetch } from '@/lib/runtime-fetch';
 import { useDbHealthStore } from '@/stores/useDbHealthStore';
-import { bindingSlugOf, listDbBindings, resolveEffectiveBinding, type DbBindingChoice } from '@/lib/db-bindings/dsn';
+import {
+  listDbBindings,
+  resolveEffectiveBinding,
+  type DbBindingChoice,
+} from '@/lib/db-bindings/dsn';
 import {
   SQL_DISPLAY_ROW_LIMIT,
   formatSqlContext,
@@ -35,9 +39,7 @@ import {
   sqlSummaryOf,
   type SqlExecutionResult,
 } from '@/lib/db-bindings/sql-execute';
-import { selectMcpServersForDirectory, useMcpConfigStore } from '@/stores/useMcpConfigStore';
 import { useDbBindingStore } from '@/stores/useDbBindingStore';
-import { useDbSharedStore } from '@/stores/useDbSharedStore';
 import { useSqlExecutionStore, type SqlExecutionBinding } from '@/stores/useSqlExecutionStore';
 import { useInputStore } from '@/sync/input-store';
 import { CopyMenuItem, StatementTable } from './SqlExecuteParts';
@@ -51,11 +53,11 @@ type SqlExecuteControls = {
 type Translate = ReturnType<typeof useI18n>['t'];
 
 const modeLabelOf = (binding: DbBindingChoice, t: Translate): string => (
-  binding.spec.readonly ? t('settings.db.grid.readonly') : t('settings.db.grid.readwrite')
+  binding.readonly ? t('settings.db.grid.readonly') : t('settings.db.grid.readwrite')
 );
 
 const bindingLabelOf = (binding: DbBindingChoice): string => (
-  binding.spec.alias.trim() || bindingSlugOf(binding.entryName)
+  binding.alias.trim() || binding.id
 );
 
 const resultTextOf = (result: SqlExecutionResult, t: Translate): string => {
@@ -81,21 +83,25 @@ export const useSqlExecution = (input: {
 }): SqlExecuteControls => {
   const { t } = useI18n();
   const [confirming, setConfirming] = React.useState(false);
-  const allServers = useMcpConfigStore((state) => selectMcpServersForDirectory(state, input.directory || null));
-  const sharedBySlug = useDbSharedStore((state) => state.definitionsBySlug);
-  const ensureShared = useDbSharedStore((state) => state.ensureLoaded);
-  React.useEffect(() => {
-    void ensureShared();
-  }, [ensureShared]);
-  const bindings = React.useMemo(() => listDbBindings(allServers, sharedBySlug), [allServers, sharedBySlug]);
-  const primaryEntry = useDbBindingStore((state) => (
-    input.directory ? state.primaryByDirectory[input.directory] ?? null : null
+  const directoryState = useDbBindingStore((state) => (
+    input.directory ? state.stateByDirectory[input.directory] : undefined
   ));
-  const selectedEntry = useDbBindingStore((state) => (
+  const primaryId = directoryState?.primaryId ?? null;
+  const selectedId = useDbBindingStore((state) => (
     input.sessionId ? state.selectionBySession[input.sessionId] ?? null : null
   ));
-  const binding = resolveEffectiveBinding(bindings, primaryEntry, selectedEntry);
-  const bindingIdentity = binding ? `${binding.entryName}:${binding.spec.readonly ? 'ro' : 'rw'}` : '';
+
+  React.useEffect(() => {
+    if (!input.directory) return;
+    void useDbBindingStore.getState().ensureState(input.directory);
+  }, [input.directory]);
+
+  const bindings = React.useMemo(
+    () => listDbBindings(directoryState?.bindings ?? []),
+    [directoryState],
+  );
+  const binding = resolveEffectiveBinding(bindings, primaryId, selectedId);
+  const bindingIdentity = binding ? `${binding.id}:${binding.readonly ? 'ro' : 'rw'}` : '';
   const resultKey = input.sessionId && input.messageId && bindingIdentity
     ? sqlResultKey(input.sessionId, input.messageId, bindingIdentity, input.sql)
     : '';
@@ -108,25 +114,26 @@ export const useSqlExecution = (input: {
     else toast.error(t('markdownRenderer.code.sql.copyFailed'));
   }, [t]);
 
-  const execute = React.useCallback(async () => {
+  const execute = React.useCallback(async (confirmWrite: boolean) => {
     if (!binding || !resultKey || !input.sessionId || running) return;
     setConfirming(false);
     const executedBinding: SqlExecutionBinding = {
-      entryName: binding.entryName,
+      bindingId: binding.id,
       alias: bindingLabelOf(binding),
-      readonly: binding.spec.readonly,
+      readonly: binding.readonly,
     };
     useSqlExecutionStore.getState().setRun(resultKey);
     let result: SqlExecutionResult;
     let transportError: string | undefined;
     try {
-      const response = await runtimeFetch('/api/db/execute', {
+      const response = await runtimeFetch('/api/db/v2/execute', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-opencode-directory': input.directory },
         body: JSON.stringify({
-          alias: bindingSlugOf(binding.entryName),
+          source: binding.id,
+          sessionId: input.sessionId,
           sql: input.sql,
-          dbhubVersion: binding.spec.dbhubVersion,
+          confirmWrite,
         }),
       });
       const payload = await response.json().catch(() => null);
@@ -141,11 +148,11 @@ export const useSqlExecution = (input: {
     }
     const health = useDbHealthStore.getState();
     if (result.ok) {
-      health.recordQuery({ directory: input.directory, name: binding.entryName, ok: true });
+      health.recordQuery({ directory: input.directory, bindingId: binding.id, ok: true });
     } else if (transportError) {
       health.recordQuery({
         directory: input.directory,
-        name: binding.entryName,
+        bindingId: binding.id,
         ok: false,
         error: transportError,
         kind: 'connection',
@@ -270,7 +277,7 @@ export const useSqlExecution = (input: {
           <DialogHeader>
             <DialogTitle>{t('markdownRenderer.code.sql.confirmTitle', { binding: bindingLabel })}</DialogTitle>
             <DialogDescription>
-              {t(binding.spec.readonly
+              {t(binding.readonly
                 ? 'markdownRenderer.code.sql.confirmReadonlyHint'
                 : 'markdownRenderer.code.sql.confirmHint')}
             </DialogDescription>
@@ -287,7 +294,7 @@ export const useSqlExecution = (input: {
             <Button variant="ghost" onClick={() => setConfirming(false)}>
               {t('chat.appLink.confirm.cancel')}
             </Button>
-            <Button variant="destructive" data-sql-confirm-action onClick={() => void execute()}>
+            <Button variant="destructive" data-sql-confirm-action onClick={() => void execute(true)}>
               {t('markdownRenderer.code.sql.confirmAction')}
             </Button>
           </DialogFooter>

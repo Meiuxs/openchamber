@@ -1,92 +1,83 @@
 import { afterEach, beforeEach, describe, expect, test } from 'bun:test';
 
-import type { SharedDbDefinition } from './dsn';
-import { useDbBindingStore } from '@/stores/useDbBindingStore';
-import { useDbSharedStore } from '@/stores/useDbSharedStore';
-import { useMcpConfigStore, type McpServerWithScope } from '@/stores/useMcpConfigStore';
+import type { DbBindingView } from './dsn';
+import { useDbBindingStore, emptyDbDirectoryState } from '@/stores/useDbBindingStore';
 
 import { announceDbBindingNote, dbBindingNoteForSend } from './composerBinding';
 
 const DIRECTORY = '/work/api';
 
-const definition: SharedDbDefinition = {
+const binding = (overrides: Partial<DbBindingView> = {}): DbBindingView => ({
+  id: 'bnd_orders',
   alias: 'orders',
   engine: 'mysql',
   host: 'db.local',
   port: '3306',
   database: 'orders',
   username: 'u',
-  password: 'p',
   sslMode: '',
-  version: 1,
+  readonly: true,
+  dbhubVersion: '2.2.0',
+  maxRows: null,
+  queryTimeout: 60,
+  ssh: null,
+  hasPassword: true,
+  hasSshPassword: false,
+  hasSshPassphrase: false,
+  sharedSlug: null,
+  disabled: false,
+  status: 'ready',
   createdAt: '2026-12-01T00:00:00.000Z',
   updatedAt: '2026-12-03T09:30:00.000Z',
-  readonlyConfigPath: '/data/orders.readonly.toml',
-  readwriteConfigPath: '/data/orders.readwrite.toml',
-};
-
-const sharedPointer = (): McpServerWithScope => ({
-  name: 'dbhub-orders',
-  type: 'local',
-  command: ['npx', '-y', '@bytebase/dbhub@latest', '--config', definition.readonlyConfigPath, '--transport', 'stdio'],
-  environment: {
-    OPENCHAMBER_DB_SHARED: 'orders',
-    OPENCHAMBER_DB_READONLY: '1',
-    OPENCHAMBER_DB_REVISION: definition.updatedAt,
-  },
-  disabled: false,
-  scope: 'project',
+  ...overrides,
 });
 
-// SAFETY: the test translator returns the template the binding prompt lookup expects.
-const t = ((key: string) => (
-  key === 'settings.db.prompt.binding' ? '{name} {entry} {target} {mode}' : key
-)) as Parameters<typeof dbBindingNoteForSend>[0]['t'];
-const originalEnsureLoaded = useDbSharedStore.getState().ensureLoaded;
-const originalLoadMcpConfigs = useMcpConfigStore.getState().loadMcpConfigs;
+// SAFETY: the test translator returns the templates the binding prompt lookup expects.
+const translations: Record<string, string> = {
+  'settings.db.prompt.binding': '{name} {entry} {target} {mode}',
+  'settings.db.grid.readonly': '只读',
+  'settings.db.grid.readwrite': '读写',
+};
+const t = ((key: string) => translations[key] ?? key) as Parameters<typeof dbBindingNoteForSend>[0]['t'];
+
+const originalEnsureState = useDbBindingStore.getState().ensureState;
+const originalLoadState = useDbBindingStore.getState().loadState;
 
 beforeEach(() => {
   useDbBindingStore.setState({
+    stateByDirectory: {},
     primaryByDirectory: {},
     selectionBySession: {},
     announcedBySession: {},
-  });
-  useDbSharedStore.setState({
-    definitionsBySlug: {},
-    problems: [],
-    loaded: false,
-    loading: false,
-    error: null,
-    ensureLoaded: originalEnsureLoaded,
-  });
-  useMcpConfigStore.setState({
-    serversByDirectory: {},
-    loadMcpConfigs: originalLoadMcpConfigs,
+    ensureState: originalEnsureState,
+    loadState: originalLoadState,
   });
 });
 
 afterEach(() => {
-  useDbSharedStore.setState({ ensureLoaded: originalEnsureLoaded });
-  useMcpConfigStore.setState({ loadMcpConfigs: originalLoadMcpConfigs });
+  useDbBindingStore.setState({
+    ensureState: originalEnsureState,
+    loadState: originalLoadState,
+  });
 });
 
 describe('composer database binding note', () => {
-  test('starts loading shared definitions and project MCP config, and resolves the note once they are loaded', async () => {
-    let sharedLoaded = false;
-    let mcpLoaded = false;
-    useDbSharedStore.setState({
-      ensureLoaded: async () => {
+  test('prefetches project state and resolves the note once loaded', async () => {
+    let loaded = false;
+    useDbBindingStore.setState({
+      ensureState: async (directory) => {
+        expect(directory).toBe(DIRECTORY);
         await Promise.resolve();
-        sharedLoaded = true;
-        useDbSharedStore.setState({ definitionsBySlug: { orders: definition }, loaded: true });
-        return true;
-      },
-    });
-    useMcpConfigStore.setState({
-      loadMcpConfigs: async (options) => {
-        expect(options?.directory).toBe(DIRECTORY);
-        mcpLoaded = true;
-        useMcpConfigStore.setState({ serversByDirectory: { [DIRECTORY]: [sharedPointer()] } });
+        loaded = true;
+        useDbBindingStore.setState({
+          stateByDirectory: {
+            [DIRECTORY]: {
+              ...emptyDbDirectoryState,
+              bindings: [binding()],
+              primaryId: 'bnd_orders',
+            },
+          },
+        });
         return true;
       },
     });
@@ -94,44 +85,47 @@ describe('composer database binding note', () => {
     const first = await dbBindingNoteForSend({ directory: DIRECTORY, sessionId: 'ses_1', isBtwActive: false, t });
     expect(first).toBeNull();
     await Promise.resolve();
-    expect(sharedLoaded).toBe(true);
-    expect(mcpLoaded).toBe(true);
+    expect(loaded).toBe(true);
 
     const note = await dbBindingNoteForSend({ directory: DIRECTORY, sessionId: 'ses_1', isBtwActive: false, t });
     expect(note?.text).toContain('orders');
-    expect(note?.text).toContain('dbhub-orders');
+    expect(note?.text).toContain('bnd_orders');
     expect(note?.text).toContain('db.local:3306/orders');
   });
 
-  test('still resolves the note when loading shared definitions fails', async () => {
-    useDbSharedStore.setState({
-      ensureLoaded: async () => { throw new Error('offline'); },
-    });
-    useMcpConfigStore.setState({
-      serversByDirectory: {
-        [DIRECTORY]: [{
-          name: 'dbhub-local',
-          type: 'local',
-          command: ['npx', '-y', '@bytebase/dbhub@latest', '--config', '/work/api/.opencode/dbhub/dbhub-local.toml', '--transport', 'stdio'],
-          environment: { DSN: 'mysql://u:p@localhost:3306/local' },
-          disabled: false,
-          scope: 'project',
-        }],
+  test('uses the primary and lets a session selection override it', async () => {
+    useDbBindingStore.setState({
+      stateByDirectory: {
+        [DIRECTORY]: {
+          ...emptyDbDirectoryState,
+          bindings: [
+            binding({ id: 'bnd_orders', alias: 'orders', host: 'db.orders' }),
+            binding({ id: 'bnd_archive', alias: 'archive', host: 'db.archive', database: 'archive', readonly: false }),
+          ],
+          primaryId: 'bnd_orders',
+        },
       },
+      selectionBySession: { ses_2: 'bnd_archive' },
     });
 
-    const note = await dbBindingNoteForSend({ directory: DIRECTORY, sessionId: 'ses_1', isBtwActive: false, t });
-    expect(note?.text).toContain('local');
+    const primary = await dbBindingNoteForSend({ directory: DIRECTORY, sessionId: null, isBtwActive: false, t });
+    expect(primary?.text).toBe('orders bnd_orders db.orders:3306/orders 只读');
+
+    const selected = await dbBindingNoteForSend({ directory: DIRECTORY, sessionId: 'ses_2', isBtwActive: false, t });
+    expect(selected?.text).toBe('archive bnd_archive db.archive:3306/archive 读写');
   });
 
   test('records the announcement on the actual session and skips btw sessions', async () => {
-    useDbSharedStore.setState({
-      definitionsBySlug: { orders: definition },
-      loaded: true,
-      ensureLoaded: async () => true,
+    useDbBindingStore.setState({
+      stateByDirectory: {
+        [DIRECTORY]: {
+          ...emptyDbDirectoryState,
+          bindings: [binding()],
+          primaryId: 'bnd_orders',
+        },
+      },
+      selectionBySession: { ses_2: 'bnd_orders' },
     });
-    useMcpConfigStore.setState({ serversByDirectory: { [DIRECTORY]: [sharedPointer()] } });
-    useDbBindingStore.setState({ selectionBySession: { ses_2: 'dbhub-orders' } });
 
     const note = await dbBindingNoteForSend({ directory: DIRECTORY, sessionId: null, isBtwActive: false, t });
     expect(note).not.toBeNull();

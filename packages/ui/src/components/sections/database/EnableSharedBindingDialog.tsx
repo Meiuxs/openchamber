@@ -12,12 +12,12 @@ import {
 import { Input } from '@/components/ui/input';
 import { toast } from '@/components/ui';
 import { useI18n } from '@/lib/i18n';
-import { DEFAULT_DBHUB_VERSION, type SharedDbDefinition } from '@/lib/db-bindings/dsn';
+import { DEFAULT_DBHUB_VERSION, type DbSharedView } from '@/lib/db-bindings/dsn';
 
 export type SharedBindingMode = 'readonly' | 'readwrite';
 
 interface EnableSharedBindingDialogProps {
-  definition: SharedDbDefinition | null;
+  definition: DbSharedView | null;
   onClose: () => void;
   onConfirm: (mode: SharedBindingMode, version: string) => Promise<boolean>;
 }

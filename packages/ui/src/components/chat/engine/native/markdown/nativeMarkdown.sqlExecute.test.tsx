@@ -29,7 +29,7 @@ let nextPayload: ExecutePayload = { ok: true, statements: [{ sql: 'SELECT 1 AS n
 globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
   fetchCalls.push({ url: String(input), init: init ?? {} });
   const url = new URL(String(input), browser.location.origin);
-  if (url.pathname === '/api/db/execute') {
+  if (url.pathname === '/api/db/v2/execute') {
     return new Response(JSON.stringify(nextPayload), { status: 200, headers: { 'Content-Type': 'application/json' } });
   }
   if (url.pathname === '/api/fs/home') return Response.json({ home: '/home/test' });
@@ -42,7 +42,6 @@ globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) =>
 
 const { getDefaultTheme } = await import('@/lib/theme/themes');
 const { IslandHub } = await import('../islandHub');
-const { useMcpConfigStore } = await import('@/stores/useMcpConfigStore');
 const { useDbBindingStore } = await import('@/stores/useDbBindingStore');
 const { useDbSharedStore } = await import('@/stores/useDbSharedStore');
 const { useSqlExecutionStore } = await import('@/stores/useSqlExecutionStore');
@@ -64,13 +63,18 @@ const portalHost = document.createElement('div');
 let portals: Root;
 
 const bindingServer = (readonly: boolean) => ({
-  name: 'dbhub-orders',
-  type: 'local',
-  command: ['npx', '-y', '@bytebase/dbhub@2.1.0', '--config', '/repo/.opencode/dbhub/dbhub-orders.toml', '--transport', 'stdio'],
-  environment: { DSN: 'postgresql://localhost:5432/shop', OPENCHAMBER_DB_READONLY: readonly ? '1' : '0' },
-  disabled: false,
-  scope: 'project',
+  id: 'dbh_orders', alias: 'orders', engine: 'postgresql' as const, host: 'localhost', port: '5432', database: 'shop',
+  username: '', sslMode: '' as const, readonly, dbhubVersion: '2.1.0', maxRows: null, queryTimeout: 60,
+  ssh: null, hasPassword: false, hasSshPassword: false, hasSshPassphrase: false, sharedSlug: null,
+  disabled: false, status: 'ready' as const, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
 });
+const seedBindings = (bindings: Array<ReturnType<typeof bindingServer>>) => {
+  useDbBindingStore.setState({
+    stateByDirectory: { [directory]: { bindings, primaryId: null, sharedBySlug: {}, sharedProblems: [] } },
+    primaryByDirectory: {},
+    selectionBySession: {},
+  });
+};
 
 beforeAll(() => {
   document.body.append(nativeHost, portalHost);
@@ -86,8 +90,7 @@ afterAll(async () => {
 beforeEach(() => {
   fetchCalls = [];
   nextPayload = { ok: true, statements: [{ sql: 'SELECT 1 AS n;', rows: [{ n: 1 }], count: 1 }] };
-  // SAFETY: bindingServer builds the mcp server fields the markdown execution path reads.
-  useMcpConfigStore.setState({ serversByDirectory: { [directory]: [bindingServer(true) as never] } });
+  seedBindings([bindingServer(true)]);
   useDbBindingStore.setState({ primaryByDirectory: {}, selectionBySession: {} });
   useDbSharedStore.setState({ definitionsBySlug: {}, problems: [], loaded: true, loading: false, error: null });
   useSqlExecutionStore.setState({ byKey: {} });
@@ -154,7 +157,7 @@ test('a settled native SQL block offers Run while streaming, peek and missing bi
   expect(nonSql.element.querySelector('[data-sql-execute]')).toBeNull();
   await unmount(nonSql);
 
-  useMcpConfigStore.setState({ serversByDirectory: {} });
+  seedBindings([]);
   const missing = await mount(SQL);
   expect(missing.element.querySelector('[data-sql-execute]')).toBeNull();
   await unmount(missing);
@@ -170,17 +173,17 @@ test('native SQL Run confirms then executes and records the result for AI', asyn
     const confirm = document.querySelector<HTMLElement>('[data-sql-confirm]');
     expect(confirm).not.toBeNull();
     expect(confirm?.textContent).toContain('This binding is read-only');
-    expect(fetchCalls.filter((call) => call.url.endsWith('/api/db/execute'))).toHaveLength(0);
+    expect(fetchCalls.filter((call) => call.url.endsWith('/api/db/v2/execute'))).toHaveLength(0);
 
     const action = document.querySelector<HTMLElement>('[data-sql-confirm-action]');
     expect(action).not.toBeNull();
     await act(async () => { action?.click(); });
     await waitFor(() => view.element.querySelector('[data-sql-result]') !== null);
 
-    const executeCalls = fetchCalls.filter((call) => call.url.endsWith('/api/db/execute'));
+    const executeCalls = fetchCalls.filter((call) => call.url.endsWith('/api/db/v2/execute'));
     expect(executeCalls).toHaveLength(1);
     expect(JSON.parse(String(executeCalls[0]?.init.body))).toEqual({
-      alias: 'orders', sql: 'SELECT 1 AS n;', dbhubVersion: '2.1.0',
+      source: 'dbh_orders', sessionId, sql: 'SELECT 1 AS n;', confirmWrite: true,
     });
     expect(new Headers(executeCalls[0]?.init.headers).get('x-opencode-directory')).toBe(directory);
 

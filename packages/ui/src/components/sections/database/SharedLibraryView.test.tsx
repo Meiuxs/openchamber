@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeEach, expect, spyOn, test } from 'bun:test';
+import { afterAll, afterEach, beforeEach, expect, mock, spyOn, test } from 'bun:test';
 import React from 'react';
 import { Window } from 'happy-dom';
 
@@ -40,37 +40,40 @@ const { SharedLibraryView } = await import('./SharedLibraryView');
 const { useDbSharedStore } = await import('@/stores/useDbSharedStore');
 const { useDbHealthStore } = await import('@/stores/useDbHealthStore');
 const { useProjectsStore } = await import('@/stores/useProjectsStore');
-const { useMcpConfigStore } = await import('@/stores/useMcpConfigStore');
 const { createProjectIdFromPath } = await import('@/lib/projectId');
-type SharedDbDefinition = import('@/lib/db-bindings/dsn').SharedDbDefinition;
+type DbSharedView = import('@/lib/db-bindings/dsn').DbSharedView;
+type DbSharedStoreState = ReturnType<typeof useDbSharedStore.getState>;
 
 const initialShared = useDbSharedStore.getState();
 const initialHealth = useDbHealthStore.getState();
 const initialProjects = useProjectsStore.getState();
-const initialMcp = useMcpConfigStore.getState();
 const container = document.createElement('div');
 document.body.appendChild(container);
 const root = createRoot(container);
 const projectId = createProjectIdFromPath('/work/api');
 
-const definitionOf = (alias: string, changes: Partial<SharedDbDefinition> = {}): SharedDbDefinition => ({
+const definitionOf = (alias: string, changes: Partial<DbSharedView> = {}): DbSharedView => ({
+  slug: alias,
   alias,
   engine: 'postgresql',
   host: `${alias}.local`,
   port: '5432',
   database: 'shop',
   username: 'svc',
-  password: 'pass',
   sslMode: '',
-  version: 1,
+  readonly: true,
+  maxRows: null,
+  queryTimeout: 60,
+  ssh: null,
+  hasPassword: true,
+  hasSshPassword: false,
+  hasSshPassphrase: false,
   createdAt: '2026-01-01T00:00:00.000Z',
-  readonlyConfigPath: `/data/dbhub-shared/${alias}.readonly.toml`,
-  readwriteConfigPath: `/data/dbhub-shared/${alias}.readwrite.toml`,
   updatedAt: '2026-01-01T00:00:00.000Z',
   ...changes,
 });
 
-const setShared = (overrides: Partial<ReturnType<typeof useDbSharedStore.getState>>) => {
+const setShared = (overrides: Partial<DbSharedStoreState>) => {
   useDbSharedStore.setState({
     definitionsBySlug: {},
     problems: [],
@@ -101,11 +104,6 @@ beforeEach(() => {
     probeShared: async () => null,
     forgetShared: () => {},
   });
-  useMcpConfigStore.setState({
-    serversByDirectory: {},
-    loadMcpConfigs: async () => true,
-    createMcp: async () => ({ ok: true }),
-  });
 });
 
 afterEach(async () => {
@@ -118,7 +116,6 @@ afterAll(async () => {
   useDbSharedStore.setState(initialShared, true);
   useDbHealthStore.setState(initialHealth, true);
   useProjectsStore.setState(initialProjects, true);
-  useMcpConfigStore.setState(initialMcp, true);
   browser.close();
 });
 
@@ -181,22 +178,25 @@ test('shows loading and error states with a retry action', async () => {
   expect(reloads).toBe(1);
 });
 
-test('renders scope labels, filters by search, and lists orphan problems', async () => {
+test('renders scope labels, filters by search, and lists string problems', async () => {
   setShared({
     definitionsBySlug: {
       orders: definitionOf('orders', { projectIds: [projectId] }),
       billing: definitionOf('billing'),
+      secretless: definitionOf('secretless', { status: 'missingSecret' }),
     },
-    problems: [{ alias: 'broken', error: 'bad json', kind: 'json' }],
+    problems: ['shared/broken.toml: bad json'],
   });
   await renderView();
   expect(container.textContent).toContain('orders');
   expect(container.textContent).toContain('1 project');
   expect(container.textContent).toContain('billing');
   expect(container.textContent).toContain('All projects');
+  expect(container.textContent).toContain('Credential missing');
   expect(container.textContent).toContain('Shared definition files need attention');
-  expect(container.textContent).toContain('broken');
+  expect(container.textContent).toContain('shared/broken.toml: bad json');
   expect(container.textContent).toContain('Damaged');
+  expect(Array.from(container.querySelectorAll('button')).some((entry) => entry.textContent?.trim() === 'Replace')).toBe(false);
 
   const search = container.querySelector<HTMLInputElement>('input[placeholder="Search shared databases"]');
   if (!search) throw new Error('Missing shared search input');
@@ -209,45 +209,97 @@ test('renders scope labels, filters by search, and lists orphan problems', async
   expect(container.textContent).not.toContain('orders.local');
 });
 
-test('replacing a damaged definition removes it and opens a prefilled dialog', async () => {
-  let removed: string[] = [];
+test('editing a shared definition locks the alias and always sends limits', async () => {
+  const updates: Array<{ slug: string; input: Record<string, unknown> }> = [];
   setShared({
-    problems: [{ alias: 'broken', error: 'bad json', kind: 'json' }],
-    removeShared: async (alias) => {
-      removed = [...removed, alias];
+    definitionsBySlug: { orders: definitionOf('orders', { projectIds: [projectId] }) },
+    updateShared: async (slug, input) => {
+      updates.push({ slug, input: input as unknown as Record<string, unknown> });
       return { ok: true };
     },
   });
-  await renderView();
-  await openActions('broken');
-  await waitFor(() => document.querySelector('[role="menuitem"]') !== null);
-  const replace = menuItem('Replace');
-  await act(async () => { replace.click(); });
-  await waitFor(() => removed.length === 1);
-  await waitFor(() => document.querySelector<HTMLInputElement>('input[placeholder="orders-db"]') !== null);
-  const aliasInput = document.querySelector<HTMLInputElement>('input[placeholder="orders-db"]');
-  expect(aliasInput?.value).toBe('broken');
-  expect(aliasInput?.disabled).toBe(true);
+  const successSpy = spyOn(toast, 'success').mockImplementation(() => 'toast');
+  try {
+    await renderView();
+    await openActions('orders');
+    await waitFor(() => document.querySelector('[role="menuitem"]') !== null);
+    await act(async () => { menuItem('Edit shared database').click(); });
+    await waitFor(() => document.body.textContent?.includes('Edit orders') === true);
+    const aliasInput = document.querySelector<HTMLInputElement>('input[placeholder="orders-db"]');
+    expect(aliasInput?.value).toBe('orders');
+    expect(aliasInput?.disabled).toBe(true);
+    await act(async () => { button('Save shared database').click(); });
+    await waitFor(() => updates.length === 1);
+    expect(updates[0]?.slug).toBe('orders');
+    expect(updates[0]?.input).toMatchObject({
+      alias: 'orders',
+      engine: 'postgresql',
+      host: 'orders.local',
+      database: 'shop',
+      readonly: true,
+      projectIds: [projectId],
+    });
+    expect(updates[0]?.input).toHaveProperty('maxRows');
+    expect(updates[0]?.input).toHaveProperty('queryTimeout');
+    await waitFor(() => document.body.textContent?.includes('Edit orders') === false);
+  } finally {
+    successSpy.mockRestore();
+  }
+});
+
+test('testing a shared definition probes it by slug with force', async () => {
+  const probes: Array<{ slug: string; force: boolean }> = [];
+  setShared({ definitionsBySlug: { orders: definitionOf('orders') } });
+  useDbHealthStore.setState({
+    byKey: {},
+    probing: {},
+    probeShared: mock(async (definition: string | Pick<DbSharedView, 'slug' | 'alias'>, _options?: { force?: boolean }) => {
+      probes.push({ slug: typeof definition === 'string' ? definition : definition.slug, force: _options?.force === true });
+      return { ok: true, at: 1, source: 'probe' as const, detail: 'connected' };
+    }),
+    forgetShared: () => {},
+  });
+  const successSpy = spyOn(toast, 'success').mockImplementation(() => 'toast');
+  try {
+    await renderView();
+    await openActions('orders');
+    await waitFor(() => document.querySelector('[role="menuitem"]') !== null);
+    await act(async () => { menuItem('Test connection').click(); });
+    await waitFor(() => probes.length === 1);
+    expect(probes[0]).toEqual({ slug: 'orders', force: true });
+    expect(successSpy).toHaveBeenCalled();
+  } finally {
+    successSpy.mockRestore();
+  }
 });
 
 test('deleting a shared definition requires typing its name and reports failures', async () => {
   const errorSpy = spyOn(toast, 'error').mockImplementation(() => 'toast');
   const successSpy = spyOn(toast, 'success').mockImplementation(() => 'toast');
+  const forgotten: string[] = [];
+  const forget = mock((...args: unknown[]): void => {
+    forgotten.push(String(args[0]));
+  });
   let removed: string[] = [];
   let fail = true;
   setShared({
     definitionsBySlug: { orders: definitionOf('orders') },
-    removeShared: async (alias) => {
-      removed = [...removed, alias];
+    removeShared: async (slug) => {
+      removed = [...removed, slug];
       return fail ? { ok: false, error: 'busy' } : { ok: true };
     },
+  });
+  useDbHealthStore.setState({
+    byKey: {},
+    probing: {},
+    probeShared: async () => null,
+    forgetShared: forget,
   });
   try {
     await renderView();
     await openActions('orders');
     await waitFor(() => document.querySelector('[role="menuitem"]') !== null);
-    const deleteItem = menuItem('Delete');
-    await act(async () => { deleteItem.click(); });
+    await act(async () => { menuItem('Delete').click(); });
     await waitFor(() => document.body.textContent?.includes('Delete orders?') === true);
     const confirm = button('Delete', document.body);
     expect(confirm.disabled).toBe(true);
@@ -270,6 +322,7 @@ test('deleting a shared definition requires typing its name and reports failures
     await act(async () => { button('Delete', document.body).click(); });
     await waitFor(() => successSpy.mock.calls.length > 0);
     expect(document.body.textContent).not.toContain('Delete orders?');
+    expect(forgotten).toEqual(['orders']);
   } finally {
     errorSpy.mockRestore();
     successSpy.mockRestore();

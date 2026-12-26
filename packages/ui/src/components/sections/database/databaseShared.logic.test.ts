@@ -1,14 +1,11 @@
 import { describe, expect, test } from 'bun:test';
 
 import type { ProjectEntry } from '@/lib/api/types';
-import type { SharedDbDefinition } from '@/lib/db-bindings/dsn';
-import type { McpServerWithScope } from '@/stores/useMcpConfigStore';
+import type { DbBindingView, DbSharedView } from '@/lib/db-bindings/dsn';
 
 import {
   filterScopeProjects,
   initialSharedScope,
-  isSharedPointerMisconfigured,
-  isSharedPointerStale,
   missingScopeProjectIds,
   newDefinitionProjectIds,
   projectLabelOf,
@@ -24,36 +21,59 @@ const project = (id: string, label?: string, path = `D:/work/${id}`): ProjectEnt
   ...(label ? { label } : {}),
 });
 
-const definition = (alias: string, projectIds?: string[]): SharedDbDefinition => ({
-  alias,
+const definition = (slug: string, projectIds?: string[]): DbSharedView => ({
+  slug,
+  alias: slug,
   engine: 'mysql',
   host: 'db.local',
   port: '3306',
-  database: alias,
+  database: slug,
   username: 'u',
-  password: 'p',
   sslMode: '',
+  readonly: true,
+  maxRows: null,
+  queryTimeout: 60,
+  ssh: null,
+  hasPassword: true,
+  hasSshPassword: false,
+  hasSshPassphrase: false,
   ...(projectIds ? { projectIds } : {}),
-  version: 1,
   createdAt: '2026-12-01T00:00:00.000Z',
   updatedAt: '2026-12-01T01:00:00.000Z',
-  readonlyConfigPath: `/d/${alias}.readonly.toml`,
-  readwriteConfigPath: `/d/${alias}.readwrite.toml`,
 });
 
-const pointer = (overrides: Record<string, unknown> = {}): McpServerWithScope => ({
-  name: 'dbhub-a',
-  type: 'local',
-  command: ['npx', '-y', '@bytebase/dbhub', '--config', '/d/a.readonly.toml', '--transport', 'stdio'],
-  environment: { OPENCHAMBER_DB_SHARED: 'a', OPENCHAMBER_DB_REVISION: '2026-12-01T01:00:00.000Z' },
+const sharedBinding = (slug: string | null, overrides: Partial<DbBindingView> = {}): DbBindingView => ({
+  id: `bnd_${slug ?? 'local'}`,
+  alias: slug ?? 'local',
+  engine: 'mysql',
+  host: 'db.local',
+  port: '3306',
+  database: 'app',
+  username: 'u',
+  sslMode: '',
+  readonly: true,
+  dbhubVersion: '2.2.0',
+  maxRows: null,
+  queryTimeout: 60,
+  ssh: null,
+  hasPassword: true,
+  hasSshPassword: false,
+  hasSshPassphrase: false,
+  sharedSlug: slug,
+  disabled: false,
+  status: slug ? 'ready' : 'ready',
+  createdAt: '2026-12-01T00:00:00.000Z',
+  updatedAt: '2026-12-01T01:00:00.000Z',
   ...overrides,
-} as unknown as McpServerWithScope);
+});
 
 describe('database shared logic', () => {
-  test('lists definitions that have no project pointer yet', () => {
+  test('lists definitions that have no shared binding yet', () => {
     const definitions = [definition('a'), definition('b')];
     expect(sharedDefinitionsToEnable(definitions, [], null)).toHaveLength(2);
-    expect(sharedDefinitionsToEnable(definitions, [pointer()], null).map((entry) => entry.alias)).toEqual(['b']);
+    expect(sharedDefinitionsToEnable(definitions, [sharedBinding('a')], null).map((entry) => entry.slug)).toEqual(['b']);
+    // A local binding with an unrelated alias does not hide a shared definition.
+    expect(sharedDefinitionsToEnable(definitions, [sharedBinding(null)], null)).toHaveLength(2);
   });
 
   test('offers only the definitions whose scope includes the current project', () => {
@@ -61,44 +81,20 @@ describe('database shared logic', () => {
       definition('everywhere'),
       definition('team', ['path_a', 'path_b']),
     ];
-    expect(sharedDefinitionsToEnable(definitions, [], 'path_a').map((entry) => entry.alias))
+    expect(sharedDefinitionsToEnable(definitions, [], 'path_a').map((entry) => entry.slug))
       .toEqual(['everywhere', 'team']);
-    expect(sharedDefinitionsToEnable(definitions, [], 'path_c').map((entry) => entry.alias))
+    expect(sharedDefinitionsToEnable(definitions, [], 'path_c').map((entry) => entry.slug))
       .toEqual(['everywhere']);
-    expect(sharedDefinitionsToEnable(definitions, [], null).map((entry) => entry.alias))
+    expect(sharedDefinitionsToEnable(definitions, [], null).map((entry) => entry.slug))
       .toEqual(['everywhere']);
     expect(sharedDefinitionsToEnable(definitions, [
-      pointer({ environment: { OPENCHAMBER_DB_SHARED: 'team' } }),
-    ], 'path_a').map((entry) => entry.alias)).toEqual(['everywhere']);
+      sharedBinding('team'),
+    ], 'path_a').map((entry) => entry.slug)).toEqual(['everywhere']);
   });
 
   test('sends no project list when every project may see the definition', () => {
     expect(sharedScopePayload(true, ['path_a'])).toBeUndefined();
     expect(sharedScopePayload(false, ['path_a', 'path_b'])).toEqual(['path_a', 'path_b']);
-  });
-
-  test('marks a pointer stale when its revision differs from the definition', () => {
-    expect(isSharedPointerStale(pointer(), definition('a'))).toBe(false);
-    expect(isSharedPointerStale(pointer({ environment: { OPENCHAMBER_DB_SHARED: 'a', OPENCHAMBER_DB_REVISION: 'old' } }), definition('a'))).toBe(true);
-    expect(isSharedPointerStale(pointer({ environment: { OPENCHAMBER_DB_SHARED: 'a' } }), definition('a'))).toBe(true);
-  });
-
-  test('detects a pointer whose config path, mode, revision, or config file is wrong', () => {
-    expect(isSharedPointerMisconfigured(pointer(), definition('a'))).toBe(false);
-    expect(isSharedPointerMisconfigured(pointer({
-      command: ['npx', '-y', '@bytebase/dbhub', '--config', '/old/a.readonly.toml'],
-    }), definition('a'))).toBe(true);
-    expect(isSharedPointerMisconfigured(pointer({ command: ['npx', '-y', '@bytebase/dbhub'] }), definition('a'))).toBe(true);
-    expect(isSharedPointerMisconfigured(pointer({
-      command: ['npx', '-y', '@bytebase/dbhub', '--config', '/d/a.readwrite.toml'],
-      environment: { OPENCHAMBER_DB_SHARED: 'a', OPENCHAMBER_DB_REVISION: '2026-12-01T01:00:00.000Z', OPENCHAMBER_DB_READONLY: '1' },
-    }), definition('a'))).toBe(true);
-    expect(isSharedPointerMisconfigured(pointer({
-      environment: { OPENCHAMBER_DB_SHARED: 'a' },
-    }), definition('a'))).toBe(true);
-    expect(isSharedPointerMisconfigured(pointer(), definition('a'), [
-      { alias: 'a', kind: 'toml-missing', mode: 'readonly' },
-    ])).toBe(true);
   });
 
   test('starts a new definition in the current project', () => {

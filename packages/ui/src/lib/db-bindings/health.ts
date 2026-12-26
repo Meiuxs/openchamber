@@ -1,12 +1,3 @@
-import {
-  DEFAULT_DBHUB_VERSION,
-  type SharedDbDefinition,
-} from './dsn';
-
-/**
- * What a health check found. `kind` is only present when the server could tell
- * why it failed; older servers and network errors simply omit it.
- */
 export type DbHealthKind = 'config' | 'connection' | 'startup' | 'timeout';
 
 /** Where the result came from: an explicit probe, a real query, or a dialog test. */
@@ -16,7 +7,7 @@ export interface DbHealthEntry {
   ok: boolean;
   kind?: DbHealthKind;
   error?: string;
-  /** Handshake detail of a successful probe, e.g. "dbhub 2.1.0". */
+  /** Handshake detail of a successful probe, e.g. "dbhub 2.2.0". */
   detail?: string;
   at: number;
   source: DbHealthSource;
@@ -25,10 +16,10 @@ export interface DbHealthEntry {
 /** A probe is a real dbhub process plus a database connection; keep it rare. */
 export const DB_HEALTH_TTL_MS = 60_000;
 
-export const healthKeyOf = (directory: string | null, name: string): string =>
-  `${directory ?? ''}::${name}`;
+export const healthKeyOf = (directory: string | null, bindingId: string): string =>
+  `${directory ?? ''}::${bindingId}`;
 
-export const sharedHealthKeyOf = (alias: string): string => healthKeyOf(null, `shared:${alias}`);
+export const sharedHealthKeyOf = (slug: string): string => healthKeyOf(null, `shared:${slug}`);
 
 export const isHealthFresh = (
   entry: DbHealthEntry | undefined,
@@ -83,26 +74,16 @@ const failedEntry = (error: unknown, source: DbHealthSource, at: number): DbHeal
   source,
 });
 
-/**
- * Probe a binding that already exists in a project. The server resolves the
- * `--config` from the MCP entry, so this tests exactly what a query would load.
- */
+/** Probe one project binding through its v2 route. */
 export const probeBindingHealth = async (
   fetchImpl: FetchLike,
-  input: { directory: string; alias: string; dbhubVersion?: string },
+  input: { directory: string; bindingId: string },
   at: number = Date.now(),
 ): Promise<DbHealthEntry> => {
   try {
-    const response = await fetchImpl('/api/db/probe', {
+    const response = await fetchImpl(`/api/db/v2/bindings/${encodeURIComponent(input.bindingId)}/probe`, {
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-opencode-directory': input.directory,
-      },
-      body: JSON.stringify({
-        alias: input.alias,
-        ...(input.dbhubVersion ? { dbhubVersion: input.dbhubVersion } : {}),
-      }),
+      headers: { 'x-opencode-directory': input.directory },
     });
     const payload = await response.json().catch(() => null);
     return parseHealthResponse(response.status, payload, 'probe', at);
@@ -111,16 +92,18 @@ export const probeBindingHealth = async (
   }
 };
 
+export const sharedSlugOf = (definition: string | { slug?: string; alias?: string }): string =>
+  typeof definition === 'string' ? definition : (definition.slug ?? definition.alias ?? '');
+
 export const probeSharedHealth = async (
   fetchImpl: FetchLike,
-  definition: SharedDbDefinition,
+  definition: string | { slug?: string; alias?: string },
   at: number = Date.now(),
 ): Promise<DbHealthEntry> => {
   try {
-    const response = await fetchImpl(`/api/db/shared/${encodeURIComponent(definition.alias)}/probe`, {
+    const slug = sharedSlugOf(definition);
+    const response = await fetchImpl(`/api/db/v2/shared/${encodeURIComponent(slug)}/probe`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ dbhubVersion: DEFAULT_DBHUB_VERSION }),
     });
     const payload = await response.json().catch(() => null);
     return parseHealthResponse(response.status, payload, 'probe', at);

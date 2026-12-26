@@ -5,20 +5,24 @@ import { directoryEnvironment } from './test-support/directoryEnvironment';
 const environment = directoryEnvironment({ home: '/workspace', fakeTimers: false });
 
 const definition = {
+  slug: 'orders',
   alias: 'orders',
   engine: 'mysql',
   host: 'db.local',
   port: '3306',
   database: 'orders',
   username: 'u',
-  password: 'p',
   sslMode: '',
-  version: 1,
+  readonly: true,
+  maxRows: null,
+  queryTimeout: 60,
+  ssh: null,
+  hasPassword: true,
+  hasSshPassword: false,
+  hasSshPassphrase: false,
   createdAt: '2026-12-01T00:00:00.000Z',
   updatedAt: '2026-12-01T00:00:00.000Z',
-  readonlyConfigPath: '/d/orders.readonly.toml',
-  readwriteConfigPath: '/d/orders.readwrite.toml',
-} as const;
+};
 
 const input = {
   alias: 'orders',
@@ -27,27 +31,37 @@ const input = {
   port: '3306',
   database: 'orders',
   username: 'u',
-  password: 'p',
   sslMode: '' as const,
-  tomlReadonly: 'ro',
-  tomlReadwrite: 'rw',
+  readonly: true,
+  dbhubVersion: '2.2.0',
+  maxRows: null,
+  queryTimeout: 60,
+  ssh: null,
 };
 
 let definitions: Array<typeof definition> = [];
 let fail = false;
+let mutationFailure = false;
 const requests: string[] = [];
 let override: ((url: URL, init?: RequestInit) => Promise<Response>) | null = null;
 
 environment.respond(async (url, init) => {
   if (override) return await override(url, init);
-  if (url.pathname === '/api/db/shared') {
+  if (url.pathname === '/api/db/v2/shared' || url.pathname.startsWith('/api/db/v2/shared/')) {
     requests.push(`${init?.method ?? 'GET'} ${url.pathname}`);
+    if (mutationFailure && init?.method && init.method !== 'GET') {
+      return Response.json({ ok: false, error: 'mutation rejected' }, { status: 500 });
+    }
     if (init?.method === 'POST' || init?.method === 'PUT') {
       definitions = [definition];
       return Response.json({ ok: true, definition });
     }
+    if (init?.method === 'DELETE') {
+      definitions = [];
+      return Response.json({ ok: true, removed: true });
+    }
     if (fail) return Response.json({ ok: false, error: 'shared library unavailable' }, { status: 500 });
-    return Response.json({ ok: true, definitions });
+    return Response.json({ ok: true, definitions, problems: [] });
   }
   throw new Error(`Unexpected request: ${url}`);
 });
@@ -57,16 +71,18 @@ const { useDbSharedStore } = await import('./useDbSharedStore');
 beforeEach(() => {
   definitions = [];
   fail = false;
+  mutationFailure = false;
   requests.length = 0;
   override = null;
   useDbSharedStore.setState({ definitionsBySlug: {}, problems: [], loaded: false, loading: false, error: null });
 });
 
 describe('useDbSharedStore', () => {
-  test('loads definitions by alias', async () => {
+  test('loads definitions by slug', async () => {
     definitions = [definition];
     await useDbSharedStore.getState().reload();
     expect(useDbSharedStore.getState().definitionsBySlug.orders?.host).toBe('db.local');
+    expect(useDbSharedStore.getState().definitionsBySlug.orders?.slug).toBe('orders');
     expect(useDbSharedStore.getState().loaded).toBe(true);
   });
 
@@ -81,20 +97,33 @@ describe('useDbSharedStore', () => {
     definitions = [definition];
     await useDbSharedStore.getState().ensureLoaded();
     await useDbSharedStore.getState().ensureLoaded();
-    expect(requests).toEqual(['GET /api/db/shared']);
+    expect(requests).toEqual(['GET /api/db/v2/shared']);
   });
 
   test('creates then refreshes the list', async () => {
     const result = await useDbSharedStore.getState().createShared(input);
     expect(result).toEqual({ ok: true });
-    expect(requests).toEqual(['POST /api/db/shared', 'GET /api/db/shared']);
+    expect(requests).toEqual(['POST /api/db/v2/shared', 'GET /api/db/v2/shared']);
     expect(useDbSharedStore.getState().definitionsBySlug.orders).toBeTruthy();
   });
 
+  test('updates a definition by slug and deletes it by slug', async () => {
+    definitions = [definition];
+    const updated = await useDbSharedStore.getState().updateShared('orders', { ...input, host: 'db2.local' });
+    expect(updated).toEqual({ ok: true });
+    expect(requests).toEqual(['PUT /api/db/v2/shared/orders', 'GET /api/db/v2/shared']);
+
+    requests.length = 0;
+    const removed = await useDbSharedStore.getState().removeShared('orders');
+    expect(removed).toEqual({ ok: true });
+    expect(requests).toEqual(['DELETE /api/db/v2/shared/orders', 'GET /api/db/v2/shared']);
+  });
+
   test('surfaces a mutation failure', async () => {
+    mutationFailure = true;
     const result = await useDbSharedStore.getState().removeShared('missing');
     expect(result.ok).toBe(false);
-    if (!result.ok) expect(result.error).toContain('Unexpected request');
+    if (!result.ok) expect(result.error).toContain('mutation rejected');
   });
 });
 
@@ -160,7 +189,7 @@ describe('useDbSharedStore request sequencing and reset', () => {
         return await calls.promise;
       }
       if (posted) return Response.json({ ok: false, error: 'refresh failed' }, { status: 500 });
-      return Response.json({ ok: true, definitions: [] });
+      return Response.json({ ok: true, definitions: [], problems: [] });
     };
     const result = await useDbSharedStore.getState().createShared(input);
     expect(result).toEqual({ ok: false, error: 'refresh failed' });

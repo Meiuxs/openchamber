@@ -14,29 +14,37 @@ const part = (text: string): SyntheticContextPart => ({ text, synthetic: true })
 
 beforeEach(() => {
   useDbBindingStore.setState({
-    primaryByDirectory: { '/work/api': 'dbhub-orders' },
-    selectionBySession: { ses_1: 'dbhub-orders', ses_2: 'dbhub-archive' },
-    announcedBySession: { ses_1: 'dbhub-orders', ses_2: 'dbhub-archive' },
+    stateByDirectory: {
+      '/work/api': {
+        bindings: [],
+        primaryId: 'bnd_orders',
+        sharedBySlug: {},
+        sharedProblems: ['broken: invalid JSON'],
+      },
+    },
+    primaryByDirectory: { '/work/api': 'bnd_orders' },
+    selectionBySession: { ses_1: 'bnd_orders', ses_2: 'bnd_archive' },
+    announcedBySession: { ses_1: 'bnd_orders', ses_2: 'bnd_archive' },
   });
   // SAFETY: the cleanup tests inspect only the cleared keys, not the definition body.
   useDbSharedStore.setState({
-    definitionsBySlug: { orders: { alias: 'orders' } as never },
-    problems: [{ alias: 'bad', kind: 'json', error: 'broken' }],
+    definitionsBySlug: { orders: { slug: 'orders' } as never },
+    problems: ['broken: invalid JSON'],
     loaded: true,
     loading: false,
     error: null,
   });
   useDbHealthStore.setState({
     byKey: {
-      '/work/api::dbhub-orders': { ok: true, at: 1, source: 'probe' },
+      '/work/api::bnd_orders': { ok: true, at: 1, source: 'probe' },
       '::shared:orders': { ok: true, at: 1, source: 'probe' },
     },
-    probing: { '/work/api::dbhub-orders': true },
+    probing: { '/work/api::bnd_orders': true },
   });
   useSqlExecutionStore.setState({
     byKey: {
-      'ses_1:m1:dbhub-orders:ro:abc': { status: 'running', startedAt: 1 },
-      'ses_2:m1:dbhub-orders:ro:abc': { status: 'running', startedAt: 1 },
+      'ses_1:m1:bnd_orders:ro:abc': { status: 'running', startedAt: 1 },
+      'ses_2:m1:bnd_orders:ro:abc': { status: 'running', startedAt: 1 },
     },
   });
   useInputStore.setState({
@@ -51,6 +59,7 @@ describe('database runtime state cleanup', () => {
     resetDbRuntimeStateForRuntimeSwitch();
 
     expect(useDbBindingStore.getState()).toMatchObject({
+      stateByDirectory: {},
       primaryByDirectory: {},
       selectionBySession: {},
       announcedBySession: {},
@@ -75,11 +84,11 @@ describe('database runtime state cleanup', () => {
     const bindings = useDbBindingStore.getState();
     expect(bindings.selectionBySession.ses_1).toBeUndefined();
     expect(bindings.announcedBySession.ses_1).toBeUndefined();
-    expect(bindings.selectionBySession.ses_2).toBe('dbhub-archive');
-    expect(Object.keys(useSqlExecutionStore.getState().byKey)).toEqual(['ses_2:m1:dbhub-orders:ro:abc']);
+    expect(bindings.selectionBySession.ses_2).toBe('bnd_archive');
+    expect(Object.keys(useSqlExecutionStore.getState().byKey)).toEqual(['ses_2:m1:bnd_orders:ro:abc']);
     expect(useInputStore.getState().sessionSyntheticParts.has('ses_1')).toBe(false);
     expect(useInputStore.getState().pinnedSyntheticParts.has('ses_1')).toBe(false);
     expect(useInputStore.getState().sessionSyntheticParts.has('ses_2')).toBe(true);
-    expect(useDbHealthStore.getState().byKey['/work/api::dbhub-orders']).toBeDefined();
+    expect(useDbHealthStore.getState().byKey['/work/api::bnd_orders']).toBeDefined();
   });
 });

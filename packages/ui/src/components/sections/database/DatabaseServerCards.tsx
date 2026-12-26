@@ -6,238 +6,197 @@ import {
   SettingsCardPill,
   type SettingsCardTone,
 } from '@/components/sections/shared/SettingsCards';
+import { toast } from '@/components/ui';
 import { useI18n } from '@/lib/i18n';
-import type { McpServerStatus } from '@/lib/opencode/model';
-import type { McpServerWithScope } from '@/stores/useMcpConfigStore';
 import type { DbHealthEntry } from '@/lib/db-bindings/health';
-import {
-  readDbBindingSpec,
-  sharedModeOfServer,
-  sharedSlugOfServer,
-  type DbBindingSpec,
-  type SharedDbDefinition,
-  type SharedDbProblem,
-} from '@/lib/db-bindings/dsn';
+import type { DbBindingStatus, DbBindingView, DbSharedView } from '@/lib/db-bindings/dsn';
 import { DatabaseHealthPill as HealthPill } from './DatabaseHealthPill';
 import { ENGINE_LABELS } from './bindingSpec';
-import {
-  isSharedDefinitionInProjectScope,
-  isSharedPointerMisconfigured,
-  isSharedPointerStale,
-} from './databaseSharedLogic';
+import { healthBadgeOf } from './healthPresentation';
 
-const StatusPill: React.FC<{
-  status: McpServerStatus['status']['status'] | undefined;
-  enabled: boolean;
-  error?: string;
-}> = ({ status, enabled, error }) => {
+const StatusPill: React.FC<{ status: DbBindingStatus }> = ({ status }) => {
   const { t } = useI18n();
-  if (!enabled) return <SettingsCardPill tone="neutral">{t('settings.mcp.grid.status.disabled')}</SettingsCardPill>;
-  const pill: { tone: SettingsCardTone; label: string } | null = status === 'connected'
-    ? { tone: 'success', label: t('settings.mcp.page.status.label.connected') }
-    : status === 'failed'
-      ? { tone: 'error', label: t('settings.mcp.page.status.label.failed') }
-      : status === 'pending'
-        ? { tone: 'neutral', label: t('settings.mcp.grid.status.pending') }
-        : null;
+  const pill: { tone: SettingsCardTone; label: string } | null = status === 'missingSecret'
+    ? { tone: 'error', label: t('settings.db.grid.status.missingSecret') }
+    : status === 'definitionMissing'
+      ? { tone: 'error', label: t('settings.sharedDb.project.missingDefinition') }
+      : status === 'outOfScope'
+        ? { tone: 'warning', label: t('settings.sharedDb.project.outOfScope') }
+        : status === 'disabled'
+          ? { tone: 'neutral', label: t('settings.mcp.grid.status.disabled') }
+          : status === 'unsupportedRuntime'
+            ? { tone: 'warning', label: t('settings.db.grid.status.unsupportedRuntime') }
+            : null;
   return pill
-    ? <SettingsCardPill tone={pill.tone}><span title={error}>{pill.label}</span></SettingsCardPill>
+    ? <SettingsCardPill tone={pill.tone}>{pill.label}</SettingsCardPill>
     : null;
 };
 
+const endpointOf = (binding: DbBindingView): string | undefined => {
+  if (binding.engine === 'sqlite') return binding.database || undefined;
+  if (!binding.host && !binding.database) return undefined;
+  return `${binding.host}:${binding.port}/${binding.database}`;
+};
+
 interface DatabaseServerCardsProps {
-  servers: McpServerWithScope[];
-  sharedBySlug: Record<string, SharedDbDefinition>;
-  sharedLoaded: boolean;
-  sharedError: string | null;
-  sharedProblems: readonly SharedDbProblem[];
-  currentProjectId: string | null;
-  effectivePrimary: string | null;
-  healthOf: (name: string) => DbHealthEntry | undefined;
-  cardDescriptionOf: (name: string) => string | undefined;
-  statusOf: (name: string) => McpServerStatus['status']['status'] | undefined;
-  errorOf: (name: string) => string | undefined;
-  onEdit: (name: string) => void;
-  onEditShared: () => void;
-  onOpenPointer: (name: string) => void;
-  onDelete: (name: string) => void;
-  onTestBinding: (server: McpServerWithScope) => void;
-  onSaveAsShared: (server: McpServerWithScope, spec: DbBindingSpec) => void;
-  onSetPrimary: (name: string | null) => void;
-  onToggleSharedEnabled: (server: McpServerWithScope) => void;
-  onRemoveShared: (server: McpServerWithScope) => void;
-  onReloadShared: (server: McpServerWithScope, definition: SharedDbDefinition) => void;
+  bindings: readonly DbBindingView[];
+  sharedBySlug: Record<string, DbSharedView>;
+  effectivePrimaryId: string | null;
+  healthOf: (bindingId: string) => DbHealthEntry | undefined;
+  onEdit: (bindingId: string) => void;
+  onEditShared: (sharedSlug?: string) => void;
+  onOpenPointer: (bindingId: string) => void;
+  onDelete: (bindingId: string) => void;
+  onTestBinding: (binding: DbBindingView) => void;
+  onSetPrimary: (bindingId: string | null) => void;
+  onSwitchSharedMode: (binding: DbBindingView, readonly: boolean) => void;
+  onRemoveShared: (binding: DbBindingView) => void;
+  onCopySource?: (bindingId: string) => void;
+  onSaveAsShared: (binding: DbBindingView) => void;
 }
 
 export const DatabaseServerCards: React.FC<DatabaseServerCardsProps> = ({
-  servers,
+  bindings,
   sharedBySlug,
-  sharedLoaded,
-  sharedError,
-  sharedProblems,
-  currentProjectId,
-  effectivePrimary,
+  effectivePrimaryId,
   healthOf,
-  cardDescriptionOf,
-  statusOf,
-  errorOf,
   onEdit,
   onEditShared,
   onOpenPointer,
   onDelete,
   onTestBinding,
-  onSaveAsShared,
   onSetPrimary,
-  onToggleSharedEnabled,
+  onSwitchSharedMode,
   onRemoveShared,
-  onReloadShared,
+  onCopySource,
+  onSaveAsShared,
 }) => {
   const { t } = useI18n();
+
+  const copySource = async (bindingId: string) => {
+    if (onCopySource) {
+      onCopySource(bindingId);
+      return;
+    }
+    try {
+      await navigator.clipboard.writeText(bindingId);
+      toast.success(t('settings.db.grid.copied', { value: bindingId }));
+    } catch {
+      toast.error(t('settings.db.grid.copyFailed'));
+    }
+  };
+
   return (
     <>
-        {servers.map((server) => {
-          const sharedSlug = sharedSlugOfServer(server);
-          const sharedDefinition = sharedSlug ? (sharedBySlug[sharedSlug] ?? null) : null;
-          const spec = readDbBindingSpec(server, sharedBySlug);
-          const enabled = server.disabled !== true;
-          const isPrimary = effectivePrimary === server.name;
+      {bindings.map((binding) => {
+        const sharedSlug = binding.sharedSlug;
+        const sharedDefinition = sharedSlug ? (sharedBySlug[sharedSlug] ?? null) : null;
+        const isShared = sharedSlug !== null;
+        const isPrimary = effectivePrimaryId === binding.id;
+        const health = healthOf(binding.id);
+        const badge = healthBadgeOf(health, t);
+        const description = badge && health && !health.ok ? badge.description : undefined;
+        const disabled = binding.disabled || binding.status === 'disabled';
+        const title = binding.alias || sharedSlug || binding.id;
+        const subtitle = endpointOf(binding);
+        const primaryActions = bindings.length > 1
+          ? [isPrimary
+            ? { label: t('settings.db.grid.action.clearPrimary'), icon: 'star-fill' as const, onSelect: () => onSetPrimary(null) }
+            : { label: t('settings.db.grid.action.makePrimary'), icon: 'star' as const, onSelect: () => onSetPrimary(binding.id) }]
+          : [];
 
-          if (sharedSlug !== null && !sharedDefinition) {
-            const sharedUnavailable = !sharedLoaded || sharedError !== null;
-            const statusText = sharedUnavailable
-              ? (sharedError ? t('settings.sharedDb.project.unavailable') : t('settings.sharedDb.project.loading'))
-              : t('settings.sharedDb.project.missingDefinition');
-            return (
-              <SettingsCard
-                key={server.name}
-                icon={<SettingsCardIcon name="database-2" />}
-                title={sharedSlug}
-                subtitle={statusText}
-                description={cardDescriptionOf(server.name)}
-                badges={(
-                  <>
-                    <SettingsCardPill tone={sharedUnavailable ? 'warning' : 'error'}>{statusText}</SettingsCardPill>
-                    <HealthPill entry={healthOf(server.name)} />
-                    <StatusPill
-                      status={statusOf(server.name)}
-                      enabled={enabled}
-                      error={errorOf(server.name)}
-                    />
-                  </>
-                )}
-                muted={!enabled}
-                actionsLabel={t('settings.mcp.grid.actionsAria', { name: server.name })}
-                actions={[
-                  {
-                    label: t(enabled ? 'settings.sharedDb.project.action.disable' : 'settings.sharedDb.project.action.enable'),
-                    icon: enabled ? 'close' : 'check',
-                    onSelect: () => onToggleSharedEnabled(server),
-                  },
-                  { label: t('settings.sharedDb.project.action.editShared'), icon: 'edit', onSelect: onEditShared },
-                  { label: t('settings.sharedDb.project.action.remove'), icon: 'delete-bin', destructive: true, onSelect: () => onRemoveShared(server) },
-                ]}
-              />
-            );
-          }
+        const sharedBadges = (
+          <>
+            <SettingsCardChip>{ENGINE_LABELS[binding.engine]}</SettingsCardChip>
+            {isShared ? <SettingsCardChip>{t('settings.sharedDb.project.badge')}</SettingsCardChip> : null}
+            {binding.ssh ? <SettingsCardChip>SSH</SettingsCardChip> : null}
+            {isPrimary ? <SettingsCardPill tone="info">{t('settings.db.grid.primaryBadge')}</SettingsCardPill> : null}
+            <StatusPill status={binding.status} />
+            <HealthPill entry={health} />
+          </>
+        );
 
-          if (sharedDefinition) {
-            const stale = isSharedPointerStale(server, sharedDefinition);
-            const misconfigured = isSharedPointerMisconfigured(server, sharedDefinition, sharedProblems);
-            const outOfScope = !isSharedDefinitionInProjectScope(sharedDefinition, currentProjectId);
-            return (
-              <SettingsCard
-                key={server.name}
-                icon={<SettingsCardIcon name="database-2" />}
-                title={sharedDefinition.alias}
-                subtitle={`${sharedDefinition.host}:${sharedDefinition.port}/${sharedDefinition.database}`}
-                description={cardDescriptionOf(server.name)}
-                badges={(
-                  <>
-                    <SettingsCardChip>{ENGINE_LABELS[sharedDefinition.engine]}</SettingsCardChip>
-                    <SettingsCardChip>{t('settings.sharedDb.project.badge')}</SettingsCardChip>
-                    {misconfigured ? (
-                      <SettingsCardPill tone="error">{t('settings.sharedDb.project.missingConfig')}</SettingsCardPill>
-                    ) : stale ? (
-                      <SettingsCardPill tone="warning">{t('settings.sharedDb.project.staleBadge')}</SettingsCardPill>
-                    ) : null}
-                    {outOfScope ? <SettingsCardPill tone="warning">{t('settings.sharedDb.project.outOfScope')}</SettingsCardPill> : null}
-                    {isPrimary ? <SettingsCardPill tone="info">{t('settings.db.grid.primaryBadge')}</SettingsCardPill> : null}
-                    <HealthPill entry={healthOf(server.name)} />
-                    <StatusPill
-                      status={statusOf(server.name)}
-                      enabled={enabled}
-                      error={errorOf(server.name)}
-                    />
-                  </>
-                )}
-                muted={!enabled}
-                footer={(
-                  <>
-                    <span>{sharedModeOfServer(server) === 'readonly' ? t('settings.db.grid.readonly') : t('settings.db.grid.readwrite')}</span>
-                    <SettingsCardChip>{t('settings.sharedDb.project.badge')}</SettingsCardChip>
-                  </>
-                )}
-                onOpen={() => onOpenPointer(server.name)}
-                actionsLabel={t('settings.mcp.grid.actionsAria', { name: server.name })}
-                actions={[
-                  ...(stale ? [{ label: t('settings.sharedDb.project.action.reload'), icon: 'refresh' as const, onSelect: () => onReloadShared(server, sharedDefinition) }] : []),
-                  { label: t('settings.db.grid.action.test'), icon: 'refresh' as const, onSelect: () => onTestBinding(server) },
-                  { label: t('settings.sharedDb.project.action.editShared'), icon: 'edit' as const, onSelect: () => onOpenPointer(server.name) },
-                  ...(servers.length > 1
-                    ? [isPrimary
-                      ? { label: t('settings.db.grid.action.clearPrimary'), icon: 'star-fill' as const, onSelect: () => onSetPrimary(null) }
-                      : { label: t('settings.db.grid.action.makePrimary'), icon: 'star' as const, onSelect: () => onSetPrimary(server.name) }]
-                    : []),
-                  { label: t('settings.sharedDb.project.action.remove'), icon: 'delete-bin' as const, destructive: true, onSelect: () => onRemoveShared(server) },
-                ]}
-              />
-            );
-          }
+        const footer = (
+          <>
+            <span>{binding.readonly ? t('settings.db.grid.readonly') : t('settings.db.grid.readwrite')}</span>
+            <span className="truncate font-mono" title={binding.id}>{binding.id}</span>
+          </>
+        );
 
+        if (isShared) {
           return (
             <SettingsCard
-              key={server.name}
+              key={binding.id}
               icon={<SettingsCardIcon name="database-2" />}
-              title={spec?.alias || server.name}
-              subtitle={spec ? `${spec.host}:${spec.port}/${spec.database}` : undefined}
-              description={cardDescriptionOf(server.name)}
-              badges={(
-                <>
-                  <SettingsCardChip>{ENGINE_LABELS[spec?.engine ?? 'mysql']}</SettingsCardChip>
-                  {isPrimary ? <SettingsCardPill tone="info">{t('settings.db.grid.primaryBadge')}</SettingsCardPill> : null}
-                  <HealthPill entry={healthOf(server.name)} />
-                  <StatusPill
-                    status={statusOf(server.name)}
-                    enabled={enabled}
-                    error={errorOf(server.name)}
-                  />
-                </>
-              )}
-              muted={!enabled}
-              footer={(
-                <>
-                  <span>{spec?.readonly ? t('settings.db.grid.readonly') : t('settings.db.grid.readwrite')}</span>
-                  <SettingsCardChip>
-                    {server.scope === 'user' ? t('settings.mcp.grid.scope.user') : t('settings.mcp.grid.scope.project')}
-                  </SettingsCardChip>
-                </>
-              )}
-              onOpen={() => onEdit(server.name)}
-              actionsLabel={t('settings.mcp.grid.actionsAria', { name: server.name })}
+              title={title}
+              subtitle={subtitle}
+              description={description}
+              badges={sharedBadges}
+              muted={disabled}
+              footer={footer}
+              onOpen={() => onOpenPointer(binding.id)}
+              actionsLabel={t('settings.mcp.grid.actionsAria', { name: title })}
               actions={[
-                { label: t('settings.db.grid.action.edit'), icon: 'edit', onSelect: () => onEdit(server.name) },
-                { label: t('settings.db.grid.action.test'), icon: 'refresh', onSelect: () => onTestBinding(server) },
-                ...(spec ? [{ label: t('settings.sharedDb.project.action.saveAsShared'), icon: 'link' as const, onSelect: () => onSaveAsShared(server, spec) }] : []),
-                ...(servers.length > 1
-                  ? [isPrimary
-                    ? { label: t('settings.db.grid.action.clearPrimary'), icon: 'star-fill' as const, onSelect: () => onSetPrimary(null) }
-                    : { label: t('settings.db.grid.action.makePrimary'), icon: 'star' as const, onSelect: () => onSetPrimary(server.name) }]
-                  : []),
-                { label: t('settings.common.actions.delete'), icon: 'delete-bin', destructive: true, onSelect: () => onDelete(server.name) },
+                { label: t('settings.db.grid.action.test'), icon: 'refresh' as const, onSelect: () => onTestBinding(binding) },
+                {
+                  label: t('settings.db.grid.action.copySource'),
+                  icon: 'file-copy' as const,
+                  onSelect: () => void copySource(binding.id),
+                },
+                {
+                  label: t('settings.sharedDb.project.action.editShared'),
+                  icon: 'edit' as const,
+                  onSelect: () => onEditShared(sharedDefinition?.slug ?? sharedSlug ?? undefined),
+                },
+                {
+                  label: t(binding.readonly ? 'settings.sharedDb.project.action.readwrite' : 'settings.sharedDb.project.action.readonly'),
+                  icon: 'arrow-left-right' as const,
+                  onSelect: () => onSwitchSharedMode(binding, !binding.readonly),
+                },
+                ...primaryActions,
+                {
+                  label: t('settings.sharedDb.project.action.remove'),
+                  icon: 'delete-bin' as const,
+                  destructive: true,
+                  onSelect: () => onRemoveShared(binding),
+                },
               ]}
             />
           );
-        })}
+        }
+
+        return (
+          <SettingsCard
+            key={binding.id}
+            icon={<SettingsCardIcon name="database-2" />}
+            title={title}
+            subtitle={subtitle}
+            description={description}
+            badges={sharedBadges}
+            muted={disabled}
+            footer={footer}
+            onOpen={() => onEdit(binding.id)}
+            actionsLabel={t('settings.mcp.grid.actionsAria', { name: title })}
+            actions={[
+              { label: t('settings.db.grid.action.edit'), icon: 'edit' as const, onSelect: () => onEdit(binding.id) },
+              { label: t('settings.db.grid.action.test'), icon: 'refresh' as const, onSelect: () => onTestBinding(binding) },
+              {
+                label: t('settings.db.grid.action.copySource'),
+                icon: 'file-copy' as const,
+                onSelect: () => void copySource(binding.id),
+              },
+              { label: t('settings.sharedDb.project.action.saveAsShared'), icon: 'link' as const, onSelect: () => onSaveAsShared(binding) },
+              ...primaryActions,
+              {
+                label: t('settings.common.actions.delete'),
+                icon: 'delete-bin' as const,
+                destructive: true,
+                onSelect: () => onDelete(binding.id),
+              },
+            ]}
+          />
+        );
+      })}
     </>
   );
 };

@@ -1,115 +1,110 @@
 import { describe, expect, test } from 'bun:test';
 
-import {
-  READONLY_ENV,
-  REVISION_ENV,
-  SHARED_ENV,
-  type SharedDbDefinition,
-} from '@/lib/db-bindings/dsn';
-import type { McpDraft, McpServerWithScope } from '@/stores/useMcpConfigStore';
+import type { DbBindingView } from '@/lib/db-bindings/dsn';
 
 import { distributeSharedPointer } from './sharedDistribution';
 
-const definition: SharedDbDefinition = {
-  alias: 'team',
-  engine: 'postgresql',
-  host: 'db.local',
-  port: '5432',
-  database: 'app',
-  username: 'u',
-  password: 'p',
-  sslMode: '',
-  version: 1,
-  createdAt: '2026-12-01T00:00:00.000Z',
-  updatedAt: '2026-12-03T09:30:00.000Z',
-  readonlyConfigPath: '/data/team.readonly.toml',
-  readwriteConfigPath: '/data/team.readwrite.toml',
-};
+const definition = { slug: 'team', alias: 'team' };
 
 const target = (label: string, directory: string) => ({ label, directory });
 
-const pointer = (alias: string): McpServerWithScope => ({
-  name: `dbhub-${alias}`,
-  type: 'local',
-  command: ['npx', '-y', '@bytebase/dbhub', '--config', '/data/x.readonly.toml'],
-  environment: { [SHARED_ENV]: alias },
-} as unknown as McpServerWithScope);
+const binding = (overrides: Partial<DbBindingView> = {}): DbBindingView => ({
+  id: 'bnd_1',
+  alias: 'other',
+  engine: 'mysql',
+  host: 'db.local',
+  port: '3306',
+  database: 'app',
+  username: 'u',
+  sslMode: '',
+  readonly: true,
+  dbhubVersion: '2.2.0',
+  maxRows: null,
+  queryTimeout: 60,
+  ssh: null,
+  hasPassword: true,
+  hasSshPassword: false,
+  hasSshPassphrase: false,
+  sharedSlug: null,
+  disabled: false,
+  status: 'ready',
+  createdAt: '2026-12-01T00:00:00.000Z',
+  updatedAt: '2026-12-03T09:30:00.000Z',
+  ...overrides,
+});
 
 const harness = (input: {
-  existing?: (directory: string) => McpServerWithScope | undefined;
-  load?: (directory: string) => boolean;
-  create?: (directory: string) => { ok: true } | { ok: false; message?: string };
+  bindings?: (directory: string) => readonly DbBindingView[] | null;
+  loadThrows?: boolean;
+  enable?: (directory: string) => { ok: true } | { ok: false; message?: string };
 } = {}) => {
-  const created: Array<{ draft: McpDraft; directory: string }> = [];
+  const enabled: Array<{ directory: string; sharedSlug: string; readonly: boolean; dbhubVersion: string }> = [];
   const loaded: string[] = [];
   const deps = {
     loadProject: async (directory: string) => {
       loaded.push(directory);
-      return input.load?.(directory) ?? true;
+      if (input.loadThrows) throw new Error('boom');
+      return input.bindings ? input.bindings(directory) : [];
     },
-    existingServerOf: (directory: string) => input.existing?.(directory),
-    createPointer: async (draft: McpDraft, directory: string) => {
-      created.push({ draft, directory });
-      return input.create?.(directory) ?? { ok: true as const };
+    enableShared: async (call: { directory: string; sharedSlug: string; readonly: boolean; dbhubVersion: string }) => {
+      enabled.push(call);
+      return input.enable?.(call.directory) ?? { ok: true as const };
     },
   };
-  return { created, loaded, deps };
+  return { enabled, loaded, deps };
 };
 
 const run = async (
   targets: ReturnType<typeof target>[],
   deps: ReturnType<typeof harness>['deps'],
-  npmRegistry: string | null = null,
 ) => distributeSharedPointer({
   definition,
   targets,
-  version: '2.1.0',
-  npmRegistry,
+  version: '2.2.0',
   deps,
 });
 
 describe('shared definition distribution', () => {
-  test('creates a read-only pointer in every target', async () => {
-    const { created, loaded, deps } = harness();
-    const outcome = await run([target('Team API', '/work/api'), target('Billing', '/work/billing')], deps, 'https://npm.local');
+  test('enables a read-only shared binding in every target using the v2 route', async () => {
+    const { enabled, loaded, deps } = harness();
+    const outcome = await run([target('Team API', '/work/api'), target('Billing', '/work/billing')], deps);
 
     expect(outcome).toEqual({ enabled: ['Team API', 'Billing'], already: [], conflict: [], unavailable: [], failed: [] });
     expect(loaded).toEqual(['/work/api', '/work/billing']);
-    expect(created.map((entry) => entry.directory)).toEqual(['/work/api', '/work/billing']);
-
-    const draft = created[0]?.draft;
-    expect(draft?.name).toBe('dbhub-team');
-    expect(draft?.command).toEqual(['npx', '-y', '@bytebase/dbhub@2.1.0', '--config', '/data/team.readonly.toml', '--transport', 'stdio']);
-    const environment = Object.fromEntries((draft?.environment ?? []).map((entry) => [entry.key, entry.value]));
-    expect(environment[SHARED_ENV]).toBe('team');
-    expect(environment[READONLY_ENV]).toBe('1');
-    expect(environment[REVISION_ENV]).toBe('2026-12-03T09:30:00.000Z');
-    expect(environment.npm_config_registry).toBe('https://npm.local');
+    expect(enabled).toEqual([
+      { directory: '/work/api', sharedSlug: 'team', readonly: true, dbhubVersion: '2.2.0' },
+      { directory: '/work/billing', sharedSlug: 'team', readonly: true, dbhubVersion: '2.2.0' },
+    ]);
   });
 
-  test('leaves an existing pointer or a name conflict alone', async () => {
-    const { created, deps } = harness({
-      existing: (directory) => (directory === '/work/api' ? pointer('team') : pointer('other')),
+  test('leaves an existing shared enable or a name conflict alone', async () => {
+    const { enabled, deps } = harness({
+      bindings: (directory) => (directory === '/work/api'
+        ? [binding({ id: 'bnd_team', alias: 'team', sharedSlug: 'team' })]
+        : [binding({ id: 'bnd_other', alias: 'team', sharedSlug: null })]),
     });
     const outcome = await run([target('Team API', '/work/api'), target('Billing', '/work/billing')], deps);
 
     expect(outcome.already).toEqual(['Team API']);
     expect(outcome.conflict).toEqual(['Billing']);
     expect(outcome.enabled).toEqual([]);
-    expect(created).toEqual([]);
+    expect(enabled).toEqual([]);
   });
 
-  test('reports a project whose config cannot be loaded', async () => {
-    const { created, deps } = harness({ load: (directory) => directory !== '/work/gone' });
+  test('reports a project whose state cannot be loaded', async () => {
+    const { enabled, deps } = harness({ bindings: (directory) => directory === '/work/gone' ? null : [] });
     const outcome = await run([target('Gone', '/work/gone')], deps);
 
     expect(outcome.unavailable).toEqual(['Gone']);
-    expect(created).toEqual([]);
+    expect(enabled).toEqual([]);
+
+    const thrown = harness({ loadThrows: true });
+    expect((await run([target('Broken', '/work/broken')], thrown.deps)).unavailable).toEqual(['Broken']);
   });
 
   test('keeps enabling the rest when one project fails', async () => {
     const { deps } = harness({
-      create: (directory) => (directory === '/work/api'
+      enable: (directory) => (directory === '/work/api'
         ? { ok: false, message: 'permission denied' }
         : { ok: true }),
     });
@@ -122,23 +117,18 @@ describe('shared definition distribution', () => {
   test('reports a project that throws instead of aborting the rest', async () => {
     const outcome = await distributeSharedPointer({
       definition,
-      targets: [target('Broken', '/work/broken'), target('Locked', '/work/locked')],
-      version: '2.1.0',
-      npmRegistry: null,
+      targets: [target('Locked', '/work/locked'), target('Other', '/work/other')],
+      version: '2.2.0',
       deps: {
-        loadProject: async (directory) => {
-          if (directory === '/work/broken') throw new Error('boom');
-          return true;
-        },
-        existingServerOf: () => undefined,
-        createPointer: async (_draft, directory) => {
+        loadProject: async () => [],
+        enableShared: async ({ directory }) => {
           if (directory === '/work/locked') throw new Error('read-only');
           return { ok: true };
         },
       },
     });
 
-    expect(outcome.unavailable).toEqual(['Broken']);
+    expect(outcome.enabled).toEqual(['Other']);
     expect(outcome.failed).toEqual([{ project: 'Locked', error: 'read-only' }]);
   });
 });

@@ -1,20 +1,22 @@
-import { sharedConfigPathOfServer, sharedModeOfServer, sharedRevisionOfServer, sharedSlugOfServer } from '@/lib/db-bindings/dsn';
-import type { SharedDbDefinition } from '@/lib/db-bindings/dsn';
+import type { DbBindingView, DbSharedView } from '@/lib/db-bindings/dsn';
 import type { I18nKey } from '@/lib/i18n';
 import type { ProjectEntry } from '@/lib/api/types';
 import { formatDirectoryName } from '@/lib/utils';
 import { locationOf } from '@/lib/locations/location';
-import type { McpServerWithScope } from '@/stores/useMcpConfigStore';
 
-/** Definitions this project has no pointer for yet, limited to its visible scope. */
+/** Definitions this project has no shared binding for yet, limited to its visible scope. */
 export const sharedDefinitionsToEnable = (
-  definitions: readonly SharedDbDefinition[],
-  servers: readonly McpServerWithScope[],
+  definitions: readonly DbSharedView[],
+  bindings: readonly DbBindingView[],
   projectId: string | null,
-): SharedDbDefinition[] => {
-  const enabled = new Set(servers.map(sharedSlugOfServer).filter((slug): slug is string => slug !== null));
+): DbSharedView[] => {
+  const enabled = new Set(
+    bindings
+      .map((binding) => binding.sharedSlug)
+      .filter((slug): slug is string => typeof slug === 'string' && slug !== ''),
+  );
   return definitions.filter(
-    (definition) => !enabled.has(definition.alias) && isSharedDefinitionInProjectScope(definition, projectId),
+    (definition) => !enabled.has(definition.slug) && isSharedDefinitionInProjectScope(definition, projectId),
   );
 };
 
@@ -26,7 +28,7 @@ export const isLocalSharedProject = (project: ProjectEntry): boolean =>
 
 /** A definition without a project list is visible everywhere. */
 export const isSharedDefinitionInProjectScope = (
-  definition: SharedDbDefinition,
+  definition: Pick<DbSharedView, 'projectIds'>,
   projectId: string | null,
 ): boolean => {
   if (!definition.projectIds || definition.projectIds.length === 0) return true;
@@ -112,29 +114,4 @@ export const resolveScopeProjects = (
     else unsupported.push(project);
   }
   return { targets, missing, unsupported };
-};
-
-/** The definition changed since this project last reloaded its pointer. */
-export const isSharedPointerStale = (
-  server: McpServerWithScope,
-  definition: SharedDbDefinition,
-): boolean => sharedRevisionOfServer(server) !== definition.updatedAt;
-
-/**
- * The pointer's `--config` does not name either TOML of its definition (a moved
- * data directory, or a hand-edited entry). It can be rewritten from the
- * definition without losing anything.
- */
-export const isSharedPointerMisconfigured = (
-  server: McpServerWithScope,
-  definition: SharedDbDefinition,
-  problems: readonly { alias: string; kind: string; mode?: string }[] = [],
-): boolean => {
-  const mode = sharedModeOfServer(server);
-  const expectedPath = mode === 'readonly' ? definition.readonlyConfigPath : definition.readwriteConfigPath;
-  if (sharedConfigPathOfServer(server) !== expectedPath) return true;
-  if (sharedRevisionOfServer(server) === null) return true;
-  return problems.some((problem) => problem.alias === definition.alias
-    && (!problem.mode || problem.mode === mode)
-    && (problem.kind === 'toml-missing' || problem.kind === 'toml-invalid' || problem.kind === 'toml-unsafe'));
 };

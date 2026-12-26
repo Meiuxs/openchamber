@@ -1,5 +1,4 @@
-import { buildSharedPointerDraft, sharedSlugOfServer, type SharedDbDefinition } from '@/lib/db-bindings/dsn';
-import type { McpDraft, McpServerWithScope } from '@/stores/useMcpConfigStore';
+import type { DbBindingView } from '@/lib/db-bindings/dsn';
 
 interface SharedDistributionTarget {
   label: string;
@@ -15,22 +14,26 @@ interface SharedDistributionOutcome {
 }
 
 interface SharedDistributionDeps {
-  /** Loads the project's MCP config so an existing entry can be recognised. */
-  loadProject: (directory: string) => Promise<boolean>;
-  existingServerOf: (directory: string) => McpServerWithScope | undefined;
-  createPointer: (draft: McpDraft, directory: string) => Promise<{ ok: true } | { ok: false; message?: string }>;
+  /** Loads the project's v2 bindings so an existing shared enable can be recognised. */
+  loadProject: (directory: string) => Promise<readonly DbBindingView[] | null>;
+  /** Enables the shared definition in one project through `/api/db/v2/bindings`. */
+  enableShared: (input: {
+    directory: string;
+    sharedSlug: string;
+    readonly: boolean;
+    dbhubVersion: string;
+  }) => Promise<{ ok: true } | { ok: false; message?: string }>;
 }
 
 /**
- * Writes a read-only pointer for a shared definition into each project. Projects
- * that already have an entry (to this definition or another one under the same
- * name) are reported and left untouched.
+ * Creates a read-only shared binding in each target project. Projects that
+ * already have a binding under the same alias or shared slug are reported and
+ * left untouched.
  */
 export const distributeSharedPointer = async (input: {
-  definition: SharedDbDefinition;
+  definition: { slug: string; alias: string };
   targets: readonly SharedDistributionTarget[];
   version: string;
-  npmRegistry: string | null;
   deps: SharedDistributionDeps;
 }): Promise<SharedDistributionOutcome> => {
   const outcome: SharedDistributionOutcome = {
@@ -42,35 +45,36 @@ export const distributeSharedPointer = async (input: {
   };
 
   for (const project of input.targets) {
-    let loaded: boolean;
+    let bindings: readonly DbBindingView[] | null;
     try {
-      loaded = await input.deps.loadProject(project.directory);
+      bindings = await input.deps.loadProject(project.directory);
     } catch {
-      loaded = false;
+      bindings = null;
     }
-    if (!loaded) {
+    if (!bindings) {
       outcome.unavailable.push(project.label);
       continue;
     }
 
-    const existing = input.deps.existingServerOf(project.directory);
+    const existing = bindings.find((binding) =>
+      binding.sharedSlug === input.definition.slug
+      || binding.sharedSlug === input.definition.alias
+      || binding.alias === input.definition.alias);
     if (existing) {
-      const slug = sharedSlugOfServer(existing);
-      if (slug === input.definition.alias && existing.disabled !== true) outcome.already.push(project.label);
+      const sameShared = existing.sharedSlug === input.definition.slug
+        || existing.sharedSlug === input.definition.alias;
+      if (sameShared) outcome.already.push(project.label);
       else outcome.conflict.push(project.label);
       continue;
     }
 
-    const draft = buildSharedPointerDraft({
-      alias: input.definition.alias,
-      version: input.version,
-      readonly: true,
-      configPath: input.definition.readonlyConfigPath,
-      revision: input.definition.updatedAt,
-      npmRegistry: input.npmRegistry,
-    });
     try {
-      const created = await input.deps.createPointer(draft, project.directory);
+      const created = await input.deps.enableShared({
+        directory: project.directory,
+        sharedSlug: input.definition.slug,
+        readonly: true,
+        dbhubVersion: input.version,
+      });
       if (created.ok) outcome.enabled.push(project.label);
       else outcome.failed.push({ project: project.label, error: created.message ?? 'unknown' });
     } catch (error) {

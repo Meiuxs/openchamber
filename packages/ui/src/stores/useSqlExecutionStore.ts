@@ -3,7 +3,7 @@ import { create } from 'zustand';
 import type { SqlExecutionResult } from '@/lib/db-bindings/sql-execute';
 
 export interface SqlExecutionBinding {
-  entryName: string;
+  bindingId: string;
   alias: string;
   readonly: boolean;
 }

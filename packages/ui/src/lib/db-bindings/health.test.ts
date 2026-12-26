@@ -1,6 +1,5 @@
 import { describe, expect, test } from 'bun:test';
 
-import type { SharedDbDefinition } from './dsn';
 import {
   DB_HEALTH_TTL_MS,
   healthKeyOf,
@@ -13,29 +12,13 @@ import {
   type FetchLike,
 } from './health';
 
-const definition: SharedDbDefinition = {
-  alias: 'team',
-  engine: 'mysql',
-  host: 'db.local',
-  port: '3306',
-  database: 'app',
-  username: 'u',
-  password: 'p',
-  sslMode: '',
-  version: 1,
-  createdAt: '2026-12-01T00:00:00.000Z',
-  updatedAt: '2026-12-03T09:30:00.000Z',
-  readonlyConfigPath: '/data/team.readonly.toml',
-  readwriteConfigPath: '/data/team.readwrite.toml',
-};
-
 const respond = (status: number, body: unknown): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
 describe('database health entries', () => {
-  test('keys a binding by its project directory and one shared definition without one', () => {
-    expect(healthKeyOf('/work/api', 'dbhub-orders')).toBe('/work/api::dbhub-orders');
-    expect(healthKeyOf(null, 'dbhub-orders')).toBe('::dbhub-orders');
+  test('keys a binding by its project directory and binding id, and a shared definition by slug', () => {
+    expect(healthKeyOf('/work/api', 'bnd_orders')).toBe('/work/api::bnd_orders');
+    expect(healthKeyOf(null, 'bnd_orders')).toBe('::bnd_orders');
     expect(sharedHealthKeyOf('orders')).toBe('::shared:orders');
   });
 
@@ -82,25 +65,24 @@ describe('database health entries', () => {
 });
 
 describe('probing a binding', () => {
-  test('probes the entry resolved from the project directory', async () => {
+  test('probes the binding id through its v2 route with the directory header', async () => {
     const calls: Array<{ input: string; init?: RequestInit }> = [];
     const fetchImpl: FetchLike = async (input, init) => {
       calls.push({ input, init });
-      return respond(200, { ok: true, detail: 'dbhub 2.1.0' });
+      return respond(200, { ok: true, detail: 'dbhub 2.2.0' });
     };
 
     const entry = await probeBindingHealth(fetchImpl, {
       directory: '/work/api',
-      alias: 'orders',
-      dbhubVersion: '2.1.0',
+      bindingId: 'bnd_orders',
     }, 11);
 
-    expect(entry).toEqual({ ok: true, detail: 'dbhub 2.1.0', at: 11, source: 'probe' });
-    expect(calls[0]?.input).toBe('/api/db/probe');
+    expect(entry).toEqual({ ok: true, detail: 'dbhub 2.2.0', at: 11, source: 'probe' });
+    expect(calls[0]?.input).toBe('/api/db/v2/bindings/bnd_orders/probe');
     expect(calls[0]?.init?.method).toBe('POST');
     const headers = calls[0]?.init?.headers as Record<string, string>;
     expect(headers['x-opencode-directory']).toBe('/work/api');
-    expect(JSON.parse(String(calls[0]?.init?.body))).toEqual({ alias: 'orders', dbhubVersion: '2.1.0' });
+    expect(calls[0]?.init?.body).toBeUndefined();
   });
 
   test('reports a failure the request could not even reach', async () => {
@@ -109,22 +91,21 @@ describe('probing a binding', () => {
     };
     const entry = await probeBindingHealth(fetchImpl, {
       directory: '/work/api',
-      alias: 'orders',
+      bindingId: 'bnd_orders',
     }, 12);
     expect(entry.ok).toBe(false);
     expect(entry.error).toBe('offline');
     expect(entry.source).toBe('probe');
   });
 
-  test('probes a shared definition through its on-disk config', async () => {
-    const bodies: string[] = [];
+  test('probes a shared definition through its slug route', async () => {
+    const calls: Array<{ input: string; init?: RequestInit }> = [];
     const fetchImpl: FetchLike = async (input, init) => {
-      expect(input).toBe('/api/db/shared/team/probe');
-      bodies.push(String(init?.body));
+      calls.push({ input, init });
       return respond(400, { ok: false, kind: 'connection', error: 'connect ECONNREFUSED' });
     };
 
-    const entry = await probeSharedHealth(fetchImpl, definition, 13);
+    const entry = await probeSharedHealth(fetchImpl, { slug: 'team', alias: 'team' }, 13);
 
     expect(entry).toEqual({
       ok: false,
@@ -133,7 +114,20 @@ describe('probing a binding', () => {
       at: 13,
       source: 'probe',
     });
-    expect(JSON.parse(bodies[0] ?? '{}')).toEqual({ dbhubVersion: 'latest' });
+    expect(calls[0]?.input).toBe('/api/db/v2/shared/team/probe');
+    expect(calls[0]?.init?.method).toBe('POST');
+    expect(calls[0]?.init?.body).toBeUndefined();
+  });
+
+  test('accepts a slug string directly', async () => {
+    const inputs: string[] = [];
+    const fetchImpl: FetchLike = async (input) => {
+      inputs.push(input);
+      return respond(200, { ok: true });
+    };
+    const entry = await probeSharedHealth(fetchImpl, 'team', 14);
+    expect(entry.ok).toBe(true);
+    expect(inputs).toEqual(['/api/db/v2/shared/team/probe']);
   });
 });
 

@@ -68,7 +68,7 @@ export interface HookPermissionEvent {
 
 export interface HookPermissionVerdict {
   effect: 'allow' | 'ask';
-  reason: 'merge' | 'classifier' | 'unavailable' | 'error';
+  reason: 'merge' | 'classifier' | 'unavailable' | 'error' | 'dbhub';
   kind: string | null;
   category?: string;
   message?: string;

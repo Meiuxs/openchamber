@@ -15,10 +15,10 @@ import {
 } from '@/components/ui/select';
 import { useI18n } from '@/lib/i18n';
 import {
+  DB_ENGINES,
   DB_ENGINE_PORTS,
   DB_SSL_MODES,
   DEFAULT_DBHUB_VERSION,
-  bindingNameOf,
   isValidBindingAlias,
   type DbBindingSpec,
   type DbEngine,
@@ -63,9 +63,11 @@ export const DbConnectionFields: React.FC<DbConnectionFieldsProps> = ({
   npmRegistry,
 }) => {
   const { t } = useI18n();
+  const sqlite = draft.engine === 'sqlite';
   const aliasError = draft.alias.trim() !== '' && !isValidBindingAlias(draft.alias);
 
   const portInvalid = (() => {
+    if (sqlite) return false;
     const port = draft.port.trim();
     if (port === '') return false;
     if (!/^\d{1,5}$/.test(port)) return true;
@@ -97,6 +99,34 @@ export const DbConnectionFields: React.FC<DbConnectionFieldsProps> = ({
   const sslValues = [SSL_DEFAULT, ...DB_SSL_MODES.filter((mode) => mode !== '')];
   const selectedSsl = draft.sslMode === '' ? SSL_DEFAULT : draft.sslMode;
 
+  const changeEngine = (engine: DbEngine) => {
+    if (engine === draft.engine) return;
+    if (engine === 'sqlite') {
+      patch({ engine, host: '', port: '', username: '', password: '', sslMode: '', ssh: null });
+      return;
+    }
+    patch({
+      engine,
+      port: draft.port.trim() === '' || draft.port === DB_ENGINE_PORTS[draft.engine] || draft.port === DB_ENGINE_PORTS.sqlite
+        ? DB_ENGINE_PORTS[engine]
+        : draft.port,
+    });
+  };
+
+  const patchMaxRows = (raw: string) => {
+    if (raw.trim() === '') {
+      patch({ maxRows: null });
+      return;
+    }
+    const value = Number(raw);
+    if (Number.isInteger(value) && value >= 0) patch({ maxRows: value });
+  };
+
+  const patchQueryTimeout = (raw: string) => {
+    const value = Number(raw);
+    if (Number.isInteger(value) && value >= 1 && value <= 300) patch({ queryTimeout: value });
+  };
+
   return (
     <div className="space-y-3">
       <Textarea
@@ -114,15 +144,15 @@ export const DbConnectionFields: React.FC<DbConnectionFieldsProps> = ({
         <p className="typography-micro text-destructive">{t('settings.db.dialog.dsnUnrecognized')}</p>
       ) : null}
 
-      <div className="flex gap-2" role="group" aria-label={t('settings.db.dialog.engineLabel')}>
-        {(Object.keys(ENGINE_LABELS) as DbEngine[]).map((engine) => (
+      <div className="flex flex-wrap gap-2" role="group" aria-label={t('settings.db.dialog.engineLabel')}>
+        {DB_ENGINES.map((engine) => (
           <Button
             key={engine}
             type="button"
             size="sm"
             variant={draft.engine === engine ? 'default' : 'outline'}
             aria-pressed={draft.engine === engine}
-            onClick={() => patch({ engine, port: DB_ENGINE_PORTS[engine] })}
+            onClick={() => changeEngine(engine)}
           >
             {ENGINE_LABELS[engine]}
           </Button>
@@ -141,82 +171,94 @@ export const DbConnectionFields: React.FC<DbConnectionFieldsProps> = ({
           />
           {aliasError ? (
             <span className="typography-micro text-destructive">{t('settings.db.dialog.aliasInvalid')}</span>
-          ) : draft.alias.trim() !== '' ? (
-            <span className="typography-micro font-mono text-muted-foreground">
-              {bindingNameOf(draft.alias)}
-            </span>
           ) : null}
         </label>
-        <label className="space-y-1">
-          <span className="typography-meta text-muted-foreground">{t('settings.db.dialog.hostLabel')}</span>
-          <Input value={draft.host} onChange={(e) => patch({ host: e.target.value })} placeholder="db-internal.local" spellCheck={false} />
-        </label>
-        <label className="space-y-1">
-          <span className="typography-meta text-muted-foreground">{t('settings.db.dialog.portLabel')}</span>
-          <Input value={draft.port} onChange={(e) => patch({ port: e.target.value })} placeholder={DB_ENGINE_PORTS[draft.engine]} spellCheck={false} aria-invalid={portInvalid} />
-          {portInvalid ? (
-            <span className="block typography-micro text-destructive">{t('settings.db.dialog.portInvalid')}</span>
-          ) : null}
-        </label>
-        <label className="space-y-1">
-          <span className="typography-meta text-muted-foreground">{t('settings.db.dialog.databaseLabel')}</span>
-          <Input value={draft.database} onChange={(e) => patch({ database: e.target.value })} placeholder="orders" spellCheck={false} />
-        </label>
-        <label className="space-y-1">
-          <span className="typography-meta text-muted-foreground">{t('settings.db.dialog.userLabel')}</span>
-          <Input value={draft.username} onChange={(e) => patch({ username: e.target.value })} placeholder="svc_agent" spellCheck={false} autoComplete="off" />
-        </label>
-        <label className="space-y-1">
-          <span className="typography-meta text-muted-foreground">{t('settings.db.dialog.passwordLabel')}</span>
-          <span className="relative block">
+
+        {sqlite ? (
+          <label className="col-span-2 space-y-1">
+            <span className="typography-meta text-muted-foreground">{t('settings.db.dialog.sqlitePathLabel')}</span>
             <Input
-              type={revealPassword ? 'text' : 'password'}
-              value={draft.password}
-              onChange={(e) => patch({ password: e.target.value })}
-              autoComplete="new-password"
-              className="pe-8"
-              data-bwignore="true"
-              data-1p-ignore="true"
-              data-lpignore="true"
+              value={draft.database}
+              onChange={(e) => patch({ database: e.target.value })}
+              placeholder="/data/orders.db"
+              spellCheck={false}
             />
-            <button
-              type="button"
-              onClick={onToggleReveal}
-              className="absolute inset-e-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-              title={revealPassword ? t('settings.db.dialog.passwordHide') : t('settings.db.dialog.passwordShow')}
-              aria-label={revealPassword ? t('settings.db.dialog.passwordHide') : t('settings.db.dialog.passwordShow')}
-            >
-              <Icon name={revealPassword ? 'eye-off' : 'eye'} className="h-3.5 w-3.5" />
-            </button>
-          </span>
-        </label>
-        <label className="space-y-1">
-          <span className="typography-meta text-muted-foreground">{t('settings.db.dialog.sslLabel')}</span>
-          <Select
-            value={selectedSsl}
-            onValueChange={(value) => patch({ sslMode: value === SSL_DEFAULT ? '' : (value as DbSslMode) })}
-          >
-            <SelectTrigger className="w-full">
-              <SelectValue>{splitSslOption(sslOptionText(selectedSsl)).name}</SelectValue>
-            </SelectTrigger>
-            <SelectContent>
-              {sslValues.map((value) => {
-                const option = splitSslOption(sslOptionText(value));
-                return (
-                  <SelectItem key={value} value={value}>
-                    <span className="flex flex-col">
-                      <span>{option.name}</span>
-                      <span className="typography-micro text-muted-foreground">{option.description}</span>
-                    </span>
-                  </SelectItem>
-                );
-              })}
-            </SelectContent>
-          </Select>
-          <span className="block typography-micro text-muted-foreground">
-            {splitSslOption(sslOptionText(selectedSsl)).description || t('settings.db.dialog.sslHint')}
-          </span>
-        </label>
+          </label>
+        ) : (
+          <>
+            <label className="space-y-1">
+              <span className="typography-meta text-muted-foreground">{t('settings.db.dialog.hostLabel')}</span>
+              <Input value={draft.host} onChange={(e) => patch({ host: e.target.value })} placeholder="db-internal.local" spellCheck={false} />
+            </label>
+            <label className="space-y-1">
+              <span className="typography-meta text-muted-foreground">{t('settings.db.dialog.portLabel')}</span>
+              <Input value={draft.port} onChange={(e) => patch({ port: e.target.value })} placeholder={DB_ENGINE_PORTS[draft.engine]} spellCheck={false} aria-invalid={portInvalid} />
+              {portInvalid ? (
+                <span className="block typography-micro text-destructive">{t('settings.db.dialog.portInvalid')}</span>
+              ) : null}
+            </label>
+            <label className="space-y-1">
+              <span className="typography-meta text-muted-foreground">{t('settings.db.dialog.databaseLabel')}</span>
+              <Input value={draft.database} onChange={(e) => patch({ database: e.target.value })} placeholder="orders" spellCheck={false} />
+            </label>
+            <label className="space-y-1">
+              <span className="typography-meta text-muted-foreground">{t('settings.db.dialog.userLabel')}</span>
+              <Input value={draft.username} onChange={(e) => patch({ username: e.target.value })} placeholder="svc_agent" spellCheck={false} autoComplete="off" />
+            </label>
+            <label className="space-y-1">
+              <span className="typography-meta text-muted-foreground">{t('settings.db.dialog.passwordLabel')}</span>
+              <span className="relative block">
+                <Input
+                  type={revealPassword ? 'text' : 'password'}
+                  value={draft.password}
+                  onChange={(e) => patch({ password: e.target.value })}
+                  placeholder={draft.hasPassword ? t('settings.db.dialog.passwordUnchangedPlaceholder') : undefined}
+                  autoComplete="new-password"
+                  className="pe-8"
+                  data-bwignore="true"
+                  data-1p-ignore="true"
+                  data-lpignore="true"
+                />
+                <button
+                  type="button"
+                  onClick={onToggleReveal}
+                  className="absolute inset-e-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  title={revealPassword ? t('settings.db.dialog.passwordHide') : t('settings.db.dialog.passwordShow')}
+                  aria-label={revealPassword ? t('settings.db.dialog.passwordHide') : t('settings.db.dialog.passwordShow')}
+                >
+                  <Icon name={revealPassword ? 'eye-off' : 'eye'} className="h-3.5 w-3.5" />
+                </button>
+              </span>
+            </label>
+            <label className="space-y-1">
+              <span className="typography-meta text-muted-foreground">{t('settings.db.dialog.sslLabel')}</span>
+              <Select
+                value={selectedSsl}
+                onValueChange={(value) => patch({ sslMode: value === SSL_DEFAULT ? '' : (value as DbSslMode) })}
+              >
+                <SelectTrigger className="w-full">
+                  <SelectValue>{splitSslOption(sslOptionText(selectedSsl)).name}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  {sslValues.map((value) => {
+                    const option = splitSslOption(sslOptionText(value));
+                    return (
+                      <SelectItem key={value} value={value}>
+                        <span className="flex flex-col">
+                          <span>{option.name}</span>
+                          <span className="typography-micro text-muted-foreground">{option.description}</span>
+                        </span>
+                      </SelectItem>
+                    );
+                  })}
+                </SelectContent>
+              </Select>
+              <span className="block typography-micro text-muted-foreground">
+                {splitSslOption(sslOptionText(selectedSsl)).description || t('settings.db.dialog.sslHint')}
+              </span>
+            </label>
+          </>
+        )}
       </div>
 
       {showReadonly ? (
@@ -268,6 +310,34 @@ export const DbConnectionFields: React.FC<DbConnectionFieldsProps> = ({
               />
               <span className="block typography-micro text-muted-foreground">
                 {t('settings.db.dialog.versionHint')}
+              </span>
+            </label>
+            <label className="space-y-1">
+              <span className="typography-meta text-muted-foreground">{t('settings.db.dialog.maxRowsLabel')}</span>
+              <Input
+                type="number"
+                min={0}
+                value={draft.maxRows === null ? '' : String(draft.maxRows)}
+                onChange={(e) => patchMaxRows(e.target.value)}
+                placeholder="200"
+                spellCheck={false}
+              />
+              <span className="block typography-micro text-muted-foreground">
+                {t('settings.db.dialog.maxRowsHint')}
+              </span>
+            </label>
+            <label className="space-y-1">
+              <span className="typography-meta text-muted-foreground">{t('settings.db.dialog.queryTimeoutLabel')}</span>
+              <Input
+                type="number"
+                min={1}
+                max={300}
+                value={String(draft.queryTimeout)}
+                onChange={(e) => patchQueryTimeout(e.target.value)}
+                spellCheck={false}
+              />
+              <span className="block typography-micro text-muted-foreground">
+                {t('settings.db.dialog.queryTimeoutHint')}
               </span>
             </label>
           </div>

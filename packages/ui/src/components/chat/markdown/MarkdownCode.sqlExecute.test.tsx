@@ -20,12 +20,23 @@ const { MarkdownContent } = await import('../MarkdownRendererImpl');
 const { I18nProvider } = await import('@/lib/i18n');
 const { ChatSurfaceProvider } = await import('../ChatSurfaceContext');
 const { ChatColumnSessionContext } = await import('../chatColumnSession');
-const { useMcpConfigStore } = await import('@/stores/useMcpConfigStore');
 const { useDbBindingStore } = await import('@/stores/useDbBindingStore');
 const { useSqlExecutionStore } = await import('@/stores/useSqlExecutionStore');
 const { useDbHealthStore } = await import('@/stores/useDbHealthStore');
 const { useInputStore } = await import('@/sync/input-store');
-type McpServerWithScope = import('@/stores/useMcpConfigStore').McpServerWithScope;
+const bindingServer = (readonly: boolean) => ({
+  id: 'dbh_orders', alias: 'orders', engine: 'postgresql' as const, host: 'localhost', port: '5432', database: 'shop',
+  username: '', sslMode: '' as const, readonly, dbhubVersion: '2.1.0', maxRows: null, queryTimeout: 60,
+  ssh: null, hasPassword: false, hasSshPassword: false, hasSshPassphrase: false, sharedSlug: null,
+  disabled: false, status: 'ready' as const, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+});
+const seedBindings = (bindings: Array<ReturnType<typeof bindingServer>>) => {
+  useDbBindingStore.setState({
+    stateByDirectory: { '/repo': { bindings, primaryId: null, sharedBySlug: {}, sharedProblems: [] } },
+    primaryByDirectory: {},
+    selectionBySession: {},
+  });
+};
 
 const originalFetch = globalThis.fetch;
 let fetchCalls: Array<{ url: string; init: RequestInit }> = [];
@@ -49,20 +60,11 @@ afterAll(async () => {
   browser.happyDOM.abort();
 });
 
-const bindingServer = (readonly: boolean): McpServerWithScope => ({
-  name: 'dbhub-orders',
-  type: 'local',
-  command: ['npx', '-y', '@bytebase/dbhub@2.1.0', '--config', '/repo/.opencode/dbhub/dbhub-orders.toml', '--transport', 'stdio'],
-  environment: { DSN: 'postgresql://localhost:5432/shop', OPENCHAMBER_DB_READONLY: readonly ? '1' : '0' },
-  disabled: false,
-  scope: 'project',
-});
-
 beforeEach(() => {
   fetchCalls = [];
   nextPayload = { ok: true, statements: [{ sql: 'SELECT 1 AS n;', rows: [{ n: 1 }], count: 1 }] };
   nextStatus = 200;
-  useMcpConfigStore.setState({ serversByDirectory: {} });
+  seedBindings([]);
   useDbBindingStore.setState({ primaryByDirectory: {}, selectionBySession: {} });
   useSqlExecutionStore.setState({ byKey: {} });
   useDbHealthStore.setState({ byKey: {}, probing: {} });
@@ -118,13 +120,13 @@ const assistantCode = (content: string, props: { settled?: boolean; purpose?: 'c
 const SQL = '```sql\nSELECT 1 AS n;\n```';
 
 test('a settled assistant SQL block offers Run', async () => {
-  useMcpConfigStore.setState({ serversByDirectory: { '/repo': [bindingServer(true)] } });
+  seedBindings([bindingServer(true)]);
   await render(assistantCode(SQL));
   expect(executeButton()).not.toBeNull();
 });
 
 test('a streaming reply, peek surface, export render, non-SQL block or missing binding has no Run', async () => {
-  useMcpConfigStore.setState({ serversByDirectory: { '/repo': [bindingServer(true)] } });
+  seedBindings([bindingServer(true)]);
   await render(assistantCode(SQL, { settled: false }));
   expect(executeButton()).toBeNull();
 
@@ -137,13 +139,13 @@ test('a streaming reply, peek surface, export render, non-SQL block or missing b
   await render(assistantCode('```ts\nconst answer = 42;\n```'));
   expect(executeButton()).toBeNull();
 
-  useMcpConfigStore.setState({ serversByDirectory: {} });
+  seedBindings([]);
   await render(assistantCode(SQL));
   expect(executeButton()).toBeNull();
 });
 
 test('a user message SQL block can run through the column session', async () => {
-  useMcpConfigStore.setState({ serversByDirectory: { '/repo': [bindingServer(true)] } });
+  seedBindings([bindingServer(true)]);
   await render(
     <ChatColumnSessionContext.Provider value={{ sessionId: 'ses_user', directory: '/repo' }}>
       <MarkdownContent content={SQL} directory="/repo" messageId="user-msg-1" settled enableFileReferences={false} />
@@ -153,21 +155,21 @@ test('a user message SQL block can run through the column session', async () => 
 });
 
 test('a read-only binding asks for confirmation and records the result for AI', async () => {
-  useMcpConfigStore.setState({ serversByDirectory: { '/repo': [bindingServer(true)] } });
+  seedBindings([bindingServer(true)]);
   await render(assistantCode(SQL));
   await clickRun();
 
   expect(document.querySelector('[data-sql-confirm]')).not.toBeNull();
   expect(document.querySelector('[data-sql-confirm]')?.textContent).toContain('This binding is read-only');
-  expect(fetchCalls.filter((call) => call.url.endsWith('/api/db/execute'))).toHaveLength(0);
+  expect(fetchCalls.filter((call) => call.url.endsWith('/api/db/v2/execute'))).toHaveLength(0);
 
   await confirmRun();
   await waitFor(() => host.querySelector('[data-sql-result]') !== null);
 
-  const executeCalls = fetchCalls.filter((call) => call.url.endsWith('/api/db/execute'));
+  const executeCalls = fetchCalls.filter((call) => call.url.endsWith('/api/db/v2/execute'));
   expect(executeCalls).toHaveLength(1);
   expect(JSON.parse(String(executeCalls[0]?.init.body))).toEqual({
-    alias: 'orders', sql: 'SELECT 1 AS n;', dbhubVersion: '2.1.0',
+    source: 'dbh_orders', sessionId: 'parent-1', sql: 'SELECT 1 AS n;', confirmWrite: true,
   });
   expect(new Headers(executeCalls[0]?.init.headers).get('x-opencode-directory')).toBe('/repo');
 
@@ -183,22 +185,22 @@ test('a read-only binding asks for confirmation and records the result for AI', 
 });
 
 test('a read/write binding asks for confirmation first', async () => {
-  useMcpConfigStore.setState({ serversByDirectory: { '/repo': [bindingServer(false)] } });
+  seedBindings([bindingServer(false)]);
   await render(assistantCode(SQL));
   await clickRun();
 
   expect(document.querySelector('[data-sql-confirm]')).not.toBeNull();
   expect(document.querySelector('[data-sql-confirm]')?.textContent).toContain('This binding is read/write');
-  expect(fetchCalls.filter((call) => call.url.endsWith('/api/db/execute'))).toHaveLength(0);
+  expect(fetchCalls.filter((call) => call.url.endsWith('/api/db/v2/execute'))).toHaveLength(0);
 
   await confirmRun();
   await waitFor(() => host.querySelector('[data-sql-result]') !== null);
 
-  expect(fetchCalls.filter((call) => call.url.endsWith('/api/db/execute'))).toHaveLength(1);
+  expect(fetchCalls.filter((call) => call.url.endsWith('/api/db/v2/execute'))).toHaveLength(1);
 });
 
 test('a rejected write on a read-only binding is localized and still reaches the AI context', async () => {
-  useMcpConfigStore.setState({ serversByDirectory: { '/repo': [bindingServer(true)] } });
+  seedBindings([bindingServer(true)]);
   nextPayload = { ok: false, error: 'Read-only mode is enabled.', code: 'READONLY_VIOLATION' };
   await render(assistantCode(SQL));
   await runSql();
@@ -214,14 +216,14 @@ test('a rejected write on a read-only binding is localized and still reaches the
 });
 
 test('a transport failure leaves a health signal on the binding', async () => {
-  useMcpConfigStore.setState({ serversByDirectory: { '/repo': [bindingServer(true)] } });
+  seedBindings([bindingServer(true)]);
   nextStatus = 502;
   nextPayload = { ok: false, error: 'dbhub exited before answering' };
   await render(assistantCode(SQL));
   await runSql();
   await waitFor(() => host.querySelector('[data-sql-result]') !== null);
 
-  const health = useDbHealthStore.getState().getHealth('/repo', 'dbhub-orders');
+  const health = useDbHealthStore.getState().getHealth('/repo', 'dbh_orders');
   expect(health?.ok).toBe(false);
   expect(health?.source).toBe('execute');
   expect(health?.kind).toBe('connection');
@@ -229,33 +231,33 @@ test('a transport failure leaves a health signal on the binding', async () => {
 });
 
 test('a 4xx validation failure is not treated as a database outage', async () => {
-  useMcpConfigStore.setState({ serversByDirectory: { '/repo': [bindingServer(true)] } });
+  seedBindings([bindingServer(true)]);
   nextStatus = 400;
   nextPayload = { ok: false, error: 'A binding needs a valid name' };
   await render(assistantCode(SQL));
   await runSql();
   await waitFor(() => host.querySelector('[data-sql-result]') !== null);
 
-  expect(useDbHealthStore.getState().getHealth('/repo', 'dbhub-orders')).toBeUndefined();
+  expect(useDbHealthStore.getState().getHealth('/repo', 'dbh_orders')).toBeUndefined();
 });
 
 test('a SQL error is not treated as a database outage', async () => {
-  useMcpConfigStore.setState({ serversByDirectory: { '/repo': [bindingServer(true)] } });
+  seedBindings([bindingServer(true)]);
   nextPayload = { ok: false, error: 'syntax error at or near "SELEC"', code: '42601' };
   await render(assistantCode(SQL));
   await runSql();
   await waitFor(() => host.querySelector('[data-sql-result]') !== null);
 
-  expect(useDbHealthStore.getState().getHealth('/repo', 'dbhub-orders')).toBeUndefined();
+  expect(useDbHealthStore.getState().getHealth('/repo', 'dbh_orders')).toBeUndefined();
 });
 
 test('a successful query leaves a healthy signal on the binding', async () => {
-  useMcpConfigStore.setState({ serversByDirectory: { '/repo': [bindingServer(true)] } });
+  seedBindings([bindingServer(true)]);
   await render(assistantCode(SQL));
   await runSql();
   await waitFor(() => host.querySelector('[data-sql-result]') !== null);
 
-  const health = useDbHealthStore.getState().getHealth('/repo', 'dbhub-orders');
+  const health = useDbHealthStore.getState().getHealth('/repo', 'dbh_orders');
   expect(health?.ok).toBe(true);
   expect(health?.source).toBe('execute');
 });

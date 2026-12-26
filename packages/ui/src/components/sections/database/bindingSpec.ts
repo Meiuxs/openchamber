@@ -1,11 +1,24 @@
-import { DB_ENGINE_PORTS, DEFAULT_DBHUB_VERSION, type DbBindingSpec, type DbEngine } from '@/lib/db-bindings/dsn';
+import {
+  DB_ENGINE_PORTS,
+  DEFAULT_DBHUB_VERSION,
+  DEFAULT_QUERY_TIMEOUT_SECONDS,
+  type DbBindingSpec,
+  type DbEngine,
+} from '@/lib/db-bindings/dsn';
 
 /** Radix selects reject an empty value, so "no sslmode" travels as this sentinel. */
 export const SSL_DEFAULT = 'default';
 
-export const ENGINE_LABELS: Record<DbEngine, string> = { mysql: 'MySQL', postgresql: 'PostgreSQL' };
+export const ENGINE_LABELS: Record<DbEngine, string> = {
+  mysql: 'MySQL',
+  postgresql: 'PostgreSQL',
+  mariadb: 'MariaDB',
+  sqlserver: 'SQL Server',
+  sqlite: 'SQLite',
+};
 
 export const emptySpec = (): DbBindingSpec => ({
+  id: null,
   alias: '',
   engine: 'mysql',
   host: '',
@@ -16,4 +29,10 @@ export const emptySpec = (): DbBindingSpec => ({
   sslMode: '',
   readonly: true,
   dbhubVersion: DEFAULT_DBHUB_VERSION,
+  maxRows: null,
+  queryTimeout: DEFAULT_QUERY_TIMEOUT_SECONDS,
+  ssh: null,
+  hasPassword: false,
+  hasSshPassword: false,
+  hasSshPassphrase: false,
 });

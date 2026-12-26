@@ -49,18 +49,14 @@ const { ThemeSystemProvider } = await import('@/contexts/ThemeSystemContext');
 const { toast } = await import('@/components/ui');
 const { DatabasePage } = await import('./DatabasePage');
 const { SettingsDirectoryContext } = await import('@/hooks/useSettingsDirectory');
-const { useMcpConfigStore } = await import('@/stores/useMcpConfigStore');
-const { useMcpStore } = await import('@/stores/useMcpStore');
 const { useDbBindingStore } = await import('@/stores/useDbBindingStore');
 const { useDbSharedStore } = await import('@/stores/useDbSharedStore');
 const { useDbHealthStore } = await import('@/stores/useDbHealthStore');
 const { useProjectsStore } = await import('@/stores/useProjectsStore');
 const { useUIStore } = await import('@/stores/useUIStore');
-type McpServerWithScope = import('@/stores/useMcpConfigStore').McpServerWithScope;
-type SharedDbDefinition = import('@/lib/db-bindings/dsn').SharedDbDefinition;
+type DbBindingView = import('@/lib/db-bindings/dsn').DbBindingView;
+type DbSharedView = import('@/lib/db-bindings/dsn').DbSharedView;
 
-const initialMcp = useMcpConfigStore.getState();
-const initialMcpStatus = useMcpStore.getState();
 const initialBinding = useDbBindingStore.getState();
 const initialShared = useDbSharedStore.getState();
 const initialHealth = useDbHealthStore.getState();
@@ -70,82 +66,83 @@ const container = document.createElement('div');
 document.body.appendChild(container);
 const root = createRoot(container);
 
-type ServerFixtureChanges = { disabled?: boolean; scope?: 'user' | 'project' };
-
-const localServer = (alias: string, changes: ServerFixtureChanges = {}): McpServerWithScope => {
-  const server: McpServerWithScope = {
-    name: `dbhub-${alias}`,
-    type: 'local',
-    command: ['npx', '-y', '@bytebase/dbhub@2.1.0', '--config', `${directory}/.opencode/dbhub/dbhub-${alias}.toml`, '--transport', 'stdio'],
-    environment: {
-      DSN: `postgresql://svc:pass@${alias}.local:5432/shop`,
-      OPENCHAMBER_DB_READONLY: '1',
-    },
-    disabled: false,
-    scope: 'project',
-    ...changes,
-  };
-  return server;
-};
-
-const pointerServer = (alias: string, changes: ServerFixtureChanges = {}): McpServerWithScope => {
-  const server: McpServerWithScope = {
-    name: `dbhub-${alias}`,
-    type: 'local',
-    command: ['npx', '-y', '@bytebase/dbhub@2.1.0', '--config', `/data/dbhub-shared/${alias}.readonly.toml`, '--transport', 'stdio'],
-    environment: {
-      OPENCHAMBER_DB_SHARED: alias,
-      OPENCHAMBER_DB_READONLY: '1',
-      OPENCHAMBER_DB_REVISION: '2026-01-01T00:00:00.000Z',
-    },
-    disabled: false,
-    scope: 'project',
-    ...changes,
-  };
-  return server;
-};
-
-const definitionOf = (alias: string): SharedDbDefinition => ({
+const binding = (alias: string, overrides: Partial<DbBindingView> = {}): DbBindingView => ({
+  id: `bnd_${alias}`,
   alias,
   engine: 'postgresql',
   host: `${alias}.local`,
   port: '5432',
   database: 'shop',
   username: 'svc',
-  password: 'pass',
   sslMode: '',
-  version: 1,
+  readonly: true,
+  dbhubVersion: '2.2.0',
+  maxRows: null,
+  queryTimeout: 60,
+  ssh: null,
+  hasPassword: true,
+  hasSshPassword: false,
+  hasSshPassphrase: false,
+  sharedSlug: null,
+  disabled: false,
+  status: 'ready',
   createdAt: '2026-01-01T00:00:00.000Z',
-  readonlyConfigPath: `/data/dbhub-shared/${alias}.readonly.toml`,
-  readwriteConfigPath: `/data/dbhub-shared/${alias}.readwrite.toml`,
   updatedAt: '2026-01-01T00:00:00.000Z',
+  ...overrides,
 });
 
-type McpLoadOptions = Parameters<typeof initialMcp.loadMcpConfigs>[0];
-type McpCreateConfig = Parameters<typeof initialMcp.createMcp>[0];
-type McpUpdateChanges = Parameters<typeof initialMcp.updateMcp>[1];
-type SharedInput = Parameters<typeof initialShared.createShared>[0];
+const sharedView = (slug: string, overrides: Partial<DbSharedView> = {}): DbSharedView => ({
+  slug,
+  alias: slug,
+  engine: 'postgresql',
+  host: `${slug}.local`,
+  port: '5432',
+  database: 'shop',
+  username: 'svc',
+  sslMode: '',
+  readonly: true,
+  maxRows: null,
+  queryTimeout: 60,
+  ssh: null,
+  hasPassword: true,
+  hasSshPassword: false,
+  hasSshPassphrase: false,
+  createdAt: '2026-01-01T00:00:00.000Z',
+  updatedAt: '2026-01-01T00:00:00.000Z',
+  ...overrides,
+});
 
-let updateMcpCalls: Array<[string, McpUpdateChanges | undefined, string | null | undefined]> = [];
+const sharedBinding = (slug: string, overrides: Partial<DbBindingView> = {}): DbBindingView => ({
+  ...binding(slug, { sharedSlug: slug }),
+  ...overrides,
+});
+
+type BindingLoad = Parameters<typeof initialBinding.loadState>[0];
+type BindingPrimary = Parameters<typeof initialBinding.setPrimary>[1];
+
+let probeCalls: Array<{ bindingId: string; force: boolean }> = [];
+let loadStateCalls: number = 0;
+let reloadSharedCalls: number = 0;
 
 const createSpies = () => {
-  updateMcpCalls = [];
+  probeCalls = [];
+  loadStateCalls = 0;
+  reloadSharedCalls = 0;
   return {
-    loadMcpConfigs: mock(async (_options?: McpLoadOptions): Promise<boolean> => true),
-    createMcp: mock(async (_config: McpCreateConfig, _directory?: string | null): Promise<{ ok: true }> => ({ ok: true })),
-    updateMcp: mock(async (name: string, changes?: McpUpdateChanges, directory?: string | null): Promise<{ ok: true }> => {
-      updateMcpCalls.push([name, changes, directory]);
-      return { ok: true };
+    loadState: mock(async (_directory: BindingLoad): Promise<boolean> => {
+      loadStateCalls += 1;
+      return true;
     }),
-    deleteMcp: mock(async (_name: string, _directory?: string | null): Promise<{ ok: true }> => ({ ok: true })),
-    loadPrimary: mock(async (_directory: string | null): Promise<void> => {}),
-    setPrimary: mock(async (_directory: string | null, _entryName: string | null): Promise<{ ok: boolean }> => ({ ok: true })),
-    ensureLoaded: mock(async (): Promise<boolean> => true),
-    reloadShared: mock(async (): Promise<boolean> => true),
-    createShared: mock(async (_input: SharedInput): Promise<{ ok: true }> => ({ ok: true })),
-    updateShared: mock(async (_alias: string, _input: SharedInput): Promise<{ ok: true }> => ({ ok: true })),
-    removeShared: mock(async (_alias: string): Promise<{ ok: true }> => ({ ok: true })),
-    probe: mock(async (): Promise<null> => null),
+    setPrimary: mock(async (_directory: BindingLoad, _bindingId: BindingPrimary): Promise<{ ok: boolean }> => ({ ok: true })),
+    ensureShared: mock(async (): Promise<boolean> => true),
+    reloadShared: mock(async (): Promise<boolean> => {
+      reloadSharedCalls += 1;
+      return true;
+    }),
+    probe: mock(async (input: { bindingId: string; force?: boolean }) => {
+      probeCalls.push({ bindingId: input.bindingId, force: input.force === true });
+      return { ok: true, at: 1, source: 'probe' as const };
+    }),
     probeShared: mock(async (): Promise<null> => null),
     forget: mock((..._args: unknown[]): void => {}),
     forgetShared: mock((..._args: unknown[]): void => {}),
@@ -154,34 +151,30 @@ const createSpies = () => {
 
 let spies = createSpies();
 
-const EMPTY_STATUS = {};
-
 const setStores = (input: {
-  servers?: McpServerWithScope[];
-  primary?: string | null;
+  bindings?: DbBindingView[];
+  primaryId?: string | null;
+  sharedBySlug?: Record<string, DbSharedView>;
   shared?: Partial<ReturnType<typeof useDbSharedStore.getState>>;
+  healthByKey?: Record<string, unknown>;
 }) => {
   useProjectsStore.setState({
     projects: [{ id: 'path_a', path: directory }],
     activeProjectId: 'path_a',
   });
   useUIStore.setState({ settingsProjectPath: null, npmRegistry: '' });
-  useMcpStore.setState({
-    byDirectory: {},
-    getStatusForDirectory: () => EMPTY_STATUS,
-    refresh: async () => {},
-  });
-  useMcpConfigStore.setState({
-    serversByDirectory: { [directory]: input.servers ?? [] },
-    loadMcpConfigs: spies.loadMcpConfigs,
-    createMcp: spies.createMcp,
-    updateMcp: spies.updateMcp,
-    deleteMcp: spies.deleteMcp,
-  });
   useDbBindingStore.setState({
-    primaryByDirectory: input.primary ? { [directory]: input.primary } : {},
+    stateByDirectory: {
+      [directory]: {
+        bindings: input.bindings ?? [],
+        primaryId: input.primaryId ?? null,
+        sharedBySlug: input.sharedBySlug ?? {},
+        sharedProblems: [],
+      },
+    },
+    primaryByDirectory: {},
     selectionBySession: {},
-    loadPrimary: spies.loadPrimary,
+    loadState: spies.loadState,
     setPrimary: spies.setPrimary,
   });
   useDbSharedStore.setState({
@@ -190,15 +183,12 @@ const setStores = (input: {
     loaded: true,
     loading: false,
     error: null,
-    ensureLoaded: spies.ensureLoaded,
+    ensureLoaded: spies.ensureShared,
     reload: spies.reloadShared,
-    createShared: spies.createShared,
-    updateShared: spies.updateShared,
-    removeShared: spies.removeShared,
     ...input.shared,
   });
   useDbHealthStore.setState({
-    byKey: {},
+    byKey: (input.healthByKey ?? {}) as never,
     probing: {},
     probe: spies.probe,
     probeShared: spies.probeShared,
@@ -220,8 +210,6 @@ afterEach(async () => {
 afterAll(async () => {
   globalThis.fetch = originalFetch;
   await act(async () => root.unmount());
-  useMcpConfigStore.setState(initialMcp, true);
-  useMcpStore.setState(initialMcpStatus, true);
   useDbBindingStore.setState(initialBinding, true);
   useDbSharedStore.setState(initialShared, true);
   useDbHealthStore.setState(initialHealth, true);
@@ -281,78 +269,181 @@ const inputByPlaceholder = (placeholder: string): HTMLInputElement => {
   return input;
 };
 
-test('cards show the saved scope and a single binding edit hides the primary switch', async () => {
-  setStores({ servers: [localServer('orders', { scope: 'user' })] });
+test('cards show source handle, engine, endpoint, mode and the primary badge', async () => {
+  setStores({
+    bindings: [
+      binding('orders', { ssh: { host: 'jump.local', port: 22, user: 'ops', auth: 'key' } }),
+      binding('billing', { readonly: false }),
+    ],
+    primaryId: 'bnd_orders',
+  });
   await renderPage();
-  const card = cardOf('orders');
-  expect(card.textContent).toContain('User');
-  expect(card.textContent).not.toContain('Project');
+  const orders = cardOf('orders');
+  expect(orders.textContent).toContain('bnd_orders');
+  expect(orders.textContent).toContain('PostgreSQL');
+  expect(orders.textContent).toContain('orders.local:5432/shop');
+  expect(orders.textContent).toContain('Read-only');
+  expect(orders.textContent).toContain('SSH');
+  expect(orders.textContent).toContain('Primary');
+  expect(cardOf('billing').textContent).toContain('Read/write');
+});
 
-  await act(async () => { card.click(); });
-  await waitFor(() => document.body.textContent?.includes('Edit dbhub-orders') === true);
-  expect(document.body.textContent).not.toContain('Primary for this project');
+test('cards show status pills for bindings that are not usable', async () => {
+  setStores({
+    bindings: [
+      binding('secret', { status: 'missingSecret' }),
+      sharedBinding('gone', { status: 'definitionMissing', host: '', port: '', database: '', engine: 'mysql' }),
+      sharedBinding('scope', { status: 'outOfScope' }),
+      binding('remote', { status: 'unsupportedRuntime' }),
+    ],
+  });
+  await renderPage();
+  expect(cardOf('secret').textContent).toContain('Credential missing');
+  expect(cardOf('gone').textContent).toContain('Shared definition deleted');
+  expect(cardOf('scope').textContent).toContain('Out of scope');
+  expect(cardOf('remote').textContent).toContain('Unsupported runtime');
 });
 
 test('editing a single binding saves without writing the primary', async () => {
-  const fetches: string[] = [];
+  const fetches: Array<{ url: string; method: string; body: string }> = [];
   globalThis.fetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
     const url = new URL(String(input), browser.location.origin);
-    if (url.pathname === '/api/db/binding') {
-      fetches.push(String(init?.body ?? ''));
-      return Response.json({ ok: true, path: `${directory}/.opencode/dbhub/dbhub-orders.toml` });
+    fetches.push({ url: url.pathname, method: init?.method ?? 'GET', body: String(init?.body ?? '') });
+    if (url.pathname === `/api/db/v2/bindings/bnd_orders`) {
+      return Response.json({ ok: true, binding: binding('orders') });
+    }
+    if (url.pathname === '/api/db/v2/state') {
+      return Response.json({ ok: true, bindings: [binding('orders')], primaryId: null, sharedBySlug: {}, sharedProblems: [] });
     }
     return Response.json({});
   };
-  setStores({ servers: [localServer('orders')] });
-  await renderPage();
-  await act(async () => { cardOf('orders').click(); });
-  await waitFor(() => document.body.textContent?.includes('Save binding') === true);
-  const save = Array.from(document.querySelectorAll('button'))
-    .find((entry) => entry.textContent?.trim() === 'Save binding');
-  if (!save) throw new Error('Missing save button');
-  await act(async () => { save.click(); });
-  await waitFor(() => updateMcpCalls.length === 1);
-  expect(fetches).toHaveLength(1);
-  expect(spies.setPrimary).not.toHaveBeenCalled();
+  const successSpy = spyOn(toast, 'success').mockImplementation(() => 'toast');
+  try {
+    setStores({ bindings: [binding('orders')] });
+    await renderPage();
+    await act(async () => { cardOf('orders').click(); });
+    await waitFor(() => document.body.textContent?.includes('Edit orders') === true);
+    expect(document.body.textContent).not.toContain('Primary for this project');
+    const save = Array.from(document.querySelectorAll('button'))
+      .find((entry) => entry.textContent?.trim() === 'Save binding');
+    if (!save) throw new Error('Missing save button');
+    await act(async () => { save.click(); });
+    await waitFor(() => fetches.some((entry) => entry.method === 'PUT'));
+    expect(fetches.find((entry) => entry.method === 'PUT')?.url).toBe('/api/db/v2/bindings/bnd_orders');
+    await waitFor(() => document.body.textContent?.includes('Edit orders') === false);
+    expect(spies.setPrimary).not.toHaveBeenCalled();
+    expect(successSpy).toHaveBeenCalled();
+  } finally {
+    successSpy.mockRestore();
+  }
 });
 
 test('editing one of several bindings offers the primary switch', async () => {
-  setStores({ servers: [localServer('orders'), localServer('billing')] });
+  setStores({ bindings: [binding('orders'), binding('billing')], primaryId: 'bnd_orders' });
   await renderPage();
   await act(async () => { cardOf('orders').click(); });
-  await waitFor(() => document.body.textContent?.includes('Edit dbhub-orders') === true);
+  await waitFor(() => document.body.textContent?.includes('Edit orders') === true);
   expect(document.body.textContent).toContain('Primary for this project');
 });
 
-test('a missing shared definition distinguishes loading, failure, and deletion and can be disabled', async () => {
-  setStores({ servers: [pointerServer('orders')], shared: { loaded: false, loading: true } });
-  await renderPage();
-  expect(cardOf('orders').textContent).toContain('Loading shared library...');
-  await openActions('Actions for dbhub-orders');
-  await waitFor(() => document.querySelector('[role="menuitem"]') !== null);
-  await act(async () => { menuItem('Disable').click(); });
-  await waitFor(() => updateMcpCalls.length === 1);
-  expect(updateMcpCalls[0]?.[0]).toBe('dbhub-orders');
-  expect(updateMcpCalls[0]?.[1]).toEqual({ disabled: true });
+test('deleting a binding asks for confirmation and calls the v2 delete route', async () => {
+  const deletes: Array<{ url: string; method: string; directory: string | null }> = [];
+  globalThis.fetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const url = new URL(String(input), browser.location.origin);
+    if (url.pathname.startsWith('/api/db/v2/bindings/')) {
+      const headers = new Headers(init?.headers);
+      deletes.push({ url: url.pathname, method: init?.method ?? 'GET', directory: headers.get('x-opencode-directory') });
+      return Response.json({ ok: true, removed: true });
+    }
+    return Response.json({});
+  };
+  const successSpy = spyOn(toast, 'success').mockImplementation(() => 'toast');
+  try {
+    setStores({ bindings: [binding('orders')] });
+    await renderPage();
+    await openActions('Actions for orders');
+    await waitFor(() => document.querySelector('[role="menuitem"]') !== null);
+    await act(async () => { menuItem('Delete').click(); });
+    await waitFor(() => document.body.textContent?.includes('Remove orders?') === true);
+    const confirm = Array.from(document.querySelectorAll('button'))
+      .filter((entry) => entry.textContent?.trim() === 'Delete')
+      .at(-1);
+    if (!(confirm instanceof HTMLButtonElement)) throw new Error('Missing delete confirmation');
+    await act(async () => { confirm.click(); });
+    await waitFor(() => deletes.length === 1);
+    expect(deletes[0]).toEqual({ url: '/api/db/v2/bindings/bnd_orders', method: 'DELETE', directory });
+    expect(loadStateCalls).toBeGreaterThanOrEqual(2);
+    await waitFor(() => document.body.textContent?.includes('Remove orders?') === false);
+  } finally {
+    successSpy.mockRestore();
+  }
+});
 
-  setStores({ servers: [pointerServer('orders')], shared: { loaded: false, loading: false, error: 'offline' } });
-  await waitFor(() => cardOf('orders').textContent?.includes('Shared library unavailable') === true);
-  const retry = Array.from(container.querySelectorAll('button'))
-    .filter((entry) => entry.textContent?.trim() === 'Retry')
-    .at(-1);
-  if (!(retry instanceof HTMLButtonElement)) throw new Error('Missing retry button');
-  await act(async () => { retry.click(); });
-  expect(spies.reloadShared).toHaveBeenCalled();
+test('a shared binding without a definition shows a missing-definition pill and can be removed', async () => {
+  const deletes: Array<string> = [];
+  globalThis.fetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const url = new URL(String(input), browser.location.origin);
+    if (url.pathname.startsWith('/api/db/v2/bindings/') && init?.method === 'DELETE') {
+      deletes.push(url.pathname);
+      return Response.json({ ok: true, removed: true });
+    }
+    return Response.json({});
+  };
+  const successSpy = spyOn(toast, 'success').mockImplementation(() => 'toast');
+  try {
+    setStores({
+      bindings: [sharedBinding('orders', {
+        status: 'definitionMissing',
+        engine: 'mysql',
+        host: '',
+        port: '',
+        database: '',
+      })],
+    });
+    await renderPage();
+    const card = cardOf('orders');
+    expect(card.textContent).toContain('Shared definition deleted');
+    await openActions('Actions for orders');
+    await waitFor(() => document.querySelector('[role="menuitem"]') !== null);
+    expect(Array.from(document.querySelectorAll('[role="menuitem"]')).some((entry) => entry.textContent?.trim() === 'Disable')).toBe(false);
+    await act(async () => { menuItem('Remove from project').click(); });
+    await waitFor(() => deletes.length === 1);
+    expect(deletes[0]).toBe('/api/db/v2/bindings/bnd_orders');
+  } finally {
+    successSpy.mockRestore();
+  }
+});
 
-  setStores({ servers: [pointerServer('orders')], shared: { loaded: true, loading: false, error: null } });
-  await waitFor(() => cardOf('orders').textContent?.includes('Shared definition deleted') === true);
+test('switching a shared binding mode updates readonly through the v2 binding route', async () => {
+  const puts: Array<{ url: string; body: unknown }> = [];
+  globalThis.fetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const url = new URL(String(input), browser.location.origin);
+    if (url.pathname.startsWith('/api/db/v2/bindings/') && init?.method === 'PUT') {
+      puts.push({ url: url.pathname, body: JSON.parse(String(init.body)) });
+      return Response.json({ ok: true, binding: sharedBinding('orders', { readonly: false }) });
+    }
+    return Response.json({});
+  };
+  const successSpy = spyOn(toast, 'success').mockImplementation(() => 'toast');
+  try {
+    setStores({ bindings: [sharedBinding('orders')], sharedBySlug: { orders: sharedView('orders') } });
+    await renderPage();
+    await openActions('Actions for orders');
+    await waitFor(() => document.querySelector('[role="menuitem"]') !== null);
+    await act(async () => { menuItem('Switch to read/write').click(); });
+    await waitFor(() => puts.length === 1);
+    expect(puts[0]?.url).toBe('/api/db/v2/bindings/bnd_orders');
+    expect(puts[0]?.body).toEqual({ readonly: false, dbhubVersion: '2.2.0' });
+  } finally {
+    successSpy.mockRestore();
+  }
 });
 
 test('the no-primary hint names the first usable binding, skipping disabled entries', async () => {
   setStores({
-    servers: [
-      localServer('old', { disabled: true }),
-      localServer('orders'),
+    bindings: [
+      binding('old', { disabled: true }),
+      binding('orders'),
     ],
   });
   await renderPage();
@@ -360,39 +451,41 @@ test('the no-primary hint names the first usable binding, skipping disabled entr
   expect(container.textContent).not.toContain('(old)');
 });
 
-test('a shared pointer card shows stale and misconfigured states from its definition', async () => {
+test('the shared library error banner retries and the missing definition stays visible', async () => {
   setStores({
-    servers: [pointerServer('orders')],
-    shared: { definitionsBySlug: { orders: definitionOf('orders') } },
+    bindings: [sharedBinding('orders', { status: 'definitionMissing', engine: 'mysql', host: '', port: '', database: '' })],
+    shared: { loaded: false, loading: false, error: 'offline' },
   });
   await renderPage();
-  const card = cardOf('orders');
-  expect(card.textContent).toContain('orders.local:5432/shop');
-  expect(card.textContent).not.toContain('Shared definition deleted');
-  expect(card.textContent).not.toContain('Definition changed');
+  expect(cardOf('orders').textContent).toContain('Shared definition deleted');
+  await waitFor(() => container.textContent?.includes('Shared library unavailable') === true);
+  const retry = Array.from(container.querySelectorAll('button'))
+    .filter((entry) => entry.textContent?.trim() === 'Retry')
+    .at(-1);
+  if (!(retry instanceof HTMLButtonElement)) throw new Error('Missing retry button');
+  await act(async () => { retry.click(); });
+  await waitFor(() => reloadSharedCalls === 1);
 });
 
-test('the project page keeps the shared error banner action working', async () => {
-  const successSpy = spyOn(toast, 'success').mockImplementation(() => 'toast');
-  try {
-    setStores({ servers: [pointerServer('orders')], shared: { loaded: true, error: 'offline' } });
-    await renderPage();
-    await waitFor(() => container.textContent?.includes('Shared library unavailable') === true);
-    const retry = Array.from(container.querySelectorAll('button'))
-      .filter((entry) => entry.textContent?.trim() === 'Retry')
-      .at(-1);
-    if (!(retry instanceof HTMLButtonElement)) throw new Error('Missing retry button');
-    await act(async () => { retry.click(); });
-    expect(spies.reloadShared).toHaveBeenCalled();
-  } finally {
-    successSpy.mockRestore();
-  }
+test('test all probes every enabled binding with force and skips disabled ones', async () => {
+  setStores({
+    bindings: [binding('orders'), binding('old', { disabled: true }), binding('billing')],
+  });
+  await renderPage();
+  await waitFor(() => probeCalls.length === 2);
+  probeCalls = [];
+  const testAll = container.querySelector('button[aria-label="Test all databases"]');
+  if (!(testAll instanceof HTMLButtonElement)) throw new Error('Missing test all button');
+  await act(async () => { testAll.click(); });
+  await waitFor(() => probeCalls.length === 2);
+  expect(probeCalls.map((call) => call.bindingId).sort()).toEqual(['bnd_billing', 'bnd_orders']);
+  expect(probeCalls.every((call) => call.force)).toBe(true);
 });
 
 test('the local binding fields filter and save invalid form input with a toast', async () => {
   const errorSpy = spyOn(toast, 'error').mockImplementation(() => 'toast');
   try {
-    setStores({ servers: [localServer('orders')] });
+    setStores({ bindings: [binding('orders')] });
     await renderPage();
     await act(async () => { cardOf('orders').click(); });
     await waitFor(() => document.body.textContent?.includes('Save binding') === true);
@@ -409,5 +502,73 @@ test('the local binding fields filter and save invalid form input with a toast',
     expect(errorSpy.mock.calls[0]?.[0]).toContain('Port must be a number');
   } finally {
     errorSpy.mockRestore();
+  }
+});
+
+test('search filters bindings and the sort toggle reorders them', async () => {
+  setStores({
+    bindings: [
+      binding('orders', { updatedAt: '2026-01-01T00:00:00.000Z' }),
+      binding('billing', { updatedAt: '2026-02-01T00:00:00.000Z' }),
+    ],
+  });
+  await renderPage();
+  const search = container.querySelector<HTMLInputElement>('input[placeholder="Search databases"]');
+  if (!search) throw new Error('Missing database search input');
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+  await act(async () => {
+    setter?.call(search, 'bill');
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  expect(container.textContent).toContain('billing');
+  expect(container.textContent).not.toContain('orders.local');
+
+  await act(async () => {
+    setter?.call(search, '');
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  const sort = container.querySelector<HTMLButtonElement>('button[aria-label="Sort databases"]');
+  if (!sort) throw new Error('Missing sort button');
+  await act(async () => { sort.click(); });
+  expect(sort.textContent).toContain('Recently updated');
+  const titleOrder = Array.from(container.querySelectorAll('[title]'))
+    .filter((entry) => ['orders', 'billing'].includes(entry.getAttribute('title') ?? ''))
+    .map((entry) => entry.getAttribute('title'));
+  expect(titleOrder.slice(0, 2)).toEqual(['billing', 'orders']);
+});
+
+test('enabling a shared definition posts sharedSlug to the v2 bindings route', async () => {
+  const posts: Array<{ url: string; body: unknown; directory: string | null }> = [];
+  globalThis.fetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const url = new URL(String(input), browser.location.origin);
+    if (url.pathname === '/api/db/v2/bindings' && init?.method === 'POST') {
+      const headers = new Headers(init.headers);
+      posts.push({ url: url.pathname, body: JSON.parse(String(init.body)), directory: headers.get('x-opencode-directory') });
+      return Response.json({ ok: true, binding: sharedBinding('team') });
+    }
+    return Response.json({});
+  };
+  const successSpy = spyOn(toast, 'success').mockImplementation(() => 'toast');
+  try {
+    setStores({ bindings: [], sharedBySlug: { team: sharedView('team') } });
+    await renderPage();
+    expect(container.textContent).toContain('team');
+    await openActions('Actions for team');
+    await waitFor(() => document.querySelector('[role="menuitem"]') !== null);
+    await act(async () => { menuItem('Enable').click(); });
+    await waitFor(() => document.body.textContent?.includes('Enable team') === true);
+    const confirm = Array.from(document.querySelectorAll('button'))
+      .filter((entry) => entry.textContent?.trim() === 'Enable')
+      .at(-1);
+    if (!(confirm instanceof HTMLButtonElement)) throw new Error('Missing enable confirmation');
+    await act(async () => { confirm.click(); });
+    await waitFor(() => posts.length === 1);
+    expect(posts[0]).toEqual({
+      url: '/api/db/v2/bindings',
+      body: { sharedSlug: 'team', readonly: true, dbhubVersion: '2.2.0' },
+      directory,
+    });
+  } finally {
+    successSpy.mockRestore();
   }
 });

@@ -1619,6 +1619,11 @@ const bootstrapRuntime = createBootstrapRuntime({
   registerOpenChamberRoutes,
   registerAgentToolRoutes: (app, options) => {
     options.agentToolRuntime.registerRoutes(app, options.express);
+    forkRuntime.registerDbhubRoutes(app, options.express, {
+      authorizeRequest: options.agentToolRuntime.authorizeRequest,
+      resolveSessionDirectory: (sessionID) => openChamberControlService.resolveSessionDirectory(sessionID),
+      readSettings: () => readSettingsFromDiskMigrated(),
+    });
     for (const callbacks of [sessionLead, routingRuntime, environmentRuntime]) callbacks.registerRoutes(app, options.express, options.agentToolRuntime.authorizeRequest);
   },
   express,
@@ -2332,7 +2337,8 @@ async function main(options: WebUiServerOptions = {}) {
     limitFailoverRuntime,
     rateGateRuntime,
     readSettings: async () => withAgentPolicy(await readSettingsFromDiskMigrated()),
-    listExtensionSkillDirectories: guestAgentContext.skillDirectories, listExtensionPlugins: guestAgentContext.pluginEntries,
+    listExtensionSkillDirectories: guestAgentContext.skillDirectories,
+    listExtensionPlugins: async () => [...await guestAgentContext.pluginEntries(), ...await forkServer.dbhubPluginEntries()],
     openchamberVersion: OPENCHAMBER_VERSION,
     materializeAuthoringCommands: themeRuntime.materializeAuthoringCommands,
     readPluginDenials: () => pluginSwitchStore.denials(),

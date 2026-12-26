@@ -22,6 +22,7 @@ import { readLead } from '../session-lead/metadata.js';
 import { createKeyedSerializer } from '../fs/text-write.js';
 import { isActionDenied } from '../opencode/permission-rules.js';
 import { workerGuidance, workerLink } from '../pools/worker-policy.js';
+import { readDbhubPolicyText } from '../db/policy.js';
 
 const pinCopies = z.array(z.object({ kind: z.enum(['note', 'plan']), id: z.string(), body: z.string(), title: z.string() }));
 const PINS_METADATA_KEY = 'project_context_pins';
@@ -451,10 +452,15 @@ export const createSessionKnowledgeRuntime = (dependencies: SessionKnowledgeDepe
     try {
       const session = await readStoredSession(sessionId).catch(() => null);
       const { toolHost, ...collected } = await collect(directory, session ? readPins(session) : null, { sessionId, nextAgent });
+      const extensionText = await readExtensionInstructions(directory).catch(() => null);
+      const dbhubPolicy = await readDbhubPolicyText(directory).catch(() => '');
+      const extensions = [extensionText, dbhubPolicy]
+        .filter((text): text is string => typeof text === 'string' && text.trim() !== '')
+        .join('\n\n');
       const entries: Partial<KnowledgeEntries> = buildKnowledgeEntries({
         ...collected,
         responseStyleInstruction,
-        extensions: await readExtensionInstructions(directory).catch(() => null) ?? undefined,
+        extensions: extensions || undefined,
         lead: await readLeadContext(sessionId, session),
       });
       if (workerLink(session?.metadata)) {

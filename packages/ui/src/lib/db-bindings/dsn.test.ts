@@ -1,25 +1,25 @@
 import { describe, expect, test } from 'bun:test';
 import {
-  bindingNameOf,
+  bindingInputOf,
+  bindingSignatureOf,
+  buildDbBindingPrompt,
   buildDbDsn,
-  bindingConfigRelativePathOf,
-  bindingSlugOf,
-  buildDbhubMcpDraft,
-  buildDbhubToml,
   dbBindingPromptFor,
   isBindingComplete,
-  isDbhubServer,
   isValidBindingAlias,
   listDbBindings,
   parseDbConnectionUrl,
-  readDbBindingSpec,
   resolveEffectiveBinding,
+  sharedInputOf,
+  specOfBindingView,
+  specOfSharedView,
   suggestBindingAlias,
   summarizeDbhubError,
-  buildDbBindingPrompt,
+  type DbBindingSpec,
+  type DbBindingView,
   type DbConnectionFields,
+  type DbSslMode,
 } from './dsn';
-import type { McpServerWithScope } from '@/stores/useMcpConfigStore';
 
 const fields = (overrides: Partial<DbConnectionFields> = {}): DbConnectionFields => ({
   engine: 'mysql',
@@ -29,6 +29,31 @@ const fields = (overrides: Partial<DbConnectionFields> = {}): DbConnectionFields
   username: 'svc_agent',
   password: 'hunter2',
   sslMode: '',
+  ...overrides,
+});
+
+const binding = (overrides: Partial<DbBindingView> = {}): DbBindingView => ({
+  id: 'bnd_orders',
+  alias: 'orders',
+  engine: 'mysql',
+  host: 'db.a',
+  port: '3306',
+  database: 'orders',
+  username: 'u',
+  sslMode: '' as DbSslMode,
+  readonly: true,
+  dbhubVersion: '2.2.0',
+  maxRows: null,
+  queryTimeout: 60,
+  ssh: null,
+  hasPassword: true,
+  hasSshPassword: false,
+  hasSshPassphrase: false,
+  sharedSlug: null,
+  disabled: false,
+  status: 'ready',
+  createdAt: '2026-01-01T00:00:00.000Z',
+  updatedAt: '2026-01-02T00:00:00.000Z',
   ...overrides,
 });
 
@@ -44,11 +69,14 @@ describe('parseDbConnectionUrl', () => {
     expect(parseDbConnectionUrl('postgresql://u:p@db.internal/analytics')).toEqual(expected);
   });
 
+  test('parses mariadb URLs as mariadb', () => {
+    expect(parseDbConnectionUrl('mariadb://u:p@db.local:3307/shop')?.engine).toBe('mariadb');
+  });
+
   test('fills the default port per engine', () => {
-    const parsed = parseDbConnectionUrl('mysql://u@host/db');
-    expect(parsed?.port).toBe('3306');
-    const pg = parseDbConnectionUrl('postgres://u@host/db');
-    expect(pg?.port).toBe('5432');
+    expect(parseDbConnectionUrl('mysql://u@host/db')?.port).toBe('3306');
+    expect(parseDbConnectionUrl('mariadb://u@host/db')?.port).toBe('3306');
+    expect(parseDbConnectionUrl('postgres://u@host/db')?.port).toBe('5432');
   });
 
   test('decodes URL-encoded passwords', () => {
@@ -87,117 +115,44 @@ describe('buildDbDsn', () => {
     const dsn = buildDbDsn(fields({ username: '', password: '', port: '' }));
     expect(dsn).toBe('mysql://db-internal.local/orders');
   });
-});
 
-describe('dbhub mcp entry helpers', () => {
-  test('builds a project-scope draft with DSN in env and registry mirror', () => {
-    const draft = buildDbhubMcpDraft(
-      { ...fields(), alias: 'Orders DB', readonly: true, dbhubVersion: '0.9.0' },
-      'https://npm.mirror.local/',
-      'D:/proj/.opencode/dbhub/dbhub-orders-db.toml',
-    );
-    expect(draft.name).toBe('dbhub-orders-db');
-    expect(draft.scope).toBe('project');
-    expect(draft.type).toBe('local');
-    // dbhub 2.x dropped --readonly; the config file carries it now.
-    expect(draft.command).toEqual([
-      'npx', '-y', '@bytebase/dbhub@0.9.0',
-      '--config', 'D:/proj/.opencode/dbhub/dbhub-orders-db.toml',
-      '--transport', 'stdio',
-    ]);
-    expect(draft.command).not.toContain('--readonly');
-    const env = Object.fromEntries(draft.environment.map((e) => [e.key, e.value]));
-    expect(env.DSN).toBe(buildDbDsn(fields()));
-    expect(env.OPENCHAMBER_DB_READONLY).toBe('1');
-    expect(env.npm_config_registry).toBe('https://npm.mirror.local/');
-  });
-
-  test('defaults to unpinned dbhub and skips empty registry', () => {
-    const draft = buildDbhubMcpDraft(
-      { ...fields(), alias: 'analytics', readonly: false, dbhubVersion: 'latest' },
-      null,
-      '/p/.opencode/dbhub/dbhub-analytics.toml',
-    );
-    expect(draft.command).toEqual([
-      'npx', '-y', '@bytebase/dbhub',
-      '--config', '/p/.opencode/dbhub/dbhub-analytics.toml',
-      '--transport', 'stdio',
-    ]);
-    expect(draft.environment.some((e) => e.key === 'npm_config_registry')).toBe(false);
-    expect(Object.fromEntries(draft.environment.map((e) => [e.key, e.value])).OPENCHAMBER_DB_READONLY).toBe('0');
-  });
-
-  test('writes the read-only switch into [[tools]] config', () => {
-    const ro = buildDbhubToml({ ...fields(), alias: 'orders', readonly: true, dbhubVersion: 'latest' });
-    expect(ro).toContain('[[sources]]');
-    expect(ro).toContain(`dsn = ${JSON.stringify(buildDbDsn(fields()))}`);
-    expect(ro).toContain('name = "execute_sql"');
-    expect(ro).toContain('readonly = true');
-
-    const rw = buildDbhubToml({ ...fields(), alias: 'orders', readonly: false, dbhubVersion: 'latest' });
-    expect(rw).toContain('readonly = false');
-    expect(bindingConfigRelativePathOf('Orders DB')).toBe('.opencode/dbhub/dbhub-orders-db.toml');
-  });
-
-  const server = (command: string[], environment: Record<string, string> = {}): McpServerWithScope =>
-    ({ name: 'dbhub-orders', type: 'local', command, environment, scope: 'project' }) as McpServerWithScope;
-
-  test('recognizes dbhub entries by command', () => {
-    expect(isDbhubServer(server(['npx', '-y', '@bytebase/dbhub'], { DSN: 'mysql://h/db' }))).toBe(true);
-    expect(isDbhubServer(server(['npx', '-y', '@bytebase/dbhub']))).toBe(true);
-    // A third-party server that happens to use a DSN env var is not ours.
-    expect(isDbhubServer(server(['npx', '-y', 'other-server'], { DSN: 'mysql://h/db' }))).toBe(false);
-    expect(isDbhubServer(server(['npx', '-y', 'other-server']))).toBe(false);
-    expect(isDbhubServer(({ name: 'x', type: 'remote', url: 'https://x' }) as unknown as McpServerWithScope)).toBe(false);
-  });
-
-  test('reads a binding spec back with the password so saving does not wipe it', () => {
-    const spec = readDbBindingSpec(server(
-      ['npx', '-y', '@bytebase/dbhub@0.9.0', '--config', '/p/x.toml', '--transport', 'stdio'],
-      { DSN: buildDbDsn(fields({ password: 'secret' })) },
-    ));
-    expect(spec).toMatchObject({
-      alias: 'orders',
-      engine: 'mysql',
-      host: 'db-internal.local',
-      port: '3306',
-      database: 'orders',
-      readonly: true,
-      dbhubVersion: '0.9.0',
-      password: 'secret',
-    });
+  test('builds a sqlite file URL', () => {
+    const dsn = buildDbDsn(fields({ engine: 'sqlite', host: '', port: '', username: '', password: '', database: '/data/app.db' }));
+    expect(dsn.startsWith('sqlite:///')).toBe(true);
   });
 });
 
 describe('validation', () => {
-  test('validates aliases', () => {
+  test('validates aliases with the server rule', () => {
     expect(isValidBindingAlias('orders-db')).toBe(true);
-    expect(isValidBindingAlias('Orders DB')).toBe(true);
+    expect(isValidBindingAlias('Orders-DB')).toBe(true);
+    expect(isValidBindingAlias('Orders DB')).toBe(false);
     expect(isValidBindingAlias('a')).toBe(true);
     expect(isValidBindingAlias('-bad')).toBe(false);
-    expect(isValidBindingAlias('bad-')).toBe(false);
+    expect(isValidBindingAlias('bad-')).toBe(true);
     expect(isValidBindingAlias('')).toBe(false);
   });
 
-  test('binding completeness requires alias, host, database', () => {
-    expect(isBindingComplete({ ...fields(), alias: 'orders', readonly: true, dbhubVersion: 'latest' })).toBe(true);
-    expect(isBindingComplete({ ...fields(), host: '', alias: 'orders', readonly: true, dbhubVersion: 'latest' })).toBe(false);
-    expect(isBindingComplete({ ...fields(), database: '', alias: 'orders', readonly: true, dbhubVersion: 'latest' })).toBe(false);
-    expect(isBindingComplete({ ...fields(), alias: 'bad!', readonly: true, dbhubVersion: 'latest' })).toBe(false);
-  });
-
-  test('bindingNameOf normalizes aliases', () => {
-    expect(bindingNameOf('Orders DB')).toBe('dbhub-orders-db');
-    expect(bindingNameOf('--weird--')).toBe('dbhub-weird');
-    expect(bindingNameOf('')).toBe('dbhub-db');
-  });
-
-  test('bindingSlugOf accepts the alias or the full entry name', () => {
-    expect(bindingSlugOf('orders-2')).toBe('orders-2');
-    // Feeds the delete/rename cleanup path: the entry name must not be prefixed twice.
-    expect(bindingSlugOf('dbhub-orders-2')).toBe('orders-2');
-    expect(bindingSlugOf('dbhub-Orders DB')).toBe('orders-db');
-    expect(bindingSlugOf('')).toBe('db');
+  test('binding completeness requires alias, host, database and only the file path for sqlite', () => {
+    const base: DbBindingSpec = {
+      ...fields(),
+      id: null,
+      alias: 'orders',
+      readonly: true,
+      dbhubVersion: '2.2.0',
+      maxRows: null,
+      queryTimeout: 60,
+      ssh: null,
+      hasPassword: false,
+      hasSshPassword: false,
+      hasSshPassphrase: false,
+    };
+    expect(isBindingComplete(base)).toBe(true);
+    expect(isBindingComplete({ ...base, host: '' })).toBe(false);
+    expect(isBindingComplete({ ...base, database: '' })).toBe(false);
+    expect(isBindingComplete({ ...base, alias: 'bad!' })).toBe(false);
+    expect(isBindingComplete({ ...base, engine: 'sqlite', host: '', port: '', database: '/tmp/app.db' })).toBe(true);
+    expect(isBindingComplete({ ...base, engine: 'sqlite', host: '', port: '', database: '' })).toBe(false);
   });
 
   test('suggestBindingAlias derives a free alias from the database name', () => {
@@ -209,7 +164,8 @@ describe('validation', () => {
     expect(suggestBindingAlias('Orders', ['orders'])).toBe('orders-2');
   });
 
-  test('summarizeDbhubError keeps the cause and drops stack frames', () => {    const denied = [
+  test('summarizeDbhubError keeps the cause and drops stack frames', () => {
+    const denied = [
       'Configuration source: environment variable Connecting to 1 database source(s)...',
       '- default: mysql://app@db.local:3306/orders',
       'Failed to connect to MySQL database: Error: connect ECONNREFUSED 10.0.0.9:3306',
@@ -227,68 +183,195 @@ describe('validation', () => {
   });
 });
 
-describe('session binding choice', () => {
-  const srv = (name: string, host: string) => ({
-    name,
-    type: 'local',
-    scope: 'project',
-    command: ['npx', '-y', '@bytebase/dbhub'],
-    environment: { DSN: `mysql://u@${host}:3306/orders`, OPENCHAMBER_DB_READONLY: '1' },
-  }) as unknown as McpServerWithScope;
+describe('v2 binding forms', () => {
+  test('specOfBindingView never pre-fills the password and preserves SSH non-secrets', () => {
+    const spec = specOfBindingView(binding({
+      hasPassword: true,
+      ssh: { host: 'jump.local', port: 22, user: 'ops', auth: 'key', keyPath: '/home/ops/.ssh/id_ed25519' },
+      sharedSlug: 'orders',
+      maxRows: 50,
+      queryTimeout: 30,
+    }));
+    expect(spec).toMatchObject({
+      id: 'bnd_orders',
+      alias: 'orders',
+      password: '',
+      hasPassword: true,
+      maxRows: 50,
+      queryTimeout: 30,
+      shared: true,
+    });
+    expect(spec.ssh).toEqual({ host: 'jump.local', port: 22, user: 'ops', auth: 'key', keyPath: '/home/ops/.ssh/id_ed25519' });
+  });
 
-  test('lists only dbhub entries and resolves primary/selection', () => {
+  test('specOfSharedView also starts with a blank password', () => {
+    const spec = specOfSharedView({
+      slug: 'team',
+      alias: 'team',
+      engine: 'postgresql',
+      host: 'db.local',
+      port: '5432',
+      database: 'app',
+      username: 'u',
+      sslMode: 'require',
+      readonly: true,
+      maxRows: 100,
+      queryTimeout: 45,
+      ssh: null,
+      hasPassword: true,
+      hasSshPassword: false,
+      hasSshPassphrase: false,
+      createdAt: '2026-01-01T00:00:00.000Z',
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    });
+    expect(spec).toMatchObject({ id: null, alias: 'team', password: '', hasPassword: true, dbhubVersion: '2.2.0' });
+  });
+
+  test('bindingInputOf omits a blank password, keeps SSH and advanced fields', () => {
+    const spec: DbBindingSpec = {
+      ...fields({ password: '' }),
+      id: 'bnd_orders',
+      alias: 'Orders',
+      readonly: false,
+      dbhubVersion: '2.2.0',
+      maxRows: 25,
+      queryTimeout: 15,
+      ssh: { host: 'jump.local', port: 22, user: 'ops', auth: 'key', keyPath: '/k' },
+      hasPassword: true,
+      hasSshPassword: false,
+      hasSshPassphrase: false,
+    };
+    const input = bindingInputOf(spec);
+    expect(input.alias).toBe('orders');
+    expect('password' in input).toBe(false);
+    expect(input.ssh).toEqual({ host: 'jump.local', port: 22, user: 'ops', auth: 'key', keyPath: '/k' });
+    expect(input.maxRows).toBe(25);
+    expect(input.queryTimeout).toBe(15);
+    expect(bindingInputOf({ ...spec, password: 'new-secret' }).password).toBe('new-secret');  });
+
+  test('bindingInputOf blanks connection fields the server rejects for sqlite', () => {
+    const spec: DbBindingSpec = {
+      ...fields({ engine: 'sqlite', host: 'ignored', port: '3306', username: 'u', password: 'secret', database: '/data/app.db', sslMode: 'require' }),
+      id: null,
+      alias: 'local',
+      readonly: true,
+      dbhubVersion: '2.2.0',
+      maxRows: null,
+      queryTimeout: 60,
+      ssh: { host: 'jump.local', port: 22, user: 'ops', auth: 'key' },
+      hasPassword: false,
+      hasSshPassword: false,
+      hasSshPassphrase: false,
+    };
+    const input = bindingInputOf(spec);
+    expect(input).toMatchObject({ engine: 'sqlite', host: '', port: '', username: '', sslMode: '', ssh: null });
+    expect('password' in input).toBe(false);
+    expect(input.database).toBe('/data/app.db');
+  });
+
+  test('sharedInputOf forces read-only and includes maxRows, queryTimeout and scope', () => {
+    const spec: DbBindingSpec = {
+      ...fields({ password: '' }),
+      id: null,
+      alias: 'team',
+      readonly: false,
+      dbhubVersion: '2.2.0',
+      maxRows: 100,
+      queryTimeout: 30,
+      ssh: null,
+      hasPassword: true,
+      hasSshPassword: false,
+      hasSshPassphrase: false,
+    };
+    expect(sharedInputOf(spec, ['path_a'])).toMatchObject({
+      alias: 'team',
+      readonly: true,
+      maxRows: 100,
+      queryTimeout: 30,
+      projectIds: ['path_a'],
+    });
+    expect('projectIds' in sharedInputOf(spec)).toBe(false);
+  });
+});
+
+describe('session binding choice', () => {
+  test('lists only usable bindings and resolves selected, primary, then first', () => {
     const all = [
-      srv('dbhub-orders', 'db.a'),
-      srv('dbhub-archive', 'db.b'),
-      { name: 'x', type: 'remote', url: 'https://x' } as unknown as McpServerWithScope,
+      binding({ id: 'bnd_orders', alias: 'orders', host: 'db.a' }),
+      binding({ id: 'bnd_archive', alias: 'archive', host: 'db.b' }),
+      binding({ id: 'bnd_remote', alias: 'remote', host: '', status: 'unsupportedRuntime' }),
     ];
     const list = listDbBindings(all);
-    expect(list.map((binding) => binding.entryName)).toEqual(['dbhub-orders', 'dbhub-archive']);
-    expect(resolveEffectiveBinding(list, 'dbhub-archive', null)?.entryName).toBe('dbhub-archive');
-    expect(resolveEffectiveBinding(list, 'dbhub-archive', 'dbhub-orders')?.entryName).toBe('dbhub-orders');
+    expect(list.map((entry) => entry.id)).toEqual(['bnd_orders', 'bnd_archive']);
+    expect(resolveEffectiveBinding(list, 'bnd_archive', null)?.id).toBe('bnd_archive');
+    expect(resolveEffectiveBinding(list, 'bnd_archive', 'bnd_orders')?.id).toBe('bnd_orders');
     // A stale primary or a stale selection falls back to the first binding.
-    expect(resolveEffectiveBinding(list, 'dbhub-gone', null)?.entryName).toBe('dbhub-orders');
-    expect(resolveEffectiveBinding(list, null, 'dbhub-gone')?.entryName).toBe('dbhub-orders');
+    expect(resolveEffectiveBinding(list, 'bnd_gone', null)?.id).toBe('bnd_orders');
+    expect(resolveEffectiveBinding(list, null, 'bnd_gone')?.id).toBe('bnd_orders');
     expect(resolveEffectiveBinding([], null, null)).toBeNull();
   });
 
-  test('skips disabled bindings', () => {
-    const disabled = { ...srv('dbhub-archive', 'db.b'), disabled: true } as unknown as McpServerWithScope;
-    const list = listDbBindings([srv('dbhub-orders', 'db.a'), disabled]);
-    expect(list.map((binding) => binding.entryName)).toEqual(['dbhub-orders']);
+  test('skips disabled, missing-secret, missing-definition and out-of-scope bindings', () => {
+    const list = listDbBindings([
+      binding({ id: 'a', disabled: true }),
+      binding({ id: 'b', status: 'missingSecret' }),
+      binding({ id: 'c', status: 'definitionMissing' }),
+      binding({ id: 'd', status: 'outOfScope' }),
+      binding({ id: 'e', status: 'disabled' }),
+      binding({ id: 'f', status: 'ready' }),
+    ]);
+    expect(list.map((entry) => entry.id)).toEqual(['f']);
   });
 
-  test('builds a prompt with name, target and mode only', () => {
-    const list = listDbBindings([srv('dbhub-orders', 'db.a')]);
+  test('builds a prompt naming the source handle and gateway tools', () => {
+    const list = listDbBindings([binding({ id: 'bnd_orders', alias: 'orders', host: 'db.a' })]);
     const text = buildDbBindingPrompt(list[0]!);
-    expect(text).toContain('dbhub-orders');
+    expect(text).toContain('orders');
+    expect(text).toContain('bnd_orders');
     expect(text).toContain('db.a:3306/orders');
     expect(text).toContain('只读');
-    expect(text).toContain('dbhub-orders_execute_sql');
+    expect(text).toContain('dbhub_list_sources');
+    expect(text).toContain('dbhub_execute_sql');
+    expect(text).toContain('dbhub_search_objects');
     expect(text).not.toContain('hunter2');
   });
 
+  test('sqlite prompt target is the file path', () => {
+    const list = listDbBindings([binding({
+      id: 'bnd_local',
+      alias: 'local',
+      engine: 'sqlite',
+      host: '',
+      port: '',
+      database: '/data/app.db',
+      readonly: false,
+    })]);
+    const text = buildDbBindingPrompt(list[0]!, '{name} {entry} {target} {mode}', { readonly: 'read-only', readwrite: 'read-write' });
+    expect(text).toBe('local bnd_local /data/app.db read-write');
+  });
+
   test('announces once per binding and again when its connection changes', () => {
-    const bindings = listDbBindings([srv('dbhub-orders', 'db.a')]);
-    const input = { bindings, primaryName: null, selectedEntry: null, announcedKey: null };
+    const bindings = listDbBindings([binding({ id: 'bnd_orders', alias: 'orders', host: 'db.a' })]);
+    const input = { bindings, primaryId: null, selectedId: null, announcedKey: null };
     const key = dbBindingPromptFor(input)?.key ?? '';
-    expect(key).toContain('dbhub-orders|ro|mysql|db.a|3306|orders');
+    expect(key).toContain('bnd_orders|ro|mysql|db.a|3306|orders');
     expect(dbBindingPromptFor({ ...input, announcedKey: key })).toBeNull();
     expect(dbBindingPromptFor({ ...input, bindings: [] })).toBeNull();
-    const moved = listDbBindings([srv('dbhub-orders', 'db.b')]);
+    const moved = listDbBindings([binding({ id: 'bnd_orders', alias: 'orders', host: 'db.b' })]);
     expect(dbBindingPromptFor({ ...input, bindings: moved, announcedKey: key })?.key).not.toBe(key);
   });
 
   test('uses the localized template and mode labels', () => {
-    const bindings = listDbBindings([srv('dbhub-orders', 'db.a')]);
+    const bindings = listDbBindings([binding({ id: 'bnd_orders', alias: 'orders', host: 'db.a' })]);
     const note = dbBindingPromptFor({
       bindings,
-      primaryName: null,
-      selectedEntry: null,
+      primaryId: null,
+      selectedId: null,
       announcedKey: null,
       template: 'Session DB: {name} ({entry}) at {target} [{mode}]',
       modeLabel: { readonly: 'read-only', readwrite: 'read-write' },
     });
-    expect(note?.text).toBe('Session DB: orders (dbhub-orders) at db.a:3306/orders [read-only]');
+    expect(note?.text).toBe('Session DB: orders (bnd_orders) at db.a:3306/orders [read-only]');
+    expect(bindingSignatureOf(bindings[0]!)).toBe('bnd_orders|ro|mysql|db.a|3306|orders|u||');
   });
 });

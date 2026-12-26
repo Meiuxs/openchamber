@@ -5,6 +5,8 @@ import { z } from 'zod';
 
 import { findWindowsCommandInterpreter, findWindowsPackageManagerShim } from '../package-manager-probe.js';
 import { readNpmRegistry } from '../enterprise-mode.js';
+import { dbhubPackageSpecOf, normalizeDbhubVersion } from './runtime.js';
+import type { JsonObject } from '../shared/json-values.js';
 
 const envelopeSchema = z.object({
   jsonrpc: z.string().optional(),
@@ -20,7 +22,7 @@ export interface DbhubRpcParams {
   capabilities?: { tools?: { listChanged?: boolean } };
   clientInfo?: { name: string; version: string };
   name?: string;
-  arguments?: { sql: string };
+  arguments?: JsonObject;
 }
 
 export interface DbhubRpc {
@@ -33,9 +35,50 @@ export interface DbhubSessionInput {
   packageSpec: string;
   timeoutMs: number;
   maxStdoutBytes: number;
+  maxTotalBytes?: number;
+  env?: Record<string, string>;
+  signal?: AbortSignal;
   timeoutMessage?: string;
   overflowMessage?: string;
 }
+
+const CHILD_ENV_ALLOWLIST = [
+  'PATH',
+  'HOME',
+  'USERPROFILE',
+  'SystemRoot',
+  'SystemDrive',
+  'ComSpec',
+  'windir',
+  'PATHEXT',
+  'APPDATA',
+  'LOCALAPPDATA',
+  'TEMP',
+  'TMP',
+  'TMPDIR',
+  'LANG',
+  'LC_ALL',
+  'HTTP_PROXY',
+  'HTTPS_PROXY',
+  'NO_PROXY',
+  'http_proxy',
+  'https_proxy',
+  'no_proxy',
+] as const;
+
+export const buildChildEnv = (extra?: Record<string, string>): NodeJS.ProcessEnv => {
+  const env: NodeJS.ProcessEnv = {};
+  for (const key of CHILD_ENV_ALLOWLIST) {
+    const value = process.env[key];
+    if (value !== undefined) env[key] = value;
+  }
+  const registry = readNpmRegistry();
+  if (registry) env.npm_config_registry = registry;
+  if (extra) {
+    for (const [key, value] of Object.entries(extra)) env[key] = value;
+  }
+  return env;
+};
 
 export type DbhubSessionResult<T> = { ok: true; value: T } | { ok: false; error: string };
 
@@ -43,9 +86,7 @@ type DbhubOutgoingMessage =
   | { jsonrpc: '2.0'; method: string }
   | { jsonrpc: '2.0'; id: number; method: string; params: DbhubRpcParams };
 
-const VERSION_PATTERN = /^(?:latest|\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$/;
-
-const numericIdSchema = z.number();
+const ABORT_MESSAGE = 'aborted';
 
 export interface Utf8LineReaderChunk {
   overflow: boolean;
@@ -78,22 +119,16 @@ export const createUtf8LineReader = (maxBytes: number): Utf8LineReader => {
 
 export const packageSpecFor = (
   requestedVersion: string,
-): { ok: true; spec: string } | { ok: false; error: string } => {
-  const version = requestedVersion.trim() === '' ? 'latest' : requestedVersion.trim();
-  if (!VERSION_PATTERN.test(version)) {
-    return { ok: false, error: `Invalid dbhub version "${version}". Use a version like 2.1.0 or latest.` };
-  }
-  return { ok: true, spec: version === 'latest' ? '@bytebase/dbhub' : `@bytebase/dbhub@${version}` };
-};
+): { ok: true; spec: string } | { ok: false; error: string } =>
+  dbhubPackageSpecOf(normalizeDbhubVersion(requestedVersion));
 
 export const runDbhubSession = async <T>(
   input: DbhubSessionInput,
   run: (rpc: DbhubRpc) => Promise<T>,
 ): Promise<DbhubSessionResult<T>> => {
+  if (input.signal?.aborted) return { ok: false, error: ABORT_MESSAGE };
   const args = ['-y', input.packageSpec, '--config', input.configPath, '--transport', 'stdio'];
-  const env = { ...process.env };
-  const registry = readNpmRegistry();
-  if (registry) env.npm_config_registry = registry;
+  const env = buildChildEnv(input.env);
 
   return await new Promise<DbhubSessionResult<T>>((resolve) => {
     const launch = spawnDbhub(args, env);
@@ -105,21 +140,29 @@ export const runDbhubSession = async <T>(
 
     let settled = false;
     let stderrTail = '';
+    let totalStdoutBytes = 0;
     const stdoutLines = createUtf8LineReader(input.maxStdoutBytes);
     const stderrDecoder = new StringDecoder('utf8');
     let nextId = 1;
-    const pending = new Map<number, (response: DbhubJsonRpcEnvelope) => void>();
+    const pending = new Map<string, (response: DbhubJsonRpcEnvelope) => void>();
+    let abortListener: (() => void) | null = null;
 
     const finish = (result: DbhubSessionResult<T>) => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
+      if (abortListener && input.signal) input.signal.removeEventListener('abort', abortListener);
       void killTree(child).finally(() => resolve(result));
     };
 
     const timer = setTimeout(() => {
       finish({ ok: false, error: input.timeoutMessage ?? 'dbhub did not answer in time' });
     }, input.timeoutMs);
+
+    if (input.signal) {
+      abortListener = () => finish({ ok: false, error: ABORT_MESSAGE });
+      input.signal.addEventListener('abort', abortListener, { once: true });
+    }
 
     child.on('error', (error) => {
       finish({ ok: false, error: `Could not start npx: ${error.message}` });
@@ -151,13 +194,18 @@ export const runDbhubSession = async <T>(
     const request = (method: string, params: DbhubRpcParams): Promise<DbhubJsonRpcEnvelope> => {
       const id = nextId++;
       return new Promise((answer) => {
-        pending.set(id, answer);
+        pending.set(String(id), answer);
         send({ jsonrpc: '2.0', id, method, params });
       });
     };
 
     child.stdout?.on('data', (chunk: Buffer) => {
       if (settled) return;
+      totalStdoutBytes += chunk.length;
+      if (input.maxTotalBytes !== undefined && totalStdoutBytes > input.maxTotalBytes) {
+        finish({ ok: false, error: input.overflowMessage ?? 'dbhub produced too much output' });
+        return;
+      }
       const read = stdoutLines.push(chunk);
       if (read.overflow) {
         finish({ ok: false, error: input.overflowMessage ?? 'dbhub produced too much output' });
@@ -172,11 +220,11 @@ export const runDbhubSession = async <T>(
         }
         const envelope = envelopeSchema.safeParse(raw);
         if (!envelope.success) continue;
-        const id = numericIdSchema.safeParse(envelope.data.id);
-        if (!id.success) continue;
-        const answer = pending.get(id.data);
+        if (envelope.data.id === undefined || envelope.data.id === null) continue;
+        const key = String(envelope.data.id);
+        const answer = pending.get(key);
         if (!answer) continue;
-        pending.delete(id.data);
+        pending.delete(key);
         answer(envelope.data);
       }
     });

@@ -37,16 +37,14 @@ const { toast } = await import('@/components/ui');
 const { BindingDialog } = await import('./BindingDialog');
 const { EnableSharedBindingDialog } = await import('./EnableSharedBindingDialog');
 const { SharedPointerDialog } = await import('./SharedPointerDialog');
-const { useMcpConfigStore } = await import('@/stores/useMcpConfigStore');
 const { useProjectsStore } = await import('@/stores/useProjectsStore');
 const { emptySpec } = await import('./bindingSpec');
 type DbBindingSpec = import('@/lib/db-bindings/dsn').DbBindingSpec;
-type SharedDbDefinition = import('@/lib/db-bindings/dsn').SharedDbDefinition;
-type McpServerWithScope = import('@/stores/useMcpConfigStore').McpServerWithScope;
+type DbBindingView = import('@/lib/db-bindings/dsn').DbBindingView;
+type DbSharedView = import('@/lib/db-bindings/dsn').DbSharedView;
 
 const originalFetch = globalThis.fetch;
 const initialProjects = useProjectsStore.getState();
-const initialMcp = useMcpConfigStore.getState();
 const container = document.createElement('div');
 document.body.appendChild(container);
 const root = createRoot(container);
@@ -70,53 +68,68 @@ afterEach(async () => {
 afterAll(async () => {
   await act(async () => root.unmount());
   useProjectsStore.setState(initialProjects, true);
-  useMcpConfigStore.setState(initialMcp, true);
   browser.close();
 });
 
-const specWith = (changes: Partial<DbBindingSpec> = {}): DbBindingSpec => ({
-  ...emptySpec(),
+const bindingView = (changes: Partial<DbBindingView> = {}): DbBindingView => ({
+  id: 'bnd_orders',
   alias: 'orders',
   engine: 'postgresql',
   host: 'old-db.local',
   port: '5432',
   database: 'shop',
   username: 'svc',
-  password: 'pass',
-  ...changes,
-});
-
-const definitionOf = (changes: Partial<SharedDbDefinition> = {}): SharedDbDefinition => ({
-  alias: 'orders',
-  engine: 'postgresql',
-  host: 'old-db.local',
-  port: '5432',
-  database: 'shop',
-  username: 'svc',
-  password: 'pass',
   sslMode: '',
-  version: 1,
+  readonly: true,
+  dbhubVersion: '2.2.0',
+  maxRows: null,
+  queryTimeout: 60,
+  ssh: null,
+  hasPassword: true,
+  hasSshPassword: false,
+  hasSshPassphrase: false,
+  sharedSlug: null,
+  disabled: false,
+  status: 'ready',
   createdAt: '2026-01-01T00:00:00.000Z',
-  readonlyConfigPath: '/data/dbhub-shared/orders.readonly.toml',
-  readwriteConfigPath: '/data/dbhub-shared/orders.readwrite.toml',
   updatedAt: '2026-01-01T00:00:00.000Z',
   ...changes,
 });
 
-// SAFETY: the fixture supplies every mcp server field the dialogs read.
-const pointerServer = (changes: Partial<McpServerWithScope> = {}): McpServerWithScope => ({
-  name: 'dbhub-orders',
-  type: 'local',
-  command: ['npx', '-y', '@bytebase/dbhub@2.1.0', '--config', '/data/dbhub-shared/orders.readonly.toml', '--transport', 'stdio'],
-  environment: {
-    OPENCHAMBER_DB_SHARED: 'orders',
-    OPENCHAMBER_DB_READONLY: '1',
-    OPENCHAMBER_DB_REVISION: '2026-01-01T00:00:00.000Z',
-  },
-  disabled: false,
-  scope: 'project',
+const specWith = (changes: Partial<DbBindingSpec> = {}): DbBindingSpec => ({
+  ...emptySpec(),
+  id: 'bnd_orders',
+  alias: 'orders',
+  engine: 'postgresql',
+  host: 'old-db.local',
+  port: '5432',
+  database: 'shop',
+  username: 'svc',
+  password: '',
+  hasPassword: true,
   ...changes,
-}) as McpServerWithScope;
+});
+
+const definitionOf = (changes: Partial<DbSharedView> = {}): DbSharedView => ({
+  slug: 'orders',
+  alias: 'orders',
+  engine: 'postgresql',
+  host: 'old-db.local',
+  port: '5432',
+  database: 'shop',
+  username: 'svc',
+  sslMode: '',
+  readonly: true,
+  maxRows: null,
+  queryTimeout: 60,
+  ssh: null,
+  hasPassword: true,
+  hasSshPassword: false,
+  hasSshPassphrase: false,
+  createdAt: '2026-01-01T00:00:00.000Z',
+  updatedAt: '2026-01-01T00:00:00.000Z',
+  ...changes,
+});
 
 const buttonWithText = (label: string): HTMLButtonElement => {
   const button = Array.from(document.querySelectorAll('button'))
@@ -169,8 +182,8 @@ test('a shared save sends the selected scope and keeps the dialog open on failur
           <BindingDialog
             open
             mode="shared"
-            spec={specWith()}
-            existingName={null}
+            spec={specWith({ id: null, hasPassword: true })}
+            existingId={null}
             existingAliases={[]}
             directory={null}
             npmRegistry=""
@@ -184,17 +197,17 @@ test('a shared save sends the selected scope and keeps the dialog open on failur
       );
     });
 
+    expect(buttonWithText('Test connection').disabled).toBe(true);
     await act(async () => { buttonWithText('Save shared database').click(); });
     await waitFor(() => calls.length === 1);
     expect(calls[0]?.projectIds).toEqual(['path_a']);
     expect(calls[0]?.distribute).toBe(true);
     expect(closed).toBe(0);
     expect(errorSpy).toHaveBeenCalled();
-    const saveButton = buttonWithText('Save shared database');
-    expect(saveButton.disabled).toBe(false);
+    expect(buttonWithText('Save shared database').disabled).toBe(false);
 
     shouldFail = false;
-    await act(async () => { saveButton.click(); });
+    await act(async () => { buttonWithText('Save shared database').click(); });
     await waitFor(() => calls.length === 2);
     expect(closed).toBe(1);
     expect(successSpy).toHaveBeenCalled();
@@ -211,7 +224,7 @@ test('pasting a DSN derives the alias until the user edits the alias', async () 
         <BindingDialog
           open
           spec={{ ...emptySpec() }}
-          existingName={null}
+          existingId={null}
           existingAliases={[]}
           directory="/work/api"
           npmRegistry=""
@@ -243,46 +256,50 @@ test('pasting a DSN derives the alias until the user edits the alias', async () 
   expect(buttonWithText('PostgreSQL').getAttribute('aria-pressed')).toBe('false');
 });
 
-test('a local save restores the previous TOML when the MCP update fails', async () => {
-  const fetchCalls: Array<{ url: string; body: string }> = [];
+test('sqlite hides host, port, username, password and SSL and shows the file path field', async () => {
+  await act(async () => {
+    root.render(
+      <I18nProvider>
+        <BindingDialog
+          open
+          spec={{ ...emptySpec() }}
+          existingId={null}
+          existingAliases={[]}
+          directory="/work/api"
+          npmRegistry=""
+          isPrimary={false}
+          showPrimarySwitch={false}
+          onClose={() => {}}
+        />
+      </I18nProvider>,
+    );
+  });
+  await act(async () => { buttonWithText('SQLite').click(); });
+  expect(document.querySelector('input[placeholder="db-internal.local"]')).toBeNull();
+  expect(document.querySelector('input[placeholder="svc_agent"]')).toBeNull();
+  expect(document.body.textContent).toContain('Database file');
+  expect(document.body.textContent).not.toContain('SSL mode');
+});
+
+test('an existing binding form leaves the password blank and sends a PUT without it', async () => {
+  const calls: Array<{ url: string; method: string; body: Record<string, unknown>; headers: Headers }> = [];
   // SAFETY: the test fetch implements the request init fields and response shape the dialog reads.
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     const url = String(input);
-    if (url.includes('/api/db/binding')) {
-      fetchCalls.push({ url, body: String(init?.body ?? '') });
-      return Response.json({ ok: true, path: '/work/api/.opencode/dbhub/dbhub-orders.toml' });
+    calls.push({
+      url,
+      method: init?.method ?? 'GET',
+      body: JSON.parse(String(init?.body ?? 'null')) as Record<string, unknown>,
+      headers: new Headers(init?.headers),
+    });
+    if (init?.method === 'PUT') return Response.json({ ok: true, binding: bindingView() });
+    if (url.includes('/api/db/v2/state')) {
+      return Response.json({ ok: true, bindings: [bindingView()], primaryId: null, sharedBySlug: {}, sharedProblems: [] });
     }
     return Response.json({ ok: true });
   }) as typeof fetch;
-  let updated = 0;
-  let created = 0;
-  let deleted = 0;
-  useMcpConfigStore.setState({
-    serversByDirectory: {
-      '/work/api': [{
-        name: 'dbhub-orders',
-        type: 'local',
-        command: ['npx', '-y', '@bytebase/dbhub@2.1.0', '--config', '/work/api/.opencode/dbhub/dbhub-orders.toml', '--transport', 'stdio'],
-        environment: { DSN: 'postgresql://svc:pass@old-db.local:5432/shop', OPENCHAMBER_DB_READONLY: '1' },
-        disabled: false,
-        scope: 'project',
-      }],
-    },
-    updateMcp: async () => {
-      updated += 1;
-      return { ok: false, message: 'update denied' };
-    },
-    createMcp: async () => {
-      created += 1;
-      return { ok: true };
-    },
-    deleteMcp: async () => {
-      deleted += 1;
-      return { ok: true };
-    },
-    loadMcpConfigs: async () => true,
-  });
   const errorSpy = spyOn(toast, 'error').mockImplementation(() => 'toast');
+  const successSpy = spyOn(toast, 'success').mockImplementation(() => 'toast');
   let closed = 0;
   try {
     await act(async () => {
@@ -291,7 +308,54 @@ test('a local save restores the previous TOML when the MCP update fails', async 
           <BindingDialog
             open
             spec={specWith()}
-            existingName="dbhub-orders"
+            existingId="bnd_orders"
+            existingAliases={['orders', 'other']}
+            directory="/work/api"
+            npmRegistry=""
+            isPrimary={false}
+            showPrimarySwitch={false}
+            onClose={() => { closed += 1; }}
+          />
+        </I18nProvider>,
+      );
+    });
+    const password = document.querySelector<HTMLInputElement>('input[placeholder="unchanged"]');
+    expect(password?.value).toBe('');
+    await act(async () => { setNativeValue(inputWithPlaceholder('db-internal.local'), 'new-db.local'); });
+    await act(async () => { buttonWithText('Save binding').click(); });
+    await waitFor(() => closed === 1);
+
+    const put = calls.find((call) => call.method === 'PUT');
+    expect(put?.url).toBe('/api/db/v2/bindings/bnd_orders');
+    expect(put?.headers.get('x-opencode-directory')).toBe('/work/api');
+    expect(put?.body).toMatchObject({ alias: 'orders', host: 'new-db.local', readonly: true, dbhubVersion: '2.2.0' });
+    expect('password' in (put?.body ?? {})).toBe(false);
+    expect(errorSpy).not.toHaveBeenCalled();
+    expect(successSpy).toHaveBeenCalled();
+  } finally {
+    errorSpy.mockRestore();
+    successSpy.mockRestore();
+  }
+});
+
+test('a local save failure keeps the dialog open and reports the server error', async () => {
+  const calls: Array<{ url: string; method: string; body: string }> = [];
+  // SAFETY: the test fetch returns the error shape the dialog reads.
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    calls.push({ url: String(input), method: init?.method ?? 'GET', body: String(init?.body ?? '') });
+    return Response.json({ ok: false, error: 'update denied' }, { status: 400 });
+  }) as typeof fetch;
+  const errorSpy = spyOn(toast, 'error').mockImplementation(() => 'toast');
+  const successSpy = spyOn(toast, 'success').mockImplementation(() => 'toast');
+  let closed = 0;
+  try {
+    await act(async () => {
+      root.render(
+        <I18nProvider>
+          <BindingDialog
+            open
+            spec={specWith()}
+            existingId="bnd_orders"
             existingAliases={['orders']}
             directory="/work/api"
             npmRegistry=""
@@ -305,24 +369,24 @@ test('a local save restores the previous TOML when the MCP update fails', async 
     await act(async () => { setNativeValue(inputWithPlaceholder('db-internal.local'), 'new-db.local'); });
     await act(async () => { buttonWithText('Save binding').click(); });
     await waitFor(() => errorSpy.mock.calls.length > 0);
-
-    expect(updated).toBe(1);
-    expect(created).toBe(0);
-    expect(deleted).toBe(0);
     expect(closed).toBe(0);
-    expect(fetchCalls).toHaveLength(2);
-    expect(fetchCalls[0]?.body).toContain('new-db.local');
-    expect(fetchCalls[1]?.body).toContain('old-db.local');
+    expect(errorSpy.mock.calls[0]?.[1]?.description).toBe('update denied');
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.url).toBe('/api/db/v2/bindings/bnd_orders');
+    expect(successSpy).not.toHaveBeenCalled();
   } finally {
     errorSpy.mockRestore();
+    successSpy.mockRestore();
   }
 });
 
-test('a test response that arrives after the draft changed is ignored', async () => {
+test('a test probe response that arrives after the draft changed is ignored', async () => {
   let release: (() => void) | undefined;
-  // SAFETY: the test fetch returns valid Response objects for the dialog's health probe.
-  globalThis.fetch = (async (input: string | URL | Request) => {
-    if (String(input).includes('/api/db/test')) {
+  const probeCalls: Array<{ url: string; headers: Headers }> = [];
+  // SAFETY: the test fetch returns valid Response objects for the dialog's v2 probe.
+  globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
+    probeCalls.push({ url: String(input), headers: new Headers(init?.headers) });
+    if (String(input).includes('/api/db/v2/bindings/bnd_orders/probe')) {
       await new Promise<void>((resolve) => { release = resolve; });
       return Response.json({ ok: true, detail: 'OK-STALE' });
     }
@@ -334,8 +398,8 @@ test('a test response that arrives after the draft changed is ignored', async ()
         <BindingDialog
           open
           spec={specWith()}
-          existingName={null}
-          existingAliases={[]}
+          existingId="bnd_orders"
+          existingAliases={['orders']}
           directory="/work/api"
           npmRegistry=""
           isPrimary={false}
@@ -347,6 +411,8 @@ test('a test response that arrives after the draft changed is ignored', async ()
   });
   await act(async () => { buttonWithText('Test connection').click(); });
   await waitFor(() => release !== undefined);
+  expect(probeCalls[0]?.url).toBe('/api/db/v2/bindings/bnd_orders/probe');
+  expect(probeCalls[0]?.headers.get('x-opencode-directory')).toBe('/work/api');
   await act(async () => { setNativeValue(inputWithPlaceholder('db-internal.local'), 'changed.local'); });
   await act(async () => { release?.(); await Promise.resolve(); });
   await act(async () => { await Promise.resolve(); });
@@ -408,15 +474,10 @@ test('removing a shared pointer asks for confirmation and stays open on failure'
     root.render(
       <I18nProvider>
         <SharedPointerDialog
-          server={pointerServer()}
+          binding={bindingView({ id: 'bnd_orders', alias: 'orders', sharedSlug: 'orders' })}
           definition={definitionOf()}
-          stale={false}
-          misconfigured={false}
           onClose={() => {}}
           onSwitchMode={() => {}}
-          onReload={() => {}}
-          onFixPointer={() => {}}
-          onToggleEnabled={() => {}}
           onEditShared={() => {}}
           onRemove={() => {
             removed += 1;

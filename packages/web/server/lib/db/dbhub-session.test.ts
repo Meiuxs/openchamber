@@ -4,10 +4,10 @@ import path from 'node:path';
 
 import { expect, test } from 'vitest';
 
-import { createUtf8LineReader, packageSpecFor, runDbhubSession } from './dbhub-session.js';
+import { buildChildEnv, createUtf8LineReader, packageSpecFor, runDbhubSession } from './dbhub-session.js';
 
-test('latest and pinned versions map to an npx package spec', () => {
-  expect(packageSpecFor('')).toEqual({ ok: true, spec: '@bytebase/dbhub' });
+test('empty defaults to the pinned version; explicit latest stays unpinned', () => {
+  expect(packageSpecFor('')).toEqual({ ok: true, spec: '@bytebase/dbhub@2.2.0' });
   expect(packageSpecFor('latest')).toEqual({ ok: true, spec: '@bytebase/dbhub' });
   expect(packageSpecFor('2.1.0')).toEqual({ ok: true, spec: '@bytebase/dbhub@2.1.0' });
   expect(packageSpecFor('2.1.0-beta.1')).toEqual({ ok: true, spec: '@bytebase/dbhub@2.1.0-beta.1' });
@@ -30,6 +30,35 @@ test('utf-8 lines split across chunks decode without corruption', () => {
 test('a reader reports overflow before splitting oversized output', () => {
   const reader = createUtf8LineReader(8);
   expect(reader.push(Buffer.from('123456789\n'))).toEqual({ overflow: true, lines: [] });
+});
+
+test('the child environment keeps runtime entries and drops unrelated variables', () => {
+  const previousSecret = process.env.OPENCHAMBER_TEST_SECRET_TOKEN;
+  process.env.OPENCHAMBER_TEST_SECRET_TOKEN = 'session-secret-1';
+  try {
+    const env = buildChildEnv({ OPENCHAMBER_DB_DSN: 'postgresql://u:p@h/db' });
+    expect(env.OPENCHAMBER_DB_DSN).toBe('postgresql://u:p@h/db');
+    expect(env.OPENCHAMBER_TEST_SECRET_TOKEN).toBeUndefined();
+  } finally {
+    if (previousSecret === undefined) delete process.env.OPENCHAMBER_TEST_SECRET_TOKEN;
+    else process.env.OPENCHAMBER_TEST_SECRET_TOKEN = previousSecret;
+  }
+});
+
+test('an aborted signal ends the session without spawning', async () => {
+  const controller = new AbortController();
+  controller.abort();
+  const result = await runDbhubSession(
+    {
+      configPath: 'does-not-exist.toml',
+      packageSpec: '@bytebase/dbhub',
+      timeoutMs: 3000,
+      maxStdoutBytes: 4096,
+      signal: controller.signal,
+    },
+    async () => 'never',
+  );
+  expect(result).toEqual({ ok: false, error: 'aborted' });
 });
 
 test('a missing npx executable fails the session instead of hanging', async () => {

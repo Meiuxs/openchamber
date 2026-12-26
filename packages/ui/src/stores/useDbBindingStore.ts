@@ -1,117 +1,149 @@
 import { create } from 'zustand';
 import { persist } from 'zustand/middleware';
-import { z } from 'zod';
 
-import { bindingNameOf, bindingSlugOf } from '@/lib/db-bindings/dsn';
+import {
+  requestDbState,
+  requestSessionSelection,
+  savePrimaryRequest,
+  saveSessionSelection,
+  type DbDirectoryState,
+} from '@/lib/db-bindings/api';
 import { runtimeFetch } from '@/lib/runtime-fetch';
 import { createDeferredSafeJSONStorage } from '@/stores/utils/safeStorage';
 
+const EMPTY_STATE: DbDirectoryState = {
+  bindings: [],
+  primaryId: null,
+  sharedBySlug: {},
+  sharedProblems: [],
+};
+
 /**
- * Which database binding a project prefers (shared through the project's
- * `.opencode/dbhub/primary.json`) and which one a session is pinned to. Values
- * are MCP entry names (`dbhub-orders`); the primary file stores the short alias.
+ * Project bindings from `GET /api/db/v2/state` (keyed by project directory),
+ * the primary choice (`primaryId`), and which binding id a session is pinned to.
  */
 interface DbBindingState {
+  stateByDirectory: Record<string, DbDirectoryState>;
+  /** Kept in sync with the loaded state so light callers can read it directly. */
   primaryByDirectory: Record<string, string | null>;
   selectionBySession: Record<string, string | null>;
   announcedBySession: Record<string, string | null>;
+  loadState: (directory: string | null) => Promise<boolean>;
+  ensureState: (directory: string | null) => Promise<boolean>;
   loadPrimary: (directory: string | null) => Promise<void>;
-  setPrimary: (directory: string | null, entryName: string | null) => Promise<{ ok: boolean; error?: string }>;
-  setSelection: (sessionId: string, entryName: string | null) => void;
-  markAnnounced: (sessionId: string, entryName: string | null) => void;
+  setPrimary: (directory: string | null, bindingId: string | null) => Promise<{ ok: boolean; error?: string }>;
+  setSelection: (
+    sessionId: string,
+    bindingId: string | null,
+    directory?: string | null,
+  ) => Promise<{ ok: boolean; error?: string }>;
+  loadSelection: (directory: string | null, sessionId: string) => Promise<void>;
+  markAnnounced: (sessionId: string, key: string | null) => void;
   forgetSession: (sessionId: string) => void;
   resetForRuntimeSwitch: () => void;
 }
 
-const headersFor = (directory: string | null): Record<string, string> =>
-  directory ? { 'x-opencode-directory': directory } : {};
+const stateGeneration = new Map<string, number>();
+let runtimeEpoch = 0;
 
-const primaryRequestGeneration = new Map<string, number>();
-const primaryPayloadSchema = z.object({
-  ok: z.boolean().optional(),
-  alias: z.string().nullable().optional(),
-});
-const mutationPayloadSchema = z.object({
-  ok: z.boolean().optional(),
-  error: z.string().optional(),
-});
-
-const nextPrimaryGeneration = (directory: string): number => {
-  const next = (primaryRequestGeneration.get(directory) ?? 0) + 1;
-  primaryRequestGeneration.set(directory, next);
+const nextGeneration = (directory: string): number => {
+  const next = (stateGeneration.get(directory) ?? 0) + 1;
+  stateGeneration.set(directory, next);
   return next;
 };
 
 export const useDbBindingStore = create<DbBindingState>()(
   persist(
-    (set) => ({
+    (set, get) => ({
+      stateByDirectory: {},
       primaryByDirectory: {},
       selectionBySession: {},
       announcedBySession: {},
 
+      loadState: async (directory) => {
+        if (!directory) return false;
+        const generation = nextGeneration(directory);
+        const epoch = runtimeEpoch;
+        try {
+          const state = await requestDbState(runtimeFetch, directory);
+          if (runtimeEpoch !== epoch || stateGeneration.get(directory) !== generation) return false;
+          set((current) => ({
+            stateByDirectory: { ...current.stateByDirectory, [directory]: state },
+            primaryByDirectory: { ...current.primaryByDirectory, [directory]: state.primaryId },
+          }));
+          return true;
+        } catch {
+          return false;
+        }
+      },
+
+      ensureState: async (directory) => {
+        if (!directory) return false;
+        if (get().stateByDirectory[directory]) return true;
+        return await get().loadState(directory);
+      },
+
       loadPrimary: async (directory) => {
         if (!directory) return;
-        const generation = nextPrimaryGeneration(directory);
-        try {
-          const response = await runtimeFetch('/api/db/primary', { headers: headersFor(directory) });
-          const payload = primaryPayloadSchema.safeParse(await response.json().catch(() => null));
-          if (!payload.success || payload.data.ok !== true || response.status >= 400) return;
-          const alias = payload.data.alias?.trim() || null;
-          if (primaryRequestGeneration.get(directory) !== generation) return;
-          set((state) => ({
-            primaryByDirectory: { ...state.primaryByDirectory, [directory]: alias ? bindingNameOf(alias) : null },
-          }));
-        } catch {
-          return;
-        }
+        await get().loadState(directory);
       },
 
-      setPrimary: async (directory, entryName) => {
+      setPrimary: async (directory, bindingId) => {
         if (!directory) return { ok: false, error: 'A project directory is required' };
-        const generation = nextPrimaryGeneration(directory);
+        const generation = nextGeneration(directory);
+        const epoch = runtimeEpoch;
+        const result = await savePrimaryRequest(runtimeFetch, directory, bindingId);
+        if (!result.ok) return result;
+        if (runtimeEpoch !== epoch || stateGeneration.get(directory) !== generation) {
+          return { ok: false, error: 'A newer primary update won' };
+        }
+        set((state) => {
+          const previous = state.stateByDirectory[directory];
+          return {
+            stateByDirectory: previous
+              ? { ...state.stateByDirectory, [directory]: { ...previous, primaryId: bindingId } }
+              : state.stateByDirectory,
+            primaryByDirectory: { ...state.primaryByDirectory, [directory]: bindingId },
+          };
+        });
+        return { ok: true };
+      },
+
+      setSelection: async (sessionId, bindingId, directory) => {
+        const previous = get().selectionBySession[sessionId] ?? null;
+        if (previous !== bindingId) {
+          set((state) => {
+            const selectionBySession = { ...state.selectionBySession, [sessionId]: bindingId };
+            const announcedBySession = { ...state.announcedBySession };
+            // A different pick has to be announced again.
+            delete announcedBySession[sessionId];
+            return { selectionBySession, announcedBySession };
+          });
+        }
+        if (!directory) return { ok: true };
+        const result = await saveSessionSelection(runtimeFetch, directory, sessionId, bindingId);
+        if (!result.ok && (get().selectionBySession[sessionId] ?? null) === bindingId) {
+          set((state) => ({ selectionBySession: { ...state.selectionBySession, [sessionId]: previous } }));
+        }
+        return result;
+      },
+
+      loadSelection: async (directory, sessionId) => {
+        if (!sessionId) return;
         try {
-          const clearing = entryName === null;
-          const response = await runtimeFetch('/api/db/primary', clearing
-            ? {
-                method: 'DELETE',
-                headers: headersFor(directory),
-              }
-            : {
-                method: 'PUT',
-                headers: { 'Content-Type': 'application/json', ...headersFor(directory) },
-                body: JSON.stringify({ alias: bindingSlugOf(entryName) }),
-              });
-          const payload = mutationPayloadSchema.safeParse(await response.json().catch(() => null));
-          if (!response.ok || !payload.success || payload.data.ok !== true) {
-            return {
-              ok: false,
-              error: payload.success && payload.data.error ? payload.data.error : `HTTP ${response.status}`,
-            };
-          }
-          if (primaryRequestGeneration.get(directory) !== generation) return { ok: false, error: 'A newer primary update won' };
-          set((state) => ({
-            primaryByDirectory: { ...state.primaryByDirectory, [directory]: entryName },
-          }));
-          return { ok: true };
-        } catch (error) {
-          return { ok: false, error: error instanceof Error ? error.message : String(error) };
+          const bindingId = await requestSessionSelection(runtimeFetch, directory, sessionId);
+          set((state) => {
+            if ((state.selectionBySession[sessionId] ?? null) === bindingId) return state;
+            return { selectionBySession: { ...state.selectionBySession, [sessionId]: bindingId } };
+          });
+        } catch {
+          // Selection persistence is best-effort; the local choice still applies.
         }
       },
 
-      setSelection: (sessionId, entryName) => {
-        set((state) => {
-          if ((state.selectionBySession[sessionId] ?? null) === entryName) return state;
-          const selectionBySession = { ...state.selectionBySession, [sessionId]: entryName };
-          const announcedBySession = { ...state.announcedBySession };
-          // A different pick has to be announced again.
-          delete announcedBySession[sessionId];
-          return { selectionBySession, announcedBySession };
-        });
-      },
-
-      markAnnounced: (sessionId, entryName) => {
+      markAnnounced: (sessionId, key) => {
         set((state) => ({
-          announcedBySession: { ...state.announcedBySession, [sessionId]: entryName },
+          announcedBySession: { ...state.announcedBySession, [sessionId]: key },
         }));
       },
 
@@ -126,21 +158,28 @@ export const useDbBindingStore = create<DbBindingState>()(
       },
 
       resetForRuntimeSwitch: () => {
-        for (const [directory, generation] of primaryRequestGeneration) {
-          primaryRequestGeneration.set(directory, generation + 1);
+        runtimeEpoch += 1;
+        for (const [directory] of stateGeneration) {
+          stateGeneration.set(directory, (stateGeneration.get(directory) ?? 0) + 1);
         }
-        set({ primaryByDirectory: {}, selectionBySession: {}, announcedBySession: {} });
+        set({
+          stateByDirectory: {},
+          primaryByDirectory: {},
+          selectionBySession: {},
+          announcedBySession: {},
+        });
       },
     }),
     {
       name: 'openchamber-db-bindings',
       storage: createDeferredSafeJSONStorage(),
-      version: 1,
+      version: 2,
       partialize: (state) => ({
-        primaryByDirectory: state.primaryByDirectory,
         selectionBySession: state.selectionBySession,
         announcedBySession: state.announcedBySession,
       }),
     },
   ),
 );
+
+export const emptyDbDirectoryState = EMPTY_STATE;
