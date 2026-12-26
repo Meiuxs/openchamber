@@ -68,6 +68,8 @@ Focused checks work throughout development. A finished, proven change can be com
 
 Run one file with `bun test <file>`, or `bunx vitest run <file>` from `packages/web` when the file imports `vitest`. `bun run test` runs the whole suite even with a file name after it.
 
+Use focused `packages/web` test files as the development loop. Run the full web suite (`bash scripts/run-test-matrix.sh web`) when a change touches a shared web contract (server or UI runtime, routes, settings or i18n registries, build config, fork seams) and for every upstream merge; [merge-test-matrix.md](../upstream-merge/references/merge-test-matrix.md) keeps the complete suite as the merge gate.
+
 Each agent can run isolated checks and submit `bun run check:changed -- --fast` directly to its queue. Share results for identical inputs. A combined check can catch interactions between concurrent edits.
 
 For type-only shared contracts, validate compile-time consumers. Add runtime serialization tests when the contract crosses a process, persistence, network, or untyped JavaScript boundary.
