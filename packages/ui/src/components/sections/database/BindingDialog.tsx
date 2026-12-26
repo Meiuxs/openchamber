@@ -25,6 +25,7 @@ import {
   type DbBindingSpec,
 } from '@/lib/db-bindings/dsn';
 import { saveBindingRequest } from '@/lib/db-bindings/api';
+import { probeBindingSsh, probeSharedSsh, type SshProbeLayer, type SshProbeResult } from '@/lib/db-bindings/ssh';
 
 import { DbConnectionFields } from './DbConnectionFields';
 import { SharedScopeField, type SharedScopeMode } from './SharedScopeField';
@@ -80,6 +81,7 @@ export const BindingDialog: React.FC<BindingDialogProps> = ({
   const { t } = useI18n();
   const [draft, setDraft] = React.useState<DbBindingSpec>(spec);
   const [test, setTest] = React.useState<TestState>({ kind: 'idle' });
+  const [sshTest, setSshTest] = React.useState<{ kind: 'idle' } | { kind: 'running' } | { kind: 'result'; result: SshProbeResult }>({ kind: 'idle' });
   const [parseNote, setParseNote] = React.useState<string | null>(null);
   const [dsnInvalid, setDsnInvalid] = React.useState(false);
   const [saving, setSaving] = React.useState(false);
@@ -96,6 +98,7 @@ export const BindingDialog: React.FC<BindingDialogProps> = ({
     if (open) {
       setDraft(spec);
       setTest({ kind: 'idle' });
+      setSshTest({ kind: 'idle' });
       setDsnText('');
       setParseNote(null);
       setDsnInvalid(false);
@@ -124,6 +127,7 @@ export const BindingDialog: React.FC<BindingDialogProps> = ({
     testRunRef.current += 1;
     setDraft((prev) => ({ ...prev, ...changes }));
     setTest({ kind: 'idle' });
+    setSshTest({ kind: 'idle' });
   };
 
   const applyDsn = (raw: string) => {
@@ -132,6 +136,7 @@ export const BindingDialog: React.FC<BindingDialogProps> = ({
     setDsnText(raw);
     testRunRef.current += 1;
     setTest({ kind: 'idle' });
+    setSshTest({ kind: 'idle' });
     const parsed = parseDbConnectionUrl(raw);
     if (!parsed) {
       setParseNote(null);
@@ -189,6 +194,16 @@ export const BindingDialog: React.FC<BindingDialogProps> = ({
       toast.error(t('settings.db.dialog.passwordNeedsUser'));
       return false;
     }
+    if (draft.engine !== 'sqlite' && draft.ssh) {
+      if (draft.ssh.host.trim() === '' || draft.ssh.user.trim() === '') {
+        toast.error(t('settings.db.dialog.sshMissing'));
+        return false;
+      }
+      if (!Number.isInteger(draft.ssh.port) || draft.ssh.port < 1 || draft.ssh.port > 65535) {
+        toast.error(t('settings.db.dialog.sshPortInvalid'));
+        return false;
+      }
+    }
     const missing = missingFields();
     if (missing.length === 0) return true;
     toast.error(t('settings.db.dialog.missingFields', { fields: missing.join(' / ') }));
@@ -207,6 +222,27 @@ export const BindingDialog: React.FC<BindingDialogProps> = ({
       : await runBindingTest({ directory, bindingId: existingId });
     if (run !== testRunRef.current) return;
     setTest(result);
+  };
+
+  const handleSshTest = async () => {
+    if (!existingId || !draft.ssh) return;
+    const run = ++testRunRef.current;
+    setSshTest({ kind: 'running' });
+    const result = mode === 'shared'
+      ? await probeSharedSsh(runtimeFetch, existingId)
+      : (!directory
+        ? { ok: false, error: 'A project directory is required' }
+        : await probeBindingSsh(runtimeFetch, { directory, bindingId: existingId }));
+    if (run !== testRunRef.current) return;
+    setSshTest({ kind: 'result', result });
+  };
+
+  const sshLayerText = (layer: SshProbeLayer): string => {
+    switch (layer) {
+      case 'ssh': return t('settings.db.dialog.sshLayer.ssh');
+      case 'db': return t('settings.db.dialog.sshLayer.db');
+      default: return t('settings.db.dialog.sshLayer.unknown');
+    }
   };
 
   const forgetHealthFor = (input: { bindingId: string | null; alias: string }): void => {
@@ -362,11 +398,41 @@ export const BindingDialog: React.FC<BindingDialogProps> = ({
           </div>
         ) : null}
 
+        {sshTest.kind === 'result' ? (
+          sshTest.result.ok ? (
+            <div className="rounded-lg bg-green-500/10 px-3 py-2 text-sm text-green-600 dark:text-green-400">
+              <div>{t('settings.db.dialog.sshTestOk', { detail: sshTest.result.detail ?? '' })}</div>
+              {sshTest.result.layer ? <div className="typography-micro">{sshLayerText(sshTest.result.layer)}</div> : null}
+              <div className="typography-micro">{t('settings.db.dialog.sshTestBoundary')}</div>
+            </div>
+          ) : (
+            <div className="max-h-40 overflow-y-auto whitespace-pre-wrap break-words rounded-lg bg-destructive/10 px-3 py-2 text-sm text-destructive">
+              <div>{t('settings.db.dialog.sshTestFailed', { detail: sshTest.result.error ?? '' })}</div>
+              {sshTest.result.layer ? <div className="typography-micro">{sshLayerText(sshTest.result.layer)}</div> : null}
+              <div className="typography-micro">{t('settings.db.dialog.sshTestBoundary')}</div>
+            </div>
+          )
+        ) : null}
+
         {existingId === null ? (
           <p className="typography-micro text-muted-foreground">{t('settings.db.dialog.testAfterSave')}</p>
         ) : null}
+        {existingId === null && draft.ssh ? (
+          <p className="typography-micro text-muted-foreground">{t('settings.db.dialog.sshTestAfterSave')}</p>
+        ) : null}
 
         <DialogFooter>
+          {draft.ssh ? (
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => void handleSshTest()}
+              disabled={sshTest.kind === 'running' || existingId === null}
+            >
+              {sshTest.kind === 'running' ? t('settings.db.dialog.testing') : t('settings.db.dialog.sshTest')}
+            </Button>
+          ) : null}
           <Button
             type="button"
             variant="outline"

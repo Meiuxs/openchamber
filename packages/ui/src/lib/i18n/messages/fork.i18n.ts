@@ -5,6 +5,7 @@
  */
 import { codegraphI18n } from './codegraph.i18n';
 import { dbBindingsI18n } from './db-bindings.i18n';
+import { dbMentionI18n } from './db-mention.i18n';
 import { forkUiI18n } from './fork-ui.i18n';
 import { gitlabIssueI18n } from './gitlab-issue.i18n';
 import { gitlabRunsI18n } from './gitlab-runs.i18n';
@@ -39,6 +40,7 @@ function createForkMessages<L extends ForkMessageLocale>(locale: L) {
     ...repositoryBindingsI18n[locale],
     ...dbBindingsI18n.en,
     ...dbBindingsI18n[locale],
+    ...dbMentionI18n[locale],
     ...sqlExecuteI18n[locale],
     ...codegraphI18n[locale],
     ...gitlabIssueI18n[locale],

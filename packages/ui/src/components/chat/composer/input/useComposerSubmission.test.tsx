@@ -74,6 +74,7 @@ type SentCall = {
     delivery?: 'steer';
     sessionId?: string;
     files?: string[];
+    synthetic?: string[];
 };
 
 let submission: ReturnType<typeof useComposerSubmission>;
@@ -165,6 +166,8 @@ function Probe({
                 if (attachments && attachments.length > 0) {
                     sent.files = attachments.map((file) => file.filename);
                 }
+                const synthetic = (_additionalParts ?? []).filter((part) => part.synthetic).map((part) => part.text);
+                if (synthetic.length > 0) sent.synthetic = synthetic;
                 sentCalls.push(sent);
             },
         },
@@ -814,4 +817,77 @@ describe('useComposerSubmission overlapping send (#8939)', () => {
             switchRuntimeEndpoint({ apiBaseUrl: '', runtimeKey: 'url:default' });
         }
     });
+});
+
+test('database mentions send one synthetic context part with handles, no secrets, and dedupe unchanged refs', async () => {
+    const { emptyDbDirectoryState, useDbBindingStore } = await import('@/stores/useDbBindingStore');
+    const { resetDbMentionAnnouncementsForTests } = await import('./fork/dbMentionContext');
+    const prior = useDbBindingStore.getState();
+    const baseBinding = {
+        alias: 'Orders',
+        engine: 'postgresql' as const,
+        host: 'db.orders.local',
+        port: '5432',
+        database: 'orders',
+        username: 'orders_user',
+        sslMode: 'require' as const,
+        readonly: true,
+        dbhubVersion: '2.2.0',
+        maxRows: null,
+        queryTimeout: 60,
+        ssh: null,
+        hasPassword: true,
+        hasSshPassword: false,
+        hasSshPassphrase: false,
+        sharedSlug: null,
+        disabled: false,
+        status: 'ready' as const,
+        createdAt: '2026-12-01T00:00:00.000Z',
+        updatedAt: '2026-12-03T09:30:00.000Z',
+    };
+    resetDbMentionAnnouncementsForTests();
+    useDbBindingStore.setState({
+        stateByDirectory: {
+            [DIR]: {
+                ...emptyDbDirectoryState,
+                bindings: [
+                    { ...baseBinding, id: 'dbh_orders' },
+                    { ...baseBinding, id: 'dbh_sales', alias: 'Sales', database: 'sales', host: 'db.sales.local', readonly: false },
+                ],
+            },
+        },
+    });
+    const store = childStores.ensureChild(DIR, { bootstrap: false });
+    store.setState({ session: [makeSession(PARENT_ID)] });
+    try {
+        renderProbe({ text: 'Compare @db:dbh_orders with @db:dbh_sales', sessionPhase: 'idle' });
+        await act(async () => { await submission.handleSubmit(); });
+        await act(async () => { await Promise.resolve(); });
+
+        expect(sentCalls).toHaveLength(1);
+        expect(sentCalls[0]?.content).toBe('Compare @db:dbh_orders with @db:dbh_sales');
+        const synthetic = sentCalls[0]?.synthetic ?? [];
+        const contextText = synthetic.find((part) => part.includes('Referenced database sources'));
+        expect(contextText).toContain('@db:dbh_orders');
+        expect(contextText).toContain('alias Orders');
+        expect(contextText).toContain('endpoint db.orders.local:5432/orders');
+        expect(contextText).toContain('mode Read-only');
+        expect(contextText).toContain('@db:dbh_sales');
+        expect(contextText).toContain('alias Sales');
+        expect(contextText).toContain('mode Read/write');
+        expect(contextText).toContain('dbhub_execute_sql');
+        expect(contextText).toContain('dbhub_search_objects');
+        expect(contextText).not.toContain('orders_user');
+        expect(contextText).not.toContain('require');
+
+        liveText.set('Compare @db:dbh_orders with @db:dbh_sales again');
+        await act(async () => { await submission.handleSubmit(); });
+        await act(async () => { await Promise.resolve(); });
+        expect(sentCalls).toHaveLength(2);
+        const repeatedContext = (sentCalls[1]?.synthetic ?? []).find((part) => part.includes('Referenced database sources'));
+        expect(repeatedContext).toBeUndefined();
+    } finally {
+        resetDbMentionAnnouncementsForTests();
+        useDbBindingStore.setState(prior, true);
+    }
 });

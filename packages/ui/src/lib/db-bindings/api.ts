@@ -5,6 +5,7 @@ import {
   DB_SSL_MODES,
   type DbBindingInputPayload,
   type DbBindingSpec,
+  sshInputOf,
   type DbBindingStatus,
   type DbBindingView,
   type DbSharedView,
@@ -253,7 +254,7 @@ export const bindingInputPayloadOf = (spec: DbBindingSpec): DbBindingInputPayloa
   dbhubVersion: spec.dbhubVersion.trim(),
   maxRows: spec.maxRows,
   queryTimeout: spec.queryTimeout,
-  ssh: spec.engine === 'sqlite' || !spec.ssh ? null : { ...spec.ssh },
+  ssh: spec.engine === 'sqlite' ? null : sshInputOf(spec.ssh),
 });
 
 export const saveBindingRequest = async (
@@ -412,3 +413,118 @@ export const saveSharedRequest = async (
 };
 
 export type { DbBindingStatus };
+
+export interface DbOptions {
+  defaultMaxRows: number;
+  exportDir: string;
+  announceAccessPolicy: boolean;
+}
+
+export type DbSecretStorage = 'system' | 'file';
+
+const dbOptionsSchema = z.object({
+  defaultMaxRows: z.number().int().min(0),
+  exportDir: z.string(),
+  announceAccessPolicy: z.boolean(),
+});
+
+const dbOptionsPayloadSchema = z.object({
+  ok: z.literal(true),
+  options: dbOptionsSchema,
+  secretStorage: z.enum(['system', 'file']).optional().default('file'),
+});
+
+export const parseDbOptionsPayload = (
+  payload: unknown,
+): { options: DbOptions; secretStorage: DbSecretStorage } | null => {
+  const parsed = dbOptionsPayloadSchema.safeParse(payload);
+  if (!parsed.success) return null;
+  return { options: parsed.data.options, secretStorage: parsed.data.secretStorage };
+};
+
+export const requestDbOptions = async (
+  fetchImpl: FetchLike,
+): Promise<{ options: DbOptions; secretStorage: DbSecretStorage }> => {
+  const response = await fetchImpl('/api/db/v2/options', { headers: directoryHeaders(null) });
+  const payload = await response.json().catch(() => null);
+  const parsed = parseDbOptionsPayload(payload);
+  if (!response.ok || !parsed) throw new Error(errorTextOf(response, payload));
+  return parsed;
+};
+
+export const saveDbOptionsRequest = async (
+  fetchImpl: FetchLike,
+  options: DbOptions,
+): Promise<{ ok: true; options: DbOptions; secretStorage: DbSecretStorage } | { ok: false; error: string }> => {
+  try {
+    const response = await fetchImpl('/api/db/v2/options', {
+      method: 'PUT',
+      headers: directoryHeaders(null, true),
+      body: JSON.stringify(options),
+    });
+    const payload = await response.json().catch(() => null);
+    const parsed = parseDbOptionsPayload(payload);
+    if (!response.ok || !parsed) return { ok: false, error: errorTextOf(response, payload) };
+    return { ok: true, options: parsed.options, secretStorage: parsed.secretStorage };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+};
+
+export type DbRuntimePhase = 'idle' | 'installing' | 'success' | 'failed';
+
+export interface DbRuntimeState {
+  phase: DbRuntimePhase;
+  version: string;
+  source?: string;
+  startedAt?: string;
+  finishedAt?: string;
+  error?: string;
+}
+
+const dbRuntimeStateSchema = z.object({
+  phase: z.enum(['idle', 'installing', 'success', 'failed']),
+  version: z.string(),
+  source: z.string().optional(),
+  startedAt: z.string().optional(),
+  finishedAt: z.string().optional(),
+  error: z.string().optional(),
+});
+
+const dbRuntimePayloadSchema = z.object({
+  ok: z.literal(true),
+  state: dbRuntimeStateSchema,
+});
+
+export const parseDbRuntimePayload = (payload: unknown): DbRuntimeState | null => {
+  const parsed = dbRuntimePayloadSchema.safeParse(payload);
+  return parsed.success ? parsed.data.state : null;
+};
+
+export const requestDbRuntime = async (fetchImpl: FetchLike): Promise<DbRuntimeState> => {
+  const response = await fetchImpl('/api/db/v2/runtime', { headers: directoryHeaders(null) });
+  const payload = await response.json().catch(() => null);
+  const state = parseDbRuntimePayload(payload);
+  if (!response.ok || !state) throw new Error(errorTextOf(response, payload));
+  return state;
+};
+
+export const requestDbRuntimeInstall = async (
+  fetchImpl: FetchLike,
+  input: { registry?: 'npmmirror' } = {},
+): Promise<{ ok: true; state: DbRuntimeState } | { ok: false; error: string }> => {
+  try {
+    const body = input.registry ? { registry: input.registry } : {};
+    const response = await fetchImpl('/api/db/v2/runtime/install', {
+      method: 'POST',
+      headers: directoryHeaders(null, true),
+      body: JSON.stringify(body),
+    });
+    const payload = await response.json().catch(() => null);
+    const state = parseDbRuntimePayload(payload);
+    if (!response.ok || !state) return { ok: false, error: errorTextOf(response, payload) };
+    return { ok: true, state };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+};

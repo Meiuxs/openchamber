@@ -510,3 +510,250 @@ test('removing a shared pointer asks for confirmation and stays open on failure'
   await waitFor(() => removed === 2);
   expect(document.body.textContent).not.toContain('Remove shared binding?');
 });
+
+const switchByLabel = (label: string): HTMLElement => {
+  const element = document.querySelector<HTMLElement>(`[aria-label="${label}"]`);
+  if (!element) throw new Error(`Missing switch: ${label}`);
+  return element;
+};
+
+test('SSH key fields show the default path placeholder and keep existing secrets blank', async () => {
+  const calls: Array<{ method: string; body: Record<string, unknown> }> = [];
+  // SAFETY: the test fetch returns the response shapes the dialog reads.
+  globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+    calls.push({ method: init?.method ?? 'GET', body: JSON.parse(String(init?.body ?? 'null')) as Record<string, unknown> });
+    if (init?.method === 'PUT') return Response.json({ ok: true, binding: bindingView() });
+    return Response.json({ ok: true });
+  }) as typeof fetch;
+  const errorSpy = spyOn(toast, 'error').mockImplementation(() => 'toast');
+  const successSpy = spyOn(toast, 'success').mockImplementation(() => 'toast');
+  let closed = 0;
+  try {
+    await act(async () => {
+      root.render(
+        <I18nProvider>
+          <BindingDialog
+            open
+            spec={specWith({
+              ssh: { host: 'jump.local', port: 22, user: 'ops', auth: 'key', keyPath: '' },
+              hasSshPassword: true,
+              hasSshPassphrase: true,
+            })}
+            existingId="bnd_orders"
+            existingAliases={['orders']}
+            directory="/work/api"
+            npmRegistry=""
+            isPrimary={false}
+            showPrimarySwitch={false}
+            onClose={() => { closed += 1; }}
+          />
+        </I18nProvider>,
+      );
+    });
+    expect(inputWithPlaceholder('~/.ssh/id_ed25519').value).toBe('');
+    expect(document.querySelectorAll('input[placeholder="unchanged"]').length).toBe(2);
+    expect(document.body.textContent).not.toContain('SSH password');
+    expect(document.body.textContent).toContain('Key passphrase');
+    await act(async () => { buttonWithText('Save binding').click(); });
+    await waitFor(() => closed === 1);
+    const put = calls.find((call) => call.method === 'PUT');
+    expect(put?.body.ssh).toEqual({
+      host: 'jump.local',
+      port: 22,
+      user: 'ops',
+      auth: 'key',
+      keyPath: '~/.ssh/id_ed25519',
+    });
+    expect(Object.keys((put?.body.ssh ?? {}) as Record<string, unknown>)).not.toContain('passphrase');
+    expect(errorSpy).not.toHaveBeenCalled();
+  } finally {
+    errorSpy.mockRestore();
+    successSpy.mockRestore();
+  }
+});
+
+test('SSH password auth shows the SSH secret field and hides the key passphrase', async () => {
+  await act(async () => {
+    root.render(
+      <I18nProvider>
+        <BindingDialog
+          open
+          spec={specWith({
+            ssh: { host: 'jump.local', port: 22, user: 'ops', auth: 'password' },
+            hasSshPassword: true,
+          })}
+          existingId="bnd_orders"
+          existingAliases={['orders']}
+          directory="/work/api"
+          npmRegistry=""
+          isPrimary={false}
+          showPrimarySwitch={false}
+          onClose={() => {}}
+        />
+      </I18nProvider>,
+    );
+  });
+  expect(document.body.textContent).toContain('SSH password');
+  expect(document.body.textContent).not.toContain('Key passphrase');
+  expect(document.querySelectorAll('input[placeholder="unchanged"]').length).toBe(2);
+});
+
+test('disabling SSH in the dialog sends ssh null and SQLite hides the SSH section', async () => {
+  const calls: Array<{ method: string; body: Record<string, unknown> }> = [];
+  // SAFETY: the test fetch returns the response shapes the dialog reads.
+  globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+    calls.push({ method: init?.method ?? 'GET', body: JSON.parse(String(init?.body ?? 'null')) as Record<string, unknown> });
+    if (init?.method === 'PUT') return Response.json({ ok: true, binding: bindingView() });
+    return Response.json({ ok: true });
+  }) as typeof fetch;
+  const successSpy = spyOn(toast, 'success').mockImplementation(() => 'toast');
+  let closed = 0;
+  try {
+    await act(async () => {
+      root.render(
+        <I18nProvider>
+          <BindingDialog
+            open
+            spec={specWith({ ssh: { host: 'jump.local', port: 22, user: 'ops', auth: 'key' } })}
+            existingId="bnd_orders"
+            existingAliases={['orders']}
+            directory="/work/api"
+            npmRegistry=""
+            isPrimary={false}
+            showPrimarySwitch={false}
+            onClose={() => { closed += 1; }}
+          />
+        </I18nProvider>,
+      );
+    });
+    await act(async () => { switchByLabel('Connect through an SSH tunnel').dispatchEvent(new MouseEvent('click', { bubbles: true })); });
+    expect(document.querySelector('input[placeholder="jump.example.com"]')).toBeNull();
+    await act(async () => { buttonWithText('Save binding').click(); });
+    await waitFor(() => closed === 1);
+    expect(calls.find((call) => call.method === 'PUT')?.body.ssh).toBeNull();
+  } finally {
+    successSpy.mockRestore();
+  }
+});
+
+test('SQLite hides the SSH tunnel section', async () => {
+  await act(async () => {
+    root.render(
+      <I18nProvider>
+        <BindingDialog
+          open
+          spec={{ ...emptySpec() }}
+          existingId={null}
+          existingAliases={[]}
+          directory="/work/api"
+          npmRegistry=""
+          isPrimary={false}
+          showPrimarySwitch={false}
+          onClose={() => {}}
+        />
+      </I18nProvider>,
+    );
+  });
+  expect(document.body.textContent).toContain('SSH tunnel');
+  await act(async () => { buttonWithText('SQLite').click(); });
+  expect(document.body.textContent).not.toContain('SSH tunnel');
+  expect(document.body.textContent).not.toContain('Connect through an SSH tunnel');
+});
+
+test('Test SSH tunnel probes the saved binding and shows layer and boundary text', async () => {
+  const urls: string[] = [];
+  // SAFETY: the test fetch returns the response shape the dialog reads.
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    urls.push(String(input));
+    return Response.json({
+      ok: true,
+      detail: 'tunnel reaches target',
+      layer: 'db',
+      checks: [{ name: 'tcp', ok: true }],
+    });
+  }) as typeof fetch;
+  await act(async () => {
+    root.render(
+      <I18nProvider>
+        <BindingDialog
+          open
+          spec={specWith({ ssh: { host: 'jump.local', port: 22, user: 'ops', auth: 'key' } })}
+          existingId="bnd_orders"
+          existingAliases={['orders']}
+          directory="/work/api"
+          npmRegistry=""
+          isPrimary={false}
+          showPrimarySwitch={false}
+          onClose={() => {}}
+        />
+      </I18nProvider>,
+    );
+  });
+  await act(async () => { buttonWithText('Test SSH tunnel').click(); });
+  await waitFor(() => document.body.textContent?.includes('tunnel reaches target') === true);
+  expect(urls).toEqual(['/api/db/v2/bindings/bnd_orders/ssh-probe']);
+  expect(document.body.textContent).toContain('SSH tunnel OK');
+  expect(document.body.textContent).toContain('Database layer');
+  expect(document.body.textContent).toContain('it does not prove a full database session');
+});
+
+test('shared mode SSH test uses the shared route and reports the SSH layer on failure', async () => {
+  const urls: string[] = [];
+  // SAFETY: the test fetch returns the response shape the dialog reads.
+  globalThis.fetch = (async (input: string | URL | Request) => {
+    urls.push(String(input));
+    return Response.json({
+      ok: false,
+      kind: 'connection',
+      error: 'handshake failed',
+      layer: 'ssh',
+      checks: [{ name: 'tcp', ok: true }],
+    }, { status: 400 });
+  }) as typeof fetch;
+  await act(async () => {
+    root.render(
+      <I18nProvider>
+        <BindingDialog
+          open
+          mode="shared"
+          spec={specWith({ id: null, ssh: { host: 'jump.local', port: 22, user: 'ops', auth: 'key' } })}
+          existingId="orders"
+          existingAliases={['orders']}
+          directory={null}
+          npmRegistry=""
+          isPrimary={false}
+          showPrimarySwitch={false}
+          onClose={() => {}}
+        />
+      </I18nProvider>,
+    );
+  });
+  expect(document.body.textContent).toContain('SSH tunnel');
+  await act(async () => { buttonWithText('Test SSH tunnel').click(); });
+  await waitFor(() => document.body.textContent?.includes('handshake failed') === true);
+  expect(urls).toEqual(['/api/db/v2/shared/orders/ssh-probe']);
+  expect(document.body.textContent).toContain('SSH tunnel layer');
+  expect(document.body.textContent).toContain('it does not prove a full database session');
+});
+
+test('an unsaved binding asks to save before testing the SSH tunnel', async () => {
+  await act(async () => {
+    root.render(
+      <I18nProvider>
+        <BindingDialog
+          open
+          spec={specWith({ id: null, ssh: { host: 'jump.local', port: 22, user: 'ops', auth: 'key' } })}
+          existingId={null}
+          existingAliases={[]}
+          directory="/work/api"
+          npmRegistry=""
+          isPrimary={false}
+          showPrimarySwitch={false}
+          onClose={() => {}}
+        />
+      </I18nProvider>,
+    );
+  });
+  expect(document.body.textContent).toContain('Save the binding first, then test the SSH tunnel.');
+  expect(buttonWithText('Test SSH tunnel').disabled).toBe(true);
+});

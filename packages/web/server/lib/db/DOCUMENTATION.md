@@ -18,11 +18,15 @@ and the OpenCode plugin exposes a fixed tool surface to every session.
   scrubbing, and CSV/JSON export helpers.
 - `executor.ts`, `probe.ts`, `dbhub-session.ts`: one-shot TOML generation, stdio MCP
   calls, output bounds, process tree cleanup, and effective-connection probes.
-- `gateway-plugin.ts`, `gateway-runtime.ts`, `gateway-service.ts`: generated OpenCode
-  plugin, authenticated `/api/openchamber/dbhub/*` routes, approval tokens, and tool
-  dispatch.
-- `db-v2-routes.ts`, `service.ts`, `session-selection.ts`, `options.ts`, `policy.ts`:
-  UI HTTP API, session binding resolution, global options, and session policy text.
+- `gateway-plugin.ts`, `gateway-runtime.ts`, `gateway-service.ts`, `configure.ts`:
+  generated OpenCode plugin with the fixed four tools, authenticated
+  `/api/openchamber/dbhub/*` routes, approval tokens, conversation-first binding
+  configuration, and tool dispatch.
+- `db-v2-routes.ts`, `service.ts`, `session-selection.ts`, `options.ts`, `ssh-probe.ts`,
+  `policy.ts`: UI HTTP API, session binding resolution, global options, independent SSH
+  tunnel validation, and session policy text.
+- `runtime-install.ts`, `runtime-routes.ts`: pinned dbhub runtime resolution,
+  single-flight managed install, mirror retry, and runtime status routes.
 - Legacy `binding-config.ts`, `shared-bindings.ts`, `dbhub-probe.ts`, `db-execute.ts`,
   `db-test-routes.ts`, `db-shared-routes.ts` remain for gateway-unavailable runtimes.
 
@@ -62,3 +66,9 @@ and the OpenCode plugin exposes a fixed tool surface to every session.
   secret write-back. UI reads only metadata and `hasPassword` flags.
 - All routes keep `Cache-Control: no-store`, parse bodies with zod and per-route size
   limits, and are mounted behind the existing server API auth gate.
+- `dbhub_configure` only accepts credentials the user already provided in the session;
+  read-only can be enabled but never disabled by the model; SSH secret fields are
+  rejected and must be entered in settings. Scanning workspace config files requires
+  an approval token and returns metadata-only candidates. The managed runtime install is
+  single-flight, pinned to 2.2.0, never auto-updates, and only uses the npmmirror
+  registry when explicitly requested after a failure.

@@ -19,9 +19,11 @@ import {
   DB_ENGINE_PORTS,
   DB_SSL_MODES,
   DEFAULT_DBHUB_VERSION,
+  DEFAULT_SSH_KEY_PATH,
   isValidBindingAlias,
   type DbBindingSpec,
   type DbEngine,
+  type DbSshAuthKind,
   type DbSslMode,
 } from '@/lib/db-bindings/dsn';
 
@@ -125,6 +127,23 @@ export const DbConnectionFields: React.FC<DbConnectionFieldsProps> = ({
   const patchQueryTimeout = (raw: string) => {
     const value = Number(raw);
     if (Number.isInteger(value) && value >= 1 && value <= 300) patch({ queryTimeout: value });
+  };
+
+  const patchSsh = (changes: Partial<NonNullable<DbBindingSpec['ssh']>>) => {
+    if (!draft.ssh) return;
+    patch({ ssh: { ...draft.ssh, ...changes } });
+  };
+
+  const toggleSsh = (enabled: boolean) => {
+    patch({ ssh: enabled ? { host: '', port: 22, user: '', auth: 'key' } : null });
+  };
+
+  const sshAuthLabel = (kind: DbSshAuthKind): string => {
+    switch (kind) {
+      case 'password': return t('settings.db.dialog.sshAuth.password');
+      case 'agent': return t('settings.db.dialog.sshAuth.agent');
+      default: return t('settings.db.dialog.sshAuth.key');
+    }
   };
 
   return (
@@ -292,6 +311,146 @@ export const DbConnectionFields: React.FC<DbConnectionFieldsProps> = ({
             aria-label={t('settings.db.dialog.primaryLabel')}
           />
         </div>
+      ) : null}
+
+      {!sqlite ? (
+        <details className="group">
+          <DisclosureSummary className="typography-micro text-muted-foreground hover:text-foreground">
+            {t('settings.db.dialog.sshSummary')}
+          </DisclosureSummary>
+          <div className="mt-2 space-y-3">
+            <div className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2">
+              <div className="min-w-0">
+                <div className="text-sm font-medium">{t('settings.db.dialog.sshEnable')}</div>
+                <div className="typography-micro text-muted-foreground">{t('settings.db.dialog.sshEnableHint')}</div>
+              </div>
+              <Switch
+                checked={draft.ssh !== null}
+                onCheckedChange={toggleSsh}
+                aria-label={t('settings.db.dialog.sshEnable')}
+              />
+            </div>
+            {draft.ssh ? (
+              <div className="grid grid-cols-2 gap-3">
+                <label className="space-y-1">
+                  <span className="typography-meta text-muted-foreground">{t('settings.db.dialog.sshHostLabel')}</span>
+                  <Input
+                    value={draft.ssh.host}
+                    onChange={(e) => patchSsh({ host: e.target.value })}
+                    placeholder="jump.example.com"
+                    spellCheck={false}
+                    autoComplete="off"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="typography-meta text-muted-foreground">{t('settings.db.dialog.sshPortLabel')}</span>
+                  <Input
+                    type="number"
+                    min={1}
+                    max={65535}
+                    value={String(draft.ssh.port)}
+                    onChange={(e) => {
+                      const value = Number(e.target.value);
+                      if (Number.isInteger(value) && value >= 1 && value <= 65535) patchSsh({ port: value });
+                    }}
+                    placeholder="22"
+                    spellCheck={false}
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="typography-meta text-muted-foreground">{t('settings.db.dialog.sshUserLabel')}</span>
+                  <Input
+                    value={draft.ssh.user}
+                    onChange={(e) => patchSsh({ user: e.target.value })}
+                    placeholder="ops"
+                    spellCheck={false}
+                    autoComplete="off"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="typography-meta text-muted-foreground">{t('settings.db.dialog.sshAuthLabel')}</span>
+                  <Select
+                    value={draft.ssh.auth}
+                    onValueChange={(value) => patchSsh({ auth: value as DbSshAuthKind })}
+                  >
+                    <SelectTrigger className="w-full">
+                      <SelectValue>{sshAuthLabel(draft.ssh.auth)}</SelectValue>
+                    </SelectTrigger>
+                    <SelectContent>
+                      {(['key', 'password', 'agent'] as const).map((kind) => (
+                        <SelectItem key={kind} value={kind}>{sshAuthLabel(kind)}</SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                </label>
+                {draft.ssh.auth !== 'agent' ? (
+                  <label className="col-span-2 space-y-1">
+                    <span className="typography-meta text-muted-foreground">{t('settings.db.dialog.sshKeyPathLabel')}</span>
+                    <Input
+                      value={draft.ssh.keyPath ?? ''}
+                      onChange={(e) => patchSsh({ keyPath: e.target.value })}
+                      placeholder={DEFAULT_SSH_KEY_PATH}
+                      spellCheck={false}
+                      autoComplete="off"
+                    />
+                    <span className="block typography-micro text-muted-foreground">
+                      {t('settings.db.dialog.sshKeyPathHint')}
+                    </span>
+                  </label>
+                ) : null}
+                {draft.ssh.auth === 'password' ? (
+                  <label className="col-span-2 space-y-1">
+                    <span className="typography-meta text-muted-foreground">{t('settings.db.dialog.sshPasswordLabel')}</span>
+                    <Input
+                      type="password"
+                      value={draft.ssh.password ?? ''}
+                      onChange={(e) => patchSsh({ password: e.target.value })}
+                      placeholder={draft.hasSshPassword ? t('settings.db.dialog.passwordUnchangedPlaceholder') : undefined}
+                      autoComplete="new-password"
+                      data-bwignore="true"
+                      data-1p-ignore="true"
+                      data-lpignore="true"
+                    />
+                  </label>
+                ) : null}
+                {draft.ssh.auth === 'key' ? (
+                  <label className="col-span-2 space-y-1">
+                    <span className="typography-meta text-muted-foreground">{t('settings.db.dialog.sshPassphraseLabel')}</span>
+                    <Input
+                      type="password"
+                      value={draft.ssh.passphrase ?? ''}
+                      onChange={(e) => patchSsh({ passphrase: e.target.value })}
+                      placeholder={draft.hasSshPassphrase ? t('settings.db.dialog.passwordUnchangedPlaceholder') : undefined}
+                      autoComplete="new-password"
+                      data-bwignore="true"
+                      data-1p-ignore="true"
+                      data-lpignore="true"
+                    />
+                  </label>
+                ) : null}
+                <label className="space-y-1">
+                  <span className="typography-meta text-muted-foreground">{t('settings.db.dialog.sshProxyJumpLabel')}</span>
+                  <Input
+                    value={draft.ssh.proxyJump ?? ''}
+                    onChange={(e) => patchSsh({ proxyJump: e.target.value })}
+                    placeholder="bastion.example.com"
+                    spellCheck={false}
+                    autoComplete="off"
+                  />
+                </label>
+                <label className="space-y-1">
+                  <span className="typography-meta text-muted-foreground">{t('settings.db.dialog.sshHostKeyLabel')}</span>
+                  <Input
+                    value={draft.ssh.hostKeyFingerprint ?? ''}
+                    onChange={(e) => patchSsh({ hostKeyFingerprint: e.target.value })}
+                    spellCheck={false}
+                    autoComplete="off"
+                  />
+                </label>
+              </div>
+            ) : null}
+          </div>
+        </details>
       ) : null}
 
       {showVersion ? (

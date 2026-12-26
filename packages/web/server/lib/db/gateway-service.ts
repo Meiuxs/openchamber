@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { isString } from '../shared/guards.js';
 import type { JsonObject, JsonValue } from '../shared/json-values.js';
 import { classifySql, sqlSummary } from './classifier.js';
+import { runConfigure, type ConfigureDeps } from './configure.js';
 import { executeDbTool } from './executor.js';
 import { scrubText } from './scrub.js';
 import { readDbhubOptions } from './options.js';
@@ -53,16 +54,35 @@ const maxRowsSettingSchema = z.union([
   z.string().regex(/^\d+$/).transform((value) => Number.parseInt(value.trim(), 10)),
 ]);
 
-interface PendingApproval {
-  token: string;
-  tool: 'dbhub_execute_sql';
-  args: ExecuteArgs;
-  sessionId: string;
-  directory: string;
-  bindingId: string;
-  source: string | null;
-  expiresAt: number;
-}
+type PendingApproval =
+  | {
+    kind: 'execute_sql';
+    token: string;
+    tool: 'dbhub_execute_sql';
+    args: ExecuteArgs;
+    sessionId: string;
+    directory: string;
+    bindingId: string;
+    source: string | null;
+    expiresAt: number;
+  }
+  | {
+    kind: 'configure_scan';
+    token: string;
+    sessionId: string;
+    directory: string;
+    args: JsonObject;
+    expiresAt: number;
+  }
+  | {
+    kind: 'configure_overwrite';
+    token: string;
+    sessionId: string;
+    directory: string;
+    args: JsonObject;
+    bindingId: string;
+    expiresAt: number;
+  };
 
 export interface GatewayToolRequest {
   tool: string;
@@ -88,6 +108,7 @@ export interface DbhubGatewayServiceDeps {
   resolveSessionDirectory: (sessionID: string) => Promise<string | null>;
   readSettings: () => Promise<GatewaySettings | null> | GatewaySettings | null;
   env?: NodeJS.ProcessEnv | undefined;
+  configureDeps?: ConfigureDeps | undefined;
 }
 
 const APPROVAL_TTL_MS = 2 * 60 * 1000;
@@ -142,6 +163,7 @@ const resolveInputOf = (directory: string, sessionId: string, source: string | n
 export const createDbhubGatewayService = (deps: DbhubGatewayServiceDeps) => {
   const pendingApprovals = new Map<string, PendingApproval>();
   const env = deps.env;
+  const configureDeps = deps.configureDeps;
   const dataDir = dbhubDataDirOf(env);
 
   const readSettingsNow = async (): Promise<GatewaySettings | null> => {
@@ -264,6 +286,7 @@ export const createDbhubGatewayService = (deps: DbhubGatewayServiceDeps) => {
     const pendingArgs: ExecuteArgs = { ...args };
     if (source) pendingArgs.source = source;
     const pending: PendingApproval = {
+      kind: 'execute_sql',
       token,
       tool: 'dbhub_execute_sql',
       args: pendingArgs,
@@ -306,6 +329,36 @@ export const createDbhubGatewayService = (deps: DbhubGatewayServiceDeps) => {
     });
   };
 
+  const handleConfigure = async (args: JsonObject, request: GatewayToolRequest, directory: string): Promise<GatewayToolOutcome> => {
+    const result = await runConfigure(args, { directory, env, deps: configureDeps });
+    if (result.status === 'done') return result.outcome;
+    sweepApprovals();
+    const token = randomBytes(24).toString('base64url');
+    const expiresAt = Date.now() + APPROVAL_TTL_MS;
+    if (result.kind === 'scan') {
+      pendingApprovals.set(token, {
+        kind: 'configure_scan',
+        token,
+        sessionId: request.sessionID,
+        directory,
+        args: result.args,
+        expiresAt,
+      });
+    } else {
+      if (result.bindingId === undefined) return errorOutcome('request', 'Could not identify the database binding to overwrite');
+      pendingApprovals.set(token, {
+        kind: 'configure_overwrite',
+        token,
+        sessionId: request.sessionID,
+        directory,
+        args: result.args,
+        bindingId: result.bindingId,
+        expiresAt,
+      });
+    }
+    return { status: 'approval_required', token, approval: { action: 'dbhub_configure', resources: result.resources } };
+  };
+
   const handleToolCall = async (request: GatewayToolRequest): Promise<GatewayToolOutcome> => {
     if (!isString(request.tool) || request.tool.trim() === '') return errorOutcome('request', 'A database tool name is required');
     if (!isString(request.sessionID) || request.sessionID.trim() === '') {
@@ -316,6 +369,7 @@ export const createDbhubGatewayService = (deps: DbhubGatewayServiceDeps) => {
     if (request.tool === 'dbhub_list_sources') return await handleListSources(request, directory);
     if (request.tool === 'dbhub_execute_sql') return await handleExecuteSql(request, directory);
     if (request.tool === 'dbhub_search_objects') return await handleSearchObjects(request, directory);
+    if (request.tool === 'dbhub_configure') return await handleConfigure(request.args, request, directory);
     return errorOutcome('unknown_tool', `Unsupported database tool: ${request.tool}`);
   };
 
@@ -326,18 +380,45 @@ export const createDbhubGatewayService = (deps: DbhubGatewayServiceDeps) => {
     sweepApprovals();
     const pending = pendingApprovals.get(token);
     pendingApprovals.delete(token);
-    if (!pending) return errorOutcome('approval_expired', 'The write approval expired; ask the model to try again');
+    if (!pending) return errorOutcome('approval_expired', 'The approval expired; ask the model to try again');
     if (approved !== true) {
-      const reason = rawReason === 'unavailable' ? 'unavailable' : 'denied';
+      const unavailable = rawReason === 'unavailable';
+      if (pending.kind === 'execute_sql') {
+        return errorOutcome(
+          unavailable ? 'write_approval_unavailable' : 'write_denied',
+          unavailable
+            ? 'This session cannot show an approval prompt, so the database write was not sent. Do not retry through another route; tell the user why it was not approved.'
+            : 'The database write was not approved. Do not retry through another route; ask the user how to proceed.',
+        );
+      }
       return errorOutcome(
-        reason === 'unavailable' ? 'write_approval_unavailable' : 'write_denied',
-        reason === 'unavailable'
-          ? 'This session cannot show an approval prompt, so the database write was not sent. Do not retry through another route; tell the user why it was not approved.'
-          : 'The database write was not approved. Do not retry through another route; ask the user how to proceed.',
+        unavailable ? 'configure_approval_unavailable' : 'configure_denied',
+        unavailable
+          ? 'This session cannot show an approval prompt, so the database configuration action was not run. Do not retry through another route; tell the user why it was not approved.'
+          : 'The database configuration action was not approved. Do not retry through another route; ask the user how to proceed.',
       );
     }
     const directory = await directoryOfSession(pending.sessionId);
     if (!directory || directory !== pending.directory) return errorOutcome('session_changed', 'The session project changed before approval completed');
+    if (pending.kind === 'configure_scan') {
+      const resumed = await runConfigure(pending.args, {
+        directory,
+        env,
+        deps: configureDeps,
+        approvalGranted: 'scan',
+      });
+      return resumed.status === 'done' ? resumed.outcome : errorOutcome('configure_failed', 'The configuration scan could not be completed');
+    }
+    if (pending.kind === 'configure_overwrite') {
+      const resumed = await runConfigure(pending.args, {
+        directory,
+        env,
+        deps: configureDeps,
+        approvalGranted: 'overwrite',
+        expectedBindingId: pending.bindingId,
+      });
+      return resumed.status === 'done' ? resumed.outcome : errorOutcome('configure_failed', 'The database configuration update could not be completed');
+    }
     const resolved = await resolveBindingForSession(resolveInputOf(directory, pending.sessionId, pending.source, env));
     if (!resolved.ok) return errorOutcome(resolved.code, resolved.message);
     if (resolved.binding.bindingId !== pending.bindingId) return errorOutcome('binding_changed', 'The database binding changed before approval completed');

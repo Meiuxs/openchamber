@@ -201,13 +201,14 @@ describe('dbhub gateway service', () => {
     expect(buildDbhubPolicyText({ sources: [], announce: false })).toBe('');
   });
 
-  test('gateway plugin materialization registers three tools and never embeds secrets', async () => {
+  test('gateway plugin materialization registers four tools and never embeds secrets', async () => {
     const instanceDir = await tempDir('oc-dbhub-instance-');
     const directory = await materializeDbhubGatewayPlugin({ instanceDir });
     const source = await readFile(path.join(directory, 'index.js'), 'utf8');
     expect(source).toContain('dbhub_list_sources');
     expect(source).toContain('dbhub_execute_sql');
     expect(source).toContain('dbhub_search_objects');
+    expect(source).toContain('dbhub_configure');
     expect(source).toContain('ctx.permission.assert');
     expect(source).not.toContain('CANARY_DB_PASS_7531');
     expect(source).not.toContain('OPENCHAMBER_DATA_DIR');

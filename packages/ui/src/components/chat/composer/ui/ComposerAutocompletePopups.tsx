@@ -54,6 +54,7 @@ interface ComposerAutocompletePopupsProps {
     onAgentSelect: (agentName: string) => void;
     onSessionSelect?: (session: Session) => void;
     onExtensionMentionSelect?: (mention: GuestMention) => void;
+    onDatabaseSelect?: (handle: string) => void;
     currentSessionId: string | null;
     onEmojiSelect: (emoji: string) => void;
     onClose: () => void;
@@ -120,6 +121,7 @@ function AutocompletePopup(props: ComposerAutocompletePopupsProps & { open: Auto
                     onAgentSelect={props.onAgentSelect}
                     onSessionSelect={props.onSessionSelect}
                     onExtensionMentionSelect={props.onExtensionMentionSelect}
+                    onDatabaseSelect={props.onDatabaseSelect}
                     currentSessionId={props.currentSessionId}
                     onClose={onClose}
                     style={style}

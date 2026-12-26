@@ -69,6 +69,12 @@ export function useComposerCompletions({
         completeMentionSelection(name);
     });
 
+    const handleDatabaseSelect = useStableHandler((handle: string) => {
+        const bindingId = handle.trim();
+        if (!bindingId) return;
+        completeMentionSelection(`db:${bindingId}`);
+    });
+
     const handleFileSelect = useStableHandler((file: { name: string; path: string; relativePath?: string }) => {
         const mentionPath = (file.relativePath && file.relativePath.trim().length > 0)
             ? file.relativePath.trim()
@@ -176,7 +182,7 @@ export function useComposerCompletions({
 
     return {
         handleCommandSelect, handleSkillSelect, handleSnippetSelect, snippetDraftText,
-        handleSnippetDraftSaved, handleFileSelect, handleAgentSelect, handleSessionSelect,
+        handleSnippetDraftSaved, handleDatabaseSelect, handleFileSelect, handleAgentSelect, handleSessionSelect,
         handleExtensionMentionSelect, handleEmojiSelect,
     };
 }

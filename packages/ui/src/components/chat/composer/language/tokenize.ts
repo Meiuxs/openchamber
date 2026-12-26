@@ -34,6 +34,7 @@ export interface ComposerLanguageContext {
     sessionLinkOrigins?: readonly string[];
     sharedPageLinks?: readonly string[];
     referenceLinkChips?: ReadonlyMap<string, { label: string; title: string; iconHref: string; openUrl?: string }>;
+    databaseMentionChips?: ReadonlyMap<string, { label: string; title: string; readonly?: boolean; modeLabel?: string; unavailable?: boolean }>;
 }
 
 export function tokenizeMentions(

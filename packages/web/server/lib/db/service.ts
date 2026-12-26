@@ -355,6 +355,7 @@ export const saveProjectBinding = async (input: {
   id?: string | null;
   input: DbBindingInput;
   env?: NodeJS.ProcessEnv | undefined;
+  dropPassword?: boolean | undefined;
 }): Promise<{ ok: true; binding: DbBindingView } | { ok: false; error: string }> => {
   const env = input.env ?? process.env;
   const store = dbSecretStore(env);
@@ -373,6 +374,7 @@ export const saveProjectBinding = async (input: {
   const createdRefs: string[] = [];
   try {
     const refs: DbBindingRecord['secrets'] = { ...(current?.secrets ?? {}) };
+    if (input.dropPassword === true) delete refs.dsn;
     if (input.input.password) {
       const ref = newSecretRef();
       await store.set(ref, input.input.password);

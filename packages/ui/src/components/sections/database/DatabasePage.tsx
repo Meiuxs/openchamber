@@ -52,11 +52,13 @@ import {
 
 import { BindingDialog } from './BindingDialog';
 import { DatabaseHealthPill as HealthPill } from './DatabaseHealthPill';
+import { DatabaseOptionsSection } from './DatabaseOptionsSection';
 import { DatabaseScopeSwitcher } from './DatabaseScopeSwitcher';
 import { DatabaseServerCards } from './DatabaseServerCards';
 import type { DatabaseSettingsView } from './databaseView';
 import { EnableSharedBindingDialog, type SharedBindingMode } from './EnableSharedBindingDialog';
 import { healthBadgeOf } from './healthPresentation';
+import { RuntimeBanner } from './RuntimeBanner';
 import { SharedLibraryView } from './SharedLibraryView';
 import { SharedPointerDialog } from './SharedPointerDialog';
 import { emptySpec } from './bindingSpec';
@@ -401,6 +403,8 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
       namedBySidebar
     >
       <DatabaseScopeSwitcher view={view} />
+      <RuntimeBanner />
+      <DatabaseOptionsSection />
       <SettingsCardToolbar
         search={{
           value: search,

@@ -1,4 +1,6 @@
 
+import { isDbMentionName } from '../../fork/dbMentionModel';
+
 const MENTION_BOUNDARY_BEFORE = /[\s()[\]{}<>"'`,.;:]/;
 
 const LEADING_NOISE = /^[`"'<([{]+/;
@@ -121,6 +123,7 @@ export function isMentionDismissed(name: string, mentions: ReadonlySet<string>):
 
 const isExcludedMention = (name: string, classifier: MentionClassifier): boolean =>
     !name
+    || isDbMentionName(name)
     || name.includes('<')
     || name.includes('>')
     || isMentionDismissed(name, classifier.confirmedMentions)
@@ -150,6 +153,7 @@ export function looksLikeFilePath(
     name: string,
     confirmedMentions: ReadonlySet<string>,
 ): boolean {
+    if (isDbMentionName(name)) return false;
     if (confirmedMentions.has(name)) return true;
     if (NOT_A_PATH.test(name)) return false;
     return name.includes('/') || name.includes('\\') || name.includes('.');

@@ -4,7 +4,13 @@ import path from 'node:path';
 
 import { expect, test } from 'vitest';
 
-import { buildChildEnv, createUtf8LineReader, packageSpecFor, runDbhubSession } from './dbhub-session.js';
+import {
+  buildChildEnv,
+  createUtf8LineReader,
+  packageSpecFor,
+  planDbhubLaunch,
+  runDbhubSession,
+} from './dbhub-session.js';
 
 test('empty defaults to the pinned version; explicit latest stays unpinned', () => {
   expect(packageSpecFor('')).toEqual({ ok: true, spec: '@bytebase/dbhub@2.2.0' });
@@ -16,6 +22,33 @@ test('empty defaults to the pinned version; explicit latest stays unpinned', () 
 test('an unexpected version is rejected', () => {
   const result = packageSpecFor('2.1; rm -rf /');
   expect(result.ok).toBe(false);
+});
+
+test('a resolved executable runs dbhub directly without npx or a package spec', () => {
+  const plan = planDbhubLaunch({
+    packageSpec: '@bytebase/dbhub@2.2.0',
+    configPath: '/tmp/dbhub.toml',
+    executable: '/data/tools/dbhub/2.2.0/node_modules/.bin/dbhub',
+  });
+  expect(plan).toEqual({
+    kind: 'executable',
+    executable: '/data/tools/dbhub/2.2.0/node_modules/.bin/dbhub',
+    args: ['--config', '/tmp/dbhub.toml', '--transport', 'stdio'],
+  });
+  expect(plan.args).not.toContain('-y');
+  expect(plan.args).not.toContain('@bytebase/dbhub@2.2.0');
+});
+
+test('without a local executable the npx launch keeps the package spec arguments', () => {
+  const plan = planDbhubLaunch({
+    packageSpec: '@bytebase/dbhub@2.1.0',
+    configPath: '/tmp/dbhub.toml',
+  });
+  expect(plan).toEqual({
+    kind: 'npx',
+    executable: null,
+    args: ['-y', '@bytebase/dbhub@2.1.0', '--config', '/tmp/dbhub.toml', '--transport', 'stdio'],
+  });
 });
 
 test('utf-8 lines split across chunks decode without corruption', () => {

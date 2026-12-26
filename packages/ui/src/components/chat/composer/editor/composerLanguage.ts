@@ -9,6 +9,7 @@ import { resolveHighlightSegments, DEFAULT_HIGHLIGHT_CLASS, type HighlightRange 
 import { findSessionLinks, sessionLinkKey } from '@/lib/sessionLinks';
 import { findWebLinks } from '../referenceLinks';
 import { tokenizeComposer, type ComposerLanguageContext } from '../language/tokenize';
+import { databaseMentionLanguage } from './fork/databaseMentionLanguage';
 
 export const setLanguageContext = StateEffect.define<ComposerLanguageContext>();
 
@@ -353,6 +354,7 @@ export function composerLanguage(initial: ComposerLanguageContext = EMPTY_CONTEX
     return [
         languageContextField.init(() => initial),
         decorationField,
+        ...databaseMentionLanguage(initial, setLanguageContext),
         mentionChipDismissal,
         chipOpening,
         Prec.high(keymap.of([{ key: 'Backspace', run: unlinkSessionChipBeforeCaret }])),

@@ -35,6 +35,7 @@ import { dismissMention } from '../../composer/language/mentions';
 import { type ComposerChipTarget, type ComposerLanguageContext } from '../../composer/language/tokenize';
 import { useComposerTextEffect } from '../../composer/state/composerText';
 import { useStableHandler } from './useStableHandler';
+import { useDbMentionChips } from '../../fork/useDbMentionData';
 
 const EMPTY_COMPOSER_SKILLS: [] = [];
 const EMPTY_REFERENCE_LINKS: ReadonlyMap<string, ComposerReference> = new Map();
@@ -394,6 +395,12 @@ export function useComposerLanguage({
         ...linkedReferences.flatMap((reference) => referenceTextLinks(reference).map((link) => [link, referenceLinkChip(reference, repositoryUrls)] as const)),
     ]), [linkedReferences, referenceLinks, repositoryUrls]);
 
+    const databaseMentionChips = useDbMentionChips(
+        currentSessionDirectoryForSync ?? currentDirectory ?? null,
+        t('settings.db.grid.readonly'),
+        t('settings.db.grid.readwrite'),
+    );
+
     const [confirmedMentionsRevision, setConfirmedMentionsRevision] = React.useState(0);
 
     const mentionDismissal = React.useMemo(() => ({
@@ -424,8 +431,9 @@ export function useComposerLanguage({
         sessionLinkChips,
         sessionLinkOrigins,
         referenceLinkChips,
+        databaseMentionChips,
         sharedPageLinks: sharedPageLinks(linkedReferences),
-    }), [attachmentFilenames, confirmedMentionsRevision, currentTheme.metadata.variant, inputMode, knownAgentNames, knownSkillNames, knownSlashNamesWithGuests, knownSnippetTriggers, mentionDismissal, missingAttachmentNames, openChip, referenceLinkChips, linkedReferences, sessionLinkChips, sessionLinkOrigins, t, confirmedMentionsRef, pendingPastedAttachmentFilenamesRef]);
+    }), [attachmentFilenames, confirmedMentionsRevision, currentTheme.metadata.variant, databaseMentionChips, inputMode, knownAgentNames, knownSkillNames, knownSlashNamesWithGuests, knownSnippetTriggers, mentionDismissal, missingAttachmentNames, openChip, referenceLinkChips, linkedReferences, sessionLinkChips, sessionLinkOrigins, t, confirmedMentionsRef, pendingPastedAttachmentFilenamesRef]);
 
     return {
         knownAgentNamesRef, setConfirmedMentionsRevision, guestCommands, readSessionMentionsBeforeSend,

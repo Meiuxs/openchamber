@@ -3,13 +3,14 @@ import React from 'react';
 import { useI18n } from '@/lib/i18n';
 import type { I18nKey } from '@/lib/i18n/messages/en';
 
-type MentionSection = 'agents' | 'files' | 'sessions' | 'extensions';
+type MentionSection = 'agents' | 'files' | 'sessions' | 'extensions' | 'databases';
 
 const SECTION_KEYS = {
   agents: 'chat.fileMentionAutocomplete.section.agents',
   files: 'chat.fileMentionAutocomplete.section.files',
   sessions: 'chat.fileMentionAutocomplete.section.sessions',
   extensions: 'chat.fileMentionAutocomplete.section.extensions',
+  databases: 'chat.fileMentionAutocomplete.section.databases',
 } as const satisfies Record<MentionSection, I18nKey>;
 
 export const MentionSectionLabel: React.FC<{ section: MentionSection }> = ({ section }) => {

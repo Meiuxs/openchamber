@@ -5,7 +5,7 @@ import { z } from 'zod';
 
 import { findWindowsCommandInterpreter, findWindowsPackageManagerShim } from '../package-manager-probe.js';
 import { readNpmRegistry } from '../enterprise-mode.js';
-import { dbhubPackageSpecOf, normalizeDbhubVersion } from './runtime.js';
+import { dbhubPackageSpecOf, normalizeDbhubVersion, resolveDbhubRuntime } from './runtime.js';
 import type { JsonObject } from '../shared/json-values.js';
 
 const envelopeSchema = z.object({
@@ -122,16 +122,62 @@ export const packageSpecFor = (
 ): { ok: true; spec: string } | { ok: false; error: string } =>
   dbhubPackageSpecOf(normalizeDbhubVersion(requestedVersion));
 
+export interface DbhubLaunchPlan {
+  kind: 'npx' | 'executable';
+  executable: string | null;
+  args: string[];
+}
+
+export interface DbhubLaunchPlanInput {
+  packageSpec: string;
+  configPath: string;
+  executable?: string;
+}
+
+export const planDbhubLaunch = (input: DbhubLaunchPlanInput): DbhubLaunchPlan => {
+  if (input.executable !== undefined && input.executable !== '') {
+    return {
+      kind: 'executable',
+      executable: input.executable,
+      args: ['--config', input.configPath, '--transport', 'stdio'],
+    };
+  }
+  return {
+    kind: 'npx',
+    executable: null,
+    args: ['-y', input.packageSpec, '--config', input.configPath, '--transport', 'stdio'],
+  };
+};
+
+const versionOfPackageSpec = (packageSpec: string): string | null => {
+  if (packageSpec === '@bytebase/dbhub') return 'latest';
+  const prefix = '@bytebase/dbhub@';
+  if (!packageSpec.startsWith(prefix)) return null;
+  const version = packageSpec.slice(prefix.length).trim();
+  return version === '' ? null : version;
+};
+
+const planForSession = (input: DbhubSessionInput): DbhubLaunchPlan => {
+  const version = versionOfPackageSpec(input.packageSpec);
+  const runtime = version === null ? null : resolveDbhubRuntime({ version });
+  const launchInput: DbhubLaunchPlanInput = {
+    packageSpec: input.packageSpec,
+    configPath: input.configPath,
+  };
+  if (runtime?.executable !== undefined) launchInput.executable = runtime.executable;
+  return planDbhubLaunch(launchInput);
+};
+
 export const runDbhubSession = async <T>(
   input: DbhubSessionInput,
   run: (rpc: DbhubRpc) => Promise<T>,
 ): Promise<DbhubSessionResult<T>> => {
   if (input.signal?.aborted) return { ok: false, error: ABORT_MESSAGE };
-  const args = ['-y', input.packageSpec, '--config', input.configPath, '--transport', 'stdio'];
+  const plan = planForSession(input);
   const env = buildChildEnv(input.env);
 
   return await new Promise<DbhubSessionResult<T>>((resolve) => {
-    const launch = spawnDbhub(args, env);
+    const launch = spawnDbhub(plan, env);
     if ('error' in launch) {
       resolve({ ok: false, error: launch.error });
       return;
@@ -164,8 +210,9 @@ export const runDbhubSession = async <T>(
       input.signal.addEventListener('abort', abortListener, { once: true });
     }
 
+    const startLabel = plan.kind === 'npx' ? 'npx' : 'dbhub';
     child.on('error', (error) => {
-      finish({ ok: false, error: `Could not start npx: ${error.message}` });
+      finish({ ok: false, error: `Could not start ${startLabel}: ${error.message}` });
     });
     const ready = new Promise<boolean>((resolve) => {
       child.once('spawn', () => resolve(true));
@@ -246,7 +293,10 @@ export const runDbhubSession = async <T>(
   });
 };
 
-const spawnDbhub = (args: string[], env: NodeJS.ProcessEnv) => {
+const spawnDbhub = (plan: DbhubLaunchPlan, env: NodeJS.ProcessEnv) => {
+  if (plan.kind === 'executable' && plan.executable !== null) {
+    return spawnDbhubExecutable(plan.executable, plan.args, env);
+  }
   if (process.platform === 'win32') {
     const shim = findWindowsPackageManagerShim('npx');
     const interpreter = findWindowsCommandInterpreter();
@@ -254,7 +304,7 @@ const spawnDbhub = (args: string[], env: NodeJS.ProcessEnv) => {
       return { error: 'Could not locate npx on PATH. Install Node.js or add its directory to PATH.' };
     }
     const quote = (value: string) => `"${value.replace(/"/g, '\\"')}"`;
-    const line = [quote(shim), ...args.map(quote)].join(' ');
+    const line = [quote(shim), ...plan.args.map(quote)].join(' ');
     return {
       child: spawn(interpreter, ['/d', '/s', '/c', `"${line}"`], {
         env,
@@ -265,11 +315,38 @@ const spawnDbhub = (args: string[], env: NodeJS.ProcessEnv) => {
     };
   }
   return {
-    child: spawn('npx', args, {
+    child: spawn('npx', plan.args, {
       env,
       stdio: ['pipe', 'pipe', 'pipe'] as const,
       windowsHide: true,
       detached: true,
+    }),
+  };
+};
+
+const spawnDbhubExecutable = (executable: string, args: string[], env: NodeJS.ProcessEnv) => {
+  if (process.platform === 'win32' && /\.(?:cmd|bat)$/i.test(executable)) {
+    const interpreter = findWindowsCommandInterpreter();
+    if (!interpreter) {
+      return { error: 'Could not locate the Windows command interpreter to start dbhub.' };
+    }
+    const quote = (value: string) => `"${value.replace(/"/g, '\\"')}"`;
+    const line = [quote(executable), ...args.map(quote)].join(' ');
+    return {
+      child: spawn(interpreter, ['/d', '/s', '/c', `"${line}"`], {
+        env,
+        stdio: ['pipe', 'pipe', 'pipe'] as const,
+        windowsHide: true,
+        windowsVerbatimArguments: true,
+      }),
+    };
+  }
+  return {
+    child: spawn(executable, args, {
+      env,
+      stdio: ['pipe', 'pipe', 'pipe'] as const,
+      windowsHide: true,
+      detached: process.platform !== 'win32',
     }),
   };
 };

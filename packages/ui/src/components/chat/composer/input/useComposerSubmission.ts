@@ -31,6 +31,7 @@ import { markQueuedSentByHand } from '@/stores/messageQueuePanels';
 import { takeOwnPendingParts } from '@/stores/useHeldQueuedSendStore';
 import { keepsComposerDraft, takeSessionSyntheticParts } from './fork/composerSubmissionFork';
 import { announceDbBindingNote, dbBindingNoteForSend, useDbBindingPrimary } from '@/lib/db-bindings/composerBinding';
+import { announceDbMentionNote, dbMentionNoteForSend } from './fork/dbMentionContext';
 import { readEffortRevision } from '@/lib/modelEfforts';
 import { useSessionUIStore, type SendMessageOptions, type SentMessage } from '@/sync/session-ui-store';
 import { useSelectionStore } from '@/sync/selection-store';
@@ -538,6 +539,12 @@ export function useComposerSubmission({
         const dbBindingNote = await dbBindingNoteForSend({
             directory: dbBindingDirectory, sessionId: currentSessionId, isBtwActive, t,
         });
+        const dbMentionNote = await dbMentionNoteForSend({
+            directory: dbBindingDirectory,
+            sessionId: currentSessionId,
+            text: sentComposerText,
+            isBtwActive,
+        });
 
         const outgoing = buildOutgoingMessage({
             queued: queuedMessagesToSend,
@@ -549,6 +556,7 @@ export function useComposerSubmission({
                 ...syntheticParts,
                 ...sessionSynthetic.parts,
                 ...(dbBindingNote ? [{ text: dbBindingNote.text }] : []),
+                ...(dbMentionNote ? [{ text: dbMentionNote.text }] : []),
             ],
             references: isBtwActive ? [] : linkedReferencesToSend.map(toContextReference).concat(
                 !queuedOnly && inputSnapshot.hasContent ? sessionMentionsIn(inputSnapshot.message) : [],
@@ -640,6 +648,7 @@ export function useComposerSubmission({
                     );
                     if (currentSessionId) actionsNote?.commit(currentSessionId);
                     announceDbBindingNote(dbBindingNote, sent?.sessionId ?? currentSessionId);
+                    announceDbMentionNote(dbMentionNote, sent?.sessionId ?? currentSessionId);
                 } catch (error) {
                     restoreConsumedInput();
                     toast.error(getSubmitErrorMessage(error, t(command.errorToastKey)));
@@ -754,6 +763,7 @@ export function useComposerSubmission({
             const sessionState = useSessionUIStore.getState();
             const linkTargetSessionId = sent?.sessionId ?? currentSessionId ?? sessionState.currentSessionId;
             announceDbBindingNote(dbBindingNote, linkTargetSessionId);
+            announceDbMentionNote(dbMentionNote, linkTargetSessionId);
             const linkTargetDirectory = currentSessionId
                 ? currentSessionDirectoryForSync ?? currentDirectory
                 : sessionState.currentSessionDirectory

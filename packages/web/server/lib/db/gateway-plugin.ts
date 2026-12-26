@@ -1,6 +1,8 @@
 import fs from 'node:fs/promises';
 import path from 'node:path';
 
+import { DB_ENGINES, DB_SSH_AUTH_KINDS, DB_SSL_MODES } from './types.js';
+
 export const DBHUB_GATEWAY_PLUGIN_ID = 'openchamber-dbhub-gateway';
 
 const PLUGIN_PACKAGE_JSON = `${JSON.stringify({
@@ -15,6 +17,7 @@ const TOOL_DESCRIPTIONS = {
   list: 'List database bindings available in the current project with their source handles, engine, host:port/database, read-only or read/write mode, SSH and health metadata. Never includes credentials.',
   execute: 'Run SQL against a configured database binding. Omit source to use the current session binding. Read-only bindings refuse writes natively; writes on read/write bindings require user approval. Supports maxRows override and optional csv/json export.',
   search: 'Search database objects (tables, views, columns, indexes) on a configured database binding. Omit source to use the current session binding. Always read-only.',
+  configure: 'Configure a database binding only from connection facts the user already gave in this conversation. Pass a password only when the user already gave it in chat; receipts never echo secrets or passwords. Ask only for fields returned in missing. Read-only can only be turned on, never off from chat. SSH passwords and key passphrases cannot be provided here; direct the user to database settings. Scanning workspace config files or overwriting an existing connection requires user approval and does not save on its own.',
 };
 
 const PLUGIN_SOURCE = `const readConnection = () => {
@@ -52,7 +55,9 @@ const postJson = async (url, token, body, signal) => {
 const normalizeResult = (result) => {
   if (!result || typeof result !== 'object') return failure({ ok: false, code: 'invalid_response', message: 'OpenChamber returned an invalid response' })
   if (result.ok === true) return success(result.data ?? { ok: true })
-  return failure({ ok: false, code: result.code || 'gateway_error', message: result.message || 'The database operation failed' })
+  const payload = { ok: false, code: result.code || 'gateway_error', message: result.message || 'The database operation failed' }
+  if (result.data !== undefined) payload.data = result.data
+  return failure(payload)
 }
 
 const runTool = async (ctx, tool, input, context) => {
@@ -155,6 +160,43 @@ export default {
         },
         async execute(input, context) {
           return runTool(ctx, 'dbhub_search_objects', input, context)
+        },
+      })
+      tools.add({
+        name: 'dbhub_configure',
+        description: ${JSON.stringify(TOOL_DESCRIPTIONS.configure)},
+        options: { codemode: false },
+        input: {
+          type: 'object',
+          properties: {
+            source: { type: 'string', description: 'Existing source handle or alias to update; omit to create or match by alias' },
+            alias: { type: 'string', description: 'Binding alias: lowercase letters, digits and hyphens, up to 40 characters' },
+            engine: { type: 'string', enum: ${JSON.stringify(DB_ENGINES)} },
+            host: { type: 'string', description: 'Database host' },
+            port: { anyOf: [{ type: 'string' }, { type: 'integer' }], description: 'Database port' },
+            database: { type: 'string', description: 'Database name, or the SQLite file path' },
+            user: { type: 'string', description: 'Database username' },
+            password: { type: 'string', description: 'Only a password the user already gave in this conversation; omit to keep the stored credential' },
+            dsn: { type: 'string', description: 'Only a connection URL, JDBC string or property string the user already pasted in this conversation' },
+            sslMode: { type: 'string', enum: ${JSON.stringify(DB_SSL_MODES)}, description: 'SSL mode; empty string disables SSL settings' },
+            readonly: { type: 'boolean', description: 'Only true or omitted; read-only cannot be turned off from chat' },
+            maxRows: { anyOf: [{ type: 'integer', minimum: 0 }, { type: 'null' }], description: 'Row cap override, or null for the global default' },
+            queryTimeout: { type: 'integer', minimum: 1, maximum: 300, description: 'Query timeout in seconds' },
+            sshHost: { type: 'string', description: 'SSH tunnel host' },
+            sshPort: { anyOf: [{ type: 'string' }, { type: 'integer' }], description: 'SSH tunnel port' },
+            sshUser: { type: 'string', description: 'SSH tunnel user' },
+            sshAuthKind: { type: 'string', enum: ${JSON.stringify(DB_SSH_AUTH_KINDS)}, description: 'SSH auth method; SSH password auth is only accepted when the binding already stores one and otherwise belongs in database settings' },
+            sshKeyPath: { type: 'string', description: 'SSH private key path on the OpenChamber host' },
+            sshProxyJump: { type: 'string', description: 'SSH ProxyJump host' },
+            sshOff: { type: 'boolean', description: 'Remove the SSH tunnel from the binding' },
+            renameFrom: { type: 'string', description: 'Existing binding handle or alias to rename or update' },
+            overwrite: { type: 'boolean', description: 'Request replacing an existing binding connection; still requires the user to approve the prompt' },
+            scan: { type: 'boolean', description: 'Scan workspace config files for connection metadata candidates; requires user approval and never saves' },
+          },
+          additionalProperties: false,
+        },
+        async execute(input, context) {
+          return runTool(ctx, 'dbhub_configure', input, context)
         },
       })
     })

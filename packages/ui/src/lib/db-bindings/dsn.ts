@@ -25,6 +25,9 @@ export interface DbSshConfig {
   keyPath?: string;
   proxyJump?: string;
   hostKeyFingerprint?: string;
+  /** Write-only secret fields used by the edit form; never returned by the server. */
+  password?: string;
+  passphrase?: string;
 }
 
 export type DbBindingStatus =
@@ -130,6 +133,33 @@ export interface SharedDbInput extends DbBindingInputPayload {
 }
 
 export const DEFAULT_DBHUB_VERSION = '2.2.0';
+export const DEFAULT_SSH_KEY_PATH = '~/.ssh/id_ed25519';
+
+/**
+ * Turn the SSH form state into the payload the server accepts. Blank optional
+ * strings and blank secrets are omitted so existing stored secrets stay put; an
+ * empty key path with key auth falls back to the default key path.
+ */
+export const sshInputOf = (ssh: DbSshConfig | null | undefined): DbSshConfig | null => {
+  if (!ssh) return null;
+  const auth = ssh.auth;
+  const result: DbSshConfig = {
+    host: ssh.host.trim(),
+    port: Number.isInteger(ssh.port) && ssh.port > 0 ? ssh.port : 22,
+    user: ssh.user.trim(),
+    auth,
+  };
+  const keyPath = (ssh.keyPath ?? '').trim();
+  if (auth === 'key') result.keyPath = keyPath || DEFAULT_SSH_KEY_PATH;
+  else if (keyPath !== '') result.keyPath = keyPath;
+  const proxyJump = (ssh.proxyJump ?? '').trim();
+  if (proxyJump !== '') result.proxyJump = proxyJump;
+  const fingerprint = (ssh.hostKeyFingerprint ?? '').trim();
+  if (fingerprint !== '') result.hostKeyFingerprint = fingerprint;
+  if (auth === 'password' && ssh.password) result.password = ssh.password;
+  if (auth === 'key' && ssh.passphrase) result.passphrase = ssh.passphrase;
+  return result;
+};
 export const DEFAULT_QUERY_TIMEOUT_SECONDS = 60;
 
 export const DB_ENGINE_PORTS: Record<DbEngine, string> = {
@@ -337,7 +367,7 @@ const connectionFieldsOf = (spec: DbBindingSpec): DbBindingInputPayload => {
     dbhubVersion: spec.dbhubVersion.trim() || DEFAULT_DBHUB_VERSION,
     maxRows: spec.maxRows,
     queryTimeout: spec.queryTimeout,
-    ssh: sqlite ? null : spec.ssh ? { ...spec.ssh } : null,
+    ssh: sqlite ? null : sshInputOf(spec.ssh),
   };
 };
 

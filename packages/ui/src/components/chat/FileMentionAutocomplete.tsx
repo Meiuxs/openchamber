@@ -41,6 +41,8 @@ import { getRuntimeUrlResolver } from '@/lib/runtime-url';
 import { GuestIcon } from '@/components/layout/GuestRailIcon';
 import { MentionEmptyState, MentionSectionLabel } from './fork/mentionPopupFork';
 import { mergeMentionFileRows } from './fork/mentionPopupModel';
+import { type DbMentionOption } from './fork/dbMentionModel';
+import { useDbMentionRows } from './fork/useDbMentionData';
 import { useMentionRootFiles } from '@/hooks/useMentionRootFiles';
 
 const AGENTS_SHOWN_WITHOUT_QUERY = 6;
@@ -61,6 +63,7 @@ type MentionRows = {
   results: FileMentionHit[];
   sessions: Session[];
   extensions: readonly GuestMention[];
+  databases: readonly DbMentionOption[];
 };
 
 const ExtensionMentionIcon = ({ guestId }: { guestId: string }) => {
@@ -72,12 +75,13 @@ const ExtensionMentionIcon = ({ guestId }: { guestId: string }) => {
   return <GuestIcon icon={resolveGuestIconName(icon)} iconSrc={iconSrc} className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />;
 };
 
-const mentionRowIds = ({ agents, recentFiles, results, sessions, extensions }: MentionRows): string[] => [
+const mentionRowIds = ({ agents, recentFiles, results, sessions, extensions, databases }: MentionRows): string[] => [
   ...agents.map((agent) => `agent:${agent.name}`),
   ...recentFiles.map((file) => `file:${file.path}`),
   ...results.map((file) => `file:${file.path}`),
   ...sessions.map((session) => `session:${session.id}`),
   ...extensions.map((mention) => `extension:${mention.guestId}:${mention.id}`),
+  ...databases.map((database) => `database:${database.handle}`),
 ];
 
 export interface FileMentionHandle {
@@ -90,6 +94,8 @@ interface FileMentionAutocompleteProps {
   onAgentSelect?: (agentName: string) => void;
   onSessionSelect?: (session: Session) => void;
   onExtensionMentionSelect?: (mention: GuestMention) => void;
+  onDatabaseSelect?: (handle: string, database?: DbMentionOption) => void;
+  onDatabaseMentionSelect?: (handle: string, database?: DbMentionOption) => void;
   currentSessionId?: string | null;
   onClose: () => void;
   style?: React.CSSProperties;
@@ -101,6 +107,8 @@ export const FileMentionAutocomplete = React.forwardRef<FileMentionHandle, FileM
   onAgentSelect,
   onSessionSelect,
   onExtensionMentionSelect,
+  onDatabaseSelect,
+  onDatabaseMentionSelect,
   currentSessionId = null,
   onClose,
   style,
@@ -172,6 +180,7 @@ export const FileMentionAutocomplete = React.forwardRef<FileMentionHandle, FileM
     showHidden,
     showGitignored,
   });
+  const databaseRows = useDbMentionRows(currentDirectory, normalizedSearchQuery);
 
   React.useEffect(() => {
     setStaleRecentPaths(new Set());
@@ -323,7 +332,8 @@ export const FileMentionAutocomplete = React.forwardRef<FileMentionHandle, FileM
     results: visibleResults,
     sessions: visibleSessions,
     extensions: extensionRows,
-  }), [agents.length, extensionRows, settledSearchKey, visibleAgents, visibleRecentFiles, visibleResults, visibleSessions]);
+    databases: databaseRows,
+  }), [agents.length, databaseRows, extensionRows, settledSearchKey, visibleAgents, visibleRecentFiles, visibleResults, visibleSessions]);
   const [heldView, setHeldView] = React.useState(liveView);
   if (!searchPending && heldView !== liveView) {
     setHeldView(liveView);
@@ -331,14 +341,15 @@ export const FileMentionAutocomplete = React.forwardRef<FileMentionHandle, FileM
   const shownView = searchPending ? heldView : liveView;
   const view = React.useMemo(() => {
     const extensions = keepGuestItemsInScope(shownView.extensions, guests, mentionScope);
-    return extensions === shownView.extensions ? shownView : { ...shownView, extensions };
-  }, [guests, mentionScope, shownView]);
+    if (extensions === shownView.extensions && shownView.databases === databaseRows) return shownView;
+    return { ...shownView, extensions, databases: databaseRows };
+  }, [databaseRows, guests, mentionScope, shownView]);
   const fileRows = React.useMemo(() => mergeMentionFileRows({
     recentFiles: view.recentFiles,
     results: view.results,
     rootRows: rootFiles.rows,
   }), [rootFiles.rows, view.recentFiles, view.results]);
-  const rowCount = view.agents.length + fileRows.length + view.sessions.length + view.extensions.length;
+  const rowCount = view.agents.length + fileRows.length + view.sessions.length + view.extensions.length + view.databases.length;
   const listState = mentionListState(rowCount, searchPending || rootFiles.pending);
 
   React.useEffect(() => {
@@ -490,6 +501,10 @@ export const FileMentionAutocomplete = React.forwardRef<FileMentionHandle, FileM
     onAgentSelect?.(agentName);
   }, [onAgentSelect]);
 
+  const handleDatabasePick = React.useCallback((database: DbMentionOption) => {
+    (onDatabaseMentionSelect ?? onDatabaseSelect)?.(database.handle, database);
+  }, [onDatabaseMentionSelect, onDatabaseSelect]);
+
   React.useImperativeHandle(ref, () => ({
     handleKeyDown: (key: string) => {
       if (key === 'Escape') {
@@ -537,11 +552,17 @@ export const FileMentionAutocomplete = React.forwardRef<FileMentionHandle, FileM
           if (session) onSessionSelect?.(session);
           return;
         }
-        const mention = view.extensions[sessionIndex - view.sessions.length];
-        if (mention) onExtensionMentionSelect?.(mention);
+        const extensionIndex = sessionIndex - view.sessions.length;
+        if (extensionIndex < view.extensions.length) {
+          const mention = view.extensions[extensionIndex];
+          if (mention) onExtensionMentionSelect?.(mention);
+          return;
+        }
+        const database = view.databases[extensionIndex - view.extensions.length];
+        if (database) handleDatabasePick(database);
       }
     }
-  }), [view, fileRows, rowCount, onClose, handleFileSelect, handleAgentPick, onSessionSelect, onExtensionMentionSelect, onKeyboardNavigate]);
+  }), [view, fileRows, rowCount, onClose, handleFileSelect, handleAgentPick, handleDatabasePick, onSessionSelect, onExtensionMentionSelect, onKeyboardNavigate]);
 
   const getFileIcon = (file: FileInfo) => {
     const ext = file.extension?.toLowerCase();
@@ -701,6 +722,36 @@ export const FileMentionAutocomplete = React.forwardRef<FileMentionHandle, FileM
                   <ExtensionMentionIcon guestId={mention.guestId} />
                   <span className="max-w-[60%] shrink-0 truncate font-medium">{mention.title}</span>
                   <AutocompleteRowDetail description={mention.subtitle ?? mention.label} />
+                </div>
+              );
+            })}
+            {view.databases.length > 0 && <MentionSectionLabel section="databases" />}
+            {view.databases.map((database, index) => {
+              const rowIndex = view.agents.length + fileRows.length + view.sessions.length + view.extensions.length + index;
+              const modeLabel = database.readonly ? t('settings.db.grid.readonly') : t('settings.db.grid.readwrite');
+              const detail = [
+                database.engine,
+                database.endpoint,
+                modeLabel,
+                database.ssh ? 'SSH' : null,
+                database.shared ? t('settings.sharedDb.project.badge') : null,
+              ].filter(Boolean).join(' · ');
+              return (
+                <div
+                  key={`database-${database.handle}`}
+                  ref={(el) => { itemRefs.current[rowIndex] = el; }}
+                  data-db-mention-row={database.handle}
+                  aria-label={database.alias}
+                  className={cn(
+                    'flex items-center gap-2 px-2 py-1.5 cursor-pointer typography-ui-label rounded-lg',
+                    selectedIndex === rowIndex && 'bg-interactive-selection',
+                  )}
+                  onClick={() => handleDatabasePick(database)}
+                  onMouseMove={() => { setSelectedIndex(rowIndex); }}
+                >
+                  <Icon name="database-2" className="h-3.5 w-3.5 shrink-0 text-[var(--status-info)]" />
+                  <span className="max-w-[45%] shrink-0 truncate font-medium">{database.alias}</span>
+                  <AutocompleteRowDetail description={detail} />
                 </div>
               );
             })}

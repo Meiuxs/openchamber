@@ -95,7 +95,7 @@ type Dependencies = {
     filePicker: Pick<ReturnType<typeof useComposerFilePicker>, 'handlePickLocalFiles'>;
     referencePicker: Pick<ReturnType<typeof useComposerReferencePicker>, 'openGitHubPicker' | 'repositoryProvider'>;
     editorActions: Pick<ReturnType<typeof useComposerEditorActions>, 'handleAbort' | 'autocompleteOverlayPosition' | 'dictationHeightHostRef' | 'dictationContentHeight' | 'dictationHeightLimit' | 'useCompactChatPlaceholder' | 'handleDictationContentHeightChange'>;
-    completions: Pick<ReturnType<typeof useComposerCompletions>, 'handleCommandSelect' | 'handleSkillSelect' | 'handleSnippetSelect' | 'snippetDraftText' | 'handleSnippetDraftSaved' | 'handleFileSelect' | 'handleAgentSelect' | 'handleSessionSelect' | 'handleExtensionMentionSelect' | 'handleEmojiSelect'>;
+    completions: Pick<ReturnType<typeof useComposerCompletions>, 'handleCommandSelect' | 'handleSkillSelect' | 'handleSnippetSelect' | 'snippetDraftText' | 'handleSnippetDraftSaved' | 'handleDatabaseSelect' | 'handleFileSelect' | 'handleAgentSelect' | 'handleSessionSelect' | 'handleExtensionMentionSelect' | 'handleEmojiSelect'>;
     fileDrop: Pick<ReturnType<typeof useComposerFileDrop>, 'handleDropCapture' | 'handleDragEnter' | 'handleDragOver' | 'handleDragLeave' | 'handleDrop' | 'handleDragEnd'>;
     parallelRun: Pick<ReturnType<typeof useComposerParallelRun>, 'parallel' | 'parallelProjectRef' | 'handleRunInParallel' | 'parallelRun'>;
     editorHandlers: Pick<ReturnType<typeof useComposerEditorHandlers>, 'handleEditorChange' | 'handleEditorKeyDown' | 'handleEditorKeyUp' | 'handleEditorSelectionChange' | 'handleEditorBlur'>;
@@ -177,7 +177,7 @@ export function renderComposerForm({
     } = editorActions;
     const {
         handleCommandSelect, handleSkillSelect, handleSnippetSelect, snippetDraftText,
-        handleSnippetDraftSaved, handleFileSelect, handleAgentSelect, handleSessionSelect,
+        handleSnippetDraftSaved, handleDatabaseSelect, handleFileSelect, handleAgentSelect, handleSessionSelect,
         handleExtensionMentionSelect, handleEmojiSelect,
     } = completions;
     const {
@@ -357,6 +357,7 @@ export function renderComposerForm({
                         onAgentSelect={handleAgentSelect}
                         onSessionSelect={isVSCode ? undefined : handleSessionSelect}
                         onExtensionMentionSelect={isVSCode || isBtwActive ? undefined : handleExtensionMentionSelect}
+                        onDatabaseSelect={handleDatabaseSelect}
                         currentSessionId={currentSessionId}
                         onEmojiSelect={handleEmojiSelect}
                         onClose={closeAutocomplete}

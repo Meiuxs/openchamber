@@ -20,6 +20,14 @@ import {
 } from './service.js';
 import { dbhubDataDirOf, readSessionSelection, writeSessionSelection } from './session-selection.js';
 import { listSharedEnables, listSharedRecords, writePrimaryId } from './bindings.js';
+import {
+  probeProjectBindingSsh,
+  probeSharedDefinitionSsh,
+  type SshProbeCheck,
+  type SshProbeKind,
+  type SshProbeLayer,
+  type SshProbeResult,
+} from './ssh-probe.js';
 import { scrubText } from './scrub.js';
 import {
   DB_ENGINES,
@@ -145,6 +153,40 @@ const bindingInputOf = (data: z.infer<typeof bindingInputSchema>): { ok: true; i
 };
 
 const failureStatus = (code: string): number => (code === 'not-found' ? 404 : code === 'exists' ? 409 : 400);
+
+interface SshProbeSuccessBody {
+  ok: true;
+  detail: string;
+  layer?: SshProbeLayer;
+  checks?: SshProbeCheck[];
+}
+
+interface SshProbeFailureBody {
+  ok: false;
+  kind: SshProbeKind;
+  error: string;
+  layer?: SshProbeLayer;
+  checks?: SshProbeCheck[];
+}
+
+const sendSshProbe = (res: Response, result: SshProbeResult): void => {
+  res.setHeader('Cache-Control', 'no-store');
+  if (result.ok) {
+    const body: SshProbeSuccessBody = { ok: true, detail: result.detail ?? '' };
+    if (result.layer) body.layer = result.layer;
+    if (result.checks) body.checks = result.checks;
+    res.json(body);
+    return;
+  }
+  const body: SshProbeFailureBody = {
+    ok: false,
+    kind: result.kind ?? 'connection',
+    error: result.error ?? 'SSH tunnel test failed',
+  };
+  if (result.layer) body.layer = result.layer;
+  if (result.checks) body.checks = result.checks;
+  res.status(400).json(body);
+};
 
 export const registerDbV2Routes = (app: Application, dependencies: DbRouteDependencies): void => {
   app.get('/api/db/v2/state', (req: Request, res: Response) => {
@@ -335,6 +377,23 @@ export const registerDbV2Routes = (app: Application, dependencies: DbRouteDepend
     })();
   });
 
+  app.post('/api/db/v2/bindings/:id/ssh-probe', (req: Request, res: Response) => {
+    void (async () => {
+      try {
+        const directory = await directoryOf(req, dependencies);
+        if ('error' in directory) {
+          res.setHeader('Cache-Control', 'no-store');
+          res.status(400).json({ ok: false, kind: 'config', error: directory.error });
+          return;
+        }
+        const result = await probeProjectBindingSsh({ directory: directory.directory, id: String(req.params.id ?? '') });
+        sendSshProbe(res, result);
+      } catch (error) {
+        res.status(500).json({ ok: false, kind: 'startup', error: error instanceof Error ? error.message : 'SSH tunnel test failed' });
+      }
+    })();
+  });
+
   app.put('/api/db/v2/primary', jsonBody('4kb'), (req: Request, res: Response) => {
     void (async () => {
       try {
@@ -456,6 +515,17 @@ export const registerDbV2Routes = (app: Application, dependencies: DbRouteDepend
     })();
   });
 
+  app.post('/api/db/v2/shared/:slug/ssh-probe', (req: Request, res: Response) => {
+    void (async () => {
+      try {
+        const result = await probeSharedDefinitionSsh({ slug: String(req.params.slug ?? '') });
+        sendSshProbe(res, result);
+      } catch (error) {
+        res.status(500).json({ ok: false, kind: 'startup', error: error instanceof Error ? error.message : 'SSH tunnel test failed' });
+      }
+    })();
+  });
+
   app.post('/api/db/v2/execute', jsonBody('128kb'), (req: Request, res: Response) => {
     void (async () => {
       try {
@@ -526,7 +596,7 @@ export const registerDbV2Routes = (app: Application, dependencies: DbRouteDepend
     void (async () => {
       try {
         res.setHeader('Cache-Control', 'no-store');
-        res.json({ ok: true, options: await readDbhubOptions() });
+        res.json({ ok: true, options: await readDbhubOptions(), secretStorage: dbSecretStore().kind });
       } catch (error) {
         res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'Could not read database options' });
       }
@@ -551,7 +621,7 @@ export const registerDbV2Routes = (app: Application, dependencies: DbRouteDepend
           res.status(400).json({ ok: false, error: result.error });
           return;
         }
-        res.json({ ok: true, options: result.options });
+        res.json({ ok: true, options: result.options, secretStorage: dbSecretStore().kind });
       } catch (error) {
         res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'Could not save database options' });
       }
