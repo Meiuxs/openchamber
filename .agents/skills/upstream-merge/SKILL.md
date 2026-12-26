@@ -77,6 +77,13 @@ Then run the focused tests for the fork features the merge touched. A merge that
 cleanly but drops a registration (a route, a settings field, an i18n fragment) still
 passes type-check; run the feature's own tests, not only the gate.
 
+Finish every edit before starting the full matrix below: each result only proves the tree
+it ran against. Follow [references/merge-test-matrix.md](references/merge-test-matrix.md)
+for the isolated WSL environment, preflight checks and the order: `check:changed` and
+`fork-deltas`, `bash scripts/run-test-matrix.sh all`, then the intranet gate when it
+applies. Run tests through the runner so the real exit status and per-suite timeouts are
+recorded.
+
 For any merge touching host Git, GitLab, enterprise policy, or `corpctl`, run the
 intranet regression gate and work through
 [references/git-gitlab-intranet-checklist.md](references/git-gitlab-intranet-checklist.md):

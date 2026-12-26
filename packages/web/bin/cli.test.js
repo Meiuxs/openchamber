@@ -9,6 +9,7 @@ import { fileURLToPath, pathToFileURL } from 'url';
 import { spawn as spawnPty } from 'node-pty';
 
 import { isModuleCliExecution, normalizeCliEntryPath } from './cli-entry.js';
+import { reserveLoopbackPort } from '../../../scripts/lib/loopback-port.mjs';
 import { INJECTED_ENV_KEY, assignInjectedEnv } from '../server/lib/injected-env.js';
 import { requestJson } from './lib/cli-http.js';
 import { requestControlAction } from './lib/cli-control.js';
@@ -156,15 +157,6 @@ async function startMockOpenChamberServer(options = {}) {
       });
     },
   };
-}
-
-async function allocateLoopbackPort() {
-  const server = net.createServer();
-  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
-  const address = server.address();
-  const port = typeof address === 'object' && address ? address.port : 0;
-  await new Promise((resolve) => server.close(resolve));
-  return port;
 }
 
 async function waitForTcpPort(port, timeoutMs = 3000) {
@@ -948,7 +940,7 @@ describe('tunnel commands', () => {
 
   it('includes ngrok in fallback tunnel providers when no server is reachable', async () => {
     await withTempOpenChamberDataDir(async () => {
-      const port = await allocateLoopbackPort();
+      const port = await reserveLoopbackPort();
       const fetchMock = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new TypeError('fetch failed'));
       try {
         const output = await captureStdout(async () => {
@@ -971,7 +963,7 @@ describe('tunnel commands', () => {
           json: true,
           dryRun: true,
           explicitPort: true,
-          port: await allocateLoopbackPort(),
+          port: await reserveLoopbackPort(),
           provider: 'ngrok',
           mode: 'quick',
         }, 'start');
@@ -994,7 +986,7 @@ describe('tunnel commands', () => {
           json: true,
           dryRun: true,
           explicitPort: true,
-          port: await allocateLoopbackPort(),
+          port: await reserveLoopbackPort(),
           provider: 'tailscale',
           httpsPort: 8443,
         }, 'start');
@@ -1040,7 +1032,7 @@ describe('tunnel commands', () => {
     }, (port) => `Port ${port} is already in use by another process.`],
     ['an auto-start while OPENCHAMBER_UI_PASSWORD_FILE is set', async () => {
       vi.stubEnv('OPENCHAMBER_UI_PASSWORD_FILE', '/run/secrets/openchamber_ui_password');
-      return { port: await allocateLoopbackPort(), close: async () => {} };
+      return { port: await reserveLoopbackPort(), close: async () => {} };
     }, () => 'Tunnel start cannot auto-start a server with OPENCHAMBER_UI_PASSWORD_FILE.'],
   ])('tunnel start --dry-run refuses %s as the real start does', async (_target, setup, message) => {
     await withTempOpenChamberDataDir(async () => {
@@ -1078,7 +1070,7 @@ describe('tunnel dry runs and the data folder', () => {
 
   it('leave a fresh data folder empty', async () => {
     await withTempOpenChamberDataDir(async (dir) => {
-      await previewAll(await allocateLoopbackPort());
+      await previewAll(await reserveLoopbackPort());
 
       expect(readFolder(dir)).toEqual({});
     });
@@ -1088,10 +1080,10 @@ describe('tunnel dry runs and the data folder', () => {
     await withTempOpenChamberDataDir(async (dir) => {
       const exited = spawn(process.execPath, ['-e', '']);
       await new Promise((resolve) => exited.once('exit', resolve));
-      const deadPort = await allocateLoopbackPort();
+      const deadPort = await reserveLoopbackPort();
       fs.writeFileSync(await getPidFilePath(deadPort), String(exited.pid));
       fs.writeFileSync(await getInstanceFilePath(deadPort), JSON.stringify({ port: deadPort }));
-      const unreadablePort = await allocateLoopbackPort();
+      const unreadablePort = await reserveLoopbackPort();
       fs.writeFileSync(await getPidFilePath(unreadablePort), '');
       fs.writeFileSync(await getInstanceFilePath(unreadablePort), JSON.stringify({ port: unreadablePort }));
       const desktop = await startRegisteredMockServer({ runtime: 'desktop' });
@@ -1718,7 +1710,7 @@ describe('lifecycle instance discovery', () => {
 
   it('cleans a matched pid-file entry without stopping it when the recorded port is free', async () => {
     await withTempOpenChamberDataDir(async () => {
-      const port = await allocateLoopbackPort();
+      const port = await reserveLoopbackPort();
       const child = spawnOpenChamberLikeIdleProcess();
       const pidFile = await getPidFilePath(port);
       const instanceFile = await getInstanceFilePath(port);
@@ -2182,7 +2174,7 @@ describe('the CLI entrypoint', () => {
       fs.mkdirSync(binDir);
       fs.writeFileSync(path.join(binDir, process.platform === 'win32' ? 'opencode.exe' : 'opencode'), '', { mode: 0o755 });
 
-      const result = await runCli(['tunnel', 'start', '--port', String(await allocateLoopbackPort()), '--dry-run', modeFlag], dir, {
+      const result = await runCli(['tunnel', 'start', '--port', String(await reserveLoopbackPort()), '--dry-run', modeFlag], dir, {
         OPENCODE_BINARY: path.join(dir, 'missing-opencode'),
         PATH: `${binDir}${path.delimiter}${process.env.PATH}`,
       });

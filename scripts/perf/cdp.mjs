@@ -7,11 +7,12 @@
  */
 
 import { spawn } from "node:child_process"
-import { createConnection, createServer } from "node:net"
 import { existsSync, mkdtempSync, readdirSync, readlinkSync, rmSync } from "node:fs"
 import { platform, tmpdir } from "node:os"
 import { join, resolve } from "node:path"
 import process from "node:process"
+
+import { reserveLoopbackPort } from "../lib/loopback-port.mjs"
 
 export const wait = (milliseconds) => new Promise((resolveWait) => setTimeout(resolveWait, milliseconds))
 
@@ -44,39 +45,7 @@ export const resolveChrome = (explicit) => {
   return candidate
 }
 
-export const reservePort = () => new Promise((resolvePort, reject) => {
-  const server = createServer()
-  server.unref()
-  server.on("error", reject)
-  server.listen(0, "127.0.0.1", () => {
-    const address = server.address()
-    if (!address || typeof address === "string") {
-      server.close()
-      reject(new Error("Could not reserve a Chrome debugging port"))
-      return
-    }
-    const port = address.port
-    server.close(async () => {
-      try {
-        for (let attempt = 0; attempt < 4_000_000; attempt += 1) {
-          const reachable = await new Promise((resolveReachable) => {
-            const socket = createConnection({ port, host: "127.0.0.1" })
-            socket.once("connect", () => { socket.destroy(); resolveReachable(true) })
-            socket.once("error", () => { socket.destroy(); resolveReachable(false) })
-          })
-          if (!reachable) {
-            resolvePort(port)
-            return
-          }
-          await new Promise((resolveTurn) => setImmediate(resolveTurn))
-        }
-        reject(new Error(`Port ${port} remained reachable`))
-      } catch (error) {
-        reject(error)
-      }
-    })
-  })
-})
+export const reservePort = () => reserveLoopbackPort()
 
 const waitForJson = async (url, timeoutMs = 15_000) => {
   const deadline = Date.now() + timeoutMs

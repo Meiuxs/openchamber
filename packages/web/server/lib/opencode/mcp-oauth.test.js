@@ -2,10 +2,10 @@ import { describe, it, expect, afterEach, beforeEach } from 'vitest';
 import express from 'express';
 import fs from 'node:fs';
 import http from 'node:http';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import request from 'supertest';
+import { reserveLoopbackPort, retryOnPortConflict } from '../../../../../scripts/lib/loopback-port.mjs';
 import { createMcpOAuthSignIn, isSameMachineUrl } from './mcp-oauth.js';
 import { normalizeForwardedDirectoryHeaders } from './proxy.js';
 
@@ -18,33 +18,6 @@ const OFF_MACHINE_URL = 'http://opencode.internal:4096/';
 const listen = async (server) => {
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
   return server.address().port;
-};
-
-/**
- * A port the system has just handed out. A test that reuses a saved callback
- * port takes it from here: a fixed number fails whenever anything else on the
- * machine holds it.
- */
-const freePort = async () => {
-  const probe = http.createServer();
-  const port = await listen(probe);
-  await new Promise((resolve) => probe.close(resolve));
-  for (let turn = 0; turn < 4_000_000; turn += 1) {
-    const connected = await new Promise((resolve) => {
-      const socket = net.createConnection({ host: '127.0.0.1', port });
-      socket.once('connect', () => {
-        socket.destroy();
-        resolve(true);
-      });
-      socket.once('error', () => {
-        socket.destroy();
-        resolve(false);
-      });
-    });
-    if (!connected) return port;
-    await new Promise((resolve) => setImmediate(resolve));
-  }
-  throw new Error(`Port ${port} remained reachable`);
 };
 
 /**
@@ -72,23 +45,32 @@ const startFakeOpenCode = async ({ config, servers }) => {
 
   const openListener = async (oauth, state) => {
     const redirectPath = oauth.redirect_uri ? new URL(oauth.redirect_uri).pathname : '/callback';
-    const listener = http.createServer((req, res) => {
-      opencode.listenerHits += 1;
-      if (opencode.listenerRedirect) {
-        return res.writeHead(302, { location: opencode.listenerRedirect }).end();
-      }
-      const url = new URL(req.url, 'http://127.0.0.1');
-      if (url.pathname !== redirectPath) return res.writeHead(404).end('Not found');
-      if (url.searchParams.get('state') !== state) {
-        opencode.failed = true;
-        return res.writeHead(400).end('OAuth state mismatch');
-      }
-      opencode.completed.push(req.url);
-      res.setHeader('content-type', 'text/html');
-      return res.end('<p>done</p>');
+    const listener = await retryOnPortConflict(async () => {
+      const candidate = http.createServer((req, res) => {
+        opencode.listenerHits += 1;
+        if (opencode.listenerRedirect) {
+          return res.writeHead(302, { location: opencode.listenerRedirect }).end();
+        }
+        const url = new URL(req.url, 'http://127.0.0.1');
+        if (url.pathname !== redirectPath) return res.writeHead(404).end('Not found');
+        if (url.searchParams.get('state') !== state) {
+          opencode.failed = true;
+          return res.writeHead(400).end('OAuth state mismatch');
+        }
+        opencode.completed.push(req.url);
+        res.setHeader('content-type', 'text/html');
+        return res.end('<p>done</p>');
+      });
+      await new Promise((resolve, reject) => {
+        candidate.once('error', reject);
+        candidate.listen(oauth.callback_port ?? 0, '127.0.0.1', () => {
+          candidate.off('error', reject);
+          resolve();
+        });
+      });
+      return candidate;
     });
     servers.push(listener);
-    await new Promise((resolve) => listener.listen(oauth.callback_port ?? 0, '127.0.0.1', resolve));
     opencode.listener = listener;
   };
 
@@ -322,7 +304,7 @@ describe('MCP OAuth sign-in', () => {
     });
 
     it('prepares from the new entry when an unrelated save lands during preparation', async () => {
-      const port = await freePort();
+      const port = await reserveLoopbackPort();
       let allocations = 0;
       const built = await build({
         entry: remoteEntry({ scope: 'read' }),
@@ -396,7 +378,7 @@ describe('MCP OAuth sign-in', () => {
     });
 
     it('moves a generated redirect to a new origin and keeps its port', async () => {
-      const port = await freePort();
+      const port = await reserveLoopbackPort();
       const { app, config } = await build({
         entry: remoteEntry({ redirect_uri: `https://old.example.com${CALLBACK}`, callback_port: port }),
       });
@@ -568,7 +550,7 @@ describe('MCP OAuth sign-in', () => {
     });
 
     it('lets a relay client use a redirect already generated for a direct address', async () => {
-      const port = await freePort();
+      const port = await reserveLoopbackPort();
       const { app, opencode } = await build({ entry: remoteEntry({ redirect_uri: OWN_REDIRECT, callback_port: port }) });
       writeAssignments({ [port]: { name: 'docs', redirectUri: OWN_REDIRECT } });
 
@@ -627,7 +609,7 @@ describe('MCP OAuth sign-in', () => {
     });
 
     it('leaves a generated redirect alone once OpenCode moved to another machine', async () => {
-      const port = await freePort();
+      const port = await reserveLoopbackPort();
       const entry = remoteEntry({ redirect_uri: OWN_REDIRECT, callback_port: port });
       const { app, config, opencode } = await build({ entry, baseUrl: OFF_MACHINE_URL });
       writeAssignments({ [port]: { name: 'docs', redirectUri: OWN_REDIRECT } });

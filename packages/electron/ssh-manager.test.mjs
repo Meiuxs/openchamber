@@ -2,13 +2,13 @@ import { afterEach, describe, expect, jest, test } from 'bun:test';
 import fs from 'node:fs';
 import fsp from 'node:fs/promises';
 import http from 'node:http';
-import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { PassThrough } from 'node:stream';
 import { execFileSync } from 'node:child_process';
 import { readDesktopWindowsSync } from '@openchamber/web/server/lib/nodes/windows.js';
+import { waitForPortClosed } from '../../scripts/lib/loopback-port.mjs';
 
 import { ElectronSshManager } from './ssh-manager.mjs';
 
@@ -45,25 +45,6 @@ const readBody = async (req) => {
 
 // These count event-loop turns because fake timers freeze every clock.
 const nextTurn = () => new Promise((resolve) => setImmediate(resolve));
-
-const waitForPortFree = async (port) => {
-  for (let turn = 0; turn < 4_000_000; turn += 1) {
-    const connected = await new Promise((resolve) => {
-      const socket = net.createConnection({ host: '127.0.0.1', port });
-      socket.once('connect', () => {
-        socket.destroy();
-        resolve(true);
-      });
-      socket.once('error', () => {
-        socket.destroy();
-        resolve(false);
-      });
-    });
-    if (!connected) return;
-    await nextTurn();
-  }
-  throw new Error(`Port ${port} remained reachable`);
-};
 
 const until = async (predicate, what) => {
   for (let turn = 0; !predicate(); turn += 1) {
@@ -914,7 +895,7 @@ printf '4321\\n'`);
       localPort = Number(new URL(await listen(server)).port);
       await new Promise((resolve) => server.close(resolve));
       servers.splice(servers.indexOf(server), 1);
-      await waitForPortFree(localPort);
+      await waitForPortClosed(localPort);
     }
     const dead = createChild();
     dead.exitCode = 1;

@@ -18,6 +18,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createSpacesHost } from '../host.js';
 import { createSpaceId, hashProjectDirectory } from '../labels.js';
 import { LIVE_DOCKER_ENABLED, createLiveDockerPlace } from './docker-live-support.js';
+import { reserveLoopbackPort } from '../../../../../../scripts/lib/loopback-port.mjs';
 
 const CREATE_TIMEOUT_MS = 25 * 60_000;
 const SERVER_ENTRY = fileURLToPath(new URL('../../../index.js', import.meta.url));
@@ -201,14 +202,6 @@ const startFakeDaemon = async (folder) => {
   };
 };
 
-const freePort = () => new Promise((resolve) => {
-  const probe = net.createServer();
-  probe.listen(0, '127.0.0.1', () => {
-    const { port } = probe.address();
-    probe.close(() => resolve(port));
-  });
-});
-
 // A run inside OpenChamber's own terminal inherits that app's settings, its UI password and its
 // bind host among them; the server under test then answers 401 to everything and proves nothing.
 const ownEnvironment = () => Object.fromEntries(Object.entries(process.env).filter(([name]) => !/^(?:OPENCHAMBER|OPENCODE)(?:_|$)/i.test(name)));
@@ -269,7 +262,7 @@ describe.skipIf(!LIVE_DOCKER_ENABLED)('the switch, on the real server (live)', (
     for (const entry of ['projects', 'themes', 'speech-models']) fs.mkdirSync(path.join(dataDir, entry));
     fs.writeFileSync(path.join(dataDir, 'settings.json'), JSON.stringify({ isolatedSpacesEnabled: enabled }));
     const daemon = await startFakeDaemon(folder);
-    const server = await startServer({ dataDir, dockerHost: daemon.host, port: await freePort() });
+    const server = await startServer({ dataDir, dockerHost: daemon.host, port: await reserveLoopbackPort() });
     return { dataDir, daemon, server, stop: async () => { await server.stop(); await daemon.stop(); } };
   };
 

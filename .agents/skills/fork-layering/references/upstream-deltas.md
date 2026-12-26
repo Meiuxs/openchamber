@@ -94,6 +94,7 @@ fork-owned and needs no seam.
 | `packages/ui/src/components/references/listBackedReferences.ts` | 3+/2- | `references/fork/referenceDetail.ts` |
 | `packages/ui/src/components/references/ReferencePickerRow.tsx` | 2+/0- | `references/fork/TrackerBlockedMarker.tsx` |
 | `packages/ui/src/components/references/TrackerItemMeta.tsx` | 0 | reverted; its field rows live in `references/fork/trackerPreviewParts.tsx` |
+| `scripts/perf/cdp.mjs` | 3+/16- | `scripts/lib/loopback-port.mjs` (waits for the closed probe listener to stop accepting connections, so a delayed WSL socket release cannot make `startFixture` see the dying listener as a running fixture) |
 
 `packages/docs/content/docs/**/security.mdx` (12 locales) carries only `openchamber-fork:security:<slot>` markers around fork sections; `node scripts/docs/sync-fork-sections.mjs` generates them from the single source `packages/docs/fork/security-sections.json` and `--check` fails on drift. Docs/tests.
 
@@ -189,10 +190,6 @@ UI, fork features with self-contained blocks:
 - `scripts/check-changed.mjs` — the fork extends the pre-commit gate with the anti-slop
   ratchet, the fork-layering step, and the Git 2.20 compatibility check; a gate runs inside
   the gate's own flow, so this is an upstream modification rather than a seam.
-- `scripts/perf/cdp.mjs` — upstream modification: `reservePort` waits until the closed
-  listener stops accepting connections before returning the port, so a delayed socket
-  release (WSL) cannot make `startFixture` see the dying listener as a running fixture.
-  Upstream modification with no extension point; the new wait stays inline.
 - `scripts/check-git-compat.mjs`, `scripts/check-git-compat.test.mjs`,
   `scripts/git-2.20-compat/**` — fork-only compatibility gate and its shim; no upstream
   path exists.

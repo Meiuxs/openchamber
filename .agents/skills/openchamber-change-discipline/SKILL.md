@@ -124,6 +124,8 @@ Name the failure a caller would see that existing coverage misses. Extend the ow
 
 Test observable results, transitions, rollback and operation counts through real project modules. Substitute dependencies such as a provider, network, clock or child process outside the behavior under test. Check helper calls, order or internal shape only when contractual. Never read source as a behavioral test: use lint for construction rules and types for data shapes.
 
+Tests that need an ephemeral loopback port use `reserveLoopbackPort()` and `waitForPortClosed(port)` from `scripts/lib/loopback-port.mjs`. On WSL a closed listener can keep accepting connections briefly, so a local close-then-listen probe hands out a port that another worker loses to `EADDRINUSE` or misreads as a live fixture. The shared helper waits for the closed probe to refuse connections before returning the port. When a child process can still lose that port to a parallel listener, retry the start on `EADDRINUSE` with `retryOnPortConflict()`.
+
 A failing assertion can expose a regression or an outdated expectation. Compare the result to the intended behavior. If an equivalent refactor breaks a structure-dependent test, rewrite the assertion around its result in the same change when small.
 
 ## Module Documentation

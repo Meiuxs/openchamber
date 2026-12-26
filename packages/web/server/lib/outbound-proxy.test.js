@@ -4,6 +4,8 @@ import { resolveBunExecutable } from '../../../../scripts/lib/bun-executable.mjs
 
 import { applyOutboundProxyFromEnv, outboundProxyUrlSchema, resolveOutboundProxyEnv } from './outbound-proxy.js';
 
+const loopbackPortModule = new URL('../../../../scripts/lib/loopback-port.mjs', import.meta.url).href;
+
 describe('outboundProxyUrlSchema', () => {
   it.each([
     ['  https://PROXY.example:8443/  ', 'https://proxy.example:8443'],
@@ -58,6 +60,7 @@ it('scopes the saved proxy to eligible Bun requests and keeps the launch proxy',
     import { spawnSync } from 'node:child_process';
     import { networkInterfaces } from 'node:os';
     import { fetchWithOutboundProxy } from ${JSON.stringify(moduleUrl)};
+    import { waitForPortClosed } from ${JSON.stringify(loopbackPortModule)};
     import { applyOutboundProxyAtStartup, applyOutboundProxySetting } from ${JSON.stringify(runtimeUrl)};
     import { fetchWithRequestTimeout } from ${JSON.stringify(timeoutUrl)};
     const seen = [];
@@ -74,6 +77,7 @@ it('scopes the saved proxy to eligible Bun requests and keeps the launch proxy',
     const configured = await listen('settings');
     const dead = await listen('dead');
     await new Promise((resolve) => dead.proxy.close(resolve));
+    await waitForPortClosed(Number(new URL(dead.url).port));
     const local = http.createServer((req, res) => { seen.push('direct'); res.end('direct'); });
     await new Promise((resolve) => local.listen(0, '0.0.0.0', resolve));
     for (const key of Object.keys(process.env)) if (/^(https?|all|no)_proxy$/i.test(key)) delete process.env[key];
@@ -131,6 +135,7 @@ it('scopes the saved proxy to eligible Node requests and keeps the launch proxy 
     import http from 'node:http';
     import assert from 'node:assert/strict';
     import { applyOutboundProxyFromEnv, fetchWithOutboundProxy, setOutboundProxyUrl } from ${JSON.stringify(moduleUrl)};
+    import { waitForPortClosed } from ${JSON.stringify(loopbackPortModule)};
     import { fetchWithRequestTimeout } from ${JSON.stringify(timeoutUrl)};
     const seen = [];
     let held = null;
@@ -152,6 +157,7 @@ it('scopes the saved proxy to eligible Node requests and keeps the launch proxy 
     const configured = await listen('settings');
     const dead = await listen('dead');
     await new Promise((resolve) => dead.proxy.close(resolve));
+    await waitForPortClosed(Number(new URL(dead.url).port));
     const local = http.createServer((req, res) => { seen.push('direct'); res.end('direct'); });
     await new Promise((resolve) => local.listen(0, '127.0.0.1', resolve));
     const auditFetch = (input, init) => fetchWithRequestTimeout(fetch, input, init, 360_000);

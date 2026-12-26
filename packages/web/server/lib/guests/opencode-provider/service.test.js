@@ -9,10 +9,13 @@ import { GUEST_REQUEST_RESPONSE_MAX } from '@openchamber/sdk';
 import { inspectGuestPackage, listInstalledGuests } from '../catalog.js';
 import { effectiveGrants, guestGrantScope } from '../grant-scope.js';
 import { readExtensionStore, setCapabilityGrants, writeExtensionStore } from '../persist.js';
-import { configureGuestOpenCodeProvider, guestIdOfServiceToken, proxyGuestServiceRequest, stopAllGuestServices, stopGuestService } from '../service.js';
+import { configureGuestOpenCodeProvider, guestIdOfServiceToken, proxyGuestServiceRequest as runGuestServiceRequest, stopAllGuestServices, stopGuestService } from '../service.js';
+import { retryOnPortConflict } from '../../../../../../scripts/lib/loopback-port.mjs';
 import { createGuestOpenCodeProvider } from './index.js';
 
 const cleanups = [];
+
+const proxyGuestServiceRequest = (params) => retryOnPortConflict(() => runGuestServiceRequest(params));
 afterEach(async () => {
   await stopAllGuestServices();
   for (const cleanup of cleanups.splice(0).reverse()) await cleanup();

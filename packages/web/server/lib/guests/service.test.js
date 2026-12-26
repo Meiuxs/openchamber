@@ -14,7 +14,7 @@ import {
   onGuestServiceEnded,
   beginGuestServiceHost,
   beginGuestServiceShutdown,
-  proxyGuestServiceRequest,
+  proxyGuestServiceRequest as runGuestServiceRequest,
   readServicePid,
   stopAllGuestServices,
   stopGuestService,
@@ -23,6 +23,9 @@ import { setCapabilityGrants, writeExtensionStore } from './persist.js';
 import { listInstalledGuests, noteGuestPackageChanged } from './catalog.js';
 import { SERVICE_TOKEN_ENV, recordGuestService } from './service-registry.js';
 import { createGuestMarks } from './marks.js';
+import { retryOnPortConflict } from '../../../../../scripts/lib/loopback-port.mjs';
+
+const proxyGuestServiceRequest = (params) => retryOnPortConflict(() => runGuestServiceRequest(params));
 
 const writeFixture = async () => {
   const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'oc-service-'));

@@ -16,6 +16,8 @@ import { fileURLToPath } from 'node:url';
 
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest';
 
+import { reserveLoopbackPort } from '../../../../../scripts/lib/loopback-port.mjs';
+
 const PROGRAM = fileURLToPath(new URL('./gatekeeper-program.cjs', import.meta.url));
 const SECRET = 'sk-the-real-key-the-space-never-sees';
 // TEST-NET-3, reserved for documentation and not on our block list, so a decision can be `allow`
@@ -54,23 +56,15 @@ const ownAddress = () => Object.values(os.networkInterfaces())
   .map((entry) => entry.address)
   .find((address) => net.isIPv4(address) && !address.startsWith('127.')) ?? '127.0.0.1';
 
-const freePort = () => new Promise((resolve) => {
-  const server = net.createServer();
-  server.listen(0, '127.0.0.1', () => {
-    const { port } = server.address();
-    server.close(() => resolve(port));
-  });
-});
-
 /**
  * Starts the program on three free ports of 127.0.0.1 and waits for it to listen. A port from
- * `freePort()` is free only until another process takes it, and the suites run in parallel, so
- * a start that lost a port to someone else is repeated on new ones. Both pipes stay read: a
- * full stderr pipe blocks the child.
+ * `reserveLoopbackPort()` is free only until another process takes it, and the suites run in
+ * parallel, so a start that lost a port to someone else is repeated on new ones. Both pipes
+ * stay read: a full stderr pipe blocks the child.
  */
 const startGatekeeper = async (tail) => {
   for (let attempt = 1; ; attempt += 1) {
-    const ports = { corridor: await freePort(), window: await freePort(), control: await freePort() };
+    const ports = { corridor: await reserveLoopbackPort(), window: await reserveLoopbackPort(), control: await reserveLoopbackPort() };
     const child = spawn(process.execPath, [PROGRAM, '127.0.0.1', String(ports.corridor), String(ports.window), String(ports.control), ...tail], { stdio: ['ignore', 'pipe', 'pipe'] });
     let output = '';
     const keep = (chunk) => { output = `${output}${chunk}`.slice(-4_000); };
@@ -938,7 +932,7 @@ describe('gatekeeper program', () => {
     });
 
     it('answers 502 when the upstream is not there, without the secret in the message', async () => {
-      const port = await freePort();
+      const port = await reserveLoopbackPort();
       await control('POST', '/grants', { id: 'gone', upstream: `http://127.0.0.1:${port}/v1`, header: 'authorization', secret: SECRET });
       const answer = await throughWindow('/model/gone/messages');
       expect(answer.status).toBe(502);
@@ -1470,7 +1464,7 @@ describe('the gatekeeper program and its bind address', () => {
     let ports;
     let started;
     for (let attempt = 1; ; attempt += 1) {
-      ports = [await freePort(), await freePort(), await freePort()];
+      ports = [await reserveLoopbackPort(), await reserveLoopbackPort(), await reserveLoopbackPort()];
       started = await startWith(file, ports);
       if (attempt === 3 || started.exited === null || !started.output.includes('EADDRINUSE')) break;
     }

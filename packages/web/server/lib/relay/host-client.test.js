@@ -421,6 +421,7 @@ const startScriptedRelay = (outcomes) => {
   const hungSockets = [];
   let notifyDial = () => {};
   server.on('upgrade', (req, socket, head) => {
+    socket.on('error', () => {});
     const url = new URL(req.url, 'http://localhost');
     const role = url.searchParams.get('role');
     if (role === 'host-data') {
@@ -432,7 +433,6 @@ const startScriptedRelay = (outcomes) => {
         return;
       }
       if (outcome === 'hang') {
-        socket.on('error', () => {});
         hungSockets.push(socket);
         return;
       }
