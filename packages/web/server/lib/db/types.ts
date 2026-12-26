@@ -12,8 +12,21 @@ export const MAX_LINE_BYTES = 8 * 1024 * 1024;
 export const PROBE_TIMEOUT_MS = 25_000;
 export const PROBE_TIMEOUT_SSH_MS = 45_000;
 
-export const DB_ENGINES = ['mysql', 'postgresql', 'mariadb', 'sqlserver', 'sqlite'] as const;
+export const DB_ENGINES = ['mysql', 'postgresql', 'mariadb', 'sqlserver', 'sqlite', 'oracle', 'clickhouse'] as const;
 export type DbEngine = (typeof DB_ENGINES)[number];
+
+export interface DbToolsConfig {
+  explainSql?: boolean | undefined;
+  healthCheck?: boolean | undefined;
+}
+
+export const normalizeDbTools = (tools: DbToolsConfig | undefined): DbToolsConfig | undefined => {
+  if (!tools) return undefined;
+  const result: DbToolsConfig = {};
+  if (tools.explainSql === true) result.explainSql = true;
+  if (tools.healthCheck === true) result.healthCheck = true;
+  return result.explainSql === true || result.healthCheck === true ? result : undefined;
+};
 
 export const DB_SSL_MODES = ['', 'disable', 'prefer', 'require', 'verify-ca', 'verify-full'] as const;
 export type DbSslMode = (typeof DB_SSL_MODES)[number];
@@ -52,6 +65,7 @@ export interface DbBindingRecord {
   maxRows: number | null;
   queryTimeout: number;
   ssh: DbSshConfig | null;
+  tools?: DbToolsConfig;
   secrets: DbSecretRefs;
   createdAt: string;
   updatedAt: string;
@@ -70,6 +84,7 @@ export interface DbSharedRecord {
   maxRows: number | null;
   queryTimeout: number;
   ssh: DbSshConfig | null;
+  tools?: DbToolsConfig;
   secrets: DbSecretRefs;
   projectIds?: string[];
   createdAt: string;
@@ -102,6 +117,7 @@ export interface DbBindingInput {
   dbhubVersion: string;
   maxRows?: number | null;
   queryTimeout?: number;
+  tools?: DbToolsConfig;
   ssh?: {
     host: string;
     port?: number;
@@ -141,6 +157,7 @@ export interface DbBindingView {
     proxyJump?: string;
     hostKeyFingerprint?: string;
   } | null;
+  tools?: DbToolsConfig;
   hasPassword: boolean;
   hasSshPassword: boolean;
   hasSshPassphrase: boolean;
@@ -172,6 +189,7 @@ export interface DbSharedView {
   maxRows: number | null;
   queryTimeout: number;
   ssh: DbBindingView['ssh'];
+  tools?: DbToolsConfig;
   hasPassword: boolean;
   hasSshPassword: boolean;
   hasSshPassphrase: boolean;
@@ -195,6 +213,7 @@ export interface ResolvedDbBinding {
   maxRows: number | null;
   queryTimeout: number;
   ssh: (DbSshConfig & { password?: string; passphrase?: string }) | null;
+  tools?: DbToolsConfig;
   shared: boolean;
   sharedSlug: string | null;
   directory: string;

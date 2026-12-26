@@ -51,10 +51,13 @@ import {
 } from '@/lib/db-bindings/api';
 
 import { BindingDialog } from './BindingDialog';
+import { CopyBindingDialog } from './CopyBindingDialog';
 import { DatabaseHealthPill as HealthPill } from './DatabaseHealthPill';
 import { DatabaseOptionsSection } from './DatabaseOptionsSection';
 import { DatabaseScopeSwitcher } from './DatabaseScopeSwitcher';
 import { DatabaseServerCards } from './DatabaseServerCards';
+import { DatabaseTransferActions } from './DatabaseTransferActions';
+import { GatewayAvailabilityBanner } from './GatewayAvailabilityBanner';
 import type { DatabaseSettingsView } from './databaseView';
 import { EnableSharedBindingDialog, type SharedBindingMode } from './EnableSharedBindingDialog';
 import { healthBadgeOf } from './healthPresentation';
@@ -97,6 +100,9 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
   const [isDeleting, setIsDeleting] = React.useState(false);
   const [enableTarget, setEnableTarget] = React.useState<string | null>(null);
   const [pointerTargetId, setPointerTargetId] = React.useState<string | null>(null);
+  const [copyTarget, setCopyTarget] = React.useState<DbBindingView | null>(null);
+  const gateway = directoryState?.gateway;
+  const gatewayAvailable = gateway?.available !== false;
 
   React.useEffect(() => {
     void loadState(settingsDirectory);
@@ -111,6 +117,7 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
     setDeleteTarget(null);
     setEnableTarget(null);
     setPointerTargetId(null);
+    setCopyTarget(null);
   }, [view]);
 
   /**
@@ -391,6 +398,7 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
         namedBySidebar
       >
         <DatabaseScopeSwitcher view={view} />
+        <GatewayAvailabilityBanner gateway={gateway} />
         <SharedLibraryView />
       </SettingsPageLayout>
     );
@@ -403,7 +411,16 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
       namedBySidebar
     >
       <DatabaseScopeSwitcher view={view} />
+      <GatewayAvailabilityBanner gateway={gateway} />
       <RuntimeBanner />
+      <DatabaseTransferActions
+        scope="project"
+        directory={settingsDirectory}
+        onImported={async () => {
+          await loadState(settingsDirectory);
+          await retryShared();
+        }}
+      />
       <DatabaseOptionsSection />
       <SettingsCardToolbar
         search={{
@@ -424,7 +441,7 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
               <Icon name="arrow-up-down" className="size-4" />
               <span>{t(sort === 'name' ? 'settings.db.grid.sort.name' : 'settings.db.grid.sort.updated')}</span>
             </Button>
-            {bindings.length > 0 ? (
+            {bindings.length > 0 && gatewayAvailable ? (
               <Button
                 variant="ghost"
                 size="sm"
@@ -505,7 +522,9 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
           onSetPrimary={(bindingId) => { void handleSetPrimary(bindingId); }}
           onSwitchSharedMode={(binding, readonly) => { void handleSwitchSharedMode(binding, readonly); }}
           onRemoveShared={(binding) => { void handleRemoveShared(binding); }}
+          onCopyToProject={setCopyTarget}
           onSaveAsShared={(binding) => { void handleSaveAsShared(binding); }}
+          gatewayAvailable={gatewayAvailable}
         />
       </div>
 
@@ -583,6 +602,15 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
           onClose={() => setDialog(null)}
         />
       ) : null}
+
+      <CopyBindingDialog
+        binding={copyTarget}
+        directory={settingsDirectory}
+        onClose={() => setCopyTarget(null)}
+        onCopied={async (targetDirectory) => {
+          await loadState(targetDirectory);
+        }}
+      />
 
       <EnableSharedBindingDialog
         definition={enableDefinition}

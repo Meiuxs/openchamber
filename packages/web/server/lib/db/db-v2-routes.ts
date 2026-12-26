@@ -8,8 +8,6 @@ import {
   dbSecretStore,
   enableSharedInProject,
   listProjectState,
-  probeProjectBinding,
-  probeSharedDefinition,
   removeProjectBinding,
   removeSharedDefinition,
   resolveBindingForSession,
@@ -18,6 +16,9 @@ import {
   saveSharedDefinition,
   sharedViewOf,
 } from './service.js';
+import { dbGatewayAvailabilityFor } from './gateway-availability.js';
+import { probeProjectBinding, probeSharedDefinition } from './service-probe.js';
+import { registerDbTransferRoutes } from './transfer-routes.js';
 import { dbhubDataDirOf, readSessionSelection, writeSessionSelection } from './session-selection.js';
 import { listSharedEnables, listSharedRecords, writePrimaryId } from './bindings.js';
 import {
@@ -73,6 +74,7 @@ const bindingInputSchema = z.object({
   maxRows: z.number().int().min(0).nullable().optional(),
   queryTimeout: z.number().int().min(1).max(300).optional(),
   ssh: sshInputSchema.nullable().optional(),
+  tools: z.object({ explainSql: z.boolean().optional(), healthCheck: z.boolean().optional() }).optional(),
 });
 
 const sharedInputSchema = bindingInputSchema.extend({
@@ -137,6 +139,12 @@ const inputOfParsed = (parsed: z.infer<typeof bindingInputSchema>): DbBindingInp
   if (parsed.password) input.password = parsed.password;
   if (parsed.maxRows !== undefined) input.maxRows = parsed.maxRows;
   if (parsed.queryTimeout !== undefined) input.queryTimeout = parsed.queryTimeout;
+  if (parsed.tools !== undefined) {
+    input.tools = {
+      explainSql: parsed.tools.explainSql === true,
+      healthCheck: parsed.tools.healthCheck === true,
+    };
+  }
   return input;
 };
 
@@ -199,7 +207,7 @@ export const registerDbV2Routes = (app: Application, dependencies: DbRouteDepend
         }
         const state = await listProjectState(directory.directory);
         res.setHeader('Cache-Control', 'no-store');
-        res.json({ ok: true, ...state });
+        res.json({ ok: true, ...state, gateway: dbGatewayAvailabilityFor(directory.directory) });
       } catch (error) {
         res.status(500).json({ ok: false, error: error instanceof Error ? error.message : 'Could not list database bindings' });
       }
@@ -676,4 +684,6 @@ export const registerDbV2Routes = (app: Application, dependencies: DbRouteDepend
       }
     })();
   });
+
+  registerDbTransferRoutes(app, dependencies);
 };

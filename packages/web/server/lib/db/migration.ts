@@ -24,6 +24,7 @@ import { isBoolean, isPlainObject, isString } from '../shared/guards.js';
 import { isNumber } from '../shared/object-guards.js';
 import { parseJsonFileText, stripByteOrderMark, type JsonObject, type JsonValue } from '../shared/json-values.js';
 import { errorCodeOf } from './db-error.js';
+import { DB_ENGINE_DEFAULT_PORTS, engineForScheme } from './engine-detect.js';
 import { newSecretRef, type DbSecretStore } from './secrets.js';
 import { SHARED_BINDING_DIR_NAME } from './shared-bindings.js';
 import {
@@ -297,27 +298,6 @@ interface ParsedDsn {
   sslMode: DbSslMode;
 }
 
-const DEFAULT_PORTS = {
-  mysql: '3306',
-  mariadb: '3306',
-  postgresql: '5432',
-  sqlserver: '1433',
-  sqlite: '',
-} satisfies Record<DbEngine, string>;
-
-const engineForScheme = (scheme: string): DbEngine | null => {
-  switch (scheme) {
-    case 'mysql': return 'mysql';
-    case 'mariadb': return 'mariadb';
-    case 'postgres':
-    case 'postgresql': return 'postgresql';
-    case 'sqlserver':
-    case 'mssql': return 'sqlserver';
-    case 'sqlite': return 'sqlite';
-    default: return null;
-  }
-};
-
 const safeDecode = (value: string): string => {
   try {
     return decodeURIComponent(value);
@@ -380,7 +360,7 @@ const parseSqlserverAttributes = (text: string): ParsedDsn | null => {
   return {
     engine: 'sqlserver',
     host,
-    port: baseUrl.port || DEFAULT_PORTS.sqlserver,
+    port: baseUrl.port || DB_ENGINE_DEFAULT_PORTS.sqlserver,
     database,
     username,
     credential,
@@ -399,7 +379,7 @@ const parseDsn = (raw: string): ParsedDsn | null => {
   if (colon < 1) return null;
   const scheme = withoutJdbc.slice(0, colon).toLowerCase();
   const engine = engineForScheme(scheme);
-  if (engine === null) return null;
+  if (engine === undefined) return null;
   if (engine === 'sqlite') return parseSqliteDsn(withoutJdbc.slice(colon + 1));
   if (engine === 'sqlserver' && withoutJdbc.includes(';')) return parseSqlserverAttributes(withoutJdbc);
   let url: URL;
@@ -416,7 +396,7 @@ const parseDsn = (raw: string): ParsedDsn | null => {
   return {
     engine,
     host,
-    port: url.port || DEFAULT_PORTS[engine],
+    port: url.port || DB_ENGINE_DEFAULT_PORTS[engine],
     database,
     username: safeDecode(url.username),
     credential: safeDecode(url.password),

@@ -5,6 +5,7 @@ import {
   buildDbBindingPrompt,
   buildDbDsn,
   dbBindingPromptFor,
+  defaultDbPortFor,
   isBindingComplete,
   isValidBindingAlias,
   listDbBindings,
@@ -77,6 +78,27 @@ describe('parseDbConnectionUrl', () => {
     expect(parseDbConnectionUrl('mysql://u@host/db')?.port).toBe('3306');
     expect(parseDbConnectionUrl('mariadb://u@host/db')?.port).toBe('3306');
     expect(parseDbConnectionUrl('postgres://u@host/db')?.port).toBe('5432');
+    expect(parseDbConnectionUrl('oracle://u@host/db')?.port).toBe('1521');
+    expect(parseDbConnectionUrl('clickhouse://u@host/db')?.port).toBe('8123');
+    expect(parseDbConnectionUrl('clickhouse://u@host/db?sslmode=require')?.port).toBe('8443');
+  });
+
+  test('parses oracle and clickhouse schemes', () => {
+    expect(parseDbConnectionUrl('oracle://scott:pw@ora.internal:1521/ORCL')).toMatchObject({
+      engine: 'oracle',
+      host: 'ora.internal',
+      port: '1521',
+      database: 'ORCL',
+      username: 'scott',
+      password: 'pw',
+    });
+    expect(parseDbConnectionUrl('clickhouse://reader:pw@ch.internal:8443/events?sslmode=verify-full')).toMatchObject({
+      engine: 'clickhouse',
+      host: 'ch.internal',
+      port: '8443',
+      database: 'events',
+      sslMode: 'verify-full',
+    });
   });
 
   test('decodes URL-encoded passwords', () => {
@@ -119,6 +141,21 @@ describe('buildDbDsn', () => {
   test('builds a sqlite file URL', () => {
     const dsn = buildDbDsn(fields({ engine: 'sqlite', host: '', port: '', username: '', password: '', database: '/data/app.db' }));
     expect(dsn.startsWith('sqlite:///')).toBe(true);
+  });
+
+  test('builds oracle and clickhouse URLs with their schemes and sslmode', () => {
+    expect(buildDbDsn(fields({ engine: 'oracle', host: 'ora.internal', port: '1521', database: 'ORCL', username: 'scott', password: 'pw' })))
+      .toBe('oracle://scott:pw@ora.internal:1521/ORCL');
+    expect(buildDbDsn(fields({ engine: 'clickhouse', host: 'ch.internal', port: '8443', database: 'events', username: 'reader', password: 'pw', sslMode: 'verify-full' })))
+      .toBe('clickhouse://reader:pw@ch.internal:8443/events?sslmode=verify-full');
+  });
+
+  test('derives the clickhouse TLS port from the ssl mode', () => {
+    expect(defaultDbPortFor('oracle', '')).toBe('1521');
+    expect(defaultDbPortFor('clickhouse', '')).toBe('8123');
+    expect(defaultDbPortFor('clickhouse', 'require')).toBe('8443');
+    expect(defaultDbPortFor('clickhouse', 'verify-full')).toBe('8443');
+    expect(defaultDbPortFor('clickhouse', 'disable')).toBe('8123');
   });
 });
 
@@ -247,7 +284,16 @@ describe('v2 binding forms', () => {
     expect(input.ssh).toEqual({ host: 'jump.local', port: 22, user: 'ops', auth: 'key', keyPath: '/k' });
     expect(input.maxRows).toBe(25);
     expect(input.queryTimeout).toBe(15);
+    expect(input.tools).toEqual({ explainSql: false, healthCheck: false });
     expect(bindingInputOf({ ...spec, password: 'new-secret' }).password).toBe('new-secret');  });
+
+  test('specOfBindingView and bindingInputOf round-trip tool toggles', () => {
+    const spec = specOfBindingView(binding({ tools: { explainSql: true, healthCheck: true } }));
+    expect(spec.tools).toEqual({ explainSql: true, healthCheck: true });
+    const input = bindingInputOf({ ...spec, tools: { explainSql: false, healthCheck: true } });
+    expect(input.tools).toEqual({ explainSql: false, healthCheck: true });
+    expect(bindingInputOf({ ...spec, tools: undefined }).tools).toEqual({ explainSql: false, healthCheck: false });
+  });
 
   test('bindingInputOf blanks connection fields the server rejects for sqlite', () => {
     const spec: DbBindingSpec = {

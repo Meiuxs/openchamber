@@ -52,7 +52,9 @@ interface DatabaseServerCardsProps {
   onSwitchSharedMode: (binding: DbBindingView, readonly: boolean) => void;
   onRemoveShared: (binding: DbBindingView) => void;
   onCopySource?: (bindingId: string) => void;
+  onCopyToProject?: (binding: DbBindingView) => void;
   onSaveAsShared: (binding: DbBindingView) => void;
+  gatewayAvailable?: boolean;
 }
 
 export const DatabaseServerCards: React.FC<DatabaseServerCardsProps> = ({
@@ -69,7 +71,9 @@ export const DatabaseServerCards: React.FC<DatabaseServerCardsProps> = ({
   onSwitchSharedMode,
   onRemoveShared,
   onCopySource,
+  onCopyToProject,
   onSaveAsShared,
+  gatewayAvailable = true,
 }) => {
   const { t } = useI18n();
 
@@ -99,7 +103,7 @@ export const DatabaseServerCards: React.FC<DatabaseServerCardsProps> = ({
         const disabled = binding.disabled || binding.status === 'disabled';
         const title = binding.alias || sharedSlug || binding.id;
         const subtitle = endpointOf(binding);
-        const primaryActions = bindings.length > 1
+        const primaryActions = gatewayAvailable && bindings.length > 1
           ? [isPrimary
             ? { label: t('settings.db.grid.action.clearPrimary'), icon: 'star-fill' as const, onSelect: () => onSetPrimary(null) }
             : { label: t('settings.db.grid.action.makePrimary'), icon: 'star' as const, onSelect: () => onSetPrimary(binding.id) }]
@@ -138,11 +142,20 @@ export const DatabaseServerCards: React.FC<DatabaseServerCardsProps> = ({
               actionsLabel={t('settings.mcp.grid.actionsAria', { name: title })}
               actions={[
                 { label: t('settings.db.grid.action.test'), icon: 'refresh' as const, onSelect: () => onTestBinding(binding) },
-                {
-                  label: t('settings.db.grid.action.copySource'),
-                  icon: 'file-copy' as const,
-                  onSelect: () => void copySource(binding.id),
-                },
+                ...(gatewayAvailable
+                  ? [{
+                    label: t('settings.db.grid.action.copySource'),
+                    icon: 'file-copy' as const,
+                    onSelect: () => void copySource(binding.id),
+                  }]
+                  : []),
+                ...(onCopyToProject
+                  ? [{
+                    label: t('settings.db.grid.action.copyToProject'),
+                    icon: 'file-copy' as const,
+                    onSelect: () => onCopyToProject(binding),
+                  }]
+                  : []),
                 {
                   label: t('settings.sharedDb.project.action.editShared'),
                   icon: 'edit' as const,
@@ -180,11 +193,20 @@ export const DatabaseServerCards: React.FC<DatabaseServerCardsProps> = ({
             actions={[
               { label: t('settings.db.grid.action.edit'), icon: 'edit' as const, onSelect: () => onEdit(binding.id) },
               { label: t('settings.db.grid.action.test'), icon: 'refresh' as const, onSelect: () => onTestBinding(binding) },
-              {
-                label: t('settings.db.grid.action.copySource'),
-                icon: 'file-copy' as const,
-                onSelect: () => void copySource(binding.id),
-              },
+              ...(gatewayAvailable
+                ? [{
+                  label: t('settings.db.grid.action.copySource'),
+                  icon: 'file-copy' as const,
+                  onSelect: () => void copySource(binding.id),
+                }]
+                : []),
+              ...(onCopyToProject
+                ? [{
+                  label: t('settings.db.grid.action.copyToProject'),
+                  icon: 'file-copy' as const,
+                  onSelect: () => onCopyToProject(binding),
+                }]
+                : []),
               { label: t('settings.sharedDb.project.action.saveAsShared'), icon: 'link' as const, onSelect: () => onSaveAsShared(binding) },
               ...primaryActions,
               {

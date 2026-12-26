@@ -10,6 +10,7 @@ import { createServerRateGateRuntime } from '../rate-gate/server-runtime.js';
 import type { RateGateFailoverMove } from '../rate-gate/runtime.js';
 import { configureWorktreeLocationSettings } from './worktree-location.js';
 import { createDbhubGatewayRuntime, type DbhubGatewayRuntimeDeps } from '../db/gateway-runtime.js';
+import { availabilityFromRuntimeOptions, setDbGatewayAvailability } from '../db/gateway-availability.js';
 
 export const BUILTIN_CODEGRAPH_GUEST_ID = 'openchamber-builtin-codegraph';
 
@@ -52,6 +53,12 @@ export const createForkRuntime = (options: ForkRuntimeOptions) => {
   let refreshTimer: ReturnType<typeof setTimeout> | null = null;
   let refreshChain: Promise<void> = Promise.resolve();
 
+  const applyGatewayAvailability = () => {
+    setDbGatewayAvailability(availabilityFromRuntimeOptions(options));
+  };
+
+  applyGatewayAvailability();
+
   const scheduleRuntimeChange = () => {
     if (refreshTimer) clearTimeout(refreshTimer);
     refreshTimer = setTimeout(() => {
@@ -80,6 +87,7 @@ export const createForkRuntime = (options: ForkRuntimeOptions) => {
     codeGraph: CodeGraphDeps;
     worktreeLocation: Parameters<typeof configureWorktreeLocationSettings>[0];
   }) => {
+    applyGatewayAvailability();
     configureWorktreeLocationSettings(worktreeLocation);
     const rateGateRuntime = createServerRateGateRuntime({ ...rateGate, instanceDir });
     const wiring = createCodeGraphWiring({

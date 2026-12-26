@@ -7,6 +7,7 @@ import { z } from 'zod';
 import { isString } from '../shared/guards.js';
 import type { JsonObject } from '../shared/json-values.js';
 import { readBinding } from './bindings.js';
+import { engineForScheme, engineFromKey, engineFromText } from './engine-detect.js';
 import { probeBinding } from './probe.js';
 import { assessDbhubVersion, normalizeDbhubVersion } from './runtime.js';
 import { scrubText } from './scrub.js';
@@ -62,7 +63,7 @@ const RUNTIME_MISSING_PATTERN = /could not (?:start|locate) npx|spawn npx|\bnpx\
 const AUTH_FAILURE_PATTERN = /access denied|authentication failed|auth failed|login failed|password authentication failed|invalid password|incorrect password|not authorized/i;
 const SSH_FAILURE_PATTERN = /ssh|tunnel|private key|passphrase|proxyjump|proxy jump|host key|handshake/i;
 const ABSOLUTE_PATH_PATTERN = /(?<![\w:/])(?:[A-Za-z]:[\\/]|\/(?:home|Users|tmp|var|opt|etc|usr|mnt|private)\/)[^\s'",;)]*/gi;
-const CONNECTION_URL_PATTERN = /jdbc:sqlserver:[^\s'"`]+|(?:jdbc:)?(?:mysql|mariadb|postgres(?:ql)?|pgsql|sqlserver|mssql|sqlite):\/\/[^\s'"`]+/gi;
+const CONNECTION_URL_PATTERN = /jdbc:sqlserver:[^\s'"`]+|(?:jdbc:)?(?:mysql|mariadb|postgres(?:ql)?|pgsql|sqlserver|mssql|sqlite|oracle|clickhouse):\/\/[^\s'"`]+/gi;
 const PLACEHOLDER_VALUE_PATTERN = /^\$\{[^}]*\}$|^\$\([^)]*\)$|^\{\{[^}]*\}\}$/;
 const PASSWORD_KEY_PATTERN = /password|passwd|passphrase|(?:^|[._-])(?:pwd|pass)(?:$|[._-])/i;
 
@@ -248,47 +249,6 @@ const parseSslModeValue = (raw: string | null | undefined): { ok: true; value: D
   if (raw === null || raw === undefined || raw.trim() === '') return { ok: true, value: undefined };
   const parsed = z.enum(DB_SSL_MODES).safeParse(raw.trim().toLowerCase());
   return parsed.success ? { ok: true, value: parsed.data } : { ok: false };
-};
-
-const engineForScheme = (scheme: string): DbEngine | undefined => {
-  switch (scheme.toLowerCase()) {
-    case 'mysql':
-      return 'mysql';
-    case 'mariadb':
-      return 'mariadb';
-    case 'postgres':
-    case 'postgresql':
-    case 'pgsql':
-      return 'postgresql';
-    case 'sqlserver':
-    case 'mssql':
-      return 'sqlserver';
-    case 'sqlite':
-      return 'sqlite';
-    default:
-      return undefined;
-  }
-};
-
-const engineFromText = (value: string): DbEngine | undefined => {
-  const lower = value.toLowerCase();
-  if (lower.includes('mariadb')) return 'mariadb';
-  if (lower.includes('mysql')) return 'mysql';
-  if (lower.includes('postgres') || lower.includes('pgsql')) return 'postgresql';
-  if (lower.includes('sqlserver') || lower.includes('mssql') || lower.includes('sql server')) return 'sqlserver';
-  if (lower.includes('sqlite')) return 'sqlite';
-  return undefined;
-};
-
-const engineFromKey = (rawKey: string): DbEngine | undefined => {
-  if (rawKey.includes('mariadb')) return 'mariadb';
-  if (rawKey.includes('mysql')) return 'mysql';
-  if (rawKey.includes('postgres') || rawKey.includes('pgsql') || /(?:^|[._-])pg(?:[._-]|$)/.test(rawKey) || /^pg[a-z]/.test(rawKey)) {
-    return 'postgresql';
-  }
-  if (rawKey.includes('sqlserver') || rawKey.includes('mssql') || rawKey.includes('sql_server')) return 'sqlserver';
-  if (rawKey.includes('sqlite')) return 'sqlite';
-  return undefined;
 };
 
 const parseSqliteConnection = (text: string): ParseConnectionResult => {

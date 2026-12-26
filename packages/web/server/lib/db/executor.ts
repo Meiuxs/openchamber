@@ -81,7 +81,7 @@ export const buildDbhubDsn = (binding: ResolvedDbBinding): string => {
     : binding.host;
   const port = binding.port ? `:${binding.port}` : '';
   const database = encodeURIComponent(binding.database);
-  const query = binding.engine === 'sqlserver' && binding.sslMode
+  const query = (binding.engine === 'sqlserver' || binding.engine === 'clickhouse') && binding.sslMode
     ? `?${new URLSearchParams({ sslmode: binding.sslMode }).toString()}`
     : '';
   return `${binding.engine}://${credentials}${host}${port}/${database}${query}`;
@@ -147,6 +147,12 @@ export const buildDbhubToml = (input: BuildDbhubTomlInput): BuiltDbhubToml => {
     lines.push(`max_rows = ${Math.floor(input.maxRows)}`);
   }
   lines.push('', '[[tools]]', 'name = "search_objects"', 'source = "default"');
+  if (binding.tools?.explainSql === true) {
+    lines.push('', '[[tools]]', 'name = "explain_sql"', 'source = "default"');
+  }
+  if (binding.tools?.healthCheck === true) {
+    lines.push('', '[[tools]]', 'name = "health_check"', 'source = "default"');
+  }
 
   return { toml: `${lines.join('\n')}\n`, env, secrets };
 };

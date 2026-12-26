@@ -123,7 +123,7 @@ describe('parseConnectionString', () => {
     const absoluteSqlite = parseConnectionString('sqlite:///var/lib/app.db');
     expect(absoluteSqlite.ok).toBe(true);
     if (absoluteSqlite.ok) expect(absoluteSqlite.fields).toEqual({ engine: 'sqlite', database: '/var/lib/app.db' });
-    for (const raw of ['', 'not a connection string', 'oracle://host/db', 'postgres://host:99999/db', 'jdbc:sqlserver://;database=db']) {
+    for (const raw of ['', 'not a connection string', 'mongodb://host/db', 'postgres://host:99999/db', 'jdbc:sqlserver://;database=db']) {
       expect(parseConnectionString(raw).ok).toBe(false);
     }
   });
@@ -713,5 +713,33 @@ describe('gateway service configure approvals', () => {
     expect(probes[0]?.host).toBe('new.internal');
     expect((await readBinding(project, id))?.host).toBe('new.internal');
     expect((await service.handleApproval({ token: pending.token, approved: true })).code).toBe('approval_expired');
+  });
+});
+
+describe('oracle and clickhouse connection strings', () => {
+  test('parses oracle and clickhouse URLs', () => {
+    expect(parseConnectionString('oracle://scott:pw@ora.internal:1521/ORCL')).toEqual({
+      ok: true,
+      fields: {
+        engine: 'oracle',
+        host: 'ora.internal',
+        port: '1521',
+        database: 'ORCL',
+        username: 'scott',
+        password: 'pw',
+      },
+    });
+    expect(parseConnectionString('clickhouse://analytics:pw@ch.internal:8443/events?sslmode=verify-full')).toEqual({
+      ok: true,
+      fields: {
+        engine: 'clickhouse',
+        host: 'ch.internal',
+        port: '8443',
+        database: 'events',
+        username: 'analytics',
+        password: 'pw',
+        sslMode: 'verify-full',
+      },
+    });
   });
 });

@@ -169,7 +169,7 @@ describe('project bindings', () => {
         { maxRows: -1 },
         { maxRows: 1.5 },
         { dbhubVersion: '' },
-        { engine: 'oracle' as DbBindingRecord['engine'] },
+        { engine: 'bogus' as DbBindingRecord['engine'] },
         { sslMode: 'bogus' as DbBindingRecord['sslMode'] },
         { secrets: { dsn: 'dbhsec_NOTVALID000' } },
         { ssh: { host: 'bastion', port: 0, user: 'ops', auth: 'key' } },

@@ -40,6 +40,7 @@ import { sharedHealthKeyOf } from '@/lib/db-bindings/health';
 
 import { BindingDialog } from './BindingDialog';
 import { DatabaseHealthPill } from './DatabaseHealthPill';
+import { DatabaseTransferActions } from './DatabaseTransferActions';
 import { ENGINE_LABELS, emptySpec } from './bindingSpec';
 import { healthBadgeOf } from './healthPresentation';
 import {
@@ -218,6 +219,7 @@ export const SharedLibraryView: React.FC = () => {
         search={{ value: search, onChange: setSearch, placeholder: t('settings.sharedDb.grid.searchPlaceholder') }}
         actions={<span className="typography-micro text-muted-foreground">{t('settings.sharedDb.grid.scopeHint')}</span>}
       />
+      <DatabaseTransferActions scope="shared" onImported={async () => { await reload(); }} />
       {error ? (
         <div className="flex flex-wrap items-center gap-3 pb-3">
           <p className="typography-meta text-destructive">

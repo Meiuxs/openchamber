@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import type { JsonValue } from '@openchamber/sdk';
 
 import {
   DB_ENGINES,
@@ -13,12 +14,23 @@ import {
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>;
 
+export interface DbGatewayAvailability {
+  available: boolean;
+  reason?: string;
+}
+
 export interface DbDirectoryState {
   bindings: DbBindingView[];
   primaryId: string | null;
   sharedBySlug: Record<string, DbSharedView>;
   sharedProblems: string[];
+  gateway?: DbGatewayAvailability;
 }
+
+const toolsSchema = z.object({
+  explainSql: z.boolean().optional(),
+  healthCheck: z.boolean().optional(),
+});
 
 const sshSchema = z.object({
   host: z.string(),
@@ -55,6 +67,7 @@ const bindingViewSchema = z.object({
   maxRows: z.number().nullable(),
   queryTimeout: z.number(),
   ssh: sshSchema.nullable(),
+  tools: toolsSchema.optional(),
   hasPassword: z.boolean(),
   hasSshPassword: z.boolean(),
   hasSshPassphrase: z.boolean(),
@@ -78,6 +91,7 @@ const sharedViewSchema = z.object({
   maxRows: z.number().nullable().optional().default(null),
   queryTimeout: z.number().optional().default(60),
   ssh: sshSchema.nullable().optional().default(null),
+  tools: toolsSchema.optional(),
   hasPassword: z.boolean().optional().default(false),
   hasSshPassword: z.boolean().optional().default(false),
   hasSshPassphrase: z.boolean().optional().default(false),
@@ -98,12 +112,18 @@ const problemsSchema = z.array(z.unknown()).transform((entries) => entries.map((
   return String(entry);
 }));
 
+const gatewaySchema = z.object({
+  available: z.boolean(),
+  reason: z.string().optional(),
+});
+
 const statePayloadSchema = z.object({
   ok: z.literal(true),
   bindings: z.array(bindingViewSchema),
   primaryId: z.string().nullable().optional().default(null),
   sharedBySlug: z.record(z.string(), sharedViewSchema).optional().default({}),
   sharedProblems: problemsSchema.optional().default([]),
+  gateway: gatewaySchema.optional().default({ available: true }),
 });
 
 const sharedListPayloadSchema = z.object({
@@ -134,6 +154,7 @@ export const parseDbStatePayload = (payload: unknown): DbDirectoryState | null =
     primaryId: parsed.data.primaryId,
     sharedBySlug,
     sharedProblems: parsed.data.sharedProblems,
+    gateway: parsed.data.gateway,
   };
 };
 
@@ -255,6 +276,7 @@ export const bindingInputPayloadOf = (spec: DbBindingSpec): DbBindingInputPayloa
   maxRows: spec.maxRows,
   queryTimeout: spec.queryTimeout,
   ssh: spec.engine === 'sqlite' ? null : sshInputOf(spec.ssh),
+  tools: { explainSql: spec.tools?.explainSql === true, healthCheck: spec.tools?.healthCheck === true },
 });
 
 export const saveBindingRequest = async (
@@ -524,6 +546,123 @@ export const requestDbRuntimeInstall = async (
     const state = parseDbRuntimePayload(payload);
     if (!response.ok || !state) return { ok: false, error: errorTextOf(response, payload) };
     return { ok: true, state };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+};
+
+export interface DbTransferData {
+  version: 1;
+  exportedAt: string;
+  scope: 'project' | 'shared';
+  bindings: unknown[];
+}
+
+export interface DbImportOutcome {
+  imported: number;
+  skipped: number;
+  errors: string[];
+}
+
+const exportPayloadSchema = z.object({
+  ok: z.literal(true),
+  data: z.object({
+    version: z.literal(1),
+    exportedAt: z.string(),
+    scope: z.enum(['project', 'shared']),
+    bindings: z.array(z.unknown()),
+  }).passthrough(),
+});
+
+export const parseDbExportPayload = (payload: JsonValue): DbTransferData | null => {
+  const parsed = exportPayloadSchema.safeParse(payload);
+  if (!parsed.success) return null;
+  return {
+    version: parsed.data.data.version,
+    exportedAt: parsed.data.data.exportedAt,
+    scope: parsed.data.data.scope,
+    bindings: parsed.data.data.bindings,
+  };
+};
+
+export const requestDbExport = async (
+  fetchImpl: FetchLike,
+  scope: 'project' | 'shared',
+  directory: string | null = null,
+): Promise<DbTransferData> => {
+  const response = await fetchImpl(`/api/db/v2/export?scope=${scope}`, {
+    headers: directoryHeaders(scope === 'project' ? directory : null),
+  });
+  const payload = await response.json().catch(() => null);
+  const data = parseDbExportPayload(payload);
+  if (!response.ok || !data) throw new Error(errorTextOf(response, payload));
+  return data;
+};
+
+interface DbImportRequestBody {
+  scope: 'project' | 'shared';
+  data: unknown;
+  conflict?: 'skip' | 'replace';
+}
+
+export const importDbTransferRequest = async (
+  fetchImpl: FetchLike,
+  input: {
+    scope: 'project' | 'shared';
+    data: unknown;
+    conflict?: 'skip' | 'replace';
+    directory?: string | null;
+  },
+): Promise<({ ok: true } & DbImportOutcome) | { ok: false; error: string }> => {
+  try {
+    const body: DbImportRequestBody = { scope: input.scope, data: input.data };
+    if (input.conflict) body.conflict = input.conflict;
+    const response = await fetchImpl('/api/db/v2/import', {
+      method: 'POST',
+      headers: directoryHeaders(input.scope === 'project' ? (input.directory ?? null) : null, true),
+      body: JSON.stringify(body),
+    });
+    const payload = await response.json().catch(() => null);
+    const parsed = z.object({
+      ok: z.literal(true),
+      imported: z.number().int().min(0),
+      skipped: z.number().int().min(0),
+      errors: z.array(z.string()).optional().default([]),
+    }).safeParse(payload);
+    if (!response.ok || !parsed.success) return { ok: false, error: errorTextOf(response, payload) };
+    return {
+      ok: true,
+      imported: parsed.data.imported,
+      skipped: parsed.data.skipped,
+      errors: parsed.data.errors,
+    };
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : String(error) };
+  }
+};
+
+export const copyBindingRequest = async (
+  fetchImpl: FetchLike,
+  input: {
+    fromDirectory: string;
+    bindingId: string;
+    toDirectory: string;
+    newAlias?: string;
+    overwrite?: boolean;
+  },
+): Promise<{ ok: true; binding: DbBindingView | null } | { ok: false; error: string }> => {
+  try {
+    const response = await fetchImpl('/api/db/v2/transfer/copy', {
+      method: 'POST',
+      headers: directoryHeaders(input.fromDirectory, true),
+      body: JSON.stringify(input),
+    });
+    const payload = await response.json().catch(() => null);
+    const parsed = mutationPayloadSchema.safeParse(payload);
+    if (!response.ok || !parsed.success || parsed.data.ok !== true) {
+      return { ok: false, error: errorTextOf(response, payload) };
+    }
+    return { ok: true, binding: parsed.data.binding ?? null };
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) };
   }

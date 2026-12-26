@@ -97,6 +97,8 @@ const DBHUB_INSTALL_PACKAGES = [
   'pg',
   'mssql',
   'mariadb',
+  '@clickhouse/client',
+  'oracledb',
 ] as const;
 const OUTPUT_TAIL_LIMIT = 8_000;
 const ERROR_DETAIL_LIMIT = 300;

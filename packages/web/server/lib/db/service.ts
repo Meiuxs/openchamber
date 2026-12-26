@@ -21,21 +21,21 @@ import {
 } from './bindings.js';
 import { createDbSecretStore, newSecretRef, type DbSecretStore } from './secrets.js';
 import { dbhubDataDirOf, readSessionSelection } from './session-selection.js';
-import { probeBinding } from './probe.js';
 import { normalizeDbhubVersion, assessDbhubVersion } from './runtime.js';
 import {
   DEFAULT_QUERY_TIMEOUT_SECONDS,
   MAX_QUERY_TIMEOUT_SECONDS,
+  normalizeDbTools,
   type DbBindingInput,
   type DbBindingRecord,
   type DbBindingStatus,
   type DbBindingView,
   type DbEngine,
-  type DbProbeResult,
   type DbSharedEnableRecord,
   type DbSharedInput,
   type DbSharedRecord,
   type DbSharedView,
+  type DbToolsConfig,
   type ResolvedDbBinding,
 } from './types.js';
 import type { DbSshAuthKind } from './types.js';
@@ -104,7 +104,7 @@ const sshViewOf = (ssh: DbBindingRecord['ssh']): DbBindingView['ssh'] => {
   return view;
 };
 
-const sshWithSecrets = (ssh: DbBindingRecord['ssh'], password?: string, passphrase?: string): ResolvedDbBinding['ssh'] => {
+export const sshWithSecrets = (ssh: DbBindingRecord['ssh'], password?: string, passphrase?: string): ResolvedDbBinding['ssh'] => {
   if (!ssh) return null;
   const result: NonNullable<ResolvedDbBinding['ssh']> = { ...ssh };
   if (password !== undefined) result.password = password;
@@ -112,7 +112,7 @@ const sshWithSecrets = (ssh: DbBindingRecord['ssh'], password?: string, passphra
   return result;
 };
 
-const unreferencedSecrets = (refs: ReadonlyArray<string | undefined>, kept: DbBindingRecord['secrets']): string[] => {
+export const unreferencedSecrets = (refs: ReadonlyArray<string | undefined>, kept: DbBindingRecord['secrets']): string[] => {
   const used = new Set<string>();
   for (const value of Object.values(kept)) if (isString(value)) used.add(value);
   return refs.filter((ref): ref is string => isString(ref) && ref !== '' && !used.has(ref));
@@ -134,6 +134,11 @@ const statusOfRecord = async (record: DbBindingRecord, store: DbSecretStore): Pr
   return 'ready';
 };
 
+export const toolsViewOf = (tools: DbToolsConfig | undefined): { tools?: DbToolsConfig } => {
+  const normalized = normalizeDbTools(tools);
+  return normalized ? { tools: normalized } : {};
+};
+
 export const localViewOf = async (record: DbBindingRecord, store: DbSecretStore): Promise<DbBindingView> => ({
   id: record.id,
   alias: record.alias,
@@ -148,6 +153,7 @@ export const localViewOf = async (record: DbBindingRecord, store: DbSecretStore)
   maxRows: record.maxRows,
   queryTimeout: record.queryTimeout,
   ssh: sshViewOf(record.ssh),
+  ...toolsViewOf(record.tools),
   hasPassword: Boolean(record.secrets.dsn),
   hasSshPassword: Boolean(record.secrets.sshPassword),
   hasSshPassphrase: Boolean(record.secrets.sshPassphrase),
@@ -172,6 +178,7 @@ export const sharedViewOf = async (record: DbSharedRecord, _store: DbSecretStore
     maxRows: record.maxRows,
     queryTimeout: record.queryTimeout,
     ssh: sshViewOf(record.ssh),
+    ...toolsViewOf(record.tools),
     hasPassword: Boolean(record.secrets.dsn),
     hasSshPassword: Boolean(record.secrets.sshPassword),
     hasSshPassphrase: Boolean(record.secrets.sshPassphrase),
@@ -254,6 +261,7 @@ export const listProjectState = async (directory: string, env: NodeJS.ProcessEnv
       maxRows: enable.maxRows ?? definition.maxRows,
       queryTimeout: enable.queryTimeout ?? definition.queryTimeout,
       ssh: sshViewOf(definition.ssh),
+      ...toolsViewOf(definition.tools),
       hasPassword: Boolean(definition.secrets.dsn),
       hasSshPassword: Boolean(definition.secrets.sshPassword),
       hasSshPassphrase: Boolean(definition.secrets.sshPassphrase),
@@ -274,7 +282,10 @@ export const listProjectState = async (directory: string, env: NodeJS.ProcessEnv
   };
 };
 
-const normalizedInput = (input: DbBindingInput, current?: DbBindingRecord | null) => {
+const normalizedInput = (
+  input: DbBindingInput,
+  current?: { maxRows: number | null; queryTimeout: number; tools?: DbToolsConfig | undefined } | null,
+) => {
   const version = normalizeDbhubVersion(input.dbhubVersion);
   const assessment = assessDbhubVersion(version, { readonly: input.readonly, ssh: Boolean(input.ssh) });
   if (!assessment.ok) throw new Error(assessment.error ?? 'Unsupported dbhub version');
@@ -292,6 +303,7 @@ const normalizedInput = (input: DbBindingInput, current?: DbBindingRecord | null
     queryTimeout: input.queryTimeout === undefined
       ? (current?.queryTimeout ?? DEFAULT_QUERY_TIMEOUT_SECONDS)
       : input.queryTimeout,
+    tools: input.tools === undefined ? current?.tools : normalizeDbTools(input.tools),
   };
 };
 
@@ -346,7 +358,7 @@ const sshRecordOf = async (
   return { ssh, refs };
 };
 
-const rollbackSecrets = async (store: DbSecretStore, refs: readonly string[]): Promise<void> => {
+export const rollbackSecrets = async (store: DbSecretStore, refs: readonly string[]): Promise<void> => {
   for (const ref of refs) await store.delete(ref).catch(() => undefined);
 };
 
@@ -356,6 +368,7 @@ export const saveProjectBinding = async (input: {
   input: DbBindingInput;
   env?: NodeJS.ProcessEnv | undefined;
   dropPassword?: boolean | undefined;
+  resetSecrets?: boolean | undefined;
 }): Promise<{ ok: true; binding: DbBindingView } | { ok: false; error: string }> => {
   const env = input.env ?? process.env;
   const store = dbSecretStore(env);
@@ -373,7 +386,7 @@ export const saveProjectBinding = async (input: {
   }
   const createdRefs: string[] = [];
   try {
-    const refs: DbBindingRecord['secrets'] = { ...(current?.secrets ?? {}) };
+    const refs: DbBindingRecord['secrets'] = input.resetSecrets === true ? {} : { ...(current?.secrets ?? {}) };
     if (input.dropPassword === true) delete refs.dsn;
     if (input.input.password) {
       const ref = newSecretRef();
@@ -398,6 +411,7 @@ export const saveProjectBinding = async (input: {
       maxRows: normalized.maxRows,
       queryTimeout: normalized.queryTimeout,
       ssh: sshResult.ssh,
+      ...toolsViewOf(normalized.tools),
       secrets: sshResult.refs,
       createdAt: current?.createdAt ?? now,
       updatedAt: now,
@@ -493,7 +507,7 @@ export const saveSharedDefinition = async (input: {
   if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(alias)) return { ok: false, error: 'A shared database needs a valid name' };
   const current = await readSharedRecord(alias, env);
   if (input.slug && !current) return { ok: false, error: 'That shared database does not exist' };
-  const normalized = normalizedInput(input.input, null);
+  const normalized = normalizedInput(input.input, current);
   if (normalized.engine === 'sqlite') {
     if (normalized.username) return { ok: false, error: 'SQLite does not use a username' };
     if (normalized.sslMode) return { ok: false, error: 'SQLite does not use SSL' };
@@ -522,6 +536,7 @@ export const saveSharedDefinition = async (input: {
       maxRows: normalized.maxRows,
       queryTimeout: normalized.queryTimeout,
       ssh: sshResult.ssh,
+      ...toolsViewOf(normalized.tools),
       secrets: sshResult.refs,
       createdAt: current?.createdAt ?? now,
       updatedAt: now,
@@ -568,7 +583,7 @@ const secretValueOf = async (store: DbSecretStore, ref: string | undefined): Pro
   ref ? await store.get(ref).catch(() => null) : null
 );
 
-const copySecretRefs = async (store: DbSecretStore, source: DbBindingRecord['secrets'], created: string[]): Promise<DbSharedRecord['secrets']> => {
+export const copySecretRefs = async (store: DbSecretStore, source: DbBindingRecord['secrets'], created: string[]): Promise<DbSharedRecord['secrets']> => {
   const refs: DbSharedRecord['secrets'] = {};
   const dsn = await secretValueOf(store, source.dsn);
   if (source.dsn && dsn !== null) {
@@ -633,6 +648,7 @@ export const saveBindingAsShared = async (input: {
         maxRows: local.maxRows,
         queryTimeout: local.queryTimeout,
         ssh: local.ssh,
+        ...toolsViewOf(local.tools),
         secrets: refs,
         createdAt: now,
         updatedAt: now,
@@ -680,55 +696,6 @@ export const saveBindingAsShared = async (input: {
     await rollbackSecrets(store, createdRefs);
     return { ok: false, error: error instanceof Error ? error.message : String(error) };
   }
-};
-
-export const probeProjectBinding = async (input: { directory: string; id: string; env?: NodeJS.ProcessEnv | undefined }): Promise<DbProbeResult> => {
-  const request: Parameters<typeof resolveBindingForSession>[0] = { directory: input.directory, source: input.id };
-  if (input.env) request.env = input.env;
-  const resolved = await resolveBindingForSession(request);
-  if (!resolved.ok) return { ok: false, kind: 'config', error: resolved.message };
-  return await probeBinding({ binding: resolved.binding });
-};
-
-export const probeSharedDefinition = async (slug: string, env: NodeJS.ProcessEnv = process.env): Promise<DbProbeResult> => {
-  const shared = await readSharedRecord(slug, env);
-  if (!shared) return { ok: false, kind: 'config', error: 'That shared database does not exist' };
-  const store = dbSecretStore(env);
-  const password = shared.secrets.dsn ? await store.get(shared.secrets.dsn).catch(() => null) : '';
-  if (shared.secrets.dsn && password === null) return { ok: false, kind: 'config', error: 'The stored password is missing; enter it again' };
-  let sshPassword: string | undefined;
-  let passphrase: string | undefined;
-  if (shared.ssh?.auth === 'password' && shared.secrets.sshPassword) {
-    const value = await store.get(shared.secrets.sshPassword).catch(() => null);
-    if (!value) return { ok: false, kind: 'config', error: 'The stored SSH password is missing; enter it again' };
-    sshPassword = value;
-  }
-  if (shared.secrets.sshPassphrase) {
-    const value = await store.get(shared.secrets.sshPassphrase).catch(() => null);
-    if (!value) return { ok: false, kind: 'config', error: 'The stored SSH key passphrase is missing; enter it again' };
-    passphrase = value;
-  }
-  const ssh = sshWithSecrets(shared.ssh, sshPassword, passphrase);
-  const binding: ResolvedDbBinding = {
-    bindingId: `shared:${shared.alias}`,
-    alias: shared.alias,
-    engine: shared.engine,
-    host: shared.host,
-    port: shared.port,
-    database: shared.database,
-    username: shared.username,
-    password: password ?? '',
-    sslMode: shared.sslMode,
-    readonly: true,
-    dbhubVersion: '2.2.0',
-    maxRows: shared.maxRows,
-    queryTimeout: shared.queryTimeout,
-    ssh,
-    shared: true,
-    sharedSlug: shared.alias,
-    directory: '',
-  };
-  return await probeBinding({ binding });
 };
 
 export type ResolveBindingResult =
@@ -801,6 +768,7 @@ export const resolveBindingForSession = async (input: {
         maxRows: enable.maxRows ?? shared.maxRows,
         queryTimeout: enable.queryTimeout ?? shared.queryTimeout,
         ssh: sshValue,
+        ...toolsViewOf(shared.tools),
         shared: true,
         sharedSlug: shared.alias,
         directory: input.directory,
@@ -846,6 +814,7 @@ export const resolveBindingForSession = async (input: {
       maxRows: record.maxRows,
       queryTimeout: record.queryTimeout,
       ssh: sshValue,
+      ...toolsViewOf(record.tools),
       shared: false,
       sharedSlug: null,
       directory: input.directory,

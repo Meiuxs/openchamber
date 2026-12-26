@@ -56,6 +56,7 @@ const { useProjectsStore } = await import('@/stores/useProjectsStore');
 const { useUIStore } = await import('@/stores/useUIStore');
 type DbBindingView = import('@/lib/db-bindings/dsn').DbBindingView;
 type DbSharedView = import('@/lib/db-bindings/dsn').DbSharedView;
+type DbDirectoryState = import('@/lib/db-bindings/api').DbDirectoryState;
 
 const initialBinding = useDbBindingStore.getState();
 const initialShared = useDbSharedStore.getState();
@@ -122,15 +123,18 @@ type BindingPrimary = Parameters<typeof initialBinding.setPrimary>[1];
 
 let probeCalls: Array<{ bindingId: string; force: boolean }> = [];
 let loadStateCalls: number = 0;
+let loadStateDirectories: string[] = [];
 let reloadSharedCalls: number = 0;
 
 const createSpies = () => {
   probeCalls = [];
   loadStateCalls = 0;
+  loadStateDirectories = [];
   reloadSharedCalls = 0;
   return {
-    loadState: mock(async (_directory: BindingLoad): Promise<boolean> => {
+    loadState: mock(async (targetDirectory: BindingLoad): Promise<boolean> => {
       loadStateCalls += 1;
+      if (targetDirectory) loadStateDirectories.push(targetDirectory);
       return true;
     }),
     setPrimary: mock(async (_directory: BindingLoad, _bindingId: BindingPrimary): Promise<{ ok: boolean }> => ({ ok: true })),
@@ -155,6 +159,7 @@ const setStores = (input: {
   bindings?: DbBindingView[];
   primaryId?: string | null;
   sharedBySlug?: Record<string, DbSharedView>;
+  gateway?: { available: boolean; reason?: string };
   shared?: Partial<ReturnType<typeof useDbSharedStore.getState>>;
   healthByKey?: Record<string, unknown>;
 }) => {
@@ -163,15 +168,15 @@ const setStores = (input: {
     activeProjectId: 'path_a',
   });
   useUIStore.setState({ settingsProjectPath: null, npmRegistry: '' });
+  const directoryState: DbDirectoryState = {
+    bindings: input.bindings ?? [],
+    primaryId: input.primaryId ?? null,
+    sharedBySlug: input.sharedBySlug ?? {},
+    sharedProblems: [],
+  };
+  if (input.gateway) directoryState.gateway = input.gateway;
   useDbBindingStore.setState({
-    stateByDirectory: {
-      [directory]: {
-        bindings: input.bindings ?? [],
-        primaryId: input.primaryId ?? null,
-        sharedBySlug: input.sharedBySlug ?? {},
-        sharedProblems: [],
-      },
-    },
+    stateByDirectory: { [directory]: directoryState },
     primaryByDirectory: {},
     selectionBySession: {},
     loadState: spies.loadState,
@@ -535,6 +540,71 @@ test('search filters bindings and the sort toggle reorders them', async () => {
     .filter((entry) => ['orders', 'billing'].includes(entry.getAttribute('title') ?? ''))
     .map((entry) => entry.getAttribute('title'));
   expect(titleOrder.slice(0, 2)).toEqual(['billing', 'orders']);
+});
+
+test('an unavailable gateway banner keeps bindings visible but omits session actions', async () => {
+  setStores({
+    bindings: [binding('orders'), binding('billing')],
+    gateway: { available: false, reason: 'external OpenCode' },
+  });
+  await renderPage();
+  expect(container.textContent).toContain('dbhub gateway tools are unavailable in this runtime');
+  expect(container.textContent).toContain('external OpenCode');
+  expect(cardOf('orders').textContent).toContain('bnd_orders');
+  await openActions('Actions for orders');
+  await waitFor(() => document.querySelector('[role="menuitem"]') !== null);
+  const labels = Array.from(document.querySelectorAll('[role="menuitem"]'))
+    .map((entry) => entry.textContent?.trim());
+  expect(labels).not.toContain('Copy source handle');
+  expect(labels).not.toContain('Set as primary');
+  expect(labels).toContain('Copy to project');
+});
+
+test('copying a binding to another local project posts the target and reloads it', async () => {
+  const copies: Array<{ body: unknown; directory: string | null }> = [];
+  globalThis.fetch = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
+    const url = new URL(String(input), browser.location.origin);
+    if (url.pathname === '/api/db/v2/transfer/copy' && init?.method === 'POST') {
+      const headers = new Headers(init.headers);
+      copies.push({ body: JSON.parse(String(init.body)), directory: headers.get('x-opencode-directory') });
+      return Response.json({ ok: true, binding: binding('orders', { id: 'bnd_target' }) });
+    }
+    return Response.json({});
+  };
+  const successSpy = spyOn(toast, 'success').mockImplementation(() => 'toast');
+  try {
+    setStores({ bindings: [binding('orders')] });
+    useProjectsStore.setState({
+      projects: [
+        { id: 'path_a', path: directory },
+        { id: 'path_b', path: '/work/other' },
+      ],
+      activeProjectId: 'path_a',
+    });
+    await renderPage();
+    await openActions('Actions for orders');
+    await waitFor(() => document.querySelector('[role="menuitem"]') !== null);
+    await act(async () => { menuItem('Copy to project').click(); });
+    await waitFor(() => document.body.textContent?.includes('Copy orders to another project') === true);
+    const confirm = Array.from(document.querySelectorAll('button'))
+      .find((entry) => entry.textContent?.trim() === 'Copy binding');
+    if (!(confirm instanceof HTMLButtonElement)) throw new Error('Missing copy confirmation');
+    await act(async () => { confirm.click(); });
+    await waitFor(() => copies.length === 1);
+    expect(copies[0]).toEqual({
+      body: {
+        fromDirectory: directory,
+        bindingId: 'bnd_orders',
+        toDirectory: '/work/other',
+        newAlias: 'orders',
+      },
+      directory,
+    });
+    await waitFor(() => loadStateDirectories.includes('/work/other'));
+    expect(successSpy).toHaveBeenCalled();
+  } finally {
+    successSpy.mockRestore();
+  }
 });
 
 test('enabling a shared definition posts sharedSlug to the v2 bindings route', async () => {

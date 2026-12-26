@@ -156,10 +156,10 @@ test('install arguments include the pinned dbhub and direct drivers without a mi
     'pg',
     'mssql',
     'mariadb',
+    '@clickhouse/client',
+    'oracledb',
   ]));
   expect(args).not.toContain('--registry');
-  expect(args).not.toContain('oracledb');
-  expect(args).not.toContain('clickhouse');
   expect(args.join(' ')).not.toContain('aws-sdk');
 });
 

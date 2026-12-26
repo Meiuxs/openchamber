@@ -324,3 +324,40 @@ test('a missing npx fails without leaving a temp TOML behind', async () => {
     await rm(dataDir, { recursive: true, force: true });
   }
 });
+
+test('oracle and clickhouse DSNs use their native schemes and sslmode query', () => {
+  const oracle = buildDbhubDsn(bindingOf({
+    engine: 'oracle',
+    port: '1521',
+    database: 'ORCLPDB1',
+    sslMode: 'require',
+  }));
+  expect(oracle).toBe(`oracle://svc_agent:${TEST_SECRET}@db.internal:1521/ORCLPDB1`);
+
+  const clickhouse = buildDbhubDsn(bindingOf({
+    engine: 'clickhouse',
+    port: '8443',
+    sslMode: 'verify-full',
+  }));
+  expect(clickhouse).toBe(`clickhouse://svc_agent:${TEST_SECRET}@db.internal:8443/orders?sslmode=verify-full`);
+});
+
+test('explain_sql and health_check tools are emitted only when enabled', () => {
+  const disabled = buildDbhubToml({ binding: bindingOf(), readonly: true, maxRows: 200 });
+  expect(disabled.toml).not.toContain('explain_sql');
+  expect(disabled.toml).not.toContain('health_check');
+
+  const built = buildDbhubToml({
+    binding: bindingOf({ tools: { explainSql: true, healthCheck: true } }),
+    readonly: true,
+    maxRows: 200,
+  });
+  expect(built.toml).toContain('[[tools]]\nname = "explain_sql"\nsource = "default"');
+  expect(built.toml).toContain('[[tools]]\nname = "health_check"\nsource = "default"');
+  const explainBlock = built.toml.slice(built.toml.indexOf('name = "explain_sql"'), built.toml.indexOf('name = "health_check"'));
+  expect(explainBlock).not.toContain('readonly');
+  expect(explainBlock).not.toContain('max_rows');
+  const healthBlock = built.toml.slice(built.toml.indexOf('name = "health_check"'));
+  expect(healthBlock).not.toContain('readonly');
+  expect(healthBlock).not.toContain('max_rows');
+});

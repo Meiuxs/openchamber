@@ -8,8 +8,13 @@
  */
 import type { McpServerWithScope } from '@/stores/useMcpConfigStore';
 
-export const DB_ENGINES = ['mysql', 'postgresql', 'mariadb', 'sqlserver', 'sqlite'] as const;
+export const DB_ENGINES = ['mysql', 'postgresql', 'mariadb', 'sqlserver', 'sqlite', 'oracle', 'clickhouse'] as const;
 export type DbEngine = (typeof DB_ENGINES)[number];
+
+export interface DbToolsConfig {
+  explainSql?: boolean;
+  healthCheck?: boolean;
+}
 
 /** libpq-style sslmode values; anything else is dropped instead of guessed at. */
 export const DB_SSL_MODES = ['', 'disable', 'prefer', 'require', 'verify-ca', 'verify-full'] as const;
@@ -53,6 +58,7 @@ export interface DbBindingView {
   maxRows: number | null;
   queryTimeout: number;
   ssh: DbSshConfig | null;
+  tools?: DbToolsConfig;
   hasPassword: boolean;
   hasSshPassword: boolean;
   hasSshPassphrase: boolean;
@@ -77,6 +83,7 @@ export interface DbSharedView {
   maxRows: number | null;
   queryTimeout: number;
   ssh: DbSshConfig | null;
+  tools?: DbToolsConfig;
   hasPassword: boolean;
   hasSshPassword: boolean;
   hasSshPassphrase: boolean;
@@ -104,6 +111,7 @@ export interface DbBindingSpec extends DbConnectionFields {
   maxRows: number | null;
   queryTimeout: number;
   ssh: DbSshConfig | null;
+  tools?: DbToolsConfig;
   hasPassword: boolean;
   hasSshPassword: boolean;
   hasSshPassphrase: boolean;
@@ -126,6 +134,7 @@ export interface DbBindingInputPayload {
   maxRows: number | null;
   queryTimeout: number;
   ssh: DbSshConfig | null;
+  tools?: DbToolsConfig;
 }
 
 export interface SharedDbInput extends DbBindingInputPayload {
@@ -168,6 +177,19 @@ export const DB_ENGINE_PORTS: Record<DbEngine, string> = {
   mariadb: '3306',
   sqlserver: '1433',
   sqlite: '',
+  oracle: '1521',
+  clickhouse: '8123',
+};
+
+export const defaultDbPortFor = (engine: DbEngine, sslMode: DbSslMode = ''): string => {
+  if (engine === 'clickhouse' && (sslMode === 'require' || sslMode === 'verify-full')) return '8443';
+  return DB_ENGINE_PORTS[engine];
+};
+
+export const isDefaultDbPortFor = (engine: DbEngine, port: string, sslMode: DbSslMode = ''): boolean => {
+  const value = port.trim();
+  if (value === '') return true;
+  return value === DB_ENGINE_PORTS[engine] || value === defaultDbPortFor(engine, sslMode);
 };
 
 const DB_ENGINE_BY_SCHEME: Record<string, DbEngine> = {
@@ -175,6 +197,8 @@ const DB_ENGINE_BY_SCHEME: Record<string, DbEngine> = {
   'mariadb:': 'mariadb',
   'postgres:': 'postgresql',
   'postgresql:': 'postgresql',
+  'oracle:': 'oracle',
+  'clickhouse:': 'clickhouse',
 };
 
 const isSslMode = (value: unknown): value is DbSslMode =>
@@ -220,7 +244,7 @@ export const parseDbConnectionUrl = (raw: string): DbConnectionFields | null => 
   return {
     engine,
     host,
-    port: url.port || DB_ENGINE_PORTS[engine],
+    port: url.port || defaultDbPortFor(engine, sslMode),
     database,
     username: safeDecode(url.username),
     password: safeDecode(url.password),
@@ -238,7 +262,7 @@ export const buildDbDsn = (fields: DbConnectionFields): string => {
     : '';
   const port = fields.port.trim() ? `:${fields.port.trim()}` : '';
   const ssl = fields.sslMode ? `?sslmode=${fields.sslMode}` : '';
-  const scheme = fields.engine === 'mariadb' ? 'mariadb' : fields.engine === 'mysql' ? 'mysql' : fields.engine === 'sqlserver' ? 'sqlserver' : 'postgresql';
+  const scheme = fields.engine === 'postgresql' ? 'postgresql' : fields.engine;
   return `${scheme}://${auth}${fields.host.trim()}${port}/${encodeURIComponent(fields.database.trim())}${ssl}`;
 };
 
@@ -324,6 +348,7 @@ export const specOfBindingView = (binding: DbBindingView): DbBindingSpec => ({
   maxRows: binding.maxRows,
   queryTimeout: binding.queryTimeout,
   ssh: binding.ssh ? { ...binding.ssh } : null,
+  tools: { explainSql: binding.tools?.explainSql === true, healthCheck: binding.tools?.healthCheck === true },
   hasPassword: binding.hasPassword,
   hasSshPassword: binding.hasSshPassword,
   hasSshPassphrase: binding.hasSshPassphrase,
@@ -346,6 +371,7 @@ export const specOfSharedView = (definition: DbSharedView): DbBindingSpec => ({
   maxRows: definition.maxRows,
   queryTimeout: definition.queryTimeout,
   ssh: definition.ssh ? { ...definition.ssh } : null,
+  tools: { explainSql: definition.tools?.explainSql === true, healthCheck: definition.tools?.healthCheck === true },
   hasPassword: definition.hasPassword,
   hasSshPassword: definition.hasSshPassword,
   hasSshPassphrase: definition.hasSshPassphrase,
@@ -368,6 +394,7 @@ const connectionFieldsOf = (spec: DbBindingSpec): DbBindingInputPayload => {
     maxRows: spec.maxRows,
     queryTimeout: spec.queryTimeout,
     ssh: sqlite ? null : sshInputOf(spec.ssh),
+    tools: { explainSql: spec.tools?.explainSql === true, healthCheck: spec.tools?.healthCheck === true },
   };
 };
 

@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { chmod, lstat, mkdir, readFile, readdir, realpath, rename, rm, writeFile } from 'node:fs/promises';
+import { chmod, lstat, mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 import { z } from 'zod';
@@ -9,6 +9,8 @@ import { parseJsonFileText, type JsonValue } from '../shared/json-values.js';
 import { errorCodeOf } from './db-error.js';
 import { isValidSecretRef } from './secrets.js';
 import { SHARED_BINDING_DIR_NAME, sharedDirectoryOf } from './shared-bindings.js';
+import { resolveProjectRoot } from './project-directory.js';
+import { toolsSchema, withTools } from './tools-schema.js';
 import {
   DB_ENGINES,
   DB_SSL_MODES,
@@ -74,6 +76,7 @@ const connectionBaseSchema = z.object({
     .min(1, `queryTimeout must be between 1 and ${MAX_QUERY_TIMEOUT_SECONDS}`)
     .max(MAX_QUERY_TIMEOUT_SECONDS, `queryTimeout must be between 1 and ${MAX_QUERY_TIMEOUT_SECONDS}`),
   ssh: sshSchema.nullable(),
+  tools: toolsSchema.optional(),
   secrets: secretRefsSchema,
   createdAt: z.string().min(1),
   updatedAt: z.string().min(1),
@@ -208,6 +211,7 @@ const normalizeBindingRecord = (data: BindingSchemaOutput): DbBindingRecord => (
   maxRows: data.maxRows,
   queryTimeout: data.queryTimeout,
   ssh: normalizeSsh(data.ssh),
+  ...withTools(data.tools),
   secrets: normalizeSecrets(data.secrets),
   createdAt: data.createdAt,
   updatedAt: data.updatedAt,
@@ -227,6 +231,7 @@ const normalizeSharedRecord = (data: SharedSchemaOutput): DbSharedRecord => {
     maxRows: data.maxRows,
     queryTimeout: data.queryTimeout,
     ssh: normalizeSsh(data.ssh),
+    ...withTools(data.tools),
     secrets: normalizeSecrets(data.secrets),
     createdAt: data.createdAt,
     updatedAt: data.updatedAt,
@@ -272,21 +277,6 @@ const withLock = async <T>(key: string, run: () => Promise<T>): Promise<T> => {
   } finally {
     release();
     if (locks.get(key) === queued) locks.delete(key);
-  }
-};
-
-const resolveProjectRoot = async (directory: string): Promise<{ ok: true; path: string } | { ok: false; error: string }> => {
-  if (!isString(directory) || !path.isAbsolute(directory)) {
-    return { ok: false, error: 'A binding needs an absolute project directory' };
-  }
-  try {
-    const info = await lstat(directory);
-    if (info.isSymbolicLink() || !info.isDirectory()) {
-      return { ok: false, error: 'The project directory is not a directory' };
-    }
-    return { ok: true, path: await realpath(directory) };
-  } catch (error) {
-    return { ok: false, error: errorCodeOf(error) === 'ENOENT' ? 'The project directory does not exist' : 'The project directory is unavailable' };
   }
 };
 

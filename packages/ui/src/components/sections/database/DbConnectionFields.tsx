@@ -1,6 +1,7 @@
 import React from 'react';
 
 import { Button } from '@/components/ui/button';
+import { Checkbox } from '@/components/ui/checkbox';
 import { DisclosureSummary } from '@/components/ui/disclosure-summary';
 import { Icon } from '@/components/icon/Icon';
 import { Input } from '@/components/ui/input';
@@ -16,10 +17,11 @@ import {
 import { useI18n } from '@/lib/i18n';
 import {
   DB_ENGINES,
-  DB_ENGINE_PORTS,
   DB_SSL_MODES,
   DEFAULT_DBHUB_VERSION,
   DEFAULT_SSH_KEY_PATH,
+  defaultDbPortFor,
+  isDefaultDbPortFor,
   isValidBindingAlias,
   type DbBindingSpec,
   type DbEngine,
@@ -109,10 +111,25 @@ export const DbConnectionFields: React.FC<DbConnectionFieldsProps> = ({
     }
     patch({
       engine,
-      port: draft.port.trim() === '' || draft.port === DB_ENGINE_PORTS[draft.engine] || draft.port === DB_ENGINE_PORTS.sqlite
-        ? DB_ENGINE_PORTS[engine]
+      port: isDefaultDbPortFor(draft.engine, draft.port, draft.sslMode)
+        ? defaultDbPortFor(engine, draft.sslMode)
         : draft.port,
     });
+  };
+
+  const changeSslMode = (value: string) => {
+    const sslMode: DbSslMode = value === SSL_DEFAULT
+      ? ''
+      : (DB_SSL_MODES.find((mode) => mode === value) ?? '');
+    if (isDefaultDbPortFor(draft.engine, draft.port, draft.sslMode)) {
+      patch({ sslMode, port: defaultDbPortFor(draft.engine, sslMode) });
+      return;
+    }
+    patch({ sslMode });
+  };
+
+  const patchTools = (changes: { explainSql?: boolean; healthCheck?: boolean }) => {
+    patch({ tools: { ...(draft.tools ?? {}), ...changes } });
   };
 
   const patchMaxRows = (raw: string) => {
@@ -211,7 +228,7 @@ export const DbConnectionFields: React.FC<DbConnectionFieldsProps> = ({
             </label>
             <label className="space-y-1">
               <span className="typography-meta text-muted-foreground">{t('settings.db.dialog.portLabel')}</span>
-              <Input value={draft.port} onChange={(e) => patch({ port: e.target.value })} placeholder={DB_ENGINE_PORTS[draft.engine]} spellCheck={false} aria-invalid={portInvalid} />
+              <Input value={draft.port} onChange={(e) => patch({ port: e.target.value })} placeholder={defaultDbPortFor(draft.engine, draft.sslMode)} spellCheck={false} aria-invalid={portInvalid} />
               {portInvalid ? (
                 <span className="block typography-micro text-destructive">{t('settings.db.dialog.portInvalid')}</span>
               ) : null}
@@ -253,7 +270,7 @@ export const DbConnectionFields: React.FC<DbConnectionFieldsProps> = ({
               <span className="typography-meta text-muted-foreground">{t('settings.db.dialog.sslLabel')}</span>
               <Select
                 value={selectedSsl}
-                onValueChange={(value) => patch({ sslMode: value === SSL_DEFAULT ? '' : (value as DbSslMode) })}
+                onValueChange={changeSslMode}
               >
                 <SelectTrigger className="w-full">
                   <SelectValue>{splitSslOption(sslOptionText(selectedSsl)).name}</SelectValue>
@@ -453,11 +470,11 @@ export const DbConnectionFields: React.FC<DbConnectionFieldsProps> = ({
         </details>
       ) : null}
 
-      {showVersion ? (
-        <details className="group">
-          <DisclosureSummary className="typography-micro text-muted-foreground hover:text-foreground">
-            {t('settings.db.dialog.advancedSummary')}
-          </DisclosureSummary>
+      <details className="group">
+        <DisclosureSummary className="typography-micro text-muted-foreground hover:text-foreground">
+          {t('settings.db.dialog.advancedSummary')}
+        </DisclosureSummary>
+        {showVersion ? (
           <div className="mt-2 grid grid-cols-2 gap-3">
             <label className="space-y-1">
               <span className="typography-meta text-muted-foreground">{t('settings.db.dialog.versionLabel')}</span>
@@ -500,13 +517,37 @@ export const DbConnectionFields: React.FC<DbConnectionFieldsProps> = ({
               </span>
             </label>
           </div>
-          {npmRegistry.trim() ? (
-            <div className="mt-2 typography-micro text-muted-foreground">
-              {t('settings.db.dialog.registryNote', { registry: npmRegistry.trim() })}
-            </div>
-          ) : null}
-        </details>
-      ) : null}
+        ) : null}
+        <div className="mt-3 space-y-2">
+          <label className="flex cursor-pointer items-start gap-2">
+            <Checkbox
+              checked={draft.tools?.explainSql === true}
+              onChange={(checked) => patchTools({ explainSql: checked })}
+              ariaLabel={t('settings.db.dialog.toolsExplainLabel')}
+            />
+            <span className="min-w-0">
+              <span className="block typography-meta">{t('settings.db.dialog.toolsExplainLabel')}</span>
+              <span className="block typography-micro text-muted-foreground">{t('settings.db.dialog.toolsExplainHint')}</span>
+            </span>
+          </label>
+          <label className="flex cursor-pointer items-start gap-2">
+            <Checkbox
+              checked={draft.tools?.healthCheck === true}
+              onChange={(checked) => patchTools({ healthCheck: checked })}
+              ariaLabel={t('settings.db.dialog.toolsHealthLabel')}
+            />
+            <span className="min-w-0">
+              <span className="block typography-meta">{t('settings.db.dialog.toolsHealthLabel')}</span>
+              <span className="block typography-micro text-muted-foreground">{t('settings.db.dialog.toolsHealthHint')}</span>
+            </span>
+          </label>
+        </div>
+        {showVersion && npmRegistry.trim() ? (
+          <div className="mt-2 typography-micro text-muted-foreground">
+            {t('settings.db.dialog.registryNote', { registry: npmRegistry.trim() })}
+          </div>
+        ) : null}
+      </details>
     </div>
   );
 };

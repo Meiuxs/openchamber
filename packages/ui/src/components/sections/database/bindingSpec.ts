@@ -15,6 +15,8 @@ export const ENGINE_LABELS: Record<DbEngine, string> = {
   mariadb: 'MariaDB',
   sqlserver: 'SQL Server',
   sqlite: 'SQLite',
+  oracle: 'Oracle',
+  clickhouse: 'ClickHouse',
 };
 
 export const emptySpec = (): DbBindingSpec => ({
@@ -32,6 +34,7 @@ export const emptySpec = (): DbBindingSpec => ({
   maxRows: null,
   queryTimeout: DEFAULT_QUERY_TIMEOUT_SECONDS,
   ssh: null,
+  tools: { explainSql: false, healthCheck: false },
   hasPassword: false,
   hasSshPassword: false,
   hasSshPassphrase: false,
