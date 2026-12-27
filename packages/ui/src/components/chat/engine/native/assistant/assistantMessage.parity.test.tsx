@@ -363,6 +363,34 @@ test('a snapshot failure still expands the tool patch', async () => {
     }
 });
 
+test('a turn shares one snapshot request across its expanded files in each renderer', async () => {
+    const patch = '--- a/src/a.ts\n+++ b/src/a.ts\n@@ -1 +1 @@\n-old\n+new\n';
+    const getDiff = spyOn(opencodeClient, 'getSessionTurnDiff').mockResolvedValue([
+        { file: 'src/a.ts', patch, status: 'modified', additions: 1, deletions: 1 },
+        { file: 'src/b.ts', patch, status: 'modified', additions: 1, deletions: 1 },
+    ]);
+    const value = {
+        ...assistant(),
+        turnGroupingContext: { ...turn, changedFiles: [{ file: 'src/a.ts' }, { file: 'src/b.ts' }] },
+    };
+    try {
+        const { native, react, hub } = await draw(value, 'default', undefined, '/project');
+        const nativeToggles = Array.from(native.querySelectorAll<HTMLButtonElement>('[data-changed-file-expand]'));
+        const reactToggles = Array.from(react.querySelectorAll<HTMLButtonElement>('[data-changed-file-expand]'));
+        expect(nativeToggles).toHaveLength(2);
+        expect(reactToggles).toHaveLength(2);
+        await act(async () => {
+            for (const toggle of reactToggles) toggle.click();
+            for (const toggle of nativeToggles) toggle.click();
+            hub.commit();
+        });
+        await act(async () => { await delay(0); });
+        expect(getDiff.mock.calls.length).toBe(2);
+    } finally {
+        getDiff.mockRestore();
+    }
+});
+
 test('a changed file outside the session keeps no toggle and opens the file', async () => {
     const openFile = spyOn(useUIStore.getState(), 'openContextFile').mockImplementation(() => {});
     const value = {

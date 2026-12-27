@@ -202,8 +202,9 @@ and patch calls. For a file inside the session directory, both the file-name
 action and the row's inline expansion read the snapshot-based session turn
 diff, which can also describe write results and delegated edits absent from
 those call patches. A file a tool wrote outside that directory can never be in
-the snapshot, so its row has no arrow and its name opens the file itself. A
-file the snapshot does not contain keeps no expand arrow.
+the snapshot, so its row has no arrow unless a single call left its own patch;
+its name opens the file itself. A file without its own patch that the snapshot
+does not contain keeps no expand arrow.
 
 A changed file also carries the tool's own patch, so the projection keeps it:
 the row's counts were measured from that patch, and the expanded diff must
@@ -211,20 +212,32 @@ agree with them. Only a single call's patch is kept, because two edits summed
 into one row cannot be shown as one diff. When a file has several call patches,
 the row falls back to the snapshot exactly as before.
 
+### Why diff paths prefer the most specific match
+
+A tool can report an absolute or nested path while the session diff reports
+project-root relative paths, so suffix matching is needed. An exact normalized
+path wins. When no exact path exists, the longest target suffix wins, and a
+shorter suffix shared by several longer candidates matches nothing instead of
+attaching another file's counts or patch.
+
 ### Why write-created files backfill their counts from the turn diff
 
 A write call's metadata carries no patch or line counts, so its file would
 stay a bare name forever. For completed turns of the open session while the
-setting is on, the turn projection fetches the snapshot-based session turn
-diff once per turn and fills the missing counts; the fetch runs outside the
-render path, reads each turn's lazy details once, and a cache key segment per
-backfill version re-projects only when data arrives. The turn diff is
-requested from the session's own directory, matching the pills' expand. A
+setting is on, a view-owned backfill controller fetches the snapshot-based
+session turn diff once per turn and fills the missing counts. Its request queue
+limits concurrency, so opening a long session does not start one snapshot
+request per turn at once. Each result replaces only the turn's `changedFiles`
+property, keeping the other lazy turn details unread, and applies its counts to
+the existing projection instead of re-projecting the transcript. The turn diff
+is requested from the session's own directory, matching the pills' expand. A
 failed fetch is remembered and the file keeps its filename-only presentation,
 the same degradation a file absent from the snapshot gets; an uncountable diff
-entry never becomes an authoritative 0/0. The backfill cache is cleared with
-the view reset (session switch or changed-files toggle), so failed turns
-retry on revisit and the cache stays bounded to the active view.
+entry never becomes an authoritative 0/0. A view reset (session switch,
+changed-files toggle or unmount) clears that controller and invalidates its
+in-flight responses, so stale results cannot land in another view and failed
+turns retry on revisit. Every message list owns its controller, so the main
+chat and a side panel do not clear or await each other's state.
 
 ### Why retry suppression checks the current assistant and idle time
 

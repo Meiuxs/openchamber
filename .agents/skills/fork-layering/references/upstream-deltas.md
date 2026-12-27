@@ -57,6 +57,8 @@ fork-owned and needs no seam.
 | `packages/ui/src/components/chat/sessionMentionResults.ts` | 3+/1- | `fork/recentSessionMentions.ts` (empty-query recent sessions) |
 | `packages/ui/src/components/chat/engine/native/assistant/assistantFooter.tsx` | 12+/107- | `engine/native/assistant/fork/changedFileChips.ts` |
 | `packages/ui/src/components/chat/message/body/TurnChangedFilePills.tsx` | 8+/131- | `message/body/fork/changedFilesCard.tsx` (import and call), `turnFileInlineDiff.ts` (barrel), `turnFileInlineDiffPanel.tsx`, `turnFileExpansion.tsx`, `turnFilePatchHelpers.ts` |
+| `packages/ui/src/components/chat/hooks/useTurnRecords.ts` | 8+/1- | `packages/ui/src/hooks/fork/useTurnDiffBackfill.ts`, `lib/turns/turnDiffBackfill.ts` (per-view backfill hook; one option and one call remain) |
+| `packages/ui/src/components/chat/lib/turns/liveActivitySummary.ts` | 47+/13- | Upstream modification: single-call tool patch retention and first-touch order through renames interleave with the upstream tool aggregation loop |
 | `packages/ui/src/components/chat/lib/turns/types.ts` | 4+/0- | Type contract: optional `turnUsage` on `TurnGroupingContext`, typed from `fork/turn-usage/turnUsage.ts` |
 | `packages/ui/src/components/chat/timeline/turnMessageRows.ts` | 3+/0- | `fork/turn-usage/turnUsage.ts` (one aggregate call in `groupingBase`) |
 | `packages/ui/src/components/chat/message/body/AssistantTurnFooter.tsx` | 4+/0- | `fork/turn-usage/TurnUsagePanel.tsx` (the pill before the duration) |

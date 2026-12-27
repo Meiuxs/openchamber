@@ -708,8 +708,9 @@ content is not evidence of added lines. Repeated records of one call count once.
 The completed-turn file pills under the final answer (the "show changed files"
 setting) use the tool-result file identities, in first-touch order, with paths
 as the tools reported them (v2 assistant messages carry no working directory).
-Line counts come from each call's patch; a file with no recoverable counts
-shows its name alone. Every pill opens the turn diff: OpenCode 2 computes it on
+Line counts come from each call's patch, then missing counts are filled once
+from the turn snapshot while the setting is on; a file whose counts stay
+unrecoverable shows its name alone. Every pill opens the turn diff: OpenCode 2 computes it on
 request (`GET /api/session/:id/diff`, `DiffView`'s "Last turn" scope) from the
 turn's start and end snapshots, merged per file, so it also covers a `write`
 result and the edits a `subagent` made in its child session, which the pills

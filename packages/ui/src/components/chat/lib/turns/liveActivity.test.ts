@@ -302,6 +302,18 @@ describe('live activity report', () => {
         expect(result.changedFiles).toEqual([{ path: '/project/new.ts', additions: 4, deletions: 2 }]);
     });
 
+    test('a rename keeps the file at its first-touch position', () => {
+        const result = summarizeLiveActivity([assistant('a', [
+            tool('first', 'edit', { input: { path: '/project/first.ts' }, metadata: { diff } }),
+            tool('second', 'edit', { input: { path: '/project/second.ts' }, metadata: { diff } }),
+            tool('move', 'patch', { metadata: { files: [{ file: '/project/first.ts', movePath: '/project/renamed.ts', additions: 0, deletions: 0 }] } }),
+        ])]);
+        expect(result.changedFiles.map((file) => file.path)).toEqual([
+            '/project/renamed.ts',
+            '/project/second.ts',
+        ]);
+    });
+
     test('uses the whole-call diff when per-file stats are missing, without adding partial numbers', () => {
         const result = summarizeLiveActivity([assistant('a', [tool('patch', 'patch', { metadata: {
             diff: `${diff}\n@@ -1,1 +1,0 @@\n-deleted`,

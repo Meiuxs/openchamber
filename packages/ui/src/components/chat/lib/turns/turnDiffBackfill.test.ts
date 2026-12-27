@@ -1,12 +1,9 @@
 import { describe, expect, test } from 'bun:test';
 import {
     applyTurnDiffStats,
-    backfillTurnDiffStats,
-    clearTurnDiffBackfill,
-    getTurnDiffBackfillState,
-    markTurnDiffBackfillPending,
+    createTurnDiffBackfill,
     parseTurnDiffStats,
-    setTurnDiffBackfillDone,
+    type TurnDiffStats,
 } from './turnDiffBackfill';
 import type { TurnChangedFile, TurnProjectionResult, TurnRecord } from './types';
 
@@ -41,6 +38,10 @@ function projection(turns: TurnRecord[]): TurnProjectionResult {
         ungroupedMessageIds: new Set<string>(),
     };
 }
+
+const settle = async () => {
+    for (let index = 0; index < 4; index += 1) await Promise.resolve();
+};
 
 describe('parseTurnDiffStats', () => {
     test('uses the server-computed counts of a write-created file', () => {
@@ -93,14 +94,59 @@ describe('applyTurnDiffStats', () => {
         expect(applyTurnDiffStats(files, parseTurnDiffStats([]))).toBeUndefined();
         expect(files[0]?.additions).toBeUndefined();
     });
+
+    test('prefers the most specific suffix over another file sharing the tail', () => {
+        const files: TurnChangedFile[] = [{ file: '/repo/zzz/src/a.ts', inTurnDiff: true }];
+        const stats = parseTurnDiffStats([
+            { file: 'src/a.ts', additions: 1, deletions: 0 },
+            { file: 'zzz/src/a.ts', additions: 9, deletions: 2 },
+        ]);
+        expect(applyTurnDiffStats(files, stats)).toEqual([
+            { file: '/repo/zzz/src/a.ts', additions: 9, deletions: 2, inTurnDiff: true },
+        ]);
+    });
+
+    test('prefers an exact path over a longer candidate', () => {
+        const files: TurnChangedFile[] = [{ file: 'src/a.ts', inTurnDiff: true }];
+        const stats = parseTurnDiffStats([
+            { file: 'pkg/src/a.ts', additions: 7, deletions: 0 },
+            { file: 'src/a.ts', additions: 2, deletions: 1 },
+        ]);
+        expect(applyTurnDiffStats(files, stats)).toEqual([
+            { file: 'src/a.ts', additions: 2, deletions: 1, inTurnDiff: true },
+        ]);
+    });
+
+    test('does not attach an ambiguous shorter path', () => {
+        const files: TurnChangedFile[] = [{ file: 'src/a.ts', inTurnDiff: true }];
+        const stats = parseTurnDiffStats([
+            { file: 'pkg-a/src/a.ts', additions: 1, deletions: 0 },
+            { file: 'pkg-b/src/a.ts', additions: 2, deletions: 0 },
+        ]);
+        expect(applyTurnDiffStats(files, stats)).toBeUndefined();
+    });
+
+    test('matches Windows paths without regard to casing', () => {
+        const files: TurnChangedFile[] = [{ file: 'C:\\Repo\\SRC\\A.TS', inTurnDiff: true }];
+        const stats = parseTurnDiffStats([{ file: 'src/a.ts', additions: 4, deletions: 3 }]);
+        expect(applyTurnDiffStats(files, stats)).toEqual([
+            { file: 'C:\\Repo\\SRC\\A.TS', additions: 4, deletions: 3, inTurnDiff: true },
+        ]);
+    });
 });
 
-describe('backfillTurnDiffStats', () => {
-    test('replaces the turn with filled counts and points the indexes at the copy', () => {
+describe('createTurnDiffBackfill', () => {
+    test('fills settled counts and points the indexes at the copy', async () => {
         const original = turnRecord('turn-1', [{ file: 'src/new-file.ts', inTurnDiff: true }]);
-        setTurnDiffBackfillDone('turn-1', parseTurnDiffStats([{ file: 'src/new-file.ts', additions: 12, deletions: 0 }]));
-        const backfilled = backfillTurnDiffStats(projection([original]));
+        const controller = createTurnDiffBackfill({
+            fetchStats: async () => parseTurnDiffStats([{ file: 'src/new-file.ts', additions: 12, deletions: 0 }]),
+        });
+        expect(controller.schedule('turn-1', 'session')).toBe(true);
+        expect(controller.schedule('turn-1', 'session')).toBe(false);
+        expect(controller.getState('turn-1')?.state).toBe('pending');
+        await settle();
 
+        const backfilled = controller.backfill(projection([original]));
         expect(backfilled.turns[0]).not.toBe(original);
         expect(backfilled.turns[0]?.changedFiles).toEqual([
             { file: 'src/new-file.ts', additions: 12, deletions: 0, inTurnDiff: true },
@@ -109,28 +155,122 @@ describe('backfillTurnDiffStats', () => {
         expect(backfilled.indexes.turnById.get('turn-1')).not.toBe(original);
     });
 
+    test('keeps lazy turn getters lazy when filling counts', async () => {
+        const original = turnRecord('turn-lazy', [{ file: 'src/new-file.ts', inTurnDiff: true }]);
+        let summaryReads = 0;
+        Object.defineProperty(original, 'summary', {
+            enumerable: true,
+            configurable: true,
+            get() {
+                summaryReads += 1;
+                return {};
+            },
+        });
+        const controller = createTurnDiffBackfill({
+            fetchStats: async () => parseTurnDiffStats([{ file: 'src/new-file.ts', additions: 5, deletions: 1 }]),
+        });
+        controller.schedule('turn-lazy', 'session');
+        await settle();
+
+        const backfilled = controller.backfill(projection([original]));
+        expect(backfilled.turns[0]).not.toBe(original);
+        expect(summaryReads).toBe(0);
+        expect(backfilled.turns[0]?.changedFiles?.[0]?.additions).toBe(5);
+    });
+
     test('returns the same projection when no turn has settled backfill state', () => {
         const original = turnRecord('turn-2', [{ file: 'src/new-file.ts', inTurnDiff: true }]);
         const input = projection([original]);
-        expect(backfillTurnDiffStats(input)).toBe(input);
+        const controller = createTurnDiffBackfill();
+        expect(controller.backfill(input)).toBe(input);
     });
 
-    test('keeps a failed turn untouched instead of writing 0 counts', () => {
+    test('keeps a failed turn untouched instead of writing 0 counts', async () => {
         const original = turnRecord('turn-3', [{ file: 'src/new-file.ts', inTurnDiff: true }]);
-        const result = backfillTurnDiffStats(projection([original]));
+        const controller = createTurnDiffBackfill({
+            fetchStats: async () => {
+                throw new Error('diff unavailable');
+            },
+        });
+        controller.schedule('turn-3', 'session');
+        await settle();
+
+        expect(controller.getState('turn-3')?.state).toBe('failed');
+        const result = controller.backfill(projection([original]));
         expect(result.turns[0]).toBe(original);
         expect(result.turns[0]?.changedFiles?.[0]?.additions).toBeUndefined();
     });
 
-    test('clear drops every entry so settled turns refetch after a view reset', () => {
-        markTurnDiffBackfillPending('turn-reset');
-        setTurnDiffBackfillDone('turn-reset', parseTurnDiffStats([]));
-        expect(getTurnDiffBackfillState('turn-reset')).toBeDefined();
-
-        clearTurnDiffBackfill();
-        expect(getTurnDiffBackfillState('turn-reset')).toBeUndefined();
-
+    test('reset drops settled entries and ignores in-flight completions', async () => {
+        const resolvers: ((stats: Map<string, TurnDiffStats>) => void)[] = [];
+        let calls = 0;
+        const controller = createTurnDiffBackfill({
+            fetchStats: () => {
+                calls += 1;
+                return new Promise((resolve) => {
+                    resolvers.push(resolve);
+                });
+            },
+        });
         const original = turnRecord('turn-reset', [{ file: 'src/new-file.ts', inTurnDiff: true }]);
-        expect(backfillTurnDiffStats(projection([original])).turns[0]).toBe(original);
+        controller.schedule('turn-reset', 'session');
+        expect(calls).toBe(1);
+
+        controller.reset();
+        resolvers[0]?.(parseTurnDiffStats([{ file: 'src/new-file.ts', additions: 12, deletions: 0 }]));
+        await settle();
+        expect(controller.getState('turn-reset')).toBeUndefined();
+        expect(controller.backfill(projection([original])).turns[0]).toBe(original);
+
+        controller.schedule('turn-reset', 'session');
+        expect(calls).toBe(2);
+        expect(controller.getState('turn-reset')?.state).toBe('pending');
+        resolvers[1]?.(parseTurnDiffStats([{ file: 'src/new-file.ts', additions: 12, deletions: 0 }]));
+        await settle();
+        expect(controller.getState('turn-reset')?.state).toBe('done');
+    });
+
+    test('runs at most the configured number of requests and drains the queue', async () => {
+        const started: string[] = [];
+        const resolvers = new Map<string, (stats: Map<string, TurnDiffStats>) => void>();
+        const controller = createTurnDiffBackfill({
+            concurrency: 1,
+            fetchStats: (_sessionId: string, turnId: string) => {
+                started.push(turnId);
+                return new Promise((resolve) => {
+                    resolvers.set(turnId, resolve);
+                });
+            },
+        });
+        controller.schedule('turn-1', 'session');
+        controller.schedule('turn-2', 'session');
+        controller.schedule('turn-3', 'session');
+        expect(started).toEqual(['turn-1']);
+
+        resolvers.get('turn-1')?.(new Map());
+        await settle();
+        expect(started).toEqual(['turn-1', 'turn-2']);
+        resolvers.get('turn-2')?.(new Map());
+        await settle();
+        expect(started).toEqual(['turn-1', 'turn-2', 'turn-3']);
+        resolvers.get('turn-3')?.(new Map());
+        await settle();
+        expect(controller.getState('turn-3')?.state).toBe('done');
+    });
+
+    test('keeps backfill state independent between views', async () => {
+        const stats = parseTurnDiffStats([{ file: 'src/new-file.ts', additions: 12, deletions: 0 }]);
+        const viewA = createTurnDiffBackfill({ fetchStats: async () => stats });
+        const viewB = createTurnDiffBackfill({ fetchStats: async () => stats });
+        viewA.schedule('turn-shared', 'session');
+        await settle();
+        expect(viewA.getState('turn-shared')?.state).toBe('done');
+        expect(viewB.getState('turn-shared')).toBeUndefined();
+
+        viewA.reset();
+        expect(viewA.getState('turn-shared')).toBeUndefined();
+        viewB.schedule('turn-shared', 'session');
+        await settle();
+        expect(viewB.getState('turn-shared')?.state).toBe('done');
     });
 });

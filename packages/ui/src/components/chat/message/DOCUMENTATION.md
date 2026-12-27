@@ -497,8 +497,10 @@ therefore resolves to unified, matching the walkthrough.
 ### Why changed files are a card with in-place diffs
 
 The changed files under the answer used to be a row of small chips. They now
-form one tone-step card: a header carries the whole turn's `+`/`-` totals, and
-each file gets a row with its own counts. The row's arrow expands that file's
+form one tone-step card: when every file has both counts, the header carries the
+whole turn's `+`/`-` totals, and each file gets a row with its own counts. A
+missing file count hides the header total instead of showing a partial sum as a
+complete one. The row's arrow expands that file's
 snapshot diff under the row through the chat's lazy unified preview, so the
 reader stays in the transcript; the file name still opens the full turn diff.
 The expansion asks for default (three-line) context so it shows the changed
@@ -510,14 +512,16 @@ agreement.
 The card takes a tone step and the rows take spacing rather than borders, and
 a file outside the turn diff has no arrow. A file a tool wrote outside the
 session directory can never appear in that snapshot, so where the row offers
-actions its name opens the file itself rather than an empty diff. The four-row
-fold and its labels stay as they were.
+actions its name opens the file itself rather than an empty diff; when a single
+call left the tool's own patch, the row still expands that patch inline. The
+four-row fold and its labels stay as they were.
 
 ### Why an expanded row falls back from the snapshot to the working tree to the file
 
 The row asks the session turn diff for three-line context so it shows the
 changed hunks rather than reprinting the whole file; that request is shared by
-the files of one turn. A snapshot is a Git view and can describe a file Git does
+the files of one turn. A failed request drops the shared entry so a later
+expansion retries. A snapshot is a Git view and can describe a file Git does
 not track as entirely new, so the row's own tool patch wins whenever the
 snapshot accounts for fewer lines than the row's counts, keeping the expanded
 diff and the counts in agreement. When the snapshot has no entry and the

@@ -12,15 +12,14 @@ import { toAbsoluteFilePath } from '@/lib/path-utils';
 import { DEFAULT_CONTEXT_DIFF_LINES } from '@/components/views/diffView/diffContextLines';
 import { PlainDiffFallback } from '../../parts/PlainDiffFallback';
 import { dispatchRowExpand } from '../../../lib/scroll/timelineScrollIntent';
-import { diffPathsMatch } from '../../../lib/turns/diffPaths';
+import { selectDiffPathMatch } from '../../../lib/turns/diffPaths';
 import { chooseTurnFilePatch } from '../../../lib/turns/turnFilePatch';
 import { addedFilePatch, directoryOf, isWithinSession, normalizeToolPatch } from './turnFilePatchHelpers';
+import { createTurnDiffRequestCache, type TurnDiffRequestCache, type TurnFileDiff } from './turnFileDiffRequest';
 
 const InlineTurnDiff = React.lazy(() =>
     import('../../parts/ToolPartDiffPreview').then((module) => ({ default: module.default })),
 );
-
-type TurnFileDiff = { file: string; patch: string };
 
 type InlineDiffState =
     | { status: 'idle' }
@@ -56,13 +55,23 @@ export const ChangedFileExpandToggle = React.memo(({ file, expanded, onToggle }:
     );
 });
 
-export const TurnFileInlineDiff = React.memo(({ file, turnId }: { file: TurnChangedFile; turnId?: string }) => {
+export const TurnFileInlineDiff = React.memo(({
+    file,
+    turnId,
+    requestCache,
+}: {
+    file: TurnChangedFile;
+    turnId?: string;
+    requestCache?: TurnDiffRequestCache;
+}) => {
     const { t } = useI18n();
     const effectiveDirectory = useEffectiveDirectory();
     const { sessionId } = useChatSessionSelection();
     const runtime = React.useContext(RuntimeAPIContext);
     const [diff, setDiff] = React.useState<InlineDiffState>({ status: 'loading' });
-    const turnDiffRequest = React.useRef<{ key: string; promise: Promise<TurnFileDiff[]> } | null>(null);
+    const fallbackRequestCache = React.useRef<TurnDiffRequestCache | null>(null);
+    if (!fallbackRequestCache.current) fallbackRequestCache.current = createTurnDiffRequestCache();
+    const turnDiffRequest = requestCache ?? fallbackRequestCache.current;
     const cachedPatch = React.useRef<string | undefined>(undefined);
 
     React.useEffect(() => {
@@ -81,19 +90,16 @@ export const TurnFileInlineDiff = React.memo(({ file, turnId }: { file: TurnChan
                 throw new Error(t('diffView.state.failedToLoadDiff'));
             }
             const key = JSON.stringify([sessionId, effectiveDirectory, turnId]);
-            if (!turnDiffRequest.current || turnDiffRequest.current.key !== key) {
-                turnDiffRequest.current = {
-                    key,
-                    promise: opencodeClient.getSessionTurnDiff(sessionId, { directory: effectiveDirectory, from: turnId, context: DEFAULT_CONTEXT_DIFF_LINES }),
-                };
-            }
             let diffs: TurnFileDiff[] | null = null;
             try {
-                diffs = await turnDiffRequest.current.promise;
+                diffs = await turnDiffRequest.load(
+                    key,
+                    () => opencodeClient.getSessionTurnDiff(sessionId, { directory: effectiveDirectory, from: turnId, context: DEFAULT_CONTEXT_DIFF_LINES }),
+                );
             } catch {
-                if (turnDiffRequest.current?.key === key) turnDiffRequest.current = null;
+                diffs = null;
             }
-            const entry = diffs?.find((candidate) => diffPathsMatch(candidate.file, path));
+            const entry = diffs ? selectDiffPathMatch(path, diffs, (candidate) => candidate.file) : undefined;
             const chosen = chooseTurnFilePatch(file, entry?.patch);
             if (chosen) return chosen === file.patch ? normalizeToolPatch(chosen) : chosen;
             if (effectiveDirectory) {
@@ -129,7 +135,7 @@ export const TurnFileInlineDiff = React.memo(({ file, turnId }: { file: TurnChan
                 if (active) setDiff({ status: 'error', message: t('diffView.state.failedToLoadDiff') });
             });
         return () => { active = false; };
-    }, [effectiveDirectory, file, runtime, sessionId, t, turnId]);
+    }, [effectiveDirectory, file, runtime, sessionId, t, turnDiffRequest, turnId]);
 
     return (
         <div data-turn-inline-diff={diff.status} className={cn('oc-tile-inset mt-1 rounded-md', diff.status === 'ready' && 'p-1')}>

@@ -6,6 +6,7 @@ import { useMobileAppActions } from '@/apps/mobileAppContext';
 import { toAbsoluteFilePath } from '@/lib/path-utils';
 import { useUIStore } from '@/stores/useUIStore';
 import { canExpandChangedFile } from './turnFilePatchHelpers';
+import { createTurnDiffRequestCache } from './turnFileDiffRequest';
 import { TurnFileInlineDiff } from './turnFileInlineDiffPanel';
 
 export const useOpenChangedFile = (effectiveDirectory: string | undefined) => {
@@ -33,6 +34,7 @@ export const useChangedFileExpansion = ({
     const effectiveDirectory = useEffectiveDirectory();
     const [expandedFiles, setExpandedFiles] = React.useState<ReadonlySet<string>>(() => new Set());
     const inlineTurnId = isLatestTurn ? undefined : turnId;
+    const turnDiffRequestCache = React.useMemo(createTurnDiffRequestCache, []);
 
     const toggleFile = React.useCallback((file: string) => {
         setExpandedFiles((previous) => {
@@ -48,10 +50,10 @@ export const useChangedFileExpansion = ({
         if (!interactive || !expandedFiles.has(file.file) || !canExpandChangedFile(file, effectiveDirectory)) return null;
         return (
             <div key={file.file} className="flex w-full flex-col">
-                <TurnFileInlineDiff file={file} turnId={inlineTurnId} />
+                <TurnFileInlineDiff file={file} turnId={inlineTurnId} requestCache={turnDiffRequestCache} />
             </div>
         );
-    }, [effectiveDirectory, expandedFiles, inlineTurnId, interactive]);
+    }, [effectiveDirectory, expandedFiles, inlineTurnId, interactive, turnDiffRequestCache]);
 
     return { inlineTurnId, expandedFiles, toggleFile, panelFor };
 };

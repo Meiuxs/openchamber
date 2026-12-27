@@ -12,6 +12,7 @@ import {
     changedFilesHeaderKey, changedFilesTotals,
 } from '../../../../message/body/fork/changedFilesCardParts';
 import { canExpandChangedFile, TurnFileInlineDiff } from '../../../../message/body/fork/turnFileInlineDiff';
+import { createTurnDiffRequestCache } from '../../../../message/body/fork/turnFileDiffRequest';
 import { el, iconElement, islandHost, patchChildren, syncAttribute, syncChildren } from '../../dom';
 import type { IslandHandle } from '../../islandHub';
 import type { NativeContext } from '../../types';
@@ -42,6 +43,7 @@ export const createChangedFileChips = (options: ChangedFileChipsOptions) => {
     const expandedFiles = new Set<string>();
     const rows = new Map<string, RowEntry>();
     const panels = new Map<string, PanelEntry>();
+    const turnDiffRequestCache = createTurnDiffRequestCache();
 
     const card = el('div', CHANGED_FILES_CARD_CLASS_NAME);
     const header = el('div', CHANGED_FILES_HEADER_CLASS_NAME);
@@ -180,14 +182,14 @@ export const createChangedFileChips = (options: ChangedFileChipsOptions) => {
     };
 
     const panelFor = (file: TurnChangedFile): HTMLElement => {
-        const previous = panels.get(file.file);
-        if (previous) {
-            previous.handle.update(createElement(TurnFileInlineDiff, { file, turnId: options.inlineTurnId() }));
-            return previous.wrapper;
+        const existing = panels.get(file.file);
+        if (existing) {
+            existing.handle.update(createElement(TurnFileInlineDiff, { file, turnId: options.inlineTurnId(), requestCache: turnDiffRequestCache }));
+            return existing.wrapper;
         }
         const wrapper = el('div', 'flex w-full flex-col');
         const host = islandHost();
-        const handle = options.context().islands.mount(host, createElement(TurnFileInlineDiff, { file, turnId: options.inlineTurnId() }));
+        const handle = options.context().islands.mount(host, createElement(TurnFileInlineDiff, { file, turnId: options.inlineTurnId(), requestCache: turnDiffRequestCache }));
         options.context().islands.requestCommit?.();
         wrapper.append(host);
         panels.set(file.file, { wrapper, host, handle });

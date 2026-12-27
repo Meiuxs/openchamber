@@ -88,6 +88,7 @@ interface FileChangeRecord {
     // it: several edits cannot be shown as one diff.
     patch?: string;
     patchCount: number;
+    order: number;
 }
 
 // Only one call's patch can be shown for a file: a second patch would make the
@@ -104,6 +105,7 @@ export function summarizeLiveActivity(messages: readonly ChatMessageEntry[]): Li
     };
     const changedFiles = new Map<string, FileChangeRecord>();
     const seenCalls = new Set<string>();
+    let nextOrder = 0;
     for (const message of messages) {
         const cwd = '';
         const root = '';
@@ -162,20 +164,29 @@ export function summarizeLiveActivity(messages: readonly ChatMessageEntry[]): Li
                 let record = changedFiles.get(key);
                 if (file.movePath && originalPath) {
                     const previousKey = keyOf(canonicalPath(originalPath));
-                    const previous = previousKey === key ? undefined : changedFiles.get(previousKey);
-                    if (previous) {
+                    const previousRecord = previousKey === key ? undefined : changedFiles.get(previousKey);
+                    if (previousRecord) {
                         changedFiles.delete(previousKey);
                         if (record) {
-                            record.additions += previous.additions;
-                            record.deletions += previous.deletions;
-                            record.complete &&= previous.complete;
+                            record.additions += previousRecord.additions;
+                            record.deletions += previousRecord.deletions;
+                            record.complete &&= previousRecord.complete;
+                            record.order = Math.min(record.order, previousRecord.order);
                         } else {
-                            record = previous;
+                            record = previousRecord;
                         }
                     }
                 }
                 if (!record) {
-                    record = { path: getRelativeFilePath(canonical, root), additions: 0, deletions: 0, complete: true, patchCount: 0 };
+                    record = {
+                        path: getRelativeFilePath(canonical, root),
+                        additions: 0,
+                        deletions: 0,
+                        complete: true,
+                        patchCount: 0,
+                        order: nextOrder,
+                    };
+                    nextOrder += 1;
                 } else if (file.movePath) {
                     record.path = getRelativeFilePath(canonical, root);
                 }
@@ -214,12 +225,14 @@ export function summarizeLiveActivity(messages: readonly ChatMessageEntry[]): Li
         }
     }
     summary.files = changedFiles.size;
-    summary.changedFiles = Array.from(changedFiles.values(), (record) => {
-        if (!record.complete) return { path: record.path };
-        if (record.patch) {
-            return { path: record.path, additions: record.additions, deletions: record.deletions, patch: record.patch };
-        }
-        return { path: record.path, additions: record.additions, deletions: record.deletions };
-    });
+    summary.changedFiles = Array.from(changedFiles.values())
+        .sort((left, right) => left.order - right.order)
+        .map((record) => {
+            if (!record.complete) return { path: record.path };
+            if (record.patch) {
+                return { path: record.path, additions: record.additions, deletions: record.deletions, patch: record.patch };
+            }
+            return { path: record.path, additions: record.additions, deletions: record.deletions };
+        });
     return summary;
 }

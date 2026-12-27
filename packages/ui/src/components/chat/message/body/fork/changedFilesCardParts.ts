@@ -22,12 +22,10 @@ export const changedFilesHeaderKey = (count: number): ChangedFilesHeaderKey => (
 export const changedFilesTotals = (files: readonly TurnChangedFile[]): { added: number; removed: number } | null => {
     let added = 0;
     let removed = 0;
-    let counted = false;
     for (const file of files) {
-        if (file.additions === undefined || file.deletions === undefined) continue;
+        if (file.additions === undefined || file.deletions === undefined) return null;
         added += file.additions;
         removed += file.deletions;
-        counted = true;
     }
-    return counted && (added > 0 || removed > 0) ? { added, removed } : null;
+    return added > 0 || removed > 0 ? { added, removed } : null;
 };
