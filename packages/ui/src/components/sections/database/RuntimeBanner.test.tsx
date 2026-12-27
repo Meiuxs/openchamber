@@ -155,6 +155,20 @@ test('an installed runtime with numeric timestamps renders as ready without an i
   expect(Array.from(document.querySelectorAll('button')).some((entry) => entry.textContent?.trim() === 'Install dbhub')).toBe(false);
 });
 
+test('a detected runtime on a fresh server is ready without starting an install', async () => {
+  // SAFETY: the test fetch returns the status of a managed runtime resolved
+  // right after server startup, where the install phase has not run yet.
+  globalThis.fetch = (async () => Response.json({
+    ok: true,
+    state: { phase: 'idle', version: '2.2.0', source: 'managed' },
+  })) as typeof fetch;
+
+  await renderBanner();
+  await waitFor(() => document.body.textContent?.includes('dbhub 2.2.0 is installed.') === true);
+  expect(document.body.textContent).not.toContain('dbhub is not installed.');
+  expect(Array.from(document.querySelectorAll('button')).some((entry) => entry.textContent?.trim() === 'Install dbhub')).toBe(false);
+});
+
 test('a missing runtime route stays non-blocking and renders nothing', async () => {
   // SAFETY: the test fetch returns the error shape used by requestDbRuntime.
   globalThis.fetch = (async () => Response.json({ ok: false, error: 'not found' }, { status: 404 })) as typeof fetch;

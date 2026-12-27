@@ -72,13 +72,18 @@ export const RuntimeBanner: React.FC = () => {
   if (!state) return null;
 
   const installing = state.phase === 'installing';
+  // `phase` tracks an install started in this server process. A runtime found
+  // through the override, PATH, global install or managed directory is already
+  // usable after a restart, even while phase is still `idle`.
+  const installed = state.phase === 'success'
+    || (state.phase === 'idle' && state.source !== undefined && state.source !== 'npx');
   const disabled = busy || installing;
 
   return (
     <div className="mb-4 flex flex-wrap items-center gap-2 rounded-lg border border-border px-3 py-2">
       <span className="typography-meta font-medium">{t('settings.db.runtime.label')}</span>
 
-      {state.phase === 'success' ? (
+      {installed ? (
         <span className="typography-micro text-emerald-600 dark:text-emerald-400">
           {t('settings.db.runtime.installed', { version: state.version })}
         </span>
@@ -96,7 +101,7 @@ export const RuntimeBanner: React.FC = () => {
         </span>
       )}
 
-      {state.phase === 'idle' ? (
+      {state.phase === 'idle' && !installed ? (
         <Button type="button" size="sm" variant="outline" disabled={disabled} onClick={() => void install()}>
           {t('settings.db.runtime.install')}
         </Button>
