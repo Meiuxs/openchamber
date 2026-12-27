@@ -54,6 +54,7 @@ const { useDbSharedStore } = await import('@/stores/useDbSharedStore');
 const { useDbHealthStore } = await import('@/stores/useDbHealthStore');
 const { useProjectsStore } = await import('@/stores/useProjectsStore');
 const { useUIStore } = await import('@/stores/useUIStore');
+const { healthKeyOf } = await import('@/lib/db-bindings/health');
 type DbBindingView = import('@/lib/db-bindings/dsn').DbBindingView;
 type DbSharedView = import('@/lib/db-bindings/dsn').DbSharedView;
 type DbDirectoryState = import('@/lib/db-bindings/api').DbDirectoryState;
@@ -222,10 +223,10 @@ afterAll(async () => {
   browser.close();
 });
 
-const renderPage = async (view: 'project' | 'shared' = 'project') => {
+const renderPage = async (view: 'project' | 'shared' = 'project', settingsDirectory: string | null = directory) => {
   await act(async () => {
     root.render(
-      <SettingsDirectoryContext.Provider value={directory}>
+      <SettingsDirectoryContext.Provider value={settingsDirectory}>
         <ThemeSystemProvider>
           <I18nProvider>
             <DatabasePage view={view} />
@@ -436,6 +437,12 @@ test('switching a shared binding mode updates readonly through the v2 binding ro
     await openActions('Actions for orders');
     await waitFor(() => document.querySelector('[role="menuitem"]') !== null);
     await act(async () => { menuItem('Switch to read/write').click(); });
+    await waitFor(() => document.body.textContent?.includes('Enable read-write access?') === true);
+    expect(puts.length).toBe(0);
+    const confirm = Array.from(document.querySelectorAll('button'))
+      .find((entry) => entry.textContent?.trim() === 'Enable read-write');
+    if (!(confirm instanceof HTMLButtonElement)) throw new Error('Missing read-write confirmation');
+    await act(async () => { confirm.click(); });
     await waitFor(() => puts.length === 1);
     expect(puts[0]?.url).toBe('/api/db/v2/bindings/bnd_orders');
     expect(puts[0]?.body).toEqual({ readonly: false, dbhubVersion: '2.2.0' });
@@ -464,9 +471,9 @@ test('the shared library error banner retries and the missing definition stays v
   await renderPage();
   expect(cardOf('orders').textContent).toContain('Shared definition deleted');
   await waitFor(() => container.textContent?.includes('Shared library unavailable') === true);
-  const retry = Array.from(container.querySelectorAll('button'))
-    .filter((entry) => entry.textContent?.trim() === 'Retry')
-    .at(-1);
+  const sharedError = Array.from(container.querySelectorAll('p'))
+    .find((entry) => entry.textContent?.trim() === 'Shared library unavailable');
+  const retry = sharedError?.parentElement?.querySelector('button');
   if (!(retry instanceof HTMLButtonElement)) throw new Error('Missing retry button');
   await act(async () => { retry.click(); });
   await waitFor(() => reloadSharedCalls === 1);
@@ -605,6 +612,68 @@ test('copying a binding to another local project posts the target and reloads it
   } finally {
     successSpy.mockRestore();
   }
+});
+
+test('a failed initial load shows an error with retry instead of an empty state', async () => {
+  let ok = false;
+  let attempts = 0;
+  const loadState = mock(async (targetDirectory: BindingLoad): Promise<boolean> => {
+    attempts += 1;
+    if (!ok) return false;
+    useDbBindingStore.setState({
+      stateByDirectory: {
+        [directory]: {
+          bindings: [binding('orders')],
+          primaryId: null,
+          sharedBySlug: {},
+          sharedProblems: [],
+          migrationProblems: [],
+        },
+      },
+    });
+    return Boolean(targetDirectory);
+  });
+  setStores({});
+  useDbBindingStore.setState({ stateByDirectory: {}, loadState });
+
+  await renderPage();
+  await waitFor(() => container.textContent?.includes('Could not load project databases.') === true);
+  expect(container.textContent).not.toContain('No database bindings yet');
+  expect(container.textContent).not.toContain('Bind database');
+  expect(attempts).toBe(1);
+
+  ok = true;
+  const retry = Array.from(container.querySelectorAll('button'))
+    .find((entry) => entry.textContent?.trim() === 'Retry');
+  if (!(retry instanceof HTMLButtonElement)) throw new Error('Missing load retry');
+  await act(async () => { retry.click(); });
+  await waitFor(() => cardOf('orders').textContent.includes('bnd_orders'));
+  expect(attempts).toBeGreaterThanOrEqual(2);
+});
+
+test('without a selected project the page asks for one instead of offering creation', async () => {
+  setStores({});
+  await renderPage('project', null);
+  expect(container.textContent).toContain('Select a project to view and manage its database bindings.');
+  expect(container.textContent).not.toContain('Bind database');
+  expect(container.textContent).not.toContain('No database bindings yet');
+});
+
+test('searching hides the add card and probing bindings show a checking pill', async () => {
+  setStores({ bindings: [binding('orders'), binding('billing')] });
+  useDbHealthStore.setState({ probing: { [healthKeyOf(directory, 'bnd_orders')]: true } });
+  await renderPage();
+  expect(cardOf('orders').textContent).toContain('Checking...');
+  expect(container.textContent).toContain('Bind database');
+
+  const search = container.querySelector<HTMLInputElement>('input[placeholder="Search databases"]');
+  if (!search) throw new Error('Missing database search input');
+  const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+  await act(async () => {
+    setter?.call(search, 'bill');
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  expect(container.textContent).not.toContain('Bind database');
 });
 
 test('enabling a shared definition posts sharedSlug to the v2 bindings route', async () => {

@@ -40,6 +40,7 @@ const { SharedLibraryView } = await import('./SharedLibraryView');
 const { useDbSharedStore } = await import('@/stores/useDbSharedStore');
 const { useDbHealthStore } = await import('@/stores/useDbHealthStore');
 const { useProjectsStore } = await import('@/stores/useProjectsStore');
+const { requestSharedEdit } = await import('./sharedEditNavigation');
 const { createProjectIdFromPath } = await import('@/lib/projectId');
 type DbSharedView = import('@/lib/db-bindings/dsn').DbSharedView;
 type DbSharedStoreState = ReturnType<typeof useDbSharedStore.getState>;
@@ -207,6 +208,7 @@ test('renders scope labels, filters by search, and lists string problems', async
   });
   expect(container.textContent).toContain('No shared databases match "missing".');
   expect(container.textContent).not.toContain('orders.local');
+  expect(container.textContent).not.toContain('Add shared database');
 });
 
 test('editing a shared definition locks the alias and always sends limits', async () => {
@@ -245,6 +247,20 @@ test('editing a shared definition locks the alias and always sends limits', asyn
   } finally {
     successSpy.mockRestore();
   }
+});
+
+test('a pending edit request opens the matching shared definition dialog', async () => {
+  setShared({
+    definitionsBySlug: {
+      billing: definitionOf('billing'),
+      orders: definitionOf('orders'),
+    },
+  });
+  requestSharedEdit('billing');
+  await renderView();
+  await waitFor(() => document.body.textContent?.includes('Edit billing') === true);
+  const aliasInput = document.querySelector<HTMLInputElement>('input[placeholder="orders-db"]');
+  expect(aliasInput?.value).toBe('billing');
 });
 
 test('testing a shared definition probes it by slug with force', async () => {

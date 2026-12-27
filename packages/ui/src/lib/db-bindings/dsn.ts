@@ -20,6 +20,15 @@ export interface DbToolsConfig {
 export const DB_SSL_MODES = ['', 'disable', 'prefer', 'require', 'verify-ca', 'verify-full'] as const;
 export type DbSslMode = (typeof DB_SSL_MODES)[number];
 
+/** Mirrors the backend's supportedSslModesFor so forms never offer a rejected mode. */
+export const dbSslModesForEngine = (engine: DbEngine): readonly DbSslMode[] => {
+  if (engine === 'sqlite') return [''];
+  if (engine === 'sqlserver' || engine === 'oracle' || engine === 'clickhouse') {
+    return ['', 'disable', 'require', 'verify-full'];
+  }
+  return ['', 'disable', 'require', 'verify-ca', 'verify-full'];
+};
+
 export type DbSshAuthKind = 'key' | 'password' | 'agent';
 
 export interface DbSshConfig {

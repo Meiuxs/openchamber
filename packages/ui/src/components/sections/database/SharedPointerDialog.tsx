@@ -66,10 +66,18 @@ export const SharedPointerDialog: React.FC<SharedPointerDialogProps> = ({
           </DialogHeader>
 
           <dl className="grid grid-cols-2 gap-2 typography-meta">
-            <dt className="text-muted-foreground">{t('settings.db.dialog.hostLabel')}</dt>
-            <dd className="font-mono">{endpoint}</dd>
-            <dt className="text-muted-foreground">{t('settings.db.dialog.databaseLabel')}</dt>
-            <dd className="font-mono">{binding.engine === 'sqlite' ? sqliteLabel : binding.database}</dd>
+            {binding.engine !== 'sqlite' ? (
+              <>
+                <dt className="text-muted-foreground">{t('settings.db.dialog.hostLabel')}</dt>
+                <dd className="font-mono">{endpoint}</dd>
+              </>
+            ) : null}
+            <dt className="text-muted-foreground">{
+              binding.engine === 'sqlite'
+                ? t('settings.db.dialog.sqlitePathLabel')
+                : t('settings.db.dialog.databaseLabel')
+            }</dt>
+            <dd className="font-mono break-all">{binding.database}</dd>
             <dt className="text-muted-foreground">{t('settings.sharedDb.enable.modeLabel')}</dt>
             <dd>{t(readonly ? 'settings.db.grid.readonly' : 'settings.db.grid.readwrite')}</dd>
             <dt className="text-muted-foreground">{t('settings.mcp.grid.scope.project')}</dt>
@@ -77,7 +85,12 @@ export const SharedPointerDialog: React.FC<SharedPointerDialogProps> = ({
           </dl>
 
           <div className="flex flex-wrap gap-2">
-            <Button variant="outline" size="sm" onClick={() => run(onSwitchMode)}>
+            <Button
+              variant="outline"
+              size="sm"
+              disabled={busy}
+              onClick={() => run(onSwitchMode)}
+            >
               {t(readonly ? 'settings.sharedDb.project.action.readwrite' : 'settings.sharedDb.project.action.readonly')}
             </Button>
             <Button variant="outline" size="sm" onClick={() => run(onEditShared)}>

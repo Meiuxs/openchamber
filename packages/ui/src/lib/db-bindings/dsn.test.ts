@@ -5,6 +5,7 @@ import {
   buildDbBindingPrompt,
   buildDbDsn,
   dbBindingPromptFor,
+  dbSslModesForEngine,
   defaultDbPortFor,
   isBindingComplete,
   isValidBindingAlias,
@@ -56,6 +57,17 @@ const binding = (overrides: Partial<DbBindingView> = {}): DbBindingView => ({
   createdAt: '2026-01-01T00:00:00.000Z',
   updatedAt: '2026-01-02T00:00:00.000Z',
   ...overrides,
+});
+
+describe('dbSslModesForEngine', () => {
+  test('mirrors the backend supported modes per engine', () => {
+    expect(dbSslModesForEngine('sqlite')).toEqual(['']);
+    expect(dbSslModesForEngine('postgresql')).toEqual(['', 'disable', 'require', 'verify-ca', 'verify-full']);
+    expect(dbSslModesForEngine('mysql')).toEqual(['', 'disable', 'require', 'verify-ca', 'verify-full']);
+    expect(dbSslModesForEngine('sqlserver')).toEqual(['', 'disable', 'require', 'verify-full']);
+    expect(dbSslModesForEngine('oracle')).toEqual(['', 'disable', 'require', 'verify-full']);
+    expect(dbSslModesForEngine('clickhouse')).toEqual(['', 'disable', 'require', 'verify-full']);
+  });
 });
 
 describe('parseDbConnectionUrl', () => {

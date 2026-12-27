@@ -50,6 +50,7 @@ import {
   scopeCountKey,
 } from './databaseSharedLogic';
 import { distributeSharedPointer } from './sharedDistribution';
+import { clearSharedEdit, peekSharedEdit } from './sharedEditNavigation';
 
 const relativeTimeOf = (iso: string): string => {
   const date = new Date(iso);
@@ -70,6 +71,7 @@ export const SharedLibraryView: React.FC = () => {
   const removeShared = useDbSharedStore((state) => state.removeShared);
   const npmRegistry = useUIStore((state) => state.npmRegistry);
   const healthByKey = useDbHealthStore((state) => state.byKey);
+  const probingByKey = useDbHealthStore((state) => state.probing);
   const probeSharedDefinition = useDbHealthStore((state) => state.probeShared);
   const forgetSharedHealth = useDbHealthStore((state) => state.forgetShared);
   const projects = useProjectsStore((state) => state.projects);
@@ -92,6 +94,19 @@ export const SharedLibraryView: React.FC = () => {
   React.useEffect(() => {
     void ensureLoaded();
   }, [ensureLoaded]);
+
+  React.useEffect(() => {
+    if (!loaded) {
+      if (error) clearSharedEdit();
+      return;
+    }
+    const slug = peekSharedEdit();
+    if (!slug) return;
+    const definition = definitionsBySlug[slug];
+    if (!definition) return;
+    clearSharedEdit();
+    setDialog({ definition });
+  }, [error, loaded, definitionsBySlug]);
 
   const allDefinitions = React.useMemo(() => Object.values(definitionsBySlug), [definitionsBySlug]);
   const definitions = React.useMemo(() => {
@@ -216,7 +231,9 @@ export const SharedLibraryView: React.FC = () => {
   return (
     <>
       <SettingsCardToolbar
-        search={{ value: search, onChange: setSearch, placeholder: t('settings.sharedDb.grid.searchPlaceholder') }}
+        search={allDefinitions.length > 0
+          ? { value: search, onChange: setSearch, placeholder: t('settings.sharedDb.grid.searchPlaceholder') }
+          : null}
         actions={<span className="typography-micro text-muted-foreground">{t('settings.sharedDb.grid.scopeHint')}</span>}
       />
       <DatabaseTransferActions scope="shared" onImported={async () => { await reload(); }} />
@@ -241,12 +258,14 @@ export const SharedLibraryView: React.FC = () => {
         </p>
       ) : null}
       <div className={SETTINGS_CARD_GRID_CLASS}>
-        <SettingsAddCard
-          label={t('settings.sharedDb.grid.addTitle')}
-          hint={t('settings.sharedDb.grid.addHint')}
-          onClick={() => setDialog({ definition: null })}
-          settingsItem="db.shared.create"
-        />
+        {!search.trim() || allDefinitions.length === 0 ? (
+          <SettingsAddCard
+            label={t('settings.sharedDb.grid.addTitle')}
+            hint={t('settings.sharedDb.grid.addHint')}
+            onClick={() => setDialog({ definition: null })}
+            settingsItem="db.shared.create"
+          />
+        ) : null}
         {definitions.map((definition) => {
           const health = healthByKey[sharedHealthKeyOf(definition.slug)];
           const badge = healthBadgeOf(health, t);
@@ -268,7 +287,10 @@ export const SharedLibraryView: React.FC = () => {
                   {definition.status === 'missingSecret' ? (
                     <SettingsCardPill tone="error">{t('settings.db.grid.status.missingSecret')}</SettingsCardPill>
                   ) : null}
-                  <DatabaseHealthPill entry={health} />
+                  <DatabaseHealthPill
+                    entry={health}
+                    checking={probingByKey[sharedHealthKeyOf(definition.slug)] === true}
+                  />
                 </>
               )}
               footer={<SettingsCardChip>{t('settings.sharedDb.grid.updatedAt', { time: relativeTimeOf(definition.updatedAt) })}</SettingsCardChip>}

@@ -19,6 +19,7 @@ import { useProjectsStore } from '@/stores/useProjectsStore';
 import {
   DB_ENGINE_PORTS,
   bindingInputOf,
+  dbSslModesForEngine,
   isValidBindingAlias,
   parseDbConnectionUrl,
   suggestBindingAlias,
@@ -128,6 +129,8 @@ export const BindingDialog: React.FC<BindingDialogProps> = ({
     setDraft((prev) => ({ ...prev, ...changes }));
     setTest({ kind: 'idle' });
     setSshTest({ kind: 'idle' });
+    // A successful paste note describes fields the user may have just changed.
+    if (Object.keys(changes).some((key) => key !== 'alias')) setParseNote(null);
   };
 
   const applyDsn = (raw: string) => {
@@ -144,9 +147,11 @@ export const BindingDialog: React.FC<BindingDialogProps> = ({
       return;
     }
     setDsnInvalid(false);
+    const parsedSslMode = dbSslModesForEngine(parsed.engine).includes(parsed.sslMode) ? parsed.sslMode : '';
     setDraft((prev) => ({
       ...prev,
       ...parsed,
+      sslMode: parsedSslMode,
       sslRootCert: parsed.sslRootCert ?? '',
       sslCert: parsed.sslCert ?? '',
       sslKey: parsed.sslKey ?? '',

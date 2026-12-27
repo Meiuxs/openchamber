@@ -17,10 +17,10 @@ import {
 import { useI18n } from '@/lib/i18n';
 import {
   DB_ENGINES,
-  DB_SSL_MODES,
   DEFAULT_DBHUB_VERSION,
   DEFAULT_SSH_KEY_PATH,
   defaultDbPortFor,
+  dbSslModesForEngine,
   isDefaultDbPortFor,
   isValidBindingAlias,
   type DbBindingSpec,
@@ -100,7 +100,13 @@ export const DbConnectionFields: React.FC<DbConnectionFieldsProps> = ({
       ? { name: text.trim(), description: '' }
       : { name: text.slice(0, at).trim(), description: text.slice(at + 1).trim() };
   };
-  const sslValues = [SSL_DEFAULT, ...DB_SSL_MODES.filter((mode) => mode !== '' && mode !== 'prefer')];
+  // Mirror the backend's supportedSslModesFor: dbhub rejects verify-ca for
+  // SQL Server, Oracle and ClickHouse, and prefers are rejected everywhere.
+  const supportedSslModes = (engine: DbEngine): readonly string[] =>
+    [SSL_DEFAULT, ...dbSslModesForEngine(engine).filter((mode) => mode !== '')];
+  const isSslModeSupported = (engine: DbEngine, mode: DbSslMode): boolean =>
+    dbSslModesForEngine(engine).includes(mode);
+  const sslValues = supportedSslModes(draft.engine);
   const selectedSsl = draft.sslMode === '' ? SSL_DEFAULT : draft.sslMode;
 
   const changeEngine = (engine: DbEngine) => {
@@ -109,20 +115,21 @@ export const DbConnectionFields: React.FC<DbConnectionFieldsProps> = ({
       patch({ engine, host: '', port: '', username: '', password: '', sslMode: '', sslRootCert: '', sslCert: '', sslKey: '', ssh: null });
       return;
     }
+    const sslMode: DbSslMode = isSslModeSupported(engine, draft.sslMode) ? draft.sslMode : '';
     const port = isDefaultDbPortFor(draft.engine, draft.port, draft.sslMode)
-      ? defaultDbPortFor(engine, draft.sslMode)
+      ? defaultDbPortFor(engine, sslMode)
       : draft.port;
     if (engine !== 'postgresql') {
-      patch({ engine, port, sslRootCert: '', sslCert: '', sslKey: '' });
+      patch({ engine, port, sslMode, sslRootCert: '', sslCert: '', sslKey: '' });
       return;
     }
-    patch({ engine, port });
+    patch({ engine, port, sslMode });
   };
 
   const changeSslMode = (value: string) => {
     const sslMode: DbSslMode = value === SSL_DEFAULT
       ? ''
-      : (DB_SSL_MODES.find((mode) => mode === value) ?? '');
+      : (dbSslModesForEngine(draft.engine).find((mode) => mode === value) ?? '');
     if (isDefaultDbPortFor(draft.engine, draft.port, draft.sslMode)) {
       patch({ sslMode, port: defaultDbPortFor(draft.engine, sslMode) });
       return;
@@ -167,15 +174,17 @@ export const DbConnectionFields: React.FC<DbConnectionFieldsProps> = ({
 
   return (
     <div className="space-y-3">
-      <Textarea
-        value={dsnText}
-        onChange={(e) => onDsnChange(e.target.value)}
-        placeholder={t('settings.db.dialog.dsnPastePlaceholder')}
-        rows={2}
-        className="font-mono typography-meta"
-        spellCheck={false}
-        aria-label={t('settings.db.dialog.dsnPasteLabel')}
-      />
+      <label className="block space-y-1">
+        <span className="typography-meta text-muted-foreground">{t('settings.db.dialog.dsnPasteLabel')}</span>
+        <Textarea
+          value={dsnText}
+          onChange={(e) => onDsnChange(e.target.value)}
+          placeholder={t('settings.db.dialog.dsnPastePlaceholder')}
+          rows={2}
+          className="font-mono typography-meta"
+          spellCheck={false}
+        />
+      </label>
       {parseNote ? (
         <p className="typography-micro text-emerald-600 dark:text-emerald-400">{parseNote}</p>
       ) : dsnInvalid ? (
@@ -197,8 +206,8 @@ export const DbConnectionFields: React.FC<DbConnectionFieldsProps> = ({
         ))}
       </div>
 
-      <div className="grid grid-cols-2 gap-3">
-        <label className="col-span-2 space-y-1">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+        <label className="sm:col-span-2 space-y-1">
           <span className="typography-meta text-muted-foreground">{t('settings.db.dialog.aliasLabel')}</span>
           <Input
             value={draft.alias}
@@ -213,7 +222,7 @@ export const DbConnectionFields: React.FC<DbConnectionFieldsProps> = ({
         </label>
 
         {sqlite ? (
-          <label className="col-span-2 space-y-1">
+          <label className="sm:col-span-2 space-y-1">
             <span className="typography-meta text-muted-foreground">{t('settings.db.dialog.sqlitePathLabel')}</span>
             <Input
               value={draft.database}
@@ -297,7 +306,7 @@ export const DbConnectionFields: React.FC<DbConnectionFieldsProps> = ({
             </label>
             {draft.engine === 'postgresql' ? (
               <>
-                <label className="col-span-2 space-y-1">
+                <label className="sm:col-span-2 space-y-1">
                   <span className="typography-meta text-muted-foreground">{t('settings.db.dialog.sslRootCertLabel')}</span>
                   <Input
                     value={draft.sslRootCert ?? ''}
@@ -384,7 +393,7 @@ export const DbConnectionFields: React.FC<DbConnectionFieldsProps> = ({
               />
             </div>
             {draft.ssh ? (
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
                 <label className="space-y-1">
                   <span className="typography-meta text-muted-foreground">{t('settings.db.dialog.sshHostLabel')}</span>
                   <Input
@@ -437,7 +446,7 @@ export const DbConnectionFields: React.FC<DbConnectionFieldsProps> = ({
                   </Select>
                 </label>
                 {draft.ssh.auth !== 'agent' ? (
-                  <label className="col-span-2 space-y-1">
+                  <label className="sm:col-span-2 space-y-1">
                     <span className="typography-meta text-muted-foreground">{t('settings.db.dialog.sshKeyPathLabel')}</span>
                     <Input
                       value={draft.ssh.keyPath ?? ''}
@@ -452,7 +461,7 @@ export const DbConnectionFields: React.FC<DbConnectionFieldsProps> = ({
                   </label>
                 ) : null}
                 {draft.ssh.auth === 'password' ? (
-                  <label className="col-span-2 space-y-1">
+                  <label className="sm:col-span-2 space-y-1">
                     <span className="typography-meta text-muted-foreground">{t('settings.db.dialog.sshPasswordLabel')}</span>
                     <Input
                       type="password"
@@ -467,7 +476,7 @@ export const DbConnectionFields: React.FC<DbConnectionFieldsProps> = ({
                   </label>
                 ) : null}
                 {draft.ssh.auth === 'key' ? (
-                  <label className="col-span-2 space-y-1">
+                  <label className="sm:col-span-2 space-y-1">
                     <span className="typography-meta text-muted-foreground">{t('settings.db.dialog.sshPassphraseLabel')}</span>
                     <Input
                       type="password"
@@ -511,7 +520,7 @@ export const DbConnectionFields: React.FC<DbConnectionFieldsProps> = ({
           {t('settings.db.dialog.advancedSummary')}
         </DisclosureSummary>
         {showVersion ? (
-          <div className="mt-2 grid grid-cols-2 gap-3">
+          <div className="mt-2 grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="space-y-1">
               <span className="typography-meta text-muted-foreground">{t('settings.db.dialog.versionLabel')}</span>
               <Input

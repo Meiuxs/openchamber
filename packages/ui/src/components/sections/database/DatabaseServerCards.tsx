@@ -43,6 +43,7 @@ interface DatabaseServerCardsProps {
   sharedBySlug: Record<string, DbSharedView>;
   effectivePrimaryId: string | null;
   healthOf: (bindingId: string) => DbHealthEntry | undefined;
+  probingOf?: (bindingId: string) => boolean;
   onEdit: (bindingId: string) => void;
   onEditShared: (sharedSlug?: string) => void;
   onOpenPointer: (bindingId: string) => void;
@@ -63,6 +64,7 @@ export const DatabaseServerCards: React.FC<DatabaseServerCardsProps> = ({
   sharedBySlug,
   effectivePrimaryId,
   healthOf,
+  probingOf,
   onEdit,
   onEditShared,
   onOpenPointer,
@@ -100,6 +102,7 @@ export const DatabaseServerCards: React.FC<DatabaseServerCardsProps> = ({
         const isShared = sharedSlug !== null;
         const isPrimary = effectivePrimaryId === binding.id;
         const health = healthOf(binding.id);
+        const checking = probingOf?.(binding.id) === true;
         const badge = healthBadgeOf(health, t);
         const description = badge && health && !health.ok ? badge.description : undefined;
         const disabled = binding.disabled || binding.status === 'disabled';
@@ -118,7 +121,7 @@ export const DatabaseServerCards: React.FC<DatabaseServerCardsProps> = ({
             {binding.ssh ? <SettingsCardChip>SSH</SettingsCardChip> : null}
             {isPrimary ? <SettingsCardPill tone="info">{t('settings.db.grid.primaryBadge')}</SettingsCardPill> : null}
             <StatusPill status={binding.status} />
-            <HealthPill entry={health} />
+            <HealthPill entry={health} checking={checking} />
           </>
         );
 

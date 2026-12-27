@@ -10,6 +10,7 @@ import {
 } from '@/components/ui/dialog';
 import { toast } from '@/components/ui';
 import { Icon } from '@/components/icon/Icon';
+import { useConfirmDialog } from '@/components/ui/confirm-dialog';
 import { SettingsPageLayout } from '@/components/sections/shared/SettingsPageLayout';
 import { SettingsProjectSelector } from '@/components/sections/shared/SettingsProjectSelector';
 import {
@@ -65,6 +66,7 @@ import { RuntimeBanner } from './RuntimeBanner';
 import { SharedLibraryView } from './SharedLibraryView';
 import { SharedPointerDialog } from './SharedPointerDialog';
 import { emptySpec } from './bindingSpec';
+import { requestSharedEdit } from './sharedEditNavigation';
 import {
   isSharedScopeSupportedDirectory,
   newDefinitionProjectIds,
@@ -88,13 +90,20 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
   const ensureShared = useDbSharedStore((state) => state.ensureLoaded);
   const retryShared = useDbSharedStore((state) => state.reload);
   const healthByKey = useDbHealthStore((state) => state.byKey);
+  const probingByKey = useDbHealthStore((state) => state.probing);
   const probeHealth = useDbHealthStore((state) => state.probe);
   const probeSharedDefinition = useDbHealthStore((state) => state.probeShared);
   const forgetHealth = useDbHealthStore((state) => state.forget);
+  const { confirm: confirmAction, dialog: confirmDialog } = useConfirmDialog();
   const [search, setSearch] = React.useState('');
   const [sort, setSort] = React.useState<SortOrder>('name');
   const [isRefreshing, setIsRefreshing] = React.useState(false);
+  const [loadAttempt, setLoadAttempt] = React.useState(0);
+  const [loadFinished, setLoadFinished] = React.useState(false);
+  const [loadFailed, setLoadFailed] = React.useState(false);
   const [testingAll, setTestingAll] = React.useState(false);
+  const loadRequestRef = React.useRef(0);
+  const currentDirectoryRef = React.useRef(settingsDirectory);
   const [dialog, setDialog] = React.useState<{ spec: DbBindingSpec; existingId: string | null } | null>(null);
   const [deleteTarget, setDeleteTarget] = React.useState<DbBindingView | null>(null);
   const [isDeleting, setIsDeleting] = React.useState(false);
@@ -106,7 +115,42 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
   const configProblems = [...(directoryState?.migrationProblems ?? []), ...(directoryState?.sharedProblems ?? [])];
 
   React.useEffect(() => {
-    void loadState(settingsDirectory);
+    currentDirectoryRef.current = settingsDirectory;
+  }, [settingsDirectory]);
+
+  React.useEffect(() => {
+    if (!settingsDirectory) {
+      loadRequestRef.current += 1;
+      setLoadFinished(true);
+      setLoadFailed(false);
+      return;
+    }
+    let cancelled = false;
+    const requestId = loadRequestRef.current + 1;
+    loadRequestRef.current = requestId;
+    setLoadFinished(false);
+    setLoadFailed(false);
+    void loadState(settingsDirectory).then((ok) => {
+      if (cancelled || loadRequestRef.current !== requestId) return;
+      setLoadFailed(!ok);
+      setLoadFinished(true);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [loadAttempt, loadState, settingsDirectory]);
+
+  const reloadProjectState = React.useCallback(async (): Promise<boolean> => {
+    const directory = settingsDirectory;
+    if (!directory) return false;
+    const requestId = loadRequestRef.current + 1;
+    loadRequestRef.current = requestId;
+    const ok = await loadState(directory);
+    if (currentDirectoryRef.current === directory && loadRequestRef.current === requestId) {
+      setLoadFailed(!ok);
+      setLoadFinished(true);
+    }
+    return ok;
   }, [loadState, settingsDirectory]);
 
   React.useEffect(() => {
@@ -119,7 +163,12 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
     setEnableTarget(null);
     setPointerTargetId(null);
     setCopyTarget(null);
+    setSearch('');
   }, [view]);
+
+  React.useEffect(() => {
+    setSearch('');
+  }, [settingsDirectory]);
 
   /**
    * Probe every enabled binding once. Results are cached for a minute and
@@ -149,6 +198,10 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
   const healthOf = React.useCallback(
     (bindingId: string): DbHealthEntry | undefined => healthByKey[healthKeyOf(settingsDirectory, bindingId)],
     [healthByKey, settingsDirectory],
+  );
+  const probingOf = React.useCallback(
+    (bindingId: string): boolean => probingByKey[healthKeyOf(settingsDirectory, bindingId)] === true,
+    [probingByKey, settingsDirectory],
   );
 
   const existingAliases = React.useMemo(() => bindings.map((binding) => binding.alias), [bindings]);
@@ -189,7 +242,18 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
       const targets = bindings
         .filter((binding) => isUsableDbBinding(binding))
         .map((binding) => ({ directory: settingsDirectory, bindingId: binding.id }));
-      await probeInBatches(targets, 3, (target) => probeHealth({ ...target, force: true }));
+      const results: DbHealthEntry[] = [];
+      await probeInBatches(targets, 3, async (target) => {
+        const entry = await probeHealth({ ...target, force: true });
+        if (entry) results.push(entry);
+      });
+      if (results.length > 0) {
+        const reachable = results.filter((entry) => entry.ok).length;
+        const unreachable = results.length - reachable;
+        const summary = t('settings.db.grid.testAllSummary', { reachable, unreachable });
+        if (unreachable === 0) toast.success(summary);
+        else toast.warning(summary);
+      }
     } finally {
       setTestingAll(false);
     }
@@ -255,12 +319,23 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
   const handleRefresh = () => {
     if (isRefreshing) return;
     setIsRefreshing(true);
+    const directory = settingsDirectory;
+    const requestId = loadRequestRef.current + 1;
+    loadRequestRef.current = requestId;
     const minSpin = new Promise((resolve) => setTimeout(resolve, 500));
     void Promise.all([
-      loadState(settingsDirectory),
+      loadState(directory),
       retryShared(),
       minSpin,
-    ]).then(() => probeEnabledBindings(true)).catch(() => undefined).finally(() => setIsRefreshing(false));
+    ]).then(async ([loaded]) => {
+      if (currentDirectoryRef.current !== directory) return;
+      if (directory) {
+        if (loadRequestRef.current !== requestId) return;
+        setLoadFailed(loaded === false);
+        setLoadFinished(true);
+      }
+      await probeEnabledBindings(true);
+    }).catch(() => undefined).finally(() => setIsRefreshing(false));
   };
 
   const handleAdd = () => {
@@ -324,6 +399,17 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
 
   const handleSwitchSharedMode = async (binding: DbBindingView, readonly: boolean) => {
     if (!settingsDirectory) return;
+    if (!readonly) {
+      const confirmed = await confirmAction({
+        title: t('settings.sharedDb.confirm.readwriteTitle'),
+        message: t('settings.sharedDb.confirm.readwriteDescription', {
+          name: binding.alias || binding.sharedSlug || binding.id,
+        }),
+        action: t('settings.sharedDb.confirm.readwriteAction'),
+        destructive: true,
+      });
+      if (!confirmed) return;
+    }
     try {
       const result = await updateSharedEnableRequest(runtimeFetch, settingsDirectory, binding, { readonly });
       if (!result.ok) {
@@ -406,8 +492,9 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
     }
   };
 
-  const openSharedLibrary = () => {
+  const openSharedLibrary = (sharedSlug?: string) => {
     setPointerTargetId(null);
+    requestSharedEdit(sharedSlug);
     useUIStore.getState().openSettingsAt('shared-databases');
   };
 
@@ -420,6 +507,7 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
       >
         <DatabaseScopeSwitcher view={view} />
         <GatewayAvailabilityBanner gateway={gateway} />
+        <RuntimeBanner />
         <SharedLibraryView />
       </SettingsPageLayout>
     );
@@ -449,40 +537,36 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
           </ul>
         </div>
       ) : null}
-      <DatabaseTransferActions
-        scope="project"
-        directory={settingsDirectory}
-        onImported={async () => {
-          await loadState(settingsDirectory);
-          await retryShared();
-        }}
-      />
-      <DatabaseOptionsSection />
       <SettingsCardToolbar
-        search={{
-          value: search,
-          onChange: setSearch,
-          placeholder: t('settings.db.grid.searchPlaceholder'),
-        }}
+        search={bindings.length > 0
+          ? {
+            value: search,
+            onChange: setSearch,
+            placeholder: t('settings.db.grid.searchPlaceholder'),
+          }
+          : null}
         actions={(
           <>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="text-muted-foreground"
-              onClick={() => setSort((current) => (current === 'name' ? 'updated' : 'name'))}
-              aria-label={t('settings.db.grid.sortAria')}
-              title={t('settings.db.grid.sortAria')}
-            >
-              <Icon name="arrow-up-down" className="size-4" />
-              <span>{t(sort === 'name' ? 'settings.db.grid.sort.name' : 'settings.db.grid.sort.updated')}</span>
-            </Button>
+            {bindings.length > 0 ? (
+              <Button
+                variant="ghost"
+                size="sm"
+                className="text-muted-foreground"
+                onClick={() => setSort((current) => (current === 'name' ? 'updated' : 'name'))}
+                aria-label={t('settings.db.grid.sortAria')}
+                title={t('settings.db.grid.sortAria')}
+              >
+                <Icon name="arrow-up-down" className="size-4" />
+                <span>{t(sort === 'name' ? 'settings.db.grid.sort.name' : 'settings.db.grid.sort.updated')}</span>
+              </Button>
+            ) : null}
             {bindings.length > 0 && gatewayAvailable ? (
               <Button
                 variant="ghost"
                 size="sm"
                 className="w-7 shrink-0 px-0 text-muted-foreground"
                 disabled={testingAll || !settingsDirectory}
+                aria-busy={testingAll}
                 onClick={() => void handleTestAll()}
                 aria-label={t('settings.db.grid.action.testAll')}
                 title={t('settings.db.grid.action.testAll')}
@@ -496,8 +580,8 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
               className="w-7 shrink-0 px-0 text-muted-foreground"
               disabled={isRefreshing}
               onClick={handleRefresh}
-              aria-label={t('settings.mcp.sidebar.actions.refreshStatusAria')}
-              title={t('settings.mcp.sidebar.actions.refreshStatusTitle')}
+              aria-label={t('settings.db.grid.refreshAria')}
+              title={t('settings.db.grid.refreshAria')}
             >
               <Icon name="refresh" className={cn('size-4', isRefreshing && 'animate-spin')} />
             </Button>
@@ -513,7 +597,7 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
             variant="outline"
             size="sm"
             onClick={() => {
-              void retryShared().then(() => loadState(settingsDirectory));
+              void retryShared().then(() => reloadProjectState());
             }}
           >
             {t('settings.sharedDb.project.retry')}
@@ -521,34 +605,54 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
         </div>
       ) : null}
 
-      {bindings.length === 0 ? (
-        <p className="py-6 typography-meta text-muted-foreground">{t('settings.db.grid.empty')}</p>
-      ) : filteredBindings.length === 0 ? (
-        <p className="py-6 typography-meta text-muted-foreground">
-          {t('settings.db.grid.noMatches', { query: search.trim() })}
-        </p>
-      ) : bindings.length > 1 && !effectivePrimaryId && primaryHintBinding ? (
-        <p className="pb-2 typography-micro text-muted-foreground">
-          {t('settings.db.grid.noPrimaryHint', {
-            name: primaryHintBinding.alias || primaryHintBinding.id,
-          })}
-        </p>
+      {!settingsDirectory ? (
+        <p className="py-6 typography-meta text-muted-foreground">{t('settings.db.grid.projectRequired')}</p>
+      ) : !directoryState && !loadFinished ? (
+        <p className="py-6 typography-meta text-muted-foreground">{t('settings.db.grid.loading')}</p>
+      ) : null}
+
+      {settingsDirectory && loadFinished && loadFailed ? (
+        <div role="alert" className="mb-4 flex flex-wrap items-center gap-3 rounded-lg border border-destructive/30 bg-destructive/5 px-3 py-2">
+          <p className="typography-meta text-destructive">{t('settings.db.grid.loadFailed')}</p>
+          <Button variant="outline" size="sm" onClick={() => setLoadAttempt((value) => value + 1)}>
+            {t('settings.sharedDb.project.retry')}
+          </Button>
+        </div>
+      ) : null}
+
+      {settingsDirectory && directoryState ? (
+        bindings.length === 0 ? (
+          <p className="py-6 typography-meta text-muted-foreground">{t('settings.db.grid.empty')}</p>
+        ) : filteredBindings.length === 0 ? (
+          <p className="py-6 typography-meta text-muted-foreground">
+            {t('settings.db.grid.noMatches', { query: search.trim() })}
+          </p>
+        ) : bindings.length > 1 && !effectivePrimaryId && primaryHintBinding ? (
+          <p className="pb-2 typography-micro text-muted-foreground">
+            {t('settings.db.grid.noPrimaryHint', {
+              name: primaryHintBinding.alias || primaryHintBinding.id,
+            })}
+          </p>
+        ) : null
       ) : null}
 
       <div className={SETTINGS_CARD_GRID_CLASS}>
-        <SettingsAddCard
-          label={t('settings.db.grid.addTitle')}
-          hint={t('settings.db.grid.addHint')}
-          onClick={handleAdd}
-          settingsItem="db.create"
-        />
+        {settingsDirectory && directoryState && !(bindings.length > 0 && search.trim()) ? (
+          <SettingsAddCard
+            label={t('settings.db.grid.addTitle')}
+            hint={t('settings.db.grid.addHint')}
+            onClick={handleAdd}
+            settingsItem="db.create"
+          />
+        ) : null}
         <DatabaseServerCards
-          bindings={filteredBindings}
+          bindings={directoryState ? filteredBindings : []}
           sharedBySlug={sharedBySlug}
           effectivePrimaryId={effectivePrimaryId}
           healthOf={healthOf}
+          probingOf={probingOf}
           onEdit={handleEdit}
-          onEditShared={openSharedLibrary}
+          onEditShared={(sharedSlug) => openSharedLibrary(sharedSlug)}
           onOpenPointer={setPointerTargetId}
           onDelete={(bindingId) => {
             const binding = bindings.find((entry) => entry.id === bindingId) ?? null;
@@ -590,9 +694,13 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
                   badges={(
                     <>
                       <SettingsCardChip>{t('settings.sharedDb.grid.globalBadge')}</SettingsCardChip>
-                      <HealthPill entry={health} />
+                      <HealthPill
+                        entry={health}
+                        checking={probingByKey[sharedHealthKeyOf(definition.slug)] === true}
+                      />
                     </>
                   )}
+                  onOpen={() => setEnableTarget(definition.slug)}
                   actionsLabel={t('settings.mcp.grid.actionsAria', { name: definition.alias })}
                   actions={[
                     { label: t('settings.db.grid.action.test'), icon: 'refresh', onSelect: () => void handleTestSharedDefinition(definition) },
@@ -604,6 +712,18 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
           </div>
         </section>
       ) : null}
+
+      <DatabaseTransferActions
+        scope="project"
+        directory={settingsDirectory}
+        onImported={async () => {
+          await reloadProjectState();
+          await retryShared();
+        }}
+      />
+      <DatabaseOptionsSection />
+
+      {confirmDialog}
 
       <Dialog open={deleteTarget !== null} onOpenChange={(open) => { if (!open && !isDeleting) setDeleteTarget(null); }}>
         <DialogContent className="max-w-md">
@@ -661,7 +781,7 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
           definition={pointerDefinition}
           onClose={() => setPointerTargetId(null)}
           onSwitchMode={() => handleSwitchSharedMode(pointerBinding, !pointerBinding.readonly)}
-          onEditShared={openSharedLibrary}
+          onEditShared={() => openSharedLibrary(pointerBinding.sharedSlug ?? undefined)}
           onRemove={() => handleRemoveShared(pointerBinding)}
         />
       ) : null}

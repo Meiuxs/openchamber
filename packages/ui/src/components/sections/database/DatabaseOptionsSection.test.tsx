@@ -153,11 +153,25 @@ test('rejects a non-integer max rows value without sending a request', async () 
   expect(calls.some((call) => call.method === 'PUT')).toBe(false);
 });
 
-test('a failed options load shows an error without breaking the section', async () => {
+test('a failed options load hides the form and retries instead of saving defaults', async () => {
+  let fail = true;
   // SAFETY: the test fetch returns the error shape used by requestDbOptions.
-  globalThis.fetch = (async () => Response.json({ ok: false, error: 'offline' }, { status: 500 })) as typeof fetch;
+  globalThis.fetch = (async () => {
+    if (fail) return Response.json({ ok: false, error: 'offline' }, { status: 500 });
+    return Response.json({
+      ok: true,
+      options: { defaultMaxRows: 200, exportDir: '', announceAccessPolicy: true },
+      secretStorage: 'system',
+    });
+  }) as typeof fetch;
   await renderSection();
   await waitFor(() => document.body.textContent?.includes('offline') === true);
   expect(document.body.textContent).toContain('Database options error: offline');
-  expect(buttonWithText('Save').disabled).toBe(false);
+  expect(Array.from(document.querySelectorAll('button'))
+    .some((entry) => entry.textContent?.trim() === 'Save')).toBe(false);
+
+  fail = false;
+  await act(async () => { buttonWithText('Retry').click(); });
+  await waitFor(() => inputByLabel('Default max rows').value === '200');
+  expect(buttonWithText('Save').disabled).toBe(true);
 });

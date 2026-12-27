@@ -9,6 +9,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog';
+import { DisclosureSummary } from '@/components/ui/disclosure-summary';
 import { Input } from '@/components/ui/input';
 import { toast } from '@/components/ui';
 import { useI18n } from '@/lib/i18n';
@@ -80,17 +81,27 @@ export const EnableSharedBindingDialog: React.FC<EnableSharedBindingDialogProps>
                 </Button>
               ))}
             </div>
+            {mode === 'readwrite' ? (
+              <p className="typography-micro text-amber-600 dark:text-amber-400">
+                {t('settings.sharedDb.enable.readwriteWarning')}
+              </p>
+            ) : null}
           </div>
-          <label className="block space-y-1">
-            <span className="typography-meta text-muted-foreground">{t('settings.sharedDb.enable.versionLabel')}</span>
-            <Input
-              value={version}
-              onChange={(event) => setVersion(event.target.value)}
-              placeholder={DEFAULT_DBHUB_VERSION}
-              aria-label={t('settings.sharedDb.enable.versionLabel')}
-              spellCheck={false}
-            />
-          </label>
+          <details className="group">
+            <DisclosureSummary className="typography-micro text-muted-foreground hover:text-foreground">
+              {t('settings.db.dialog.advancedSummary')}
+            </DisclosureSummary>
+            <label className="mt-2 block space-y-1">
+              <span className="typography-meta text-muted-foreground">{t('settings.sharedDb.enable.versionLabel')}</span>
+              <Input
+                value={version}
+                onChange={(event) => setVersion(event.target.value)}
+                placeholder={DEFAULT_DBHUB_VERSION}
+                aria-label={t('settings.sharedDb.enable.versionLabel')}
+                spellCheck={false}
+              />
+            </label>
+          </details>
         </div>
 
         <DialogFooter>

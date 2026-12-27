@@ -446,8 +446,10 @@ test('enabling a shared database re-enables the action after a rejection and rep
       );
     });
     expect(buttonWithText('Read-only').getAttribute('aria-pressed')).toBe('true');
+    expect(document.body.textContent).not.toContain('Read-write access lets sessions');
     await act(async () => { buttonWithText('Read/write').click(); });
     expect(buttonWithText('Read/write').getAttribute('aria-pressed')).toBe('true');
+    expect(document.body.textContent).toContain('Read-write access lets sessions in this project modify data in this database.');
 
     const confirm = buttonWithText('Enable');
     await act(async () => { confirm.click(); });
@@ -734,6 +736,71 @@ test('shared mode SSH test uses the shared route and reports the SSH layer on fa
   expect(urls).toEqual(['/api/db/v2/shared/orders/ssh-probe']);
   expect(document.body.textContent).toContain('SSH tunnel layer');
   expect(document.body.textContent).toContain('it does not prove a full database session');
+});
+
+test('switching to an engine without verify-ca support clears the incompatible SSL mode', async () => {
+  const calls: Array<{ method: string; body: Record<string, unknown> }> = [];
+  // SAFETY: the test fetch returns the response shape the dialog reads.
+  globalThis.fetch = (async (_input: string | URL | Request, init?: RequestInit) => {
+    calls.push({ method: init?.method ?? 'GET', body: JSON.parse(String(init?.body ?? 'null')) as Record<string, unknown> });
+    if (init?.method === 'PUT') return Response.json({ ok: true, binding: bindingView({ engine: 'sqlserver', sslMode: '' }) });
+    return Response.json({ ok: true });
+  }) as typeof fetch;
+  const successSpy = spyOn(toast, 'success').mockImplementation(() => 'toast');
+  let closed = 0;
+  try {
+    await act(async () => {
+      root.render(
+        <I18nProvider>
+          <BindingDialog
+            open
+            spec={specWith({ sslMode: 'verify-ca' })}
+            existingId="bnd_orders"
+            existingAliases={['orders']}
+            directory="/work/api"
+            npmRegistry=""
+            isPrimary={false}
+            showPrimarySwitch={false}
+            onClose={() => { closed += 1; }}
+          />
+        </I18nProvider>,
+      );
+    });
+    await act(async () => { buttonWithText('SQL Server').click(); });
+    await act(async () => { buttonWithText('Save binding').click(); });
+    await waitFor(() => closed === 1);
+    const put = calls.find((call) => call.method === 'PUT');
+    expect(put?.body.engine).toBe('sqlserver');
+    expect(put?.body.sslMode).toBe('');
+  } finally {
+    successSpy.mockRestore();
+  }
+});
+
+test('a SQLite shared pointer shows the database path once and omits the host row', async () => {
+  await act(async () => {
+    root.render(
+      <I18nProvider>
+        <SharedPointerDialog
+          binding={bindingView({
+            engine: 'sqlite',
+            host: '',
+            port: '',
+            database: '/data/orders.db',
+            sharedSlug: 'orders',
+          })}
+          definition={definitionOf({ engine: 'sqlite', host: '', port: '', database: '/data/orders.db' })}
+          onClose={() => {}}
+          onSwitchMode={() => {}}
+          onEditShared={() => {}}
+          onRemove={() => true}
+        />
+      </I18nProvider>,
+    );
+  });
+  expect(document.body.textContent).not.toContain('Host');
+  expect(document.body.textContent).toContain('Database file');
+  expect(document.body.textContent?.split('/data/orders.db').length).toBe(2);
 });
 
 test('an unsaved binding asks to save before testing the SSH tunnel', async () => {
