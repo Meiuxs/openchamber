@@ -19,6 +19,7 @@ import {
   SettingsCard,
   SettingsCardChip,
   SettingsCardIcon,
+  SettingsCardPill,
   SettingsCardToolbar,
 } from '@/components/sections/shared/SettingsCards';
 import { useSettingsDirectory } from '@/hooks/useSettingsDirectory';
@@ -65,10 +66,12 @@ import { healthBadgeOf } from './healthPresentation';
 import { RuntimeBanner } from './RuntimeBanner';
 import { SharedLibraryView } from './SharedLibraryView';
 import { SharedPointerDialog } from './SharedPointerDialog';
-import { emptySpec } from './bindingSpec';
+import { ENGINE_LABELS, emptySpec } from './bindingSpec';
 import { requestSharedEdit } from './sharedEditNavigation';
 import {
+  formatConfigProblem,
   isSharedScopeSupportedDirectory,
+  localBindingConflictOf,
   newDefinitionProjectIds,
   sharedDefinitionsToEnable,
 } from './databaseSharedLogic';
@@ -112,7 +115,10 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
   const [copyTarget, setCopyTarget] = React.useState<DbBindingView | null>(null);
   const gateway = directoryState?.gateway;
   const gatewayAvailable = gateway?.available !== false;
-  const configProblems = [...(directoryState?.migrationProblems ?? []), ...(directoryState?.sharedProblems ?? [])];
+  const configProblems = [
+    ...(directoryState?.migrationProblems ?? []),
+    ...(directoryState?.sharedProblems ?? []),
+  ].map((problem) => formatConfigProblem(problem, t));
 
   React.useEffect(() => {
     currentDirectoryRef.current = settingsDirectory;
@@ -383,7 +389,11 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
         dbhubVersion: version,
       });
       if (!result.ok) {
-        toast.error(t('settings.sharedDb.toast.enabledFailed'), { description: result.error });
+        toast.error(t('settings.sharedDb.toast.enabledFailed'), {
+          description: result.error === 'Another database binding already uses this name'
+            ? t('settings.sharedDb.toast.nameConflict', { name: enableDefinition.alias })
+            : result.error,
+        });
         return false;
       }
       await loadState(settingsDirectory);
@@ -673,6 +683,17 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
         <p className="pt-4 typography-micro text-muted-foreground">{t('settings.sharedDb.project.unsupported')}</p>
       ) : null}
 
+      <div className="pt-4">
+        <DatabaseTransferActions
+          scope="project"
+          directory={settingsDirectory}
+          onImported={async () => {
+            await reloadProjectState();
+            await retryShared();
+          }}
+        />
+      </div>
+
       {availableShared.length > 0 ? (
         <section className="pt-6">
           <h3 className="typography-ui-label font-medium">{t('settings.sharedDb.project.sectionTitle')}</h3>
@@ -681,6 +702,7 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
             {availableShared.map((definition) => {
               const health = healthByKey[sharedHealthKeyOf(definition.slug)];
               const badge = healthBadgeOf(health, t);
+              const conflict = localBindingConflictOf(definition, bindings);
               const endpoint = definition.engine === 'sqlite'
                 ? definition.database
                 : `${definition.host}:${definition.port}/${definition.database}`;
@@ -690,21 +712,52 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
                   icon={<SettingsCardIcon name="database-2" />}
                   title={definition.alias}
                   subtitle={endpoint}
-                  description={badge && health && !health.ok ? badge.description : undefined}
+                  description={conflict
+                    ? t('settings.sharedDb.project.conflictHint', { name: conflict.alias })
+                    : badge && health && !health.ok ? badge.description : undefined}
                   badges={(
                     <>
+                      <SettingsCardChip>{ENGINE_LABELS[definition.engine]}</SettingsCardChip>
                       <SettingsCardChip>{t('settings.sharedDb.grid.globalBadge')}</SettingsCardChip>
+                      {conflict ? (
+                        <SettingsCardPill tone="warning">
+                          {t('settings.sharedDb.project.conflictBadge')}
+                        </SettingsCardPill>
+                      ) : null}
                       <HealthPill
                         entry={health}
                         checking={probingByKey[sharedHealthKeyOf(definition.slug)] === true}
                       />
                     </>
                   )}
-                  onOpen={() => setEnableTarget(definition.slug)}
+                  onOpen={conflict ? () => handleEdit(conflict.id) : () => setEnableTarget(definition.slug)}
+                  control={conflict ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      aria-label={`${t('settings.db.grid.action.edit')}: ${conflict.alias}`}
+                      onClick={() => handleEdit(conflict.id)}
+                    >
+                      {t('settings.db.grid.action.edit')}
+                    </Button>
+                  ) : (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      aria-label={t('settings.sharedDb.enable.title', { name: definition.alias })}
+                      onClick={() => setEnableTarget(definition.slug)}
+                    >
+                      {t('settings.sharedDb.project.enable')}
+                    </Button>
+                  )}
                   actionsLabel={t('settings.mcp.grid.actionsAria', { name: definition.alias })}
                   actions={[
                     { label: t('settings.db.grid.action.test'), icon: 'refresh', onSelect: () => void handleTestSharedDefinition(definition) },
-                    { label: t('settings.sharedDb.project.enable'), icon: 'add', onSelect: () => setEnableTarget(definition.slug) },
+                    conflict
+                      ? { label: t('settings.sharedDb.project.action.editShared'), icon: 'edit', onSelect: () => openSharedLibrary(definition.slug) }
+                      : { label: t('settings.sharedDb.project.enable'), icon: 'add', onSelect: () => setEnableTarget(definition.slug) },
                   ]}
                 />
               );
@@ -713,14 +766,6 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
         </section>
       ) : null}
 
-      <DatabaseTransferActions
-        scope="project"
-        directory={settingsDirectory}
-        onImported={async () => {
-          await reloadProjectState();
-          await retryShared();
-        }}
-      />
       <DatabaseOptionsSection />
 
       {confirmDialog}

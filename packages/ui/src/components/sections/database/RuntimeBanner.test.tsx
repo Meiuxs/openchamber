@@ -82,7 +82,10 @@ test('a missing runtime offers install and shows installing progress', async () 
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
     calls.push({ method: init?.method ?? 'GET', url: String(input), body: JSON.parse(String(init?.body ?? 'null')) });
     if (init?.method === 'POST') {
-      return Response.json({ ok: true, state: { phase: 'installing', version: '2.2.0' } });
+      return Response.json({
+        ok: true,
+        state: { phase: 'installing', version: '2.2.0', startedAt: 1798339301095 },
+      });
     }
     return Response.json({ ok: true, state: { phase: 'idle', version: '2.2.0' } });
   }) as typeof fetch;
@@ -129,6 +132,27 @@ test('a failed install offers retry and mirror retry, and reports install start 
   expect(posts[0]?.body).toEqual({});
   expect(posts[1]?.body).toEqual({ registry: 'npmmirror' });
   expect(document.body.textContent).not.toContain('Install dbhub');
+});
+
+test('an installed runtime with numeric timestamps renders as ready without an install error', async () => {
+  // SAFETY: the test fetch returns the payload shape the server sends for a
+  // managed install: phase/version strings and numeric epoch timestamps.
+  globalThis.fetch = (async () => Response.json({
+    ok: true,
+    state: {
+      phase: 'success',
+      version: '2.2.0',
+      source: 'managed',
+      startedAt: 1798339301095,
+      finishedAt: 1798339301095,
+    },
+  })) as typeof fetch;
+
+  await renderBanner();
+  await waitFor(() => document.body.textContent?.includes('dbhub 2.2.0 is installed.') === true);
+  expect(document.body.textContent).not.toContain('Could not start the dbhub install');
+  expect(document.body.textContent).not.toContain('HTTP 200');
+  expect(Array.from(document.querySelectorAll('button')).some((entry) => entry.textContent?.trim() === 'Install dbhub')).toBe(false);
 });
 
 test('a missing runtime route stays non-blocking and renders nothing', async () => {

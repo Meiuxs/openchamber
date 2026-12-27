@@ -829,7 +829,7 @@ const migrateProjectConfig = async (input: {
         };
         const written = await writeSharedEnable(input.directory, record);
         if (!written.ok) {
-          result.errors.push(`binding "${alias}": could not save the shared database reference (${written.error})`);
+          result.errors.push(`binding "${alias}": could not save the shared database reference "${pointer.slug}" (${written.error})`);
           continue;
         }
         const verified = (await listSharedEnables(input.directory)).enables

@@ -5,7 +5,9 @@ import type { DbBindingView, DbSharedView } from '@/lib/db-bindings/dsn';
 
 import {
   filterScopeProjects,
+  formatConfigProblem,
   initialSharedScope,
+  localBindingConflictOf,
   missingScopeProjectIds,
   newDefinitionProjectIds,
   projectLabelOf,
@@ -74,6 +76,30 @@ describe('database shared logic', () => {
     expect(sharedDefinitionsToEnable(definitions, [sharedBinding('a')], null).map((entry) => entry.slug)).toEqual(['b']);
     // A local binding with an unrelated alias does not hide a shared definition.
     expect(sharedDefinitionsToEnable(definitions, [sharedBinding(null)], null)).toHaveLength(2);
+  });
+
+  test('detects a local binding that blocks a shared definition with the same name', () => {
+    const shared = definition('orders');
+    expect(localBindingConflictOf(shared, [])).toBeNull();
+    expect(localBindingConflictOf(shared, [sharedBinding(null, { alias: 'billing' })])).toBeNull();
+    expect(localBindingConflictOf(shared, [sharedBinding('orders')])).toBeNull();
+    expect(localBindingConflictOf(shared, [sharedBinding(null, { alias: 'orders' })])?.alias).toBe('orders');
+  });
+
+  test('localizes the migration alias conflict while keeping unknown details verbatim', () => {
+    const t = (key: string, params?: Record<string, string>) => (
+      params ? `${key}:${Object.values(params).join(',')}` : key
+    );
+    expect(formatConfigProblem(
+      'binding "legacy-orders": could not save the shared database reference "orders" (Another database binding already uses this name)',
+      t as never,
+    )).toBe('settings.sharedDb.project.sectionTitle: settings.sharedDb.toast.nameConflict:orders');
+    expect(formatConfigProblem(
+      'binding "orders": could not save the shared database reference (Another database binding already uses this name)',
+      t as never,
+    )).toBe('settings.sharedDb.project.sectionTitle: settings.sharedDb.toast.nameConflict:orders');
+    expect(formatConfigProblem('binding "orders": could not verify the shared database reference', t as never))
+      .toBe('binding "orders": could not verify the shared database reference');
   });
 
   test('offers only the definitions whose scope includes the current project', () => {

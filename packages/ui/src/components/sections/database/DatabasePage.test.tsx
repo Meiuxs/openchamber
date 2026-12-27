@@ -163,6 +163,8 @@ const setStores = (input: {
   gateway?: { available: boolean; reason?: string };
   shared?: Partial<ReturnType<typeof useDbSharedStore.getState>>;
   healthByKey?: Record<string, unknown>;
+  migrationProblems?: string[];
+  sharedProblems?: string[];
 }) => {
   useProjectsStore.setState({
     projects: [{ id: 'path_a', path: directory }],
@@ -173,7 +175,8 @@ const setStores = (input: {
     bindings: input.bindings ?? [],
     primaryId: input.primaryId ?? null,
     sharedBySlug: input.sharedBySlug ?? {},
-    sharedProblems: [],
+    sharedProblems: input.sharedProblems ?? [],
+    migrationProblems: input.migrationProblems ?? [],
   };
   if (input.gateway) directoryState.gateway = input.gateway;
   useDbBindingStore.setState({
@@ -692,6 +695,10 @@ test('enabling a shared definition posts sharedSlug to the v2 bindings route', a
     setStores({ bindings: [], sharedBySlug: { team: sharedView('team') } });
     await renderPage();
     expect(container.textContent).toContain('team');
+    expect(container.textContent).toContain('PostgreSQL');
+    expect(container.textContent).toContain('Shared');
+    expect(Array.from(container.querySelectorAll('button'))
+      .some((entry) => entry.textContent?.trim() === 'Enable')).toBe(true);
     await openActions('Actions for team');
     await waitFor(() => document.querySelector('[role="menuitem"]') !== null);
     await act(async () => { menuItem('Enable').click(); });
@@ -710,4 +717,33 @@ test('enabling a shared definition posts sharedSlug to the v2 bindings route', a
   } finally {
     successSpy.mockRestore();
   }
+});
+
+test('a shared definition conflicts with a same-named local binding instead of offering enable', async () => {
+  setStores({
+    bindings: [binding('orders')],
+    sharedBySlug: { orders: sharedView('orders') },
+  });
+  await renderPage();
+  expect(container.textContent).toContain('Name conflict');
+  expect(container.textContent).toContain('orders is already used by a local binding in this project. Rename or remove it before enabling this shared database.');
+  expect(Array.from(container.querySelectorAll('button'))
+    .some((entry) => entry.textContent?.trim() === 'Enable')).toBe(false);
+  expect(Array.from(container.querySelectorAll('button'))
+    .some((entry) => entry.getAttribute('aria-label') === 'Edit binding: orders'
+      && entry.textContent?.trim() === 'Edit binding')).toBe(true);
+});
+
+test('a shared-reference name conflict migration problem is shown in the user language', async () => {
+  setStores({
+    bindings: [binding('orders')],
+    sharedBySlug: { orders: sharedView('orders') },
+    migrationProblems: [
+      'binding "orders": could not save the shared database reference "orders" (Another database binding already uses this name)',
+    ],
+  });
+  await renderPage();
+  const alert = container.querySelector('[role="alert"]');
+  expect(alert?.textContent).toContain('Shared library: orders is already used by another binding in this project.');
+  expect(alert?.textContent).not.toContain('could not save the shared database reference');
 });

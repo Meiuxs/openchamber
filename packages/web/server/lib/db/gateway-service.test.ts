@@ -364,4 +364,41 @@ describe('dbhub gateway service', () => {
     const legacyFiles = await readdir(path.join(project, '.opencode', 'dbhub')).catch(() => []);
     expect(legacyFiles).not.toContain('dbhub-orders.toml');
   });
+
+  test('a migration blocked by a local name conflict retries after the binding is removed', async () => {
+    const { project, env } = await createProject();
+    const local = await saveProjectBinding({ directory: project, input: localInput({ alias: 'orders' }), env });
+    expect(local.ok).toBe(true);
+    if (!local.ok) return;
+    const shared = await saveSharedDefinition({ input: localInput({ alias: 'orders' }), env });
+    expect(shared.ok).toBe(true);
+
+    await writeFile(
+      path.join(project, '.opencode', 'opencode.json'),
+      JSON.stringify({
+        mcp: {
+          servers: {
+            'dbhub-orders': {
+              type: 'local',
+              command: ['npx', '-y', '@bytebase/dbhub@2.2.0', '--transport', 'stdio'],
+              environment: { OPENCHAMBER_DB_SHARED: 'orders' },
+            },
+          },
+        },
+      }),
+      'utf8',
+    );
+
+    const blocked = await listProjectState(project, env);
+    expect(blocked.migrationProblems).toEqual([
+      'binding "orders": could not save the shared database reference "orders" (Another database binding already uses this name)',
+    ]);
+    expect(blocked.bindings.find((binding) => binding.alias === 'orders')?.sharedSlug).toBeNull();
+
+    const removed = await removeProjectBinding({ directory: project, id: local.binding.id, env });
+    expect(removed.ok).toBe(true);
+    const retried = await listProjectState(project, env);
+    expect(retried.migrationProblems).toEqual([]);
+    expect(retried.bindings.find((binding) => binding.alias === 'orders')?.sharedSlug).toBe('orders');
+  });
 });

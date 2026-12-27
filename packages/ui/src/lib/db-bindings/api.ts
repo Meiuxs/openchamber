@@ -524,17 +524,19 @@ export interface DbRuntimeState {
   phase: DbRuntimePhase;
   version: string;
   source?: string;
-  startedAt?: string;
-  finishedAt?: string;
+  startedAt?: string | number;
+  finishedAt?: string | number;
   error?: string;
 }
+
+const dbRuntimeTimestampSchema = z.union([z.string(), z.number()]);
 
 const dbRuntimeStateSchema = z.object({
   phase: z.enum(['idle', 'installing', 'success', 'failed']),
   version: z.string(),
   source: z.string().optional(),
-  startedAt: z.string().optional(),
-  finishedAt: z.string().optional(),
+  startedAt: dbRuntimeTimestampSchema.optional(),
+  finishedAt: dbRuntimeTimestampSchema.optional(),
   error: z.string().optional(),
 });
 

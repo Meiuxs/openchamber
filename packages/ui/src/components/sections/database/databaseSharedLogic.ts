@@ -1,5 +1,5 @@
 import type { DbBindingView, DbSharedView } from '@/lib/db-bindings/dsn';
-import type { I18nKey } from '@/lib/i18n';
+import type { I18nKey, I18nParams } from '@/lib/i18n';
 import type { ProjectEntry } from '@/lib/api/types';
 import { formatDirectoryName } from '@/lib/utils';
 import { locationOf } from '@/lib/locations/location';
@@ -18,6 +18,38 @@ export const sharedDefinitionsToEnable = (
   return definitions.filter(
     (definition) => !enabled.has(definition.slug) && isSharedDefinitionInProjectScope(definition, projectId),
   );
+};
+
+/**
+ * A local binding keeps its own alias in the project namespace. Enabling a
+ * shared definition with the same name would fail the server-side alias check,
+ * so the card is shown as conflicting instead of offering an action that fails.
+ */
+export const localBindingConflictOf = (
+  definition: Pick<DbSharedView, 'slug' | 'alias'>,
+  bindings: readonly DbBindingView[],
+): DbBindingView | null =>
+  bindings.find((binding) => binding.sharedSlug === null && (
+    binding.alias === definition.slug || binding.alias === definition.alias
+  )) ?? null;
+
+const SHARED_REFERENCE_SAVE_FAILED_RE = /^binding "([^"]+)": could not save the shared database reference(?: "([^"]+)")? \((.*)\)$/;
+
+/**
+ * Renders the migration problem the server reports for a shared-reference
+ * alias conflict in the user's language. Unknown server diagnostics stay
+ * verbatim so their detail is not lost.
+ */
+export const formatConfigProblem = (
+  problem: string,
+  t: (key: I18nKey, params?: I18nParams) => string,
+): string => {
+  const match = SHARED_REFERENCE_SAVE_FAILED_RE.exec(problem);
+  if (!match || match[3] !== 'Another database binding already uses this name') return problem;
+  // The server now names the shared definition that clashed. Older messages
+  // only carried the legacy config alias, which is the best fallback left.
+  const name = match[2] ?? match[1] ?? '';
+  return `${t('settings.sharedDb.project.sectionTitle')}: ${t('settings.sharedDb.toast.nameConflict', { name })}`;
 };
 
 export const isSharedScopeSupportedDirectory = (directory: string | null | undefined): boolean =>
