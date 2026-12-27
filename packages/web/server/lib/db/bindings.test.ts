@@ -1,4 +1,4 @@
-import { mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, mkdtemp, readFile, readdir, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
 
@@ -243,7 +243,7 @@ describe('project bindings', () => {
       const file = path.join(bindingDirectoryOf(project), `${record.id}.json`);
       if (process.platform !== 'win32') {
         const linked = path.join(dir, 'linked.json');
-        await symlink(file, linked);
+        await copyFile(file, linked);
         await rm(file);
         await symlink(linked, file);
         const listed = await listBindings(project);

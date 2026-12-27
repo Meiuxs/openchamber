@@ -5,9 +5,6 @@ import {
   DB_ENGINES,
   DB_SSL_MODES,
   type DbBindingInputPayload,
-  type DbBindingSpec,
-  sshInputOf,
-  type DbBindingStatus,
   type DbBindingView,
   type DbSharedView,
 } from './dsn';
@@ -173,7 +170,7 @@ export const parseDbStatePayload = (payload: unknown): DbDirectoryState | null =
   };
 };
 
-export const parseSharedListPayload = (payload: unknown): { definitions: DbSharedView[]; problems: string[] } | null => {
+const parseSharedListPayload = (payload: unknown): { definitions: DbSharedView[]; problems: string[] } | null => {
   const parsed = sharedListPayloadSchema.safeParse(payload);
   if (!parsed.success) return null;
   return {
@@ -275,30 +272,6 @@ export const savePrimaryRequest = async (
   } catch (error) {
     return { ok: false, error: error instanceof Error ? error.message : String(error) };
   }
-};
-
-export const bindingInputPayloadOf = (spec: DbBindingSpec): DbBindingInputPayload => {
-  const sqlite = spec.engine === 'sqlite';
-  const payload: DbBindingInputPayload = {
-    alias: spec.alias.trim().toLowerCase(),
-    engine: spec.engine,
-    host: sqlite ? '' : spec.host.trim(),
-    port: sqlite ? '' : spec.port.trim(),
-    database: spec.database.trim(),
-    username: sqlite ? '' : spec.username.trim(),
-    sslMode: sqlite ? '' : spec.sslMode,
-    readonly: spec.readonly,
-    dbhubVersion: spec.dbhubVersion.trim(),
-    maxRows: spec.maxRows,
-    queryTimeout: spec.queryTimeout,
-    ssh: sqlite ? null : sshInputOf(spec.ssh),
-    tools: { explainSql: spec.tools?.explainSql === true, healthCheck: spec.tools?.healthCheck === true },
-  };
-  if (!sqlite && spec.password) payload.password = spec.password;
-  if (!sqlite && spec.sslRootCert?.trim()) payload.sslRootCert = spec.sslRootCert.trim();
-  if (!sqlite && spec.sslCert?.trim()) payload.sslCert = spec.sslCert.trim();
-  if (!sqlite && spec.sslKey?.trim()) payload.sslKey = spec.sslKey.trim();
-  return payload;
 };
 
 export const saveBindingRequest = async (
@@ -459,7 +432,6 @@ export const saveSharedRequest = async (
   }
 };
 
-export type { DbBindingStatus };
 
 export interface DbOptions {
   defaultMaxRows: number;
@@ -545,7 +517,7 @@ const dbRuntimePayloadSchema = z.object({
   state: dbRuntimeStateSchema,
 });
 
-export const parseDbRuntimePayload = (payload: unknown): DbRuntimeState | null => {
+const parseDbRuntimePayload = (payload: unknown): DbRuntimeState | null => {
   const parsed = dbRuntimePayloadSchema.safeParse(payload);
   return parsed.success ? parsed.data.state : null;
 };
@@ -585,7 +557,7 @@ export interface DbTransferData {
   bindings: unknown[];
 }
 
-export interface DbImportOutcome {
+interface DbImportOutcome {
   imported: number;
   skipped: number;
   errors: string[];
@@ -601,7 +573,7 @@ const exportPayloadSchema = z.object({
   }).passthrough(),
 });
 
-export const parseDbExportPayload = (payload: JsonValue): DbTransferData | null => {
+const parseDbExportPayload = (payload: JsonValue): DbTransferData | null => {
   const parsed = exportPayloadSchema.safeParse(payload);
   if (!parsed.success) return null;
   return {

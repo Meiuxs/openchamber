@@ -269,7 +269,7 @@ export const fetchListBackedReferenceDetail = async (
     const detail = markForkDiffUnavailable<RepositoryReferenceDetail>({
         number: reference.number,
         comments: comments.slice(-50),
-        commentTotal: changeRequestContext.issueComments.length,
+        commentTotal: comments.length,
         pull: pullDetail(changeRequestContext),
     }, changeRequestContext.diffUnavailable);
     if (changeRequestContext.branchWriteAccess !== undefined) detail.branchWriteAccess = changeRequestContext.branchWriteAccess;

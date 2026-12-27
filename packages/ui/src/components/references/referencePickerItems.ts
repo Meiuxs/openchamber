@@ -18,7 +18,7 @@ import type {
     TrackerPriorityFilter,
     TrackerSavedFilter,
 } from '@/lib/api/types';
-import type { I18nKey } from '@/lib/i18n';
+import type { I18nKey, I18nParams } from '@/lib/i18n';
 import { TRACKER_STATE_LABEL_KEYS } from '@/lib/trackers/stateLook';
 import type { CachedValue } from './referenceCache';
 import { prVisualStateOf } from '@/lib/source-control/prVisualState';
@@ -288,6 +288,16 @@ export const relativeTimeOf = (iso: string | null | undefined, now: number): Rel
     if (elapsed < WEEK) return { key: 'common.relative.daysAgoShort', count: Math.floor(elapsed / DAY) };
     if (elapsed < YEAR) return { key: 'common.relative.weeksAgoShort', count: Math.floor(elapsed / WEEK) };
     return { key: 'common.relative.yearsAgoShort', count: Math.floor(elapsed / YEAR) };
+};
+
+export const relativeLabel = (
+    t: (key: I18nKey, params?: I18nParams) => string,
+    iso: string | null | undefined,
+    now: number,
+): string | null => {
+    const relative = relativeTimeOf(iso, now);
+    if (!relative) return null;
+    return relative.key === 'common.relative.justNow' ? t(relative.key) : t(relative.key, { count: relative.count });
 };
 
 export const REFERENCE_META_TEXT = 'text-muted-foreground';

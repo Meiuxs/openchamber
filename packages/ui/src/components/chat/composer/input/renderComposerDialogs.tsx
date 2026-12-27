@@ -247,7 +247,7 @@ export function renderComposerDialogs({
             />
         ) : null}
         {newSpaceProject ? (
-            <NewSpaceDialog open onOpenChange={(open) => { if (!open) setNewSpaceProject(null); }} project={newSpaceProject} />
+            <NewSpaceDialog onOpenChange={(open) => { if (!open) setNewSpaceProject(null); }} project={newSpaceProject} />
         ) : null}
         {newWorktreeProject ? (
             <NewWorktreeDialog

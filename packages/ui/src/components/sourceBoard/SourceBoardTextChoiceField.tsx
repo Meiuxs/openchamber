@@ -96,7 +96,7 @@ export const SourceBoardTextChoiceField: React.FC<{
                     onKeyDown={(event) => { if (!shouldDismissDropdown(event)) event.stopPropagation(); }}
                 >
                     <CommandInput autoFocus placeholder={searchPlaceholder} value={query} onValueChange={setQuery} />
-                    <CommandList disableHorizontal>
+                    <CommandList>
                         {matches.map((option) => (
                             <CommandItem key={option} value={`choice:${option}`} onSelect={() => choose(option)}>
                                 <span className="flex size-4 shrink-0 items-center justify-center">

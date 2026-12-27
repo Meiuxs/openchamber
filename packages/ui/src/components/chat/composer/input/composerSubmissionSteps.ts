@@ -5,18 +5,16 @@ import { holdForDraft } from '@/stores/useHeldQueuedSendStore';
 import type { ChatDraftIdentity } from '@/lib/chatDraftPersistence';
 import { useInlineCommentDraftStore, type InlineCommentDraft, type InlineCommentDraftTarget } from '@/stores/useInlineCommentDraftStore';
 import { blockedSharedPage } from '../../sharePages/received/takeShareLink';
-import { withPresetText } from '../../composer/text';
 import { beginPreparation, type ComposerSendHandlers } from './composerSendHandlers';
 import type { SubmitOptions } from './chatInputProps';
 
 export const runPreparedSubmission = async ({
-    options, draftKey, preparationsRef, readCurrentMessage, setMessage, submit,
+    options, draftKey, preparationsRef, keepPreset, submit,
 }: {
     options: SubmitOptions | undefined;
     draftKey: string | null;
     preparationsRef: ComposerSendHandlers['preparationsRef'];
-    readCurrentMessage: () => string;
-    setMessage: (message: string) => void;
+    keepPreset: (options?: SubmitOptions) => void;
     submit: (options: SubmitOptions | undefined, endPreparation: () => void) => Promise<void>;
 }) => {
     if (options?.startedInDraft !== undefined && options.startedInDraft !== draftKey) return;
@@ -24,9 +22,7 @@ export const runPreparedSubmission = async ({
     const preparationKey = options?.queuedOnly ? JSON.stringify([draftKey, options.queuedMessageId ?? null]) : draftKey;
     const preparing = preparationsRef.current.get(preparationKey);
     if (preparing) {
-        if (presetText === undefined || presetText === preparing.presetText) return;
-        setMessage(withPresetText(readCurrentMessage(), presetText));
-        return;
+        return presetText === preparing.presetText ? undefined : keepPreset(options);
     }
     const endPreparation = beginPreparation(preparationsRef.current, preparationKey, presetText);
     try {

@@ -49,19 +49,9 @@ export const useTurnRecords = (
         previousProjectionRef.current = null;
         staticTurnsRef.current = [];
         streamingTurnRef.current = undefined;
-        waitingTurnsRef.current = NO_TURNS;
-    }
-
-    React.useEffect(() => {
-        previousProjectionRef.current = null;
-        staticTurnsRef.current = [];
-        streamingTurnRef.current = undefined;
-        // The projection cache is discarded below, so the module-level
-        // backfill cache must go with it: stale entries would otherwise keep
-        // filling counts from another session's diffs forever.
         clearTurnDiffBackfill();
         waitingTurnsRef.current = NO_TURNS;
-    }, [options.sessionKey, options.showTurnChangedFiles]);
+    }
 
     const projection = React.useMemo(() => {
         const sessionKey = options.sessionKey ?? '';

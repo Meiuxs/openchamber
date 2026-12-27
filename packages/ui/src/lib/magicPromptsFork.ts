@@ -4,8 +4,6 @@ import type { MagicPromptDefinition } from './magicPrompts';
 export const LOCAL_ISSUE_MAGIC_PROMPT_DEFINITIONS: readonly MagicPromptDefinition[] = [
   {
     id: 'session.localIssues.visible',
-    title: 'Local Issues Visible Prompt',
-    group: 'Session',
     description: 'Visible user message sent by the /local-issues command.',
     placeholders: [
       { key: 'arguments_block', description: 'The arguments typed after the command, formatted as a request block, or empty string.' },
@@ -14,8 +12,6 @@ export const LOCAL_ISSUE_MAGIC_PROMPT_DEFINITIONS: readonly MagicPromptDefinitio
   },
   {
     id: 'session.localIssues.instructions',
-    title: 'Local Issues Instructions',
-    group: 'Session',
     description: 'Hidden instructions attached to the /local-issues command. The create/find/update/delete rules for the .issues/ markdown files.',
     placeholders: [
       { key: 'arguments_block', description: 'The arguments typed after the command, formatted as a request block, or empty string.' },
@@ -58,8 +54,6 @@ Respond in the same language the user uses.`,
   },
   {
     id: 'session.issueWork.visible',
-    title: 'Issue Work Visible Prompt',
-    group: 'Session',
     description: 'Visible user message sent by the /issue-work command.',
     placeholders: [
       { key: 'focus_block', description: 'The arguments typed after the command, formatted as a focus clause, or empty string.' },
@@ -68,8 +62,6 @@ Respond in the same language the user uses.`,
   },
   {
     id: 'session.issueWork.instructions',
-    title: 'Issue Work Instructions',
-    group: 'Session',
     description: 'Hidden instructions attached to the /issue-work command. Drives assigned local issues from a menu through verified fixes.',
     placeholders: [
       { key: 'focus_block', description: 'The arguments typed after the command, or empty string.' },
@@ -95,15 +87,11 @@ Respond in the same language the user uses.`,
 export const PROMPT_ENHANCE_MAGIC_PROMPT_DEFINITIONS: readonly MagicPromptDefinition[] = [
   {
     id: 'session.promptEnhance.visible',
-    title: 'Prompt Enhancement Role',
-    group: 'Session',
     description: 'System message for rewriting a composer draft.',
     template: 'You rewrite a developer\'s draft prompt so a coding agent can act on it without guessing.',
   },
   {
     id: 'session.promptEnhance.instructions',
-    title: 'Prompt Enhancement Instructions',
-    group: 'Session',
     description: 'Rules and the draft placeholder for rewriting a composer draft.',
     placeholders: [
       { key: 'draft', description: 'The current composer draft.' },

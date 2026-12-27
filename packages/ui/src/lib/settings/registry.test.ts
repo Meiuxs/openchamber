@@ -372,11 +372,11 @@ describe('settings registry', () => {
   test('section order: a saved default moves on apply, a dragged order stays', () => {
     const original = useUIStore.getState();
     const savedDefault = ['session', 'repository', 'usage', 'telemetry', 'subagents', 'workflows', 'mcp', 'pinned', 'contextSources'];
-    // Sections added after an order was saved land in it: Request rate after Usage, Tasks after Subagents.
-    const savedWithLater = ['session', 'repository', 'usage', 'rateLimit', 'telemetry', 'subagents', 'tasks', 'workflows', 'mcp', 'pinned', 'contextSources'];
+    // Sections added after an order was saved land in it: Recap after the project, Request rate after Usage, Tasks after Subagents.
+    const savedWithLater = ['session', 'repository', 'recap', 'usage', 'rateLimit', 'telemetry', 'subagents', 'tasks', 'workflows', 'mcp', 'pinned', 'contextSources'];
     try {
       applySettingsToStores(parseSettingsDocument({ workStatusSectionOrder: savedDefault }) ?? {});
-      expect(useUIStore.getState().workStatusSectionOrder.slice(0, 5)).toEqual(['session', 'repository', 'usage', 'rateLimit', 'contextSources']);
+      expect(useUIStore.getState().workStatusSectionOrder.slice(0, 5)).toEqual(['session', 'repository', 'recap', 'usage', 'rateLimit']);
       expect(useUIStore.getState().workStatusSectionOrderExplicit).toBe(false);
 
       useUIStore.getState().setWorkStatusSectionOrder(savedDefault);
@@ -399,7 +399,7 @@ describe('settings registry', () => {
     if (!migrate) throw new Error('Expected a migration');
     const savedDefault = ['session', 'repository', 'usage', 'telemetry', 'subagents', 'workflows', 'mcp', 'pinned', 'contextSources'];
     expect(await migrate({ workStatusSectionOrder: savedDefault }, 26)).toMatchObject({
-      workStatusSectionOrder: ['session', 'repository', 'usage', 'rateLimit', 'contextSources', 'telemetry', 'subagents', 'tasks', 'workflows', 'mcp', 'pinned'],
+      workStatusSectionOrder: ['session', 'repository', 'recap', 'usage', 'rateLimit', 'contextSources', 'telemetry', 'subagents', 'tasks', 'workflows', 'mcp', 'pinned'],
     });
   });
 
@@ -612,9 +612,7 @@ describe('stt key provider setting', () => {
   });
 });
 
-test('the server\'s message search value replaces whatever the client remembered', async () => {
-  const { useUIStore } = await import('@/stores/useUIStore');
-  const { applySettingsToStores } = await import('./registry');
+test('the server\'s message search value replaces whatever the client remembered', () => {
   const before = useUIStore.getState().messageSearchEnabled;
   try {
     // A client that remembered the old default (off) follows a server that resolved it to on.

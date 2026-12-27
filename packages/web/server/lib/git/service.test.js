@@ -147,9 +147,36 @@ const readBranchConfig = (cwd, branch, key) => {
  * recorded as that remote's HEAD — the shape of every repository whose default
  * branch is not one of the conventional names.
  */
-const createRepositoryWithRemote = ({ remoteName = 'origin', defaultBranch = 'react' } = {}) => {
-  const remote = createTempDir();
-  const repository = createTempDir();
+/** Repositories that many cases start from. Each is built with git once and copied into place after that. */
+const templates = new Map();
+const copyTemplate = (key, build, targets) => {
+  if (!templates.has(key)) {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'openchamber-git-template-'));
+    const built = targets.map((_, index) => path.join(root, String(index)));
+    for (const directory of built) fs.mkdirSync(directory);
+    build(...built);
+    templates.set(key, built);
+  }
+  templates.get(key).forEach((built, index) => fs.cpSync(built, targets[index], { recursive: true, preserveTimestamps: true }));
+};
+
+/** One commit on `branch` by Test User: a README.md, or nothing. */
+const initializeRepository = (directory, { branch = 'main', readme = false } = {}) => {
+  copyTemplate(`repository ${branch} ${readme}`, (repository) => {
+    runGit(repository, ['init', '-b', branch]);
+    runGit(repository, ['config', 'user.email', 'test@example.com']);
+    runGit(repository, ['config', 'user.name', 'Test User']);
+    if (readme) {
+      fs.writeFileSync(path.join(repository, 'README.md'), '# Test\n');
+      runGit(repository, ['add', 'README.md']);
+    }
+    runGit(repository, ['commit', '--allow-empty', '-m', 'Initial commit']);
+  }, [directory]);
+  // The index still describes the files of the template.
+  if (readme) runGit(directory, ['update-index', '-q', '--refresh']);
+};
+
+const buildRepositoryWithRemote = (remoteName, defaultBranch) => (remote, repository) => {
   runGit(remote, ['init', '--bare', `--initial-branch=${defaultBranch}`]);
   runGit(repository, ['init', '-b', 'next']);
   runGit(repository, ['config', 'user.email', 'test@example.com']);
@@ -161,10 +188,18 @@ const createRepositoryWithRemote = ({ remoteName = 'origin', defaultBranch = 're
   runGit(repository, ['push', remoteName, `HEAD:${defaultBranch}`]);
   runGit(repository, ['fetch', remoteName]);
   runGit(repository, ['remote', 'set-head', remoteName, '--auto']);
+};
+
+const createRepositoryWithRemote = ({ remoteName = 'origin', defaultBranch = 'react' } = {}) => {
+  const remote = createTempDir();
+  const repository = createTempDir();
+  copyTemplate(`remote ${remoteName} ${defaultBranch}`, buildRepositoryWithRemote(remoteName, defaultBranch), [remote, repository]);
+  runGit(repository, ['remote', 'set-url', remoteName, remote]);
+  runGit(repository, ['update-index', '-q', '--refresh']);
   return { remote, repository };
 };
 
-const canRunGit = () => {
+const probeGit = () => {
   const cwd = fs.mkdtempSync(path.join(os.tmpdir(), 'openchamber-git-check-'));
   try {
     execFileSync('git', ['--version'], { cwd, stdio: 'ignore' });
@@ -175,6 +210,8 @@ const canRunGit = () => {
     fs.rmSync(cwd, { recursive: true, force: true });
   }
 };
+const gitAvailable = probeGit();
+const canRunGit = () => gitAvailable;
 
 afterEach(() => {
   for (const dir of tempDirs.splice(0)) {
@@ -1989,12 +2026,7 @@ describe('getStatus', () => {
     if (!canRunGit()) return;
 
     const repo = createTempDir();
-    runGit(repo, ['init', '-b', 'main']);
-    runGit(repo, ['config', 'user.email', 'test@example.com']);
-    runGit(repo, ['config', 'user.name', 'Test User']);
-    fs.writeFileSync(path.join(repo, 'README.md'), '# Test\n');
-    runGit(repo, ['add', 'README.md']);
-    runGit(repo, ['commit', '-m', 'Initial commit']);
+    initializeRepository(repo, { readme: true });
 
     await expect(getStatus(repo)).resolves.toMatchObject({ current: 'main' });
   });
@@ -2047,12 +2079,7 @@ describe('getStatus', () => {
     if (!canRunGit()) return;
 
     const repo = createTempDir();
-    runGit(repo, ['init', '-b', 'main']);
-    runGit(repo, ['config', 'user.email', 'test@example.com']);
-    runGit(repo, ['config', 'user.name', 'Test User']);
-    fs.writeFileSync(path.join(repo, 'README.md'), '# Test\n');
-    runGit(repo, ['add', 'README.md']);
-    runGit(repo, ['commit', '-m', 'Initial commit']);
+    initializeRepository(repo, { readme: true });
     // Same content under an older timestamp: the index entry is stale, and a
     // status that takes the optional lock rewrites the index to refresh it.
     const older = new Date(Date.now() - 60_000);
@@ -2069,10 +2096,7 @@ describe('getStatus', () => {
     if (!canRunGit()) return;
 
     const repo = createTempDir();
-    runGit(repo, ['init', '-b', 'trunk']);
-    runGit(repo, ['config', 'user.email', 'test@example.com']);
-    runGit(repo, ['config', 'user.name', 'Test User']);
-    runGit(repo, ['commit', '--allow-empty', '-m', 'Initial commit']);
+    initializeRepository(repo, { branch: 'trunk' });
     runGit(repo, ['checkout', '-b', 'feature']);
 
     // No main/master or origin ref to compare with: ahead 0 proves nothing.
@@ -2097,10 +2121,7 @@ describe('getStatus', () => {
     if (!canRunGit()) return;
 
     const repo = createTempDir();
-    runGit(repo, ['init', '-b', 'trunk']);
-    runGit(repo, ['config', 'user.email', 'test@example.com']);
-    runGit(repo, ['config', 'user.name', 'Test User']);
-    runGit(repo, ['commit', '--allow-empty', '-m', 'Initial commit']);
+    initializeRepository(repo, { branch: 'trunk' });
     runGit(repo, ['remote', 'add', 'origin', 'https://example.invalid/repo.git']);
     runGit(repo, ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
     runGit(repo, ['checkout', '-q', '-b', 'feature']);
@@ -2168,10 +2189,7 @@ describe('getStatus', () => {
     if (!canRunGit()) return;
 
     const repo = createTempDir();
-    runGit(repo, ['init', '-b', 'main']);
-    runGit(repo, ['config', 'user.email', 'test@example.com']);
-    runGit(repo, ['config', 'user.name', 'Test User']);
-    runGit(repo, ['commit', '--allow-empty', '-m', 'Initial commit']);
+    initializeRepository(repo);
     runGit(repo, ['update-ref', 'refs/remotes/origin/main', 'HEAD']);
     runGit(repo, ['checkout', '-q', '-b', 'feat/form']);
     runGit(repo, ['commit', '--allow-empty', '-m', 'Feature work']);
@@ -2195,10 +2213,7 @@ describe('getStatus', () => {
 
     const repo = createTempDir();
     const linked = path.join(createTempDir(), 'linked');
-    runGit(repo, ['init', '-b', 'trunk']);
-    runGit(repo, ['config', 'user.email', 'test@example.com']);
-    runGit(repo, ['config', 'user.name', 'Test User']);
-    runGit(repo, ['commit', '--allow-empty', '-m', 'Initial commit']);
+    initializeRepository(repo, { branch: 'trunk' });
     runGit(repo, ['branch', 'main']);
     runGit(repo, ['worktree', 'add', '-q', linked, 'main']);
     runGit(linked, ['commit', '--allow-empty', '-m', 'Only on main']);
@@ -2316,12 +2331,7 @@ describe('getStatus', () => {
 
     const repo = createTempDir();
     const neutralCwd = createTempDir();
-    runGit(repo, ['init', '-b', 'main']);
-    runGit(repo, ['config', 'user.email', 'test@example.com']);
-    runGit(repo, ['config', 'user.name', 'Test User']);
-    fs.writeFileSync(path.join(repo, 'README.md'), '# Test\n');
-    runGit(repo, ['add', 'README.md']);
-    runGit(repo, ['commit', '-m', 'Initial commit']);
+    initializeRepository(repo, { readme: true });
 
     const previousCwd = process.cwd();
     process.chdir(neutralCwd);
@@ -2571,10 +2581,7 @@ exec "${realGit}" "$@"
     if (!canRunGit()) return;
 
     const source = createTempDir();
-    runGit(source, ['init', '-b', 'main']);
-    runGit(source, ['config', 'user.email', 'test@example.com']);
-    runGit(source, ['config', 'user.name', 'Test User']);
-    runGit(source, ['commit', '--allow-empty', '-m', 'init']);
+    initializeRepository(source);
 
     // A project folder whose git dir is its `.git` child, a `clone --bare` directory, and the `.git` folder of an ordinary repository.
     const bareRoot = path.join(createTempDir(), 'repo');
@@ -2831,12 +2838,7 @@ describe('worktree root resolution', () => {
 
     const repo = createTempDir();
     const worktree = createTempDir();
-    runGit(repo, ['init', '-b', 'main']);
-    runGit(repo, ['config', 'user.email', 'test@example.com']);
-    runGit(repo, ['config', 'user.name', 'Test User']);
-    fs.writeFileSync(path.join(repo, 'README.md'), '# Test\n');
-    runGit(repo, ['add', 'README.md']);
-    runGit(repo, ['commit', '-m', 'Initial commit']);
+    initializeRepository(repo, { readme: true });
     fs.rmSync(worktree, { recursive: true, force: true });
     runGit(repo, ['worktree', 'add', '-b', 'feature/test', worktree, 'HEAD']);
 
@@ -2917,10 +2919,7 @@ describe.runIf(canRunGit())('isPatchEquivalentOfHead', () => {
 
   it('rejects an unrelated commit with a different patch', async () => {
     const repo = createTempDir();
-    runGit(repo, ['init', '-b', 'main']);
-    runGit(repo, ['config', 'user.email', 'test@example.com']);
-    runGit(repo, ['config', 'user.name', 'Test User']);
-    runGit(repo, ['commit', '--allow-empty', '-m', 'base']);
+    initializeRepository(repo);
     runGit(repo, ['checkout', '-b', 'old-feature']);
     fs.writeFileSync(path.join(repo, 'old.txt'), 'old\n');
     runGit(repo, ['add', 'old.txt']);
@@ -3010,12 +3009,7 @@ exit 128
 
   it('returns the worktrees for a real git repository', async () => {
     const repo = createTempDir();
-    runGit(repo, ['init', '-b', 'main']);
-    runGit(repo, ['config', 'user.email', 'test@example.com']);
-    runGit(repo, ['config', 'user.name', 'Test User']);
-    fs.writeFileSync(path.join(repo, 'README.md'), '# Test\n');
-    runGit(repo, ['add', 'README.md']);
-    runGit(repo, ['commit', '-m', 'init']);
+    initializeRepository(repo, { readme: true });
 
     const result = await getWorktrees(repo);
 
@@ -3043,10 +3037,7 @@ exit 128
     if (!canRunGit()) return;
 
     const source = createTempDir();
-    runGit(source, ['init', '-b', 'main']);
-    runGit(source, ['config', 'user.email', 'test@example.com']);
-    runGit(source, ['config', 'user.name', 'Test User']);
-    runGit(source, ['commit', '--allow-empty', '-m', 'init']);
+    initializeRepository(source);
 
     // Two bare layouts in the wild: a `clone --bare` directory whose git dir
     // is the directory itself, and one whose git dir is a `.git` child.
@@ -3074,10 +3065,7 @@ exit 128
     if (!canRunGit()) return;
 
     const repo = createTempDir();
-    runGit(repo, ['init', '-b', 'main']);
-    runGit(repo, ['config', 'user.email', 'test@example.com']);
-    runGit(repo, ['config', 'user.name', 'Test User']);
-    runGit(repo, ['commit', '--allow-empty', '-m', 'init']);
+    initializeRepository(repo);
     const worktreePath = path.join(createTempDir(), 'feature');
 
     const events = [];
@@ -3113,10 +3101,7 @@ exit 128
     if (!canRunGit()) return;
 
     const repo = createTempDir();
-    runGit(repo, ['init', '-b', 'main']);
-    runGit(repo, ['config', 'user.email', 'test@example.com']);
-    runGit(repo, ['config', 'user.name', 'Test User']);
-    runGit(repo, ['commit', '--allow-empty', '-m', 'init']);
+    initializeRepository(repo);
     const first = path.join(createTempDir(), 'first');
     const second = path.join(createTempDir(), 'second');
     runGit(repo, ['worktree', 'add', first, '-b', 'feature-one']);
@@ -3149,10 +3134,7 @@ exit 128
     const unsubscribe = subscribeWorktreeTopologyChanges((event) => events.push(event));
     try {
       const repo = createTempDir();
-      runGit(repo, ['init', '-b', 'main']);
-      runGit(repo, ['config', 'user.email', 'test@example.com']);
-      runGit(repo, ['config', 'user.name', 'Test User']);
-      runGit(repo, ['commit', '--allow-empty', '-m', 'init']);
+      initializeRepository(repo);
       await observeWorktreeTopology(repo);
 
       const created = await createWorktree(repo, {
@@ -3181,10 +3163,7 @@ exit 128
 
   it('flags a worktree whose directory was deleted outside git as prunable', async () => {
     const repo = createTempDir();
-    runGit(repo, ['init', '-b', 'main']);
-    runGit(repo, ['config', 'user.email', 'test@example.com']);
-    runGit(repo, ['config', 'user.name', 'Test User']);
-    runGit(repo, ['commit', '--allow-empty', '-m', 'init']);
+    initializeRepository(repo);
     const worktreePath = path.join(createTempDir(), 'feature');
     runGit(repo, ['worktree', 'add', worktreePath, '-b', 'feature']);
 
@@ -3207,10 +3186,7 @@ describe('createWorktree', () => {
   it('reports the failed attempt after fast creation rolls back its empty directory', async () => {
     if (!canRunGit()) return;
     const repo = createTempDir();
-    runGit(repo, ['init', '-b', 'main']);
-    runGit(repo, ['config', 'user.email', 'test@example.com']);
-    runGit(repo, ['config', 'user.name', 'Test User']);
-    runGit(repo, ['commit', '--allow-empty', '-m', 'Initial commit']);
+    initializeRepository(repo);
     runGit(repo, ['branch', 'team/stable']);
     const previousDataHome = process.env.XDG_DATA_HOME;
     process.env.XDG_DATA_HOME = createTempDir();
@@ -3241,10 +3217,7 @@ describe('createWorktree', () => {
   it('keeps the rolled-back failure across a store read that fails once', async () => {
     if (!canRunGit()) return;
     const repo = createTempDir();
-    runGit(repo, ['init', '-b', 'main']);
-    runGit(repo, ['config', 'user.email', 'test@example.com']);
-    runGit(repo, ['config', 'user.name', 'Test User']);
-    runGit(repo, ['commit', '--allow-empty', '-m', 'Initial commit']);
+    initializeRepository(repo);
     runGit(repo, ['branch', 'team/stable']);
     const previousDataHome = process.env.XDG_DATA_HOME;
     process.env.XDG_DATA_HOME = createTempDir();
@@ -3285,10 +3258,7 @@ describe('createWorktree', () => {
   it('still reports the failed attempt when rollback cannot release its record', async () => {
     if (!canRunGit()) return;
     const repo = createTempDir();
-    runGit(repo, ['init', '-b', 'main']);
-    runGit(repo, ['config', 'user.email', 'test@example.com']);
-    runGit(repo, ['config', 'user.name', 'Test User']);
-    runGit(repo, ['commit', '--allow-empty', '-m', 'Initial commit']);
+    initializeRepository(repo);
     runGit(repo, ['branch', 'team/stable']);
     const previousDataHome = process.env.XDG_DATA_HOME;
     process.env.XDG_DATA_HOME = createTempDir();
@@ -3416,12 +3386,7 @@ describe('createWorktree', () => {
 
     try {
       const repo = createTempDir();
-      runGit(repo, ['init', '-b', 'main']);
-      runGit(repo, ['config', 'user.email', 'test@example.com']);
-      runGit(repo, ['config', 'user.name', 'Test User']);
-      fs.writeFileSync(path.join(repo, 'README.md'), '# Test\n');
-      runGit(repo, ['add', 'README.md']);
-      runGit(repo, ['commit', '-m', 'Initial commit']);
+      initializeRepository(repo, { readme: true });
 
       const created = await createWorktree(repo, {
         mode: 'new',
@@ -3521,12 +3486,7 @@ describe('createWorktree', () => {
 
     const createRepo = () => {
       const repo = createTempDir();
-      runGit(repo, ['init', '-b', 'main']);
-      runGit(repo, ['config', 'user.email', 'test@example.com']);
-      runGit(repo, ['config', 'user.name', 'Test User']);
-      fs.writeFileSync(path.join(repo, 'README.md'), '# Test\n');
-      runGit(repo, ['add', 'README.md']);
-      runGit(repo, ['commit', '-m', 'Initial commit']);
+      initializeRepository(repo, { readme: true });
       return repo;
     };
     const branchExists = (repo, branch) => {
@@ -3707,12 +3667,7 @@ describe('createWorktree', () => {
   it('does not report Git-ready when checkout hydration is incomplete', async () => {
     if (!canRunGit()) return;
     const repo = createTempDir();
-    runGit(repo, ['init', '-b', 'main']);
-    runGit(repo, ['config', 'user.email', 'test@example.com']);
-    runGit(repo, ['config', 'user.name', 'Test User']);
-    fs.writeFileSync(path.join(repo, 'README.md'), '# Test\n');
-    runGit(repo, ['add', 'README.md']);
-    runGit(repo, ['commit', '-m', 'Initial commit']);
+    initializeRepository(repo, { readme: true });
     const hydration = {
       status: 'authorization-required',
       submodules: [{
@@ -3756,12 +3711,7 @@ describe('createWorktree', () => {
   it('archives a worktree whose files landed but whose submodules failed to download (#5811)', async () => {
     if (!canRunGit()) return;
     const repo = createTempDir();
-    runGit(repo, ['init', '-b', 'main']);
-    runGit(repo, ['config', 'user.email', 'test@example.com']);
-    runGit(repo, ['config', 'user.name', 'Test User']);
-    fs.writeFileSync(path.join(repo, 'README.md'), '# Test\n');
-    runGit(repo, ['add', 'README.md']);
-    runGit(repo, ['commit', '-m', 'Initial commit']);
+    initializeRepository(repo, { readme: true });
     const hydrateCheckout = vi.fn(async () => ({
       status: 'cancelled',
       submodules: [{ path: 'vendor/slow', status: 'cancelled', error: { code: 'TIMEOUT', message: 'Checkout hydration timed out' } }],
@@ -3788,10 +3738,7 @@ describe('createWorktree', () => {
   it('removes a worktree whose bootstrap failed without its teardown command, since setup never ran there', async () => {
     if (!canRunGit()) return;
     const repo = createTempDir();
-    runGit(repo, ['init', '-b', 'main']);
-    runGit(repo, ['config', 'user.email', 'test@example.com']);
-    runGit(repo, ['config', 'user.name', 'Test User']);
-    runGit(repo, ['commit', '--allow-empty', '-m', 'Initial commit']);
+    initializeRepository(repo);
     const hydrateCheckout = vi.fn(async () => ({
       status: 'cancelled',
       submodules: [{ path: 'vendor/slow', status: 'cancelled', error: { code: 'TIMEOUT', message: 'Checkout hydration timed out' } }],
@@ -3814,12 +3761,7 @@ describe('createWorktree', () => {
   it('hydrates a checkout made from a local branch through the branch\'s own remote', async () => {
     if (!canRunGit()) return;
     const repo = createTempDir();
-    runGit(repo, ['init', '-b', 'main']);
-    runGit(repo, ['config', 'user.email', 'test@example.com']);
-    runGit(repo, ['config', 'user.name', 'Test User']);
-    fs.writeFileSync(path.join(repo, 'README.md'), '# Test\n');
-    runGit(repo, ['add', 'README.md']);
-    runGit(repo, ['commit', '-m', 'Initial commit']);
+    initializeRepository(repo, { readme: true });
     runGit(repo, ['remote', 'add', 'upstream', 'https://example.com/team/repo.git']);
     runGit(repo, ['remote', 'add', 'origin', 'https://example.com/me/repo.git']);
     runGit(repo, ['config', 'branch.main.remote', 'upstream']);
@@ -3842,10 +3784,7 @@ describe('createWorktree', () => {
   it('reports a known checkout failure by its cause, not as an unknown outcome', async () => {
     if (!canRunGit()) return;
     const repo = createTempDir();
-    runGit(repo, ['init', '-b', 'main']);
-    runGit(repo, ['config', 'user.email', 'test@example.com']);
-    runGit(repo, ['config', 'user.name', 'Test User']);
-    runGit(repo, ['commit', '--allow-empty', '-m', 'init']);
+    initializeRepository(repo);
     const hydrateCheckout = vi.fn(async () => {
       throw Object.assign(new Error('Git transport remote binding changed'), { code: 'SOURCE_CONTROL_BINDING_STALE' });
     });
@@ -3862,10 +3801,7 @@ describe('createWorktree', () => {
     const remote = createTempDir();
     const repo = createTempDir();
     runGit(remote, ['init', '--bare', '-b', 'main']);
-    runGit(repo, ['init', '-b', 'main']);
-    runGit(repo, ['config', 'user.email', 'test@example.com']);
-    runGit(repo, ['config', 'user.name', 'Test User']);
-    runGit(repo, ['commit', '--allow-empty', '-m', 'init']);
+    initializeRepository(repo);
     runGit(repo, ['remote', 'add', 'origin', remote]);
     runGit(repo, ['push', '-q', '-u', 'origin', 'main']);
     // Source control transport leaves disk remotes out, so naming one fails the whole bootstrap.
@@ -3886,10 +3822,7 @@ describe('createWorktree', () => {
   it('records the parent of a branch started from HEAD or from a full branch ref', async () => {
     if (!canRunGit()) return;
     const repo = createTempDir();
-    runGit(repo, ['init', '-b', 'main']);
-    runGit(repo, ['config', 'user.email', 'test@example.com']);
-    runGit(repo, ['config', 'user.name', 'Test User']);
-    runGit(repo, ['commit', '--allow-empty', '-m', 'init']);
+    initializeRepository(repo);
     runGit(repo, ['branch', 'feat/form']);
     const bootstrapStore = createWorktreeBootstrapStore({ filePath: path.join(createTempDir(), 'bootstrap.json') });
     // Multi-run, extensions and the agent tool without a startRef all start from the checkout's HEAD.
@@ -3921,12 +3854,7 @@ describe('createWorktree', () => {
 
     try {
       const repo = createTempDir();
-      runGit(repo, ['init', '-b', 'main']);
-      runGit(repo, ['config', 'user.email', 'test@example.com']);
-      runGit(repo, ['config', 'user.name', 'Test User']);
-      fs.writeFileSync(path.join(repo, 'README.md'), '# Test\n');
-      runGit(repo, ['add', 'README.md']);
-      runGit(repo, ['commit', '-m', 'Initial commit']);
+      initializeRepository(repo, { readme: true });
       const hookLog = path.join(dataHome, 'post-checkout.log');
       installPostCheckoutHook(
         repo,
@@ -3963,12 +3891,7 @@ describe('createWorktree', () => {
 
     try {
       const repo = createTempDir();
-      runGit(repo, ['init', '-b', 'main']);
-      runGit(repo, ['config', 'user.email', 'test@example.com']);
-      runGit(repo, ['config', 'user.name', 'Test User']);
-      fs.writeFileSync(path.join(repo, 'README.md'), '# Test\n');
-      runGit(repo, ['add', 'README.md']);
-      runGit(repo, ['commit', '-m', 'Initial commit']);
+      initializeRepository(repo, { readme: true });
 
       const hookLog = path.join(dataHome, 'post-checkout-skipped.log');
       installPostCheckoutHook(
@@ -4007,12 +3930,7 @@ describe('createWorktree', () => {
 
     try {
       const repo = createTempDir();
-      runGit(repo, ['init', '-b', 'main']);
-      runGit(repo, ['config', 'user.email', 'test@example.com']);
-      runGit(repo, ['config', 'user.name', 'Test User']);
-      fs.writeFileSync(path.join(repo, 'README.md'), '# Test\n');
-      runGit(repo, ['add', 'README.md']);
-      runGit(repo, ['commit', '-m', 'Initial commit']);
+      initializeRepository(repo, { readme: true });
 
       const hookLog = path.join(dataHome, 'post-checkout-failed.log');
       installPostCheckoutHook(
@@ -4068,12 +3986,7 @@ describe('createWorktree', () => {
 
     try {
       const repo = createTempDir();
-      runGit(repo, ['init', '-b', 'main']);
-      runGit(repo, ['config', 'user.email', 'test@example.com']);
-      runGit(repo, ['config', 'user.name', 'Test User']);
-      fs.writeFileSync(path.join(repo, 'README.md'), '# Test\n');
-      runGit(repo, ['add', 'README.md']);
-      runGit(repo, ['commit', '-m', 'Initial commit']);
+      initializeRepository(repo, { readme: true });
 
       const created = await createWorktree(repo, {
         mode: 'new',
@@ -4131,12 +4044,7 @@ describe('createWorktree', () => {
 
     try {
       const repo = createTempDir();
-      runGit(repo, ['init', '-b', 'main']);
-      runGit(repo, ['config', 'user.email', 'test@example.com']);
-      runGit(repo, ['config', 'user.name', 'Test User']);
-      fs.writeFileSync(path.join(repo, 'README.md'), '# Test\n');
-      runGit(repo, ['add', 'README.md']);
-      runGit(repo, ['commit', '-m', 'Initial commit']);
+      initializeRepository(repo, { readme: true });
 
       const created = await createWorktree(repo, {
         mode: 'new',
@@ -4189,7 +4097,19 @@ describe('createWorktree', () => {
     const lockPath = normalizeGitOutputPath(runGit(worktree, ['rev-parse', '--git-path', 'index.lock']).trim());
     fs.writeFileSync(lockPath, 'stale');
 
-    await expect(populateWorktreeWithLockRecovery(worktree)).resolves.toBeUndefined();
+    const schedule = globalThis.setTimeout;
+    const waits = [];
+    const timers = vi.spyOn(globalThis, 'setTimeout').mockImplementation((callback, ms, ...args) => {
+      if (ms !== 250 && ms !== 750) return schedule(callback, ms, ...args);
+      waits.push(ms);
+      return schedule(callback, 0, ...args);
+    });
+    try {
+      await expect(populateWorktreeWithLockRecovery(worktree)).resolves.toBeUndefined();
+    } finally {
+      timers.mockRestore();
+    }
+    expect(waits).toEqual(expect.arrayContaining([250, 750]));
     expect(fs.existsSync(lockPath)).toBe(false);
     expect(fs.readFileSync(path.join(worktree, 'README.md'), 'utf8')).toBe('# Test\n');
   });
@@ -4233,12 +4153,7 @@ describe('createWorktree', () => {
     try {
       const repo = createTempDir();
       const worktree = createTempDir();
-      runGit(repo, ['init', '-b', 'main']);
-      runGit(repo, ['config', 'user.email', 'test@example.com']);
-      runGit(repo, ['config', 'user.name', 'Test User']);
-      fs.writeFileSync(path.join(repo, 'README.md'), '# Test\n');
-      runGit(repo, ['add', 'README.md']);
-      runGit(repo, ['commit', '-m', 'Initial commit']);
+      initializeRepository(repo, { readme: true });
       const projectID = runGit(repo, ['rev-list', '--max-parents=0', '--all']).trim();
 
       fs.rmSync(worktree, { recursive: true, force: true });
@@ -4278,12 +4193,7 @@ describe('createWorktree', () => {
     try {
       const repo = createTempDir();
       const baseWorktree = createTempDir();
-      runGit(repo, ['init', '-b', 'main']);
-      runGit(repo, ['config', 'user.email', 'test@example.com']);
-      runGit(repo, ['config', 'user.name', 'Test User']);
-      fs.writeFileSync(path.join(repo, 'README.md'), '# Test\n');
-      runGit(repo, ['add', 'README.md']);
-      runGit(repo, ['commit', '-m', 'Initial commit']);
+      initializeRepository(repo, { readme: true });
 
       // A branch that a new nested name cannot sit under: Git refuses to create
       // `team/stable/feat` while `refs/heads/team/stable` exists.
@@ -4347,12 +4257,7 @@ describe('createWorktree', () => {
 
     try {
       const repo = createTempDir();
-      runGit(repo, ['init', '-b', 'main']);
-      runGit(repo, ['config', 'user.email', 'test@example.com']);
-      runGit(repo, ['config', 'user.name', 'Test User']);
-      fs.writeFileSync(path.join(repo, 'README.md'), '# Test\n');
-      runGit(repo, ['add', 'README.md']);
-      runGit(repo, ['commit', '-m', 'Initial commit']);
+      initializeRepository(repo, { readme: true });
       runGit(repo, ['branch', 'team/stable']);
       // A sibling under the same folder is no conflict.
       runGit(repo, ['branch', 'standalone/other']);
@@ -4411,12 +4316,7 @@ describe('createWorktree', () => {
 
     try {
       const repo = createTempDir();
-      runGit(repo, ['init', '-b', 'main']);
-      runGit(repo, ['config', 'user.email', 'test@example.com']);
-      runGit(repo, ['config', 'user.name', 'Test User']);
-      fs.writeFileSync(path.join(repo, 'README.md'), '# Test\n');
-      runGit(repo, ['add', 'README.md']);
-      runGit(repo, ['commit', '-m', 'Initial commit']);
+      initializeRepository(repo, { readme: true });
       process.env.OPENCHAMBER_GIT_BINARY = wrapper;
 
       const bootstrapStore = createWorktreeBootstrapStore({
@@ -4743,12 +4643,7 @@ describe('createWorktree', () => {
 describe('createWorktree with OpenCode worktree.directory', () => {
   const initRepo = () => {
     const repo = createTempDir();
-    runGit(repo, ['init', '-b', 'main']);
-    runGit(repo, ['config', 'user.email', 'test@example.com']);
-    runGit(repo, ['config', 'user.name', 'Test User']);
-    fs.writeFileSync(path.join(repo, 'README.md'), '# Test\n');
-    runGit(repo, ['add', 'README.md']);
-    runGit(repo, ['commit', '-m', 'Initial commit']);
+    initializeRepository(repo, { readme: true });
     return repo;
   };
 
@@ -4828,10 +4723,7 @@ describe('createWorktree with OpenCode worktree.directory', () => {
     const workspace = createTempDir();
     const repo = path.join(workspace, 'repository');
     fs.mkdirSync(repo);
-    runGit(repo, ['init', '-b', 'main']);
-    runGit(repo, ['config', 'user.email', 'test@example.com']);
-    runGit(repo, ['config', 'user.name', 'Test User']);
-    runGit(repo, ['commit', '--allow-empty', '-m', 'Initial commit']);
+    initializeRepository(repo);
     fs.mkdirSync(path.join(workspace, '.opencode'));
     fs.writeFileSync(
       path.join(workspace, '.opencode', 'opencode.jsonc'),
@@ -4957,12 +4849,7 @@ describe('createWorktree with OpenCode worktree.directory', () => {
     const parent = createTempDir();
     const repo = path.join(parent, 'project');
     fs.mkdirSync(repo);
-    runGit(repo, ['init', '-b', 'main']);
-    runGit(repo, ['config', 'user.email', 'test@example.com']);
-    runGit(repo, ['config', 'user.name', 'Test User']);
-    fs.writeFileSync(path.join(repo, 'README.md'), '# Test\n');
-    runGit(repo, ['add', 'README.md']);
-    runGit(repo, ['commit', '-m', 'Initial commit']);
+    initializeRepository(repo, { readme: true });
     fs.writeFileSync(path.join(repo, 'opencode.json'), JSON.stringify({ worktree: { directory: '..' } }));
 
     const sibling = path.join(parent, 'sibling-project');
@@ -5634,12 +5521,7 @@ describe('removeWorktree', () => {
   const createRemovalWorktree = () => {
     const repo = fs.realpathSync(createTempDir());
     const worktree = path.join(fs.realpathSync(createTempDir()), 'linked');
-    runGit(repo, ['init', '-b', 'main']);
-    runGit(repo, ['config', 'user.email', 'test@example.com']);
-    runGit(repo, ['config', 'user.name', 'Test User']);
-    fs.writeFileSync(path.join(repo, 'README.md'), '# Test\n');
-    runGit(repo, ['add', 'README.md']);
-    runGit(repo, ['commit', '-m', 'init']);
+    initializeRepository(repo, { readme: true });
     runGit(repo, ['worktree', 'add', '-b', 'feature/remove', worktree]);
     const gitEntry = path.join(worktree, '.git');
     const metadata = fs.realpathSync(fs.readFileSync(gitEntry, 'utf8').slice('gitdir: '.length).trim());
@@ -6548,12 +6430,7 @@ describe('removeWorktree', () => {
       const sentinel = createTempDir();
       const canary = path.join(sentinel, 'canary.txt');
 
-      runGit(repo, ['init', '-b', 'main']);
-      runGit(repo, ['config', 'user.email', 'test@example.com']);
-      runGit(repo, ['config', 'user.name', 'Test User']);
-      fs.writeFileSync(path.join(repo, 'README.md'), '# Test\n');
-      runGit(repo, ['add', 'README.md']);
-      runGit(repo, ['commit', '-m', 'Initial commit']);
+      initializeRepository(repo, { readme: true });
       fs.writeFileSync(canary, 'sentinel');
 
       const disposeInstance = vi.fn();
@@ -6581,10 +6458,7 @@ describe('removeWorktree', () => {
 
     try {
       const repo = createTempDir();
-      runGit(repo, ['init', '-b', 'main']);
-      runGit(repo, ['config', 'user.email', 'test@example.com']);
-      runGit(repo, ['config', 'user.name', 'Test User']);
-      runGit(repo, ['commit', '--allow-empty', '-m', 'init']);
+      initializeRepository(repo);
 
       const created = await createWorktree(repo, {
         mode: 'new',
@@ -6626,10 +6500,7 @@ describe('removeWorktree', () => {
 
     try {
       const repo = createTempDir();
-      runGit(repo, ['init', '-b', 'main']);
-      runGit(repo, ['config', 'user.email', 'test@example.com']);
-      runGit(repo, ['config', 'user.name', 'Test User']);
-      runGit(repo, ['commit', '--allow-empty', '-m', 'init']);
+      initializeRepository(repo);
 
       const created = await createWorktree(repo, {
         mode: 'new',
@@ -6673,10 +6544,7 @@ describe('removeWorktree', () => {
 
     try {
       const repo = createTempDir();
-      runGit(repo, ['init', '-b', 'main']);
-      runGit(repo, ['config', 'user.email', 'test@example.com']);
-      runGit(repo, ['config', 'user.name', 'Test User']);
-      runGit(repo, ['commit', '--allow-empty', '-m', 'init']);
+      initializeRepository(repo);
 
       const created = await createWorktree(repo, {
         mode: 'new',
@@ -6728,10 +6596,7 @@ describe('removeWorktree', () => {
 
     try {
       const repo = createTempDir();
-      runGit(repo, ['init', '-b', 'main']);
-      runGit(repo, ['config', 'user.email', 'test@example.com']);
-      runGit(repo, ['config', 'user.name', 'Test User']);
-      runGit(repo, ['commit', '--allow-empty', '-m', 'init']);
+      initializeRepository(repo);
 
       const created = await createWorktree(repo, {
         mode: 'new',
@@ -6777,10 +6642,7 @@ describe('removeWorktree', () => {
 
     try {
       const repo = createTempDir();
-      runGit(repo, ['init', '-b', 'main']);
-      runGit(repo, ['config', 'user.email', 'test@example.com']);
-      runGit(repo, ['config', 'user.name', 'Test User']);
-      runGit(repo, ['commit', '--allow-empty', '-m', 'init']);
+      initializeRepository(repo);
 
       const created = await createWorktree(repo, {
         mode: 'new',
@@ -6825,10 +6687,7 @@ describe('removeWorktree', () => {
 
     try {
       const repo = createTempDir();
-      runGit(repo, ['init', '-b', 'main']);
-      runGit(repo, ['config', 'user.email', 'test@example.com']);
-      runGit(repo, ['config', 'user.name', 'Test User']);
-      runGit(repo, ['commit', '--allow-empty', '-m', 'init']);
+      initializeRepository(repo);
 
       const disposeInstance = vi.fn();
       await expect(removeWorktree(repo, {
@@ -6850,10 +6709,7 @@ describe('removeWorktree', () => {
 
     const repo = createTempDir();
     const worktree = path.join(createTempDir(), 'half-removed');
-    runGit(repo, ['init', '-b', 'main']);
-    runGit(repo, ['config', 'user.email', 'test@example.com']);
-    runGit(repo, ['config', 'user.name', 'Test User']);
-    runGit(repo, ['commit', '--allow-empty', '-m', 'Initial commit']);
+    initializeRepository(repo);
     runGit(repo, ['worktree', 'add', '-b', 'half', worktree]);
     // What a Windows lock leaves: git deleted these files, then stopped.
     const metadata = path.join(repo, '.git', 'worktrees', 'half-removed');
@@ -6869,10 +6725,7 @@ describe('removeWorktree', () => {
     const repo = createTempDir();
     const scripts = createTempDir();
     const worktree = path.join(createTempDir(), 'with-teardown');
-    runGit(repo, ['init', '-b', 'main']);
-    runGit(repo, ['config', 'user.email', 'test@example.com']);
-    runGit(repo, ['config', 'user.name', 'Test User']);
-    runGit(repo, ['commit', '--allow-empty', '-m', 'Initial commit']);
+    initializeRepository(repo);
     runGit(repo, ['worktree', 'add', '-b', 'teardown', worktree]);
     const marker = path.join(scripts, 'teardown-cwd.txt');
     const failing = path.join(scripts, 'fail.cjs');
@@ -6898,10 +6751,7 @@ describe('removeWorktree', () => {
 
     const repo = createTempDir();
     const worktree = path.join(createTempDir(), 'reads-stdin');
-    runGit(repo, ['init', '-b', 'main']);
-    runGit(repo, ['config', 'user.email', 'test@example.com']);
-    runGit(repo, ['config', 'user.name', 'Test User']);
-    runGit(repo, ['commit', '--allow-empty', '-m', 'Initial commit']);
+    initializeRepository(repo);
     runGit(repo, ['worktree', 'add', '-b', 'reads-stdin', worktree]);
     // Waits for the end of its input, as a command asking a question would.
     const reading = path.join(createTempDir(), 'read.cjs');
@@ -6917,10 +6767,7 @@ describe('removeWorktree', () => {
 
     const repo = createTempDir();
     const worktree = path.join(createTempDir(), 'fork');
-    runGit(repo, ['init', '-b', 'main']);
-    runGit(repo, ['config', 'user.email', 'test@example.com']);
-    runGit(repo, ['config', 'user.name', 'Test User']);
-    runGit(repo, ['commit', '--allow-empty', '-m', 'Initial commit']);
+    initializeRepository(repo);
     runGit(repo, ['worktree', 'add', '-b', 'fork', worktree]);
     const unknown = path.join(createTempDir(), 'unknown');
     runGit(repo, ['worktree', 'add', '-b', 'unknown', unknown]);
@@ -6943,10 +6790,7 @@ describe('removeWorktree', () => {
     const repo = createTempDir();
     const scripts = createTempDir();
     const worktree = path.join(createTempDir(), 'teardown-only');
-    runGit(repo, ['init', '-b', 'main']);
-    runGit(repo, ['config', 'user.email', 'test@example.com']);
-    runGit(repo, ['config', 'user.name', 'Test User']);
-    runGit(repo, ['commit', '--allow-empty', '-m', 'Initial commit']);
+    initializeRepository(repo);
     runGit(repo, ['worktree', 'add', '-b', 'teardown-only', worktree]);
     const marker = path.join(scripts, 'ran.txt');
     const recording = path.join(scripts, 'record.cjs');
@@ -6966,10 +6810,7 @@ describe('removeWorktree', () => {
 
     const repo = createTempDir();
     const worktree = path.join(createTempDir(), 'chatty');
-    runGit(repo, ['init', '-b', 'main']);
-    runGit(repo, ['config', 'user.email', 'test@example.com']);
-    runGit(repo, ['config', 'user.name', 'Test User']);
-    runGit(repo, ['commit', '--allow-empty', '-m', 'Initial commit']);
+    initializeRepository(repo);
     runGit(repo, ['worktree', 'add', '-b', 'chatty', worktree]);
     const chatty = path.join(createTempDir(), 'chatty.cjs');
     fs.writeFileSync(chatty, "process.stderr.write('log line\\n'.repeat(5000) + 'daemon not running\\n'); process.exit(1);\n");
@@ -6987,10 +6828,7 @@ describe('removeWorktree', () => {
 
     const repo = createTempDir();
     const worktree = path.join(createTempDir(), 'folder-gone');
-    runGit(repo, ['init', '-b', 'main']);
-    runGit(repo, ['config', 'user.email', 'test@example.com']);
-    runGit(repo, ['config', 'user.name', 'Test User']);
-    runGit(repo, ['commit', '--allow-empty', '-m', 'Initial commit']);
+    initializeRepository(repo);
     runGit(repo, ['worktree', 'add', '-b', 'folder-gone', worktree]);
     fs.rmSync(worktree, { recursive: true, force: true });
 
@@ -8919,7 +8757,11 @@ describe.runIf(canRunGit())('commit comparisons', () => {
     runGit(repository, ['checkout', '-b', 'other']);
     runGit(repository, ['commit', '--allow-empty', '-m', 'other branch only']);
     runGit(repository, ['checkout', 'next']);
-    for (let index = 0; index < 51; index += 1) runGit(repository, ['commit', '--allow-empty', '-m', `current ${index}`]);
+    const commits = Array.from({ length: 51 }, (_, index) => {
+      const message = `current ${index}`;
+      return `commit refs/heads/next\ncommitter Test User <test@example.com> ${1_900_000_000 + index} +0000\ndata ${message.length}\n${message}\n${index === 0 ? 'from refs/heads/next^0\n' : ''}`;
+    });
+    execFileSync('git', ['fast-import', '--quiet'], { cwd: repository, input: commits.join('\n') });
     const history = await getLog(repository, { maxCount: 50, to: 'refs/heads/next' });
     expect(history.all).toHaveLength(50);
     expect(history.all[0].message).toBe('current 50');
@@ -9320,6 +9162,29 @@ describe.runIf(canRunGit())('getRangeDiff', () => {
     expect(await getRangeDiff(repository, options)).toBe('');
   });
 
+  it('reads the branch while untracked files appear and disappear', async () => {
+    const { repository } = createRepositoryWithRemote();
+    fs.writeFileSync(path.join(repository, 'kept.txt'), 'kept\n');
+    const vanishing = path.join(repository, 'vanishing.tmp');
+    fs.writeFileSync(vanishing, 'x\n');
+    // Delete the file after Git has listed it and before it is added to the
+    // temporary index, which is copied in between.
+    const copyFile = fs.promises.copyFile;
+    let copies = 0;
+    fs.promises.copyFile = async (...args) => {
+      copies += 1;
+      fs.rmSync(vanishing, { force: true });
+      return copyFile(...args);
+    };
+    try {
+      const files = await getRangeFiles(repository, { base: 'origin/react', head: 'next', includeWorkingTree: true });
+      expect(listed(files)).toEqual([{ path: 'kept.txt', status: 'A' }]);
+      expect(copies).toBe(2);
+    } finally {
+      fs.promises.copyFile = copyFile;
+    }
+  });
+
   it('gives each working-tree file a revision that moves only when its patch can change', async () => {
     const { repository } = createRepositoryWithRemote();
     runGit(repository, ['branch', 'react']);
@@ -9591,10 +9456,7 @@ describe.runIf(canRunGit())('getRangeFiles', () => {
 describe('getTrackingBranch', () => {
   const createCommittedRepo = () => {
     const repo = createTempDir();
-    runGit(repo, ['init', '-b', 'main']);
-    runGit(repo, ['config', 'user.email', 'test@example.com']);
-    runGit(repo, ['config', 'user.name', 'Test User']);
-    runGit(repo, ['commit', '--allow-empty', '-m', 'Initial commit']);
+    initializeRepository(repo);
     return repo;
   };
 
@@ -9731,10 +9593,7 @@ describe('carry path validation and stashing', () => {
   it('applies a listed stash by hash while several are listed and leaves the list alone', async () => {
     if (!canRunGit()) return;
     const repo = createTempDir();
-    runGit(repo, ['init', '-b', 'main']);
-    runGit(repo, ['config', 'user.email', 'test@example.com']);
-    runGit(repo, ['config', 'user.name', 'Test User']);
-    runGit(repo, ['commit', '--allow-empty', '-m', 'Initial commit']);
+    initializeRepository(repo);
     const other = createTempDir();
     fs.rmSync(other, { recursive: true, force: true });
     runGit(repo, ['worktree', 'add', '-b', 'other-task', other, 'HEAD']);
@@ -9756,10 +9615,7 @@ describe('carry path validation and stashing', () => {
   it('refuses dropping or popping by hash when several stashes are listed and preserves every stash', async () => {
     if (!canRunGit()) return;
     const repo = createTempDir();
-    runGit(repo, ['init', '-b', 'main']);
-    runGit(repo, ['config', 'user.email', 'test@example.com']);
-    runGit(repo, ['config', 'user.name', 'Test User']);
-    runGit(repo, ['commit', '--allow-empty', '-m', 'Initial commit']);
+    initializeRepository(repo);
     const other = createTempDir();
     fs.rmSync(other, { recursive: true, force: true });
     runGit(repo, ['worktree', 'add', '-b', 'other-task', other, 'HEAD']);
@@ -9782,10 +9638,7 @@ describe('carry path validation and stashing', () => {
   it('keeps a stash identity intact when its message holds the field separator', async () => {
     if (!canRunGit()) return;
     const repo = createTempDir();
-    runGit(repo, ['init', '-b', 'main']);
-    runGit(repo, ['config', 'user.email', 'test@example.com']);
-    runGit(repo, ['config', 'user.name', 'Test User']);
-    runGit(repo, ['commit', '--allow-empty', '-m', 'Initial commit']);
+    initializeRepository(repo);
     fs.writeFileSync(path.join(repo, 'odd.txt'), 'odd\n');
     runGit(repo, ['stash', 'push', '-u', '-m', 'odd\x1fmessage\x1fhere']);
     const hash = runGit(repo, ['rev-parse', 'stash@{0}']).trim();
@@ -9799,10 +9652,7 @@ describe('carry path validation and stashing', () => {
   it('rejects a blank or malformed stash target instead of acting on the newest stash', async () => {
     if (!canRunGit()) return;
     const repo = createTempDir();
-    runGit(repo, ['init', '-b', 'main']);
-    runGit(repo, ['config', 'user.email', 'test@example.com']);
-    runGit(repo, ['config', 'user.name', 'Test User']);
-    runGit(repo, ['commit', '--allow-empty', '-m', 'Initial commit']);
+    initializeRepository(repo);
     fs.writeFileSync(path.join(repo, 'kept.txt'), 'kept\n');
     await stashPush(repo, { message: 'kept' });
 
@@ -9825,10 +9675,7 @@ describe('carry path validation and stashing', () => {
   it('refuses a stash commit listed twice instead of guessing the row', async () => {
     if (!canRunGit()) return;
     const repo = createTempDir();
-    runGit(repo, ['init', '-b', 'main']);
-    runGit(repo, ['config', 'user.email', 'test@example.com']);
-    runGit(repo, ['config', 'user.name', 'Test User']);
-    runGit(repo, ['commit', '--allow-empty', '-m', 'Initial commit']);
+    initializeRepository(repo);
     fs.writeFileSync(path.join(repo, 'twice.txt'), 'twice\n');
     await stashPush(repo, { message: 'twice' });
     const [twice] = await listStashes(repo);
@@ -9853,10 +9700,7 @@ describe('getStatus concurrency', () => {
     if (!canRunGit()) return;
 
     const repo = createTempDir();
-    runGit(repo, ['init', '-b', 'main']);
-    runGit(repo, ['config', 'user.email', 'test@example.com']);
-    runGit(repo, ['config', 'user.name', 'Test User']);
-    runGit(repo, ['commit', '--allow-empty', '-m', 'Initial commit']);
+    initializeRepository(repo);
 
     const first = getStatus(repo);
     fs.writeFileSync(path.join(repo, 'late.txt'), 'added after the first read was admitted\n');
@@ -9888,12 +9732,7 @@ describe('getStatus untracked directories', () => {
 
   const createCommittedRepo = () => {
     const repo = createTempDir();
-    runGit(repo, ['init', '-b', 'main']);
-    runGit(repo, ['config', 'user.email', 'test@example.com']);
-    runGit(repo, ['config', 'user.name', 'Test User']);
-    fs.writeFileSync(path.join(repo, 'README.md'), '# Test\n');
-    runGit(repo, ['add', 'README.md']);
-    runGit(repo, ['commit', '-m', 'Initial commit']);
+    initializeRepository(repo, { readme: true });
     return repo;
   };
 
@@ -10138,12 +9977,7 @@ describe('git environment inside an AppImage', () => {
 
     try {
       const repo = createTempDir();
-      runGit(repo, ['init', '-b', 'main']);
-      runGit(repo, ['config', 'user.email', 'test@example.com']);
-      runGit(repo, ['config', 'user.name', 'Test User']);
-      fs.writeFileSync(path.join(repo, 'README.md'), '# Test\n');
-      runGit(repo, ['add', 'README.md']);
-      runGit(repo, ['commit', '-m', 'Initial commit']);
+      initializeRepository(repo, { readme: true });
       runGit(repo, ['branch', 'other']);
       const hookLog = path.join(createTempDir(), 'post-checkout-env.log');
       const hookPath = path.join(repo, '.git', 'hooks', 'post-checkout');
@@ -10174,10 +10008,7 @@ describe('worktree task titles', () => {
 
   const createLinkedWorktree = () => {
     const repo = createTempDir();
-    runGit(repo, ['init', '-b', 'main']);
-    runGit(repo, ['config', 'user.email', 'test@example.com']);
-    runGit(repo, ['config', 'user.name', 'Test User']);
-    runGit(repo, ['commit', '--allow-empty', '-m', 'init']);
+    initializeRepository(repo);
     const linked = path.join(createTempDir(), 'linked');
     runGit(repo, ['worktree', 'add', '-b', 'feature/task', linked]);
     return { repo, linked };
@@ -10600,12 +10431,7 @@ describe.runIf(canRunGit())('getRangeFileVersions', () => {
 describe.runIf(canRunGit())('deleteBranch branch names', () => {
   const initRepo = () => {
     const repo = createTempDir();
-    runGit(repo, ['init', '-b', 'main']);
-    runGit(repo, ['config', 'user.email', 'test@example.com']);
-    runGit(repo, ['config', 'user.name', 'Test User']);
-    fs.writeFileSync(path.join(repo, 'README.md'), '# Test\n');
-    runGit(repo, ['add', 'README.md']);
-    runGit(repo, ['commit', '-m', 'Initial commit']);
+    initializeRepository(repo, { readme: true });
     return repo;
   };
   const branches = (repo) => runGit(repo, ['branch', '--format=%(refname:short)']).split('\n').map((line) => line.trim()).filter(Boolean).sort();

@@ -581,7 +581,7 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
                 aria-label={t('settings.db.grid.action.testAll')}
                 title={t('settings.db.grid.action.testAll')}
               >
-                <Icon name="check" className={cn('size-4', testingAll && 'animate-pulse')} />
+                <Icon name="check" className="size-4" />
               </Button>
             ) : null}
             <Button

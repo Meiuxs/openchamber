@@ -39,7 +39,9 @@ and the OpenCode plugin exposes a fixed tool surface to every session.
   newly created secrets and preserve the previous binding; deleting a binding releases
   only references no longer used.
 - Migration writes and verifies the v2 record before removing legacy files or MCP
-  entries. A secret-store failure leaves the legacy configuration untouched.
+  entries. A secret-store failure leaves the legacy configuration untouched. A failed
+  migration is not cached: the next state read retries it after the user resolves the
+  conflict, while a completed run stays cached.
 - The generated TOML always declares both `execute_sql` and `search_objects`. Only
   execute_sql carries `readonly` and `max_rows`.
 - Read-only bindings execute through readonly TOML and let dbhub reject writes

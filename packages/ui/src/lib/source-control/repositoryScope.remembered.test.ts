@@ -8,6 +8,9 @@ Object.assign(globalThis, {
     navigator: dom.navigator,
     localStorage: dom.localStorage,
     sessionStorage: dom.sessionStorage,
+    Event: dom.Event,
+    CustomEvent: dom.CustomEvent,
+    fetch: () => new Promise(() => {}),
 });
 
 const { rememberedChoiceOf } = await import('./repositoryScope');

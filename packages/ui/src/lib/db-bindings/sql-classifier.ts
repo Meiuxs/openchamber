@@ -1,4 +1,4 @@
-export type SqlKind = 'read' | 'write';
+type SqlKind = 'read' | 'write';
 
 const READ_KEYWORDS = new Set([
   'SELECT',
@@ -252,31 +252,4 @@ export const classifySql = (sql: string): SqlKind => {
   } catch {
     return 'write';
   }
-};
-
-export const statementKeywords = (sql: string): string[] => {
-  try {
-    const statements = scanSql(typeof sql === 'string' ? sql : '');
-    const keywords: string[] = [];
-    for (const tokens of statements) {
-      const first = tokens.find(isWordToken);
-      if (first !== undefined) keywords.push(first);
-    }
-    return keywords;
-  } catch {
-    return [];
-  }
-};
-
-export const sqlSummary = (sql: string, max = 80): string => {
-  const limit = Number.isFinite(max) ? Math.floor(max) : 80;
-  if (limit <= 0) return '';
-  if (typeof sql !== 'string' || sql.length === 0) return '';
-  const normalized = sql.replace(/\s+/g, ' ').trim();
-  if (normalized.length === 0) return '';
-  if (normalized.length <= limit) return normalized;
-  if (limit === 1) return '…';
-  let head = normalized.slice(0, limit - 1).trimEnd();
-  if (/[\uD800-\uDBFF]$/.test(head)) head = head.slice(0, Math.max(0, head.length - 1));
-  return `${head}…`;
 };

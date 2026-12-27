@@ -59,7 +59,7 @@ export const isLocalSharedProject = (project: ProjectEntry): boolean =>
   isSharedScopeSupportedDirectory(project.path);
 
 /** A definition without a project list is visible everywhere. */
-export const isSharedDefinitionInProjectScope = (
+const isSharedDefinitionInProjectScope = (
   definition: Pick<DbSharedView, 'projectIds'>,
   projectId: string | null,
 ): boolean => {

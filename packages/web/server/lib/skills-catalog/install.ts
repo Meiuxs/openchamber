@@ -2,30 +2,20 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 
-import { assertGitAvailable, looksLikeAuthError, runGit } from './git.js';
+import { assertGitAvailable, cloneRepo, looksLikeAuthError, runGit } from './git.js';
 import { isInstallableSkillDir, repeatedNames, retrySkillCheckouts, selectedSkillDir, skillDirRefusals, sparseFolderPattern } from './skill-dirs.js';
 import { parseSkillRepoSource } from './source.js';
 import { removeDirectory, removeStaleCatalogFolders } from './remove-directory.js';
 import { markSkillInstallation, SKILL_INSTALLATION_MARKER } from './installed-skill-files.js';
 import { OPENCODE_CONFIG_DIR } from '../opencode/config-files.js';
-import type { CatalogGitOptions, GitResult } from './git.js';
+import type { CatalogCloneResult, CatalogGitOptions, GitResult } from './git.js';
 import type { JsonObject, JsonValue } from '../shared/json-values.js';
 
 type GitRunner = (args: string[], options: CatalogGitOptions) => Promise<GitResult>;
 
-interface CatalogCloneOptions extends Pick<CatalogGitOptions, 'identity' | 'credentialResolver'> {
-  cloneUrl: string;
-  tempDir: string;
-  ref?: string | null;
-  gitRunner?: GitRunner;
-}
-
-type CatalogCloneResult = { ok: true } | { ok: false; error: GitResult };
-
 export interface SkillsInstallOptions extends Pick<CatalogGitOptions, 'identity' | 'credentialResolver'> {
   source?: JsonValue | undefined;
   subpath?: JsonValue | undefined;
-  defaultSubpath?: string;
   scope?: JsonValue | undefined;
   targetSource?: JsonValue | undefined;
   workingDirectory?: string | null;
@@ -77,8 +67,6 @@ interface TargetSkillOptions {
   userSkillDir: string;
   skillName: string;
 }
-
-const isDefaultSubpath = (value: unknown): value is string => typeof value === 'string';
 
 const SKILL_NAME_PATTERN = /^[a-z0-9][a-z0-9-]*[a-z0-9]$|^[a-z0-9]$/;
 
@@ -145,27 +133,6 @@ async function copyDirectoryNoSymlinks(srcDir: string, dstDir: string) {
   await walk(srcDir, dstDir);
 }
 
-async function cloneRepo({ cloneUrl, identity, credentialResolver, tempDir, ref = null, gitRunner = runGit }: CatalogCloneOptions): Promise<CatalogCloneResult> {
-  const branch = ref ? ['--branch', ref] : [];
-  const preferred = ['clone', '--depth', '1', '--filter=blob:none', '--no-checkout', ...branch, cloneUrl, tempDir];
-  const fallback = ['clone', '--depth', '1', '--no-checkout', ...branch, cloneUrl, tempDir];
-
-  const options = { identity, credentialResolver, timeoutMs: 90_000 };
-  const result = await gitRunner(preferred, options);
-  if (result.ok) return { ok: true };
-  if (looksLikeAuthError(`${result.stderr || ''}\n${result.message || ''}`)) {
-    return { ok: false, error: result };
-  }
-
-  const fallbackResult = await gitRunner(fallback, options);
-  if (fallbackResult.ok) return { ok: true };
-
-  return {
-    ok: false,
-    error: fallbackResult,
-  };
-}
-
 function getTargetSkillDir({ scope, targetSource, workingDirectory, userSkillDir, skillName }: TargetSkillOptions) {
   const source = targetSource === 'agents' ? 'agents' : 'opencode';
 
@@ -190,7 +157,6 @@ function getTargetSkillDir({ scope, targetSource, workingDirectory, userSkillDir
 export async function installSkillsFromRepository({
   source,
   subpath,
-  defaultSubpath,
   identity,
   credentialResolver,
   scope,
@@ -238,9 +204,6 @@ export async function installSkillsFromRepository({
   if (!parsed.ok) {
     return { ok: false, error: parsed.error };
   }
-
-  const effectiveSubpath = parsed.effectiveSubpath || (isDefaultSubpath(defaultSubpath) && defaultSubpath.trim() ? defaultSubpath.trim() : null);
-  void effectiveSubpath;
 
   const cloneUrl = identity?.transport === 'ssh' ? parsed.cloneUrlSsh : parsed.cloneUrlHttps;
 
@@ -299,7 +262,7 @@ export async function installSkillsFromRepository({
         const fetched = await gitRunner(['-C', tempBase, 'fetch', '--depth=1', '--', cloneUrl, commit], { identity, credentialResolver, timeoutMs: 90_000 });
         return fetched.ok ? { ok: true } : { ok: false, error: fetched };
       })()
-      : await cloneRepo({ cloneUrl, identity, credentialResolver, tempDir: tempBase, ref: parsed.ref, gitRunner });
+      : await cloneRepo({ timeoutMs: 90_000, cloneUrl, identity, credentialResolver, tempDir: tempBase, ref: parsed.ref, gitRunner });
     if (!cloned.ok) {
       const msg = `${cloned.error?.stderr || ''}\n${cloned.error?.message || ''}`.trim();
       if (looksLikeAuthError(msg)) {
@@ -320,7 +283,7 @@ export async function installSkillsFromRepository({
     checkoutArgs.push('checkout', '--force', 'HEAD');
 
     const checkoutResult = await gitRunner(commit ? ['-C', tempBase, 'checkout', '--force', commit] : checkoutArgs, { identity, credentialResolver, timeoutMs: 60_000 });
-    const head = await runGit(['-C', tempBase, 'rev-parse', checkoutResult.ok ? 'HEAD' : commit ?? 'HEAD'], { timeoutMs: 15_000 });
+    const head = await gitRunner(['-C', tempBase, 'rev-parse', checkoutResult.ok ? 'HEAD' : commit ?? 'HEAD'], { timeoutMs: 15_000 });
     const resolvedCommit = head.stdout?.trim();
     if (!head.ok || !resolvedCommit || !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/.test(resolvedCommit) || (commit !== undefined && commit !== resolvedCommit)) {
       return { ok: false, error: { kind: 'unknown', message: 'Could not verify the skill commit' } };

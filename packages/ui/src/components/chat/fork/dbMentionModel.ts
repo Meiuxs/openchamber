@@ -5,8 +5,8 @@ import {
   type DbEngine,
 } from '@/lib/db-bindings/dsn';
 
-export const DB_MENTION_PREFIX = 'db:';
-export const DB_MENTION_TOKEN_PREFIX = '@db:';
+const DB_MENTION_PREFIX = 'db:';
+const DB_MENTION_TOKEN_PREFIX = '@db:';
 
 const DB_MENTION_NAME = /^db:/i;
 const DB_MENTION_SCAN = /@(db:[^\s]+)/gi;
@@ -25,7 +25,7 @@ export interface DbMentionOption {
   ssh: boolean;
 }
 
-export interface DbMentionToken {
+interface DbMentionToken {
   start: number;
   end: number;
   raw: string;
@@ -41,12 +41,12 @@ export interface DatabaseMentionChip {
   unavailable?: boolean;
 }
 
-export interface DbMentionContextEntry {
+interface DbMentionContextEntry {
   handle: string;
   binding: DbBindingView | null;
 }
 
-export interface DatabaseMentionModeLabels {
+interface DatabaseMentionModeLabels {
   readonly: string;
   readwrite: string;
 }
@@ -62,7 +62,7 @@ export const dbHandleFromMentionName = (name: string): string | null => {
 
 export const dbMentionTokenFor = (handle: string): string => `${DB_MENTION_TOKEN_PREFIX}${handle.trim()}`;
 
-export const dbMentionAliasOf = (binding: Pick<DbBindingView, 'alias' | 'id'>): string =>
+const dbMentionAliasOf = (binding: Pick<DbBindingView, 'alias' | 'id'>): string =>
   binding.alias.trim() || binding.id;
 
 const LOOKS_LIKE_PATH = /^(?:\/|[A-Za-z]:[\\/]|~[\\/]|\\\\|file:)/;
@@ -75,7 +75,7 @@ const sqliteShortLabel = (value: string): string => {
 };
 
 /** Display alias safe for every engine: sqlite labels never carry an absolute path. */
-export const dbMentionDisplayAlias = (
+const dbMentionDisplayAlias = (
   binding: Pick<DbBindingView, 'alias' | 'id' | 'engine' | 'database' | 'host' | 'port'>,
 ): string => {
   const alias = dbMentionAliasOf(binding);

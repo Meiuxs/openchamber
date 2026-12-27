@@ -34,9 +34,6 @@ export const runProjectMigration = async (input: {
       });
     migrationRuns.set(key, run);
     void run.then((result) => {
-      // A failed migration may be retried after the user resolves the conflict
-      // in the UI. Keep completed successful runs cached; let only errors retry
-      // on the next state read instead of staying stale until server restart.
       if (result.errors.length > 0 && migrationRuns.get(key) === run) {
         migrationRuns.delete(key);
       }

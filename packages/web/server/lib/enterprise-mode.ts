@@ -70,7 +70,7 @@ export interface EnterprisePolicy {
   accountSyncSecrets: boolean;
 }
 
-export type PublicEnterprisePolicy = Pick<EnterprisePolicy, 'enterpriseMode' | 'source' | 'organization' | 'policyError' | 'opencodeBinary' | 'permissionModes' | 'permissionDefaultMode' | 'workflows' | 'remoteMachines' | 'remoteMachineFiles'> & { networkAccessBlocked: boolean; modelsDevUrlPinned: boolean; devicesBlocked: boolean };
+export type PublicEnterprisePolicy = Pick<EnterprisePolicy, 'enterpriseMode' | 'source' | 'organization' | 'policyError' | 'opencodeBinary' | 'permissionModes' | 'permissionDefaultMode' | 'workflows' | 'remoteMachines' | 'remoteMachineFiles'> & { networkAccessBlocked: boolean; modelsDevUrlPinned: boolean; devicesBlocked: boolean; relayBlocked: boolean };
 
 const hasErrorDetails = (value: unknown): value is { code?: unknown; message?: unknown } =>
   value !== null && (typeof value === 'object' || typeof value === 'function');
@@ -547,7 +547,9 @@ export const pinnedRelayUrlOf = (policy: Pick<EnterprisePolicy, 'relayUrl'>) => 
   }
 };
 
-const devicesBlockedBy = (policy: EnterprisePolicy) => policy.enterpriseMode && !policy.allowNetworkAccess && pinnedRelayUrlOf(policy) === null;
+const relayBlockedBy = (policy: EnterprisePolicy) => policy.enterpriseMode && pinnedRelayUrlOf(policy) === null;
+
+const devicesBlockedBy = (policy: EnterprisePolicy) => relayBlockedBy(policy) && !policy.allowNetworkAccess;
 
 export const areDevicesBlocked = (options?: EnterprisePolicyOptions) => devicesBlockedBy(readEnterprisePolicy(options));
 
@@ -575,6 +577,7 @@ export const publicEnterprisePolicy = (options?: EnterprisePolicyOptions): Publi
     networkAccessBlocked: enterpriseMode && !allowNetworkAccess,
     modelsDevUrlPinned: readPinnedModelsDevUrl(options) !== null,
     devicesBlocked: devicesBlockedBy(policy),
+    relayBlocked: relayBlockedBy(policy),
     opencodeBinary,
     permissionModes,
     permissionDefaultMode,

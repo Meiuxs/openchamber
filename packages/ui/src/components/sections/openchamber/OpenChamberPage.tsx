@@ -8,8 +8,6 @@ import { PasskeySettings } from './PasskeySettings';
 import { AppLinkSecuritySettings } from './AppLinkSecuritySettings';
 import { DefaultsSettings, SessionContextSettings } from './DefaultsSettings';
 import { RateGateSettings } from './RateGateSettings';
-import { GitSettings } from './GitSettings';
-import { GitDiscoverySection, GitInsecureOriginsSection } from './fork/GitForkSections';
 import { WorktreeLocationSection } from './fork/WorktreeLocationSection';
 import { NotificationSettings } from './NotificationSettings';
 import { VoiceSettings } from './VoiceSettings';
@@ -60,23 +58,19 @@ export const OpenChamberPage: React.FC<OpenChamberPageProps> = ({ section }) => 
             case 'visual':
                 return <VisualSectionContent />;
             case 'chat':
-                return <ChatSectionContent />;
+                return <ChatSettings />;
             case 'sessions':
                 return <SessionsSectionContent runtimeEndpointEpoch={runtimeEndpointEpoch} />;
             case 'shortcuts':
-                return <ShortcutsSectionContent />;
-            case 'git':
-                return <GitSectionContent />;
+                return <KeyboardShortcutsSettings />;
             case 'notifications':
-                return <NotificationSectionContent />;
+                return <NotificationSettings />;
             case 'voice':
                 return <VoiceSectionContent />;
             case 'tunnel':
                 return <TunnelSectionContent />;
             case 'spaces':
                 return <SpacesSectionContent />;
-            default:
-                return null;
         }
     };
 
@@ -86,8 +80,6 @@ export const OpenChamberPage: React.FC<OpenChamberPageProps> = ({ section }) => 
         chat: t('settings.page.chat.title'),
         sessions: t('settings.page.sessions.title'),
         shortcuts: t('settings.page.shortcuts.title'),
-        git: t('settings.page.git.title'),
-        github: t('settings.page.git.title'),
         notifications: t('settings.page.notifications.title'),
         voice: t('settings.page.voice.title'),
         tunnel: t('settings.page.tunnel.title'),
@@ -104,10 +96,6 @@ export const OpenChamberPage: React.FC<OpenChamberPageProps> = ({ section }) => 
             {renderSectionContent()}
         </SettingsPageLayout>
     );
-};
-
-const ShortcutsSectionContent: React.FC = () => {
-    return <KeyboardShortcutsSettings />;
 };
 
 const GeneralSectionContent: React.FC = () => {
@@ -158,8 +146,6 @@ const VisualSectionContent: React.FC = () => {
     ]} />;
 };
 
-const ChatSectionContent: React.FC = () => <ChatSettings />;
-
 const SessionsSectionContent: React.FC<{ runtimeEndpointEpoch: number }> = ({ runtimeEndpointEpoch }) => {
     return (
         <>
@@ -173,20 +159,6 @@ const SessionsSectionContent: React.FC<{ runtimeEndpointEpoch: number }> = ({ ru
             <SessionContextSettings key={`context-${runtimeEndpointEpoch}`} />
         </>
     );
-};
-
-const GitSectionContent: React.FC = () => {
-    return (
-        <>
-            <GitSettings />
-            <GitDiscoverySection />
-            <GitInsecureOriginsSection />
-        </>
-    );
-};
-
-const NotificationSectionContent: React.FC = () => {
-    return <NotificationSettings />;
 };
 
 const VoiceSectionContent: React.FC = () => {

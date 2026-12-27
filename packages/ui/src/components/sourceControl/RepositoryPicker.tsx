@@ -6,7 +6,7 @@ import { Icon } from '@/components/icon/Icon';
 import { Button } from '@/components/ui/button';
 import { Command, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { dropdownMenuPopupClass } from '@/components/ui/dropdown-menu.styles';
-import { handleDropdownNavigationKey } from '@/components/ui/dropdown-navigation';
+import { redispatchDropdownNavigationKey } from '@/components/ui/dropdown-navigation';
 import { MobileOverlayPanel } from '@/components/ui/MobileOverlayPanel';
 import { MobileSheetRow, MobileSheetSearch } from '@/components/ui/MobileSheetList';
 import { useI18n } from '@/lib/i18n';
@@ -55,7 +55,7 @@ export const RepositoryPicker: React.FC<{
         setOpen(false);
         setQuery('');
     };
-    const triggerClass = cn('min-w-0 w-fit justify-start gap-1 normal-case data-[popup-open]:bg-interactive-hover', TRIGGER_CLASS[size]);
+    const triggerClass = cn('min-w-0 w-fit justify-start gap-1 data-[popup-open]:bg-interactive-hover', TRIGGER_CLASS[size]);
     const triggerContent = (
         <span className="flex min-w-0 items-center gap-1.5">
             <Icon name="folder-3" className="size-3.5 shrink-0 text-muted-foreground" />
@@ -116,9 +116,7 @@ export const RepositoryPicker: React.FC<{
                                         event.stopPropagation();
                                         return;
                                     }
-                                    handleDropdownNavigationKey(event, (navigationKey) => {
-                                        event.currentTarget.dispatchEvent(new KeyboardEvent('keydown', { key: navigationKey, bubbles: true, cancelable: true }));
-                                    });
+                                    redispatchDropdownNavigationKey(event);
                                 }}
                             />
                             <CommandList label={ariaLabel}>

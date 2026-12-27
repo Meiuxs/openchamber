@@ -34,6 +34,16 @@ export interface GitResult {
   signal?: string | null;
 }
 
+interface CatalogCloneOptions extends Pick<CatalogGitOptions, 'identity' | 'credentialResolver'> {
+  cloneUrl: string;
+  tempDir: string;
+  timeoutMs: number;
+  ref?: string | null;
+  gitRunner?: (args: string[], options: CatalogGitOptions) => Promise<GitResult>;
+}
+
+export type CatalogCloneResult = { ok: true } | { ok: false; error: GitResult };
+
 const isExitCode = (value: unknown): value is number => Number.isInteger(value);
 
 
@@ -204,4 +214,25 @@ export async function assertGitAvailable(): Promise<{ ok: true } | { ok: false; 
     return { ok: false, error: { kind: 'gitUnavailable', message: 'Git is not available in PATH' } };
   }
   return { ok: true };
+}
+
+export async function cloneRepo({ cloneUrl, identity, credentialResolver, tempDir, timeoutMs, ref = null, gitRunner = runGit }: CatalogCloneOptions): Promise<CatalogCloneResult> {
+  const branch = ref ? ['--branch', ref] : [];
+  const preferred = ['clone', '--depth', '1', '--filter=blob:none', '--no-checkout', ...branch, cloneUrl, tempDir];
+  const fallback = ['clone', '--depth', '1', '--no-checkout', ...branch, cloneUrl, tempDir];
+
+  const options = { identity, credentialResolver, timeoutMs };
+  const result = await gitRunner(preferred, options);
+  if (result.ok) return { ok: true };
+  if (looksLikeAuthError(`${result.stderr || ''}\n${result.message || ''}`)) {
+    return { ok: false, error: result };
+  }
+
+  const fallbackResult = await gitRunner(fallback, options);
+  if (fallbackResult.ok) return { ok: true };
+
+  return {
+    ok: false,
+    error: fallbackResult,
+  };
 }

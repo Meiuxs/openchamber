@@ -193,9 +193,6 @@ const MobileBoardHeader: React.FC<{ onClose?: () => void; onBack?: () => void; c
 
 type SourceBoardLayout = 'desktop' | 'mobile';
 
-/** What the board lists: the repository's issues, change requests or discussions, or one tracker's items. */
-type SourceBoardKind = RepositoryReferenceKind | `tracker:${string}`;
-
 const SourceBoard: React.FC<{ layout: SourceBoardLayout; onLeave?: () => void; onClose?: () => void }> = ({ layout, onLeave, onClose }) => {
     const { t } = useI18n();
     // Only signed-in trackers get a tab; connecting one happens in Settings.
@@ -205,9 +202,6 @@ const SourceBoard: React.FC<{ layout: SourceBoardLayout; onLeave?: () => void; o
     const activeProjectId = useProjectsStore((state) => state.activeProjectId);
     const choice = useSourceBoardChoice();
     const updateChoice = useSourceBoardStore((state) => state.update);
-    // The repository tab to land on when switching back from a tracker.
-    const [repositoryKind, setRepositoryKind] = React.useState<RepositoryReferenceKind | undefined>(undefined);
-    // The phone's board page is mounted only while shown.
     const desktopBoardOpen = useUIStore((state) => state.isSourceBoardOpen);
     const onScreen = layout === 'mobile' || desktopBoardOpen;
     useBoardRevalidation(onScreen);
@@ -306,15 +300,6 @@ const SourceBoard: React.FC<{ layout: SourceBoardLayout; onLeave?: () => void; o
         </>
     ) : projectScope;
 
-    const selectKind = (kind: SourceBoardKind) => {
-        if (kind.startsWith('tracker:')) {
-            updateChoice({ tab: trackerReferenceSource(kind.slice('tracker:'.length)) });
-            return;
-        }
-        setRepositoryKind(repositoryKindOfTab(kind));
-        updateChoice({ tab: 'repository' });
-    };
-
     if (!tab) {
         return (
             <>
@@ -371,9 +356,8 @@ const SourceBoard: React.FC<{ layout: SourceBoardLayout; onLeave?: () => void; o
                 mapping={mapping}
                 projects={projects}
                 scopePicker={scopePicker}
-                kinds={{ repository: hasRepository ? { provider: allRepositories || hostProvider === 'none' ? null : hostProvider } : null, trackers: trackerTabs }}
-                initialRepositoryKind={repositoryKind}
-                onSelectKind={selectKind}
+                kinds={{ repository: hasRepository ? { provider: allRepositories ? null : hostProvider } : null, trackers: trackerTabs }}
+                onSelectTab={(next) => updateChoice({ tab: next })}
                 layout={layout}
                 onScreen={onScreen}
                 onLeave={onLeave}
@@ -403,15 +387,14 @@ const SourceBoardBody: React.FC<{
      * names its own.
      */
     kinds: { repository: { provider: string | null } | null; trackers: readonly TrackerDescriptor[] };
-    initialRepositoryKind?: RepositoryReferenceKind;
-    onSelectKind: (kind: SourceBoardKind) => void;
+    onSelectTab: (tab: SourceBoardTab) => void;
     layout: SourceBoardLayout;
     /** False while the desktop board is kept mounted but closed: nothing it lists is followed then. */
     onScreen: boolean;
     onLeave?: () => void;
     /** The phone page's close button. */
     onClose?: () => void;
-}> = ({ tab, project, directory, repositoryDiscoveryPending, allRepositories, trackerContainerId, mapping, projects, scopePicker, kinds, initialRepositoryKind, onSelectKind, layout, onScreen, onLeave, onClose }) => {
+}> = ({ tab, project, directory, repositoryDiscoveryPending, allRepositories, trackerContainerId, mapping, projects, scopePicker, kinds, onSelectTab, layout, onScreen, onLeave, onClose }) => {
     const isMobile = layout === 'mobile';
     const { t } = useI18n();
     const { sourceControl, trackers } = useRuntimeAPIs();
@@ -494,7 +477,6 @@ const SourceBoardBody: React.FC<{
         directories: tracker ? null : allRepositories,
         isMobile,
         trackerContainerId,
-        initialGitHubKind: initialRepositoryKind,
         pinnedItem,
         onScreen, crossReferences: true,
     });
@@ -720,9 +702,7 @@ const SourceBoardBody: React.FC<{
         await refreshRepositoryItem();
     } : undefined;
     const threadActions = useThreadActions(previewItem?.source === 'repository' ? previewItem.reference : null, context, refreshRepositoryItem);
-    // Editing or removing one of the item's conversation comments: the host's
-    // own change, then the item and the list read again.
-    const commentActions: ReferenceCommentActions | undefined = writableReference && previewItem?.source === 'repository' && previewItem.reference.linked !== true ? {
+    const commentActions: ReferenceCommentActions | undefined = writableReference ? {
         update: async (comment, body) => {
             if (!comment.id) return;
             await updateRepositoryComment(sourceControl, writableReference.context, writableReference.reference, { id: comment.id }, body);
@@ -925,7 +905,7 @@ const SourceBoardBody: React.FC<{
                     onChanged={refreshRepositoryItem}
                 />
             ) : undefined}
-            assigneesControl={previewItem?.source === 'repository' && previewItem.reference.kind === 'issue' && previewItem.reference.linked !== true && context ? <SourceBoardAssignees key={referencePickerItemKey(previewItem)} issue={previewItem.reference} detail={browser.repositoryDetail} writeAccess={readyValue(browser.repositoryDetail)?.writeAccess} context={context} onChanged={refreshRepositoryItem} sheet={isMobile} /> : undefined}
+            assigneesControl={previewItem?.source === 'repository' && previewItem.reference.kind === 'issue' && context ? <SourceBoardAssignees key={referencePickerItemKey(previewItem)} issue={previewItem.reference} detail={browser.repositoryDetail} writeAccess={readyValue(browser.repositoryDetail)?.writeAccess} context={context} onChanged={refreshRepositoryItem} sheet={isMobile} /> : undefined}
             reviewersControl={previewItem?.source === 'repository' && previewItem.reference.kind === 'pull' && context ? (
                 <span className="inline-flex flex-wrap items-center gap-2">
                     <SourceBoardReviewerPicker
@@ -1072,14 +1052,11 @@ const SourceBoardBody: React.FC<{
                 activeId={tracker ? tab : browser.repositoryKind}
                 onSelect={(id) => {
                     if (id.startsWith('tracker:')) {
-                        onSelectKind(trackerReferenceSource(id.slice('tracker:'.length)));
+                        onSelectTab(trackerReferenceSource(id.slice('tracker:'.length)));
                         return;
                     }
-                    const kind = repositoryKindOfTab(id);
-                    // From a tracker the repository list remounts on the chosen
-                    // kind, which puts the list back on screen.
-                    if (tracker) onSelectKind(kind);
-                    else browser.selectRepositoryKind(kind);
+                    browser.selectRepositoryKind(repositoryKindOfTab(id));
+                    if (tracker) onSelectTab('repository');
                 }}
                 variant="active-pill"
                 // Desktop: sized by its labels in a row that gives it no width of its
@@ -1209,7 +1186,7 @@ const SourceBoardBody: React.FC<{
                     className={cn(
                         'relative w-px shrink-0 cursor-col-resize bg-edge',
                         "before:absolute before:inset-y-0 before:-inset-s-1.5 before:-inset-e-1.5 before:content-['']",
-                        'hover:bg-interactive-selection focus-visible:bg-interactive-selection focus-visible:outline-none',
+                        'hover:bg-interactive-selection focus-visible:bg-[var(--oc-focus-ring)] outline-none',
                         resizing && 'bg-interactive-selection',
                     )}
                 />

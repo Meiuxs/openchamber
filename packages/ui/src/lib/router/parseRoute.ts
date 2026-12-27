@@ -2,7 +2,6 @@ import {
   type RouteState,
   type RouteTab,
   VALID_TABS,
-  VALID_SETTINGS_SECTIONS,
   ROUTE_PARAMS,
 } from './types';
 import { isLinkIdentifier } from './messageFocus';
@@ -102,10 +101,6 @@ function parseSettingsPath(params: URLSearchParams): string | null {
 
   if (normalized === 'openchamber' || normalized === 'general' || normalized === 'preferences') {
     return 'home';
-  }
-
-  if ((VALID_SETTINGS_SECTIONS as readonly string[]).includes(normalized)) {
-    return normalized;
   }
 
   return normalized;

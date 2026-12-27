@@ -25,9 +25,7 @@ export interface OpenChamberRouteDependencies {
   openchamberDataDir: string;
   modelsDevApiUrl: string;
   modelsMetadataCacheTtl: number;
-  readSettingsFromDiskMigrated: ReturnType<typeof import('../settings/settings-runtime.js').createSettingsRuntime>['readSettingsFromDiskMigrated'];
   fetchFreeZenModels: ReturnType<typeof createNotificationTemplateRuntime>['fetchFreeZenModels'];
-  getCachedZenModels: ReturnType<typeof createNotificationTemplateRuntime>['getCachedZenModels'];
   desktopUpdater?: DesktopUpdater | null | undefined;
   getOpenCodeCompatibility: () => Promise<{ version: string | null }>;
   gracefulShutdown: (options: { exitProcess: boolean }) => Promise<void>;
@@ -133,9 +131,7 @@ export const registerOpenChamberRoutes = (app: Application, dependencies: OpenCh
     openchamberDataDir,
     modelsDevApiUrl,
     modelsMetadataCacheTtl,
-    readSettingsFromDiskMigrated: _readSettingsFromDiskMigrated,
     fetchFreeZenModels,
-    getCachedZenModels,
     desktopUpdater,
     getOpenCodeCompatibility,
     gracefulShutdown,
@@ -727,16 +723,19 @@ export const registerOpenChamberRoutes = (app: Application, dependencies: OpenCh
     }
   });
 
-  app.get('/api/openchamber/models-metadata', async (_req, res) => {
+  app.get('/api/openchamber/models-metadata', async (req, res) => {
     try {
-      const { getModelsMetadataJson, resolveModelsDevUrl, isModelsDevUrlPinned } = await import('../opencode/models-metadata.js');
+      const { getModelsMetadataJson, resolveModelsDevUrl, isModelsDevUrlPinned, selectModelsMetadataJson } = await import('../opencode/models-metadata.js');
       if (isModelsDevUrlPinned()) res.setHeader('X-OpenChamber-Models-Source', 'pinned');
       const { json, fromCache, stale } = await getModelsMetadataJson({
         url: resolveModelsDevUrl(modelsDevApiUrl),
         ttlMs: modelsMetadataCacheTtl,
       });
       res.setHeader('Cache-Control', fromCache && !stale ? 'public, max-age=60' : 'public, max-age=300');
-      res.type('json').send(json);
+      const query = new URL(req.originalUrl || req.url, 'http://localhost').searchParams;
+      const selection = { providers: query.getAll('provider'), models: query.getAll('model') };
+      const isSelection = selection.providers.length > 0 || selection.models.length > 0;
+      res.type('json').send(isSelection ? selectModelsMetadataJson(json, selection) : json);
     } catch (error) {
       console.warn('Failed to fetch models.dev metadata via server:', error);
       const statusCode = hasErrorName(error) && (error.name === 'TimeoutError' || error.name === 'AbortError') ? 504 : 502;
@@ -745,20 +744,8 @@ export const registerOpenChamberRoutes = (app: Application, dependencies: OpenCh
   });
 
   app.get('/api/zen/models', async (_req, res) => {
-    try {
-      const models = await fetchFreeZenModels();
-      res.setHeader('Cache-Control', 'public, max-age=300');
-      res.json({ models });
-    } catch (error) {
-      console.warn('Failed to fetch zen models:', error);
-      const cachedZenModels = getCachedZenModels();
-      if (cachedZenModels) {
-        res.setHeader('Cache-Control', 'public, max-age=60');
-        res.json(cachedZenModels);
-      } else {
-        const statusCode = hasErrorName(error) && error.name === 'AbortError' ? 504 : 502;
-        res.status(statusCode).json({ error: 'Failed to retrieve zen models' });
-      }
-    }
+    const models = await fetchFreeZenModels();
+    res.setHeader('Cache-Control', 'public, max-age=300');
+    res.json({ models });
   });
 };

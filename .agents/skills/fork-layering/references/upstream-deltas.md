@@ -100,6 +100,12 @@ fork-owned and needs no seam.
 | `packages/ui/src/components/references/ReferencePickerRow.tsx` | 2+/0- | `references/fork/TrackerBlockedMarker.tsx` |
 | `packages/ui/src/components/references/TrackerItemMeta.tsx` | 0 | reverted; its field rows live in `references/fork/trackerPreviewParts.tsx` |
 | `scripts/perf/cdp.mjs` | 3+/16- | `scripts/lib/loopback-port.mjs` (waits for the closed probe listener to stop accepting connections, so a delayed WSL socket release cannot make `startFixture` see the dying listener as a running fixture) |
+| `packages/ui/src/components/chat/composer/input/ComposerSessionRows.tsx` | 2+/0- | `components/chat/RateGateWaitingRow` (one import and one render inside the session rows) |
+| `packages/ui/src/components/references/CopyReferenceLinkButton.tsx` | 4+/1- | Integration point: optional `label` so the fork's tracker preview can name the in-app link copy |
+| `packages/web/server/lib/git/working-tree-range-diff.ts` | 2+/2- | `lib/fork/git-compat.ts` (`addUntrackedPathsIntentToAdd` keeps the temporary-index add on Git 2.20) |
+| `packages/web/server/lib/skills-catalog/git.ts` | 4+/3- | Integration point: optional `gitRunner` injection on `cloneRepo` for legacy-Git tests |
+| `packages/ui/src/lib/ghostty/core.ts` | 13+/0- | Upstream modification: restores `selectAll()` (removed upstream as unused) for the fork's whole-buffer terminal actions; the bundled wasm still exports `ghostty_terminal_select_all` |
+| `packages/vscode/src/bridge-git-generation-model.ts` | 48+/15- | Upstream modification: keeps the payload/request model precedence (`explicitBridgeGitGenerationModel`) and payload `zenModel` fallback that upstream removed; the fork's SCM generation tests rely on it |
 
 `packages/docs/content/docs/**/security.mdx` (12 locales) carries only `openchamber-fork:security:<slot>` markers around fork sections; `node scripts/docs/sync-fork-sections.mjs` generates them from the single source `packages/docs/fork/security-sections.json` and `--check` fails on drift. Docs/tests.
 
@@ -158,6 +164,10 @@ Server, private features with self-contained blocks:
   scans the server and the VS Code Git callers and fails when a new call site uses a Git
   2.21+ token without a recorded fallback;
   `bun run check:git-2.20` replays the host paths through a shim that rejects those tokens.
+  `lib/git/working-tree-range-diff.ts` (added upstream this merge) gets the same
+  `addUntrackedPathsIntentToAdd` substitution for its temporary-index add, and
+  `lib/skills-catalog/git.ts` keeps the injectable `gitRunner` that
+  `lib/skills-catalog/install.ts` threads through for legacy-Git tests.
   `lib/guests/clone.ts` (43+/11-) keeps only the open-mode validation and the
   `trust.mode === 'open'` branch; `lib/guests/service.ts` (21+/16-) keeps the
   `extraEnv` type contract and the one call into `guest-service-fork.ts`.
@@ -168,6 +178,11 @@ Server, private features with self-contained blocks:
   `settings-repository.ts` / `managed-plugin-settings.ts`. What remains in the upstream file
   is the merging itself (one call per fork section inside `sanitizeSettings`), which is an
   integration point: the merge order is part of upstream's function.
+- `packages/vscode/src/bridge-git-special-runtime.ts` (71+) — upstream modification: when
+  a provider refuses `/api/experimental/generate/text` with 401 the fork retries through
+  an ephemeral OpenCode session, marks it `metadata.openchamber.kind =
+  'ephemeral-generation'` and removes it in `finally` with its own timeout. Upstream
+  removed that fallback this merge; the fork keeps it for intranet providers.
 
 UI, fork features with self-contained blocks:
 

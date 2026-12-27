@@ -6,6 +6,7 @@ import { toast } from '@/components/ui';
 import { readComposerDraftTarget } from '@/hooks/useComposerAddress';
 import { copyTextToClipboard } from '@/lib/clipboard';
 import { useI18n } from '@/lib/i18n';
+import { useTransientFlag } from '@/hooks/useTransientFlag';
 import { useInlineCommentDraftStore } from '@/stores/useInlineCommentDraftStore';
 import type { TerminalTab } from '@/stores/useTerminalStore';
 
@@ -18,6 +19,7 @@ type Options = {
 export function useTerminalWholeOutputActions({ controllerRef, contextDirectory, activeTab }: Options) {
   const { t } = useI18n();
   const addContextDraft = useInlineCommentDraftStore((s) => s.addDraft);
+  const [selectionCopied, confirmSelectionCopied] = useTransientFlag();
 
   const handleAttachSelection = React.useCallback(() => {
     const controller = controllerRef.current;
@@ -71,12 +73,13 @@ export function useTerminalWholeOutputActions({ controllerRef, contextDirectory,
     }
     void copyTextToClipboard(text).then((result) => {
       if (result.ok) {
+        confirmSelectionCopied();
         toast.success(t(wholeOutput ? 'terminalView.toast.wholeOutputCopied' : 'terminalView.toast.selectionCopied'));
       } else {
         toast.error(t('terminalView.toast.copyFailed'));
       }
     });
-  }, [controllerRef, t]);
+  }, [confirmSelectionCopied, controllerRef, t]);
 
-  return { handleAttachSelection, handleCopySelection };
+  return { handleAttachSelection, handleCopySelection, selectionCopied };
 }

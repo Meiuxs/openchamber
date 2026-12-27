@@ -15,6 +15,8 @@ export type SubmitOptions = {
     delivery?: 'steer';
     presetText?: string;
     keepComposerDraft?: boolean;
+    onDispatched?: (settled: Promise<void>) => void;
     startedInDraft?: string | null;
     composerTextAtStart?: string;
+    panelAsked?: boolean;
 };

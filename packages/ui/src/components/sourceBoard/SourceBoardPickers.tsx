@@ -18,7 +18,7 @@ import {
     DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { dropdownMenuPopupClass } from '@/components/ui/dropdown-menu.styles';
-import { handleDropdownNavigationKey } from '@/components/ui/dropdown-navigation';
+import { redispatchDropdownNavigationKey } from '@/components/ui/dropdown-navigation';
 import { useThemeSystem } from '@/contexts/useThemeSystem';
 import { useRuntimeAPIs } from '@/hooks/useRuntimeAPIs';
 import type { ProjectEntry, TrackerContainer } from '@/lib/api/types';
@@ -75,7 +75,7 @@ export const SourceBoardProjectPicker: React.FC<{
                     aria-label={ariaLabel}
                     aria-haspopup="dialog"
                     onClick={() => setOpen(true)}
-                    className={cn('min-w-0 w-fit shrink-0 justify-start gap-1 normal-case', TRIGGER_CLASS[size])}
+                    className={cn('min-w-0 w-fit shrink-0 justify-start gap-1', TRIGGER_CLASS[size])}
                 >
                     <span className="flex min-w-0 items-center gap-1.5">
                         <ProjectLabel project={selected} theme={currentTheme} />
@@ -113,7 +113,7 @@ export const SourceBoardProjectPicker: React.FC<{
                         size="sm"
                         aria-label={ariaLabel}
                         aria-haspopup="dialog"
-                        className={cn('min-w-0 w-fit shrink-0 justify-start gap-1 normal-case data-[popup-open]:bg-interactive-hover', TRIGGER_CLASS[size])}
+                        className={cn('min-w-0 w-fit shrink-0 justify-start gap-1 data-[popup-open]:bg-interactive-hover', TRIGGER_CLASS[size])}
                     />
                 }
             >
@@ -142,9 +142,7 @@ export const SourceBoardProjectPicker: React.FC<{
                                         event.stopPropagation();
                                         return;
                                     }
-                                    handleDropdownNavigationKey(event, (navigationKey) => {
-                                        event.currentTarget.dispatchEvent(new KeyboardEvent('keydown', { key: navigationKey, bubbles: true, cancelable: true }));
-                                    });
+                                    redispatchDropdownNavigationKey(event);
                                 }}
                             />
                             <CommandList label={ariaLabel}>
@@ -221,7 +219,7 @@ export const SourceBoardContainerPicker: React.FC<{
                     size="sm"
                     aria-label={t(copy.containerLabel)}
                     disabled={switching}
-                    className={cn('min-w-0 w-fit shrink-0 justify-start gap-1 normal-case data-[popup-open]:bg-interactive-hover', TRIGGER_CLASS.toolbar)}
+                    className={cn('min-w-0 w-fit shrink-0 justify-start gap-1 data-[popup-open]:bg-interactive-hover', TRIGGER_CLASS.toolbar)}
                 >
                     <span className="flex min-w-0 items-center gap-1.5">
                         <Icon name={icon} className="size-3.5 shrink-0" />

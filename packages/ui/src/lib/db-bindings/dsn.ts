@@ -311,10 +311,9 @@ export const buildDbDsn = (fields: DbConnectionFields): string => {
   return `${scheme}://${auth}${fields.host.trim()}${port}/${encodeURIComponent(fields.database.trim())}${query ? `?${query}` : ''}`;
 };
 
-export const DBHUB_NAME_PREFIX = 'dbhub-';
 
 /** Legacy marker still read by the MCP page to label an old shared pointer. */
-export const SHARED_ENV = 'OPENCHAMBER_DB_SHARED';
+const SHARED_ENV = 'OPENCHAMBER_DB_SHARED';
 
 export const isSharedBindingPointer = (server: McpServerWithScope): boolean => {
   const slug = (server.environment ?? {})[SHARED_ENV];

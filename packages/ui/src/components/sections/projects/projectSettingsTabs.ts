@@ -13,7 +13,6 @@ export const useProjectSettingsTabStore = create<{
 const SEARCH_TARGET_TABS = new Map<string, ProjectSettingsTab>([
   ['projects.default-agent', 'general'],
   ['projects.default-model', 'general'],
-  ['projects.default-thinking', 'general'],
   ['projects.auto-dispatch', 'general'],
   ['projects.gitlab-auto-dispatch', 'general'],
   ['projects.gitlab-branch-prefix', 'general'],

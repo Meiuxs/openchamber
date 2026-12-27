@@ -6,7 +6,7 @@ import {
 } from '@/components/chat/fork/dbMentionModel';
 import { useDbBindingStore } from '@/stores/useDbBindingStore';
 
-export interface DbMentionNote {
+interface DbMentionNote {
   key: string;
   text: string;
   handles: string[];

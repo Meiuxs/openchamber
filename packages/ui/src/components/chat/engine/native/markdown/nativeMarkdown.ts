@@ -56,6 +56,7 @@ import { attachSqlExecuteBlock } from './attachSqlExecuteBlock';
 import { markdownInlineWidgetLink } from '../../../markdown/markdownInlineWidget';
 import { renderHast, writeHastProperties } from './markdownDom';
 import { resolveBlockInsertCursor } from './blockInsertCursor';
+import { noteIslandWait, resetIslandWait } from './markdownIslandWait';
 
 export interface NativeMarkdownOptions extends Pick<MarkdownContentProps,
   'variant' | 'className' | 'mode' | 'mediaMode' | 'directory' | 'sessionId' | 'enableFileReferences'
@@ -181,10 +182,6 @@ export class NativeMarkdownView {
     this.unsubscribe = () => { unsubscribeAppearance(); unsubscribeRuntime(); unsubscribeGuests?.(); unsubscribeGuestScope?.(); };
   }
 
-  get blockCount(): number {
-    return this.blocks.length;
-  }
-
   get lastBlock(): HTMLElement | null {
     return this.blocks.at(-1)?.wrapper ?? null;
   }
@@ -221,6 +218,7 @@ export class NativeMarkdownView {
     if (streaming && previous && content.length < previous.length) content = previous;
     if (previous === content && !streamChanged && !this.rebuildingUiBlock) return false;
     this.source = content;
+    resetIslandWait(this);
     this.mode ??= streaming || this.options.unsettledPart ? 'streaming' : 'static';
     const previousFileReferences = this.root.getAttribute('data-oc-file-references');
     if (streamChanged) this.state = this.presentation(streaming);
@@ -270,6 +268,7 @@ export class NativeMarkdownView {
           continue;
         }
         const block = this.build(source, split, incomplete, previousBlock?.wrapper ?? null);
+        noteIslandWait(this, block.entries.length > 0);
         if (previousBlock) this.removeBlock(previousBlock, block.wrapper);
         const cursor = resolveBlockInsertCursor(this.blocks, index, previousBlock?.wrapper ?? null, Boolean(block.wrapper), this.root);
         for (const node of block.nodes) {

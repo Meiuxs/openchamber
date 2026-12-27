@@ -342,7 +342,6 @@ type ManagedAccountOption = {
   label: string;
   /** The account's own name, for a picker that needs to say just who it is. */
   username: string;
-  source: SourceControlAuthAccount['source'];
 };
 
 export const isTransientSourceControlAuthStatus = (status: SourceControlAuthStatus | null | undefined) =>
@@ -382,6 +381,5 @@ export const buildManagedAccountOptions = (
     reference: { ...identity, accountId: account.id },
     label: formatSourceControlAccountLabel(identity, descriptor.label, account, sourceLabel(account)),
     username: account.user.username,
-    source: account.source,
   }));
 };

@@ -285,7 +285,7 @@ export const UserMessageBody = React.memo(({ parts, sessionId, messageId, isPend
                         type="button"
                         variant="ghost"
                         size="icon"
-                        className="h-6 w-6 text-muted-foreground bg-transparent hover:text-foreground hover:!bg-transparent active:!bg-transparent focus-visible:!bg-transparent focus-visible:ring-2 focus-visible:ring-ring"
+                        className="h-6 w-6"
                         aria-label={t('chat.messageBody.actions.moreActions')}
                         onPointerDown={(event) => event.stopPropagation()}
                         onClick={(event) => {
@@ -330,7 +330,7 @@ export const UserMessageBody = React.memo(({ parts, sessionId, messageId, isPend
                                 type="button"
                                 variant="ghost"
                                 size="icon"
-                                className="h-6 w-6 text-muted-foreground bg-transparent hover:text-foreground hover:!bg-transparent active:!bg-transparent focus-visible:!bg-transparent focus-visible:ring-2 focus-visible:ring-ring"
+                                className="h-6 w-6"
                                 aria-label={t('chat.messageBody.actions.revertAria')}
                                 onPointerDown={(event) => event.stopPropagation()}
                                 onClick={(event) => {
@@ -352,7 +352,7 @@ export const UserMessageBody = React.memo(({ parts, sessionId, messageId, isPend
                                 variant="ghost"
                                 size="icon"
                                 data-visible={copyHintVisible || isMessageCopied ? 'true' : undefined}
-                                className="h-6 w-6 text-muted-foreground bg-transparent hover:text-foreground hover:!bg-transparent active:!bg-transparent focus-visible:!bg-transparent focus-visible:ring-2 focus-visible:ring-ring"
+                                className="h-6 w-6"
                                 aria-label={t('chat.messageBody.actions.copyMessageAria')}
                                 onPointerDown={(event) => event.stopPropagation()}
                                 onClick={handleCopyButtonClick}
@@ -382,7 +382,7 @@ export const UserMessageBody = React.memo(({ parts, sessionId, messageId, isPend
                                         type="button"
                                         size="icon"
                                         variant="ghost"
-                                        className="h-6 w-6 text-muted-foreground bg-transparent hover:text-foreground hover:!bg-transparent active:!bg-transparent focus-visible:!bg-transparent focus-visible:ring-2 focus-visible:ring-ring"
+                                        className="h-6 w-6"
                                         aria-label={t('chat.messageBody.actions.moreActions')}
                                         onPointerDown={(event) => event.stopPropagation()}
                                     >

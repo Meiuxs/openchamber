@@ -47,10 +47,10 @@ export async function handleStandardGitBridgeMessage(message: BridgeMessageInput
     }
 
     case 'api:git/status': {
-      const { directory, mode } = (payload || {}) as { directory?: string; mode?: 'light' };
+      const { directory } = (payload || {}) as { directory?: string };
       const dirError = requireDirectory(id, type, directory);
       if (dirError) return dirError;
-      const status = await gitService.getGitStatus(directory!, mode === 'light' ? { mode } : undefined);
+      const status = await gitService.getGitStatus(directory!);
       return { id, type, success: true, data: status };
     }
 
@@ -118,10 +118,6 @@ export async function handleStandardGitBridgeMessage(message: BridgeMessageInput
       const { directory, method } = (payload || {}) as {
         directory?: string;
         method?: string;
-        body?: unknown;
-        directoryPath?: string;
-        deleteLocalBranch?: boolean;
-        requireClean?: boolean;
       };
       const dirError = requireDirectory(id, type, directory);
       if (dirError) return dirError;
@@ -141,23 +137,18 @@ export async function handleStandardGitBridgeMessage(message: BridgeMessageInput
       if (normalizedMethod === 'DELETE') {
         const removePayload = payload as {
           body?: { directory?: string; deleteLocalBranch?: boolean; requireClean?: boolean; teardownCommand?: unknown };
-          directory?: string;
-          deleteLocalBranch?: boolean;
-          requireClean?: boolean;
         };
-        const bodyDirectory = typeof removePayload?.body?.directory === 'string'
+        const worktreeDirectory = typeof removePayload?.body?.directory === 'string'
           ? removePayload.body.directory
           : '';
-        const legacyDirectory = typeof removePayload?.directory === 'string' ? removePayload.directory : '';
-        const worktreeDirectory = bodyDirectory || legacyDirectory || '';
 
         if (!worktreeDirectory) {
           return { id, type, success: false, error: 'Worktree directory is required' };
         }
         const removed = await gitService.removeWorktree(directory!, {
           directory: worktreeDirectory,
-          deleteLocalBranch: removePayload?.body?.deleteLocalBranch === true || removePayload?.deleteLocalBranch === true,
-          requireClean: removePayload?.body?.requireClean === true || removePayload?.requireClean === true,
+          deleteLocalBranch: removePayload?.body?.deleteLocalBranch === true,
+          requireClean: removePayload?.body?.requireClean === true,
           teardownCommand: z.string().safeParse(removePayload?.body?.teardownCommand).data,
           disposeInstance: createWorktreeInstanceDisposer(ctx),
         });
@@ -198,14 +189,6 @@ export async function handleStandardGitBridgeMessage(message: BridgeMessageInput
       const dirError = requireDirectory(id, type, directory);
       if (dirError) return dirError;
       const result = await gitService.getWorktreeBootstrapStatus(directory!);
-      return { id, type, success: true, data: result };
-    }
-
-    case 'api:git/worktrees/preview': {
-      const { directory } = (payload || {}) as { directory?: string };
-      const dirError = requireDirectory(id, type, directory);
-      if (dirError) return dirError;
-      const result = await gitService.previewWorktreeCreate(directory!, (payload || {}) as gitService.CreateGitWorktreePayload);
       return { id, type, success: true, data: result };
     }
 

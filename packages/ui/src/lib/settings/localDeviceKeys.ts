@@ -2,6 +2,7 @@ export const LOCAL_DEVICE_KEYS = [
   'theme',
   'isSidebarOpen',
   'sidebarFoldedForExpandedZone',
+  'sidebarFoldedForSide',
   'sidebarWidth',
   'contextPanelByDirectory',
   'contextZoneSizes',
