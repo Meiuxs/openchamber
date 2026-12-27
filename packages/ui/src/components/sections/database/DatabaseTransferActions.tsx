@@ -15,12 +15,15 @@ interface DatabaseTransferActionsProps {
   scope: 'project' | 'shared';
   directory?: string | null;
   onImported?: () => void | Promise<void>;
+  /** Sits in a titled section header, so the scope chip is redundant. */
+  compact?: boolean;
 }
 
 export const DatabaseTransferActions: React.FC<DatabaseTransferActionsProps> = ({
   scope,
   directory = null,
   onImported,
+  compact = false,
 }) => {
   const { t } = useI18n();
   const inputRef = React.useRef<HTMLInputElement>(null);
@@ -98,10 +101,16 @@ export const DatabaseTransferActions: React.FC<DatabaseTransferActionsProps> = (
   const scopeLabel = t(scope === 'project' ? 'settings.db.scope.project' : 'settings.db.scope.shared');
 
   return (
-    <div role="group" aria-label={scopeLabel} className="mb-3 flex flex-wrap items-center gap-2">
-      <span className="rounded-full border border-border px-2 py-0.5 typography-micro font-medium text-muted-foreground">
-        {scopeLabel}
-      </span>
+    <div
+      role="group"
+      aria-label={scopeLabel}
+      className={compact ? 'flex flex-wrap items-center gap-2' : 'mb-3 flex flex-wrap items-center gap-2'}
+    >
+      {compact ? null : (
+        <span className="rounded-full border border-border px-2 py-0.5 typography-micro font-medium text-muted-foreground">
+          {scopeLabel}
+        </span>
+      )}
       <Button
         type="button"
         variant="outline"

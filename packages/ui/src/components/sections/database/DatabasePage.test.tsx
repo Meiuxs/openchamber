@@ -726,7 +726,7 @@ test('a shared definition conflicts with a same-named local binding instead of o
   });
   await renderPage();
   expect(container.textContent).toContain('Name conflict');
-  expect(container.textContent).toContain('orders is already used by a local binding in this project. Rename or remove it before enabling this shared database.');
+  expect(container.textContent).toContain('orders is already used by a local binding. Rename or remove it first.');
   expect(Array.from(container.querySelectorAll('button'))
     .some((entry) => entry.textContent?.trim() === 'Enable')).toBe(false);
   expect(Array.from(container.querySelectorAll('button'))

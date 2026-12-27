@@ -631,6 +631,24 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
       ) : null}
 
       {settingsDirectory && directoryState ? (
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+          <div className="min-w-0">
+            <h3 className="typography-ui-label font-medium">{t('settings.db.grid.projectSectionTitle')}</h3>
+            <p className="typography-micro text-muted-foreground">{t('settings.db.grid.projectSectionHint')}</p>
+          </div>
+          <DatabaseTransferActions
+            compact
+            scope="project"
+            directory={settingsDirectory}
+            onImported={async () => {
+              await reloadProjectState();
+              await retryShared();
+            }}
+          />
+        </div>
+      ) : null}
+
+      {settingsDirectory && directoryState ? (
         bindings.length === 0 ? (
           <p className="py-6 typography-meta text-muted-foreground">{t('settings.db.grid.empty')}</p>
         ) : filteredBindings.length === 0 ? (
@@ -683,17 +701,6 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
         <p className="pt-4 typography-micro text-muted-foreground">{t('settings.sharedDb.project.unsupported')}</p>
       ) : null}
 
-      <div className="pt-4">
-        <DatabaseTransferActions
-          scope="project"
-          directory={settingsDirectory}
-          onImported={async () => {
-            await reloadProjectState();
-            await retryShared();
-          }}
-        />
-      </div>
-
       {availableShared.length > 0 ? (
         <section className="pt-6">
           <h3 className="typography-ui-label font-medium">{t('settings.sharedDb.project.sectionTitle')}</h3>
@@ -730,6 +737,7 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
                       />
                     </>
                   )}
+                  footer={<span aria-hidden className="block h-8" />}
                   onOpen={conflict ? () => handleEdit(conflict.id) : () => setEnableTarget(definition.slug)}
                   control={conflict ? (
                     <Button
