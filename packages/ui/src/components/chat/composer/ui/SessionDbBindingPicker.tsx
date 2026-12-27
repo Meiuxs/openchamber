@@ -73,7 +73,7 @@ export const SessionDbBindingPicker: React.FC<SessionDbBindingPickerProps> = Rea
       <DropdownMenuTrigger asChild>
         <button
           type="button"
-          className={cn(footerIconButtonClass, 'gap-1.5 px-2')}
+          className={cn(footerIconButtonClass, 'w-auto max-w-40 gap-1.5 px-2')}
           title={t('settings.db.picker.label')}
           aria-label={t('settings.db.picker.aria')}
         >
