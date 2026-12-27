@@ -632,7 +632,7 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
 
       {settingsDirectory && directoryState ? (
         <div className="mb-3 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-          <div className="min-w-0">
+          <div className="min-w-0 space-y-1">
             <h3 className="typography-ui-label font-medium">{t('settings.db.grid.projectSectionTitle')}</h3>
             <p className="typography-micro text-muted-foreground">{t('settings.db.grid.projectSectionHint')}</p>
           </div>
@@ -702,9 +702,11 @@ export const DatabasePage: React.FC<{ view: DatabaseSettingsView }> = ({ view })
       ) : null}
 
       {availableShared.length > 0 ? (
-        <section className="pt-6">
-          <h3 className="typography-ui-label font-medium">{t('settings.sharedDb.project.sectionTitle')}</h3>
-          <p className="pb-3 typography-micro text-muted-foreground">{t('settings.sharedDb.project.sectionHint')}</p>
+        <section className="mt-8">
+          <div className="space-y-1 pb-3">
+            <h3 className="typography-ui-label font-medium">{t('settings.sharedDb.project.sectionTitle')}</h3>
+            <p className="typography-micro text-muted-foreground">{t('settings.sharedDb.project.sectionHint')}</p>
+          </div>
           <div className={SETTINGS_CARD_GRID_CLASS}>
             {availableShared.map((definition) => {
               const health = healthByKey[sharedHealthKeyOf(definition.slug)];

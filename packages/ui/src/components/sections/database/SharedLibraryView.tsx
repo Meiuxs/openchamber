@@ -307,9 +307,11 @@ export const SharedLibraryView: React.FC = () => {
       </div>
 
       {problems.length > 0 ? (
-        <section className="pt-6">
-          <h3 className="typography-ui-label font-medium">{t('settings.sharedDb.problems.title')}</h3>
-          <p className="pb-2 typography-micro text-muted-foreground">{t('settings.sharedDb.problems.description')}</p>
+        <section className="mt-8">
+          <div className="space-y-1 pb-2">
+            <h3 className="typography-ui-label font-medium">{t('settings.sharedDb.problems.title')}</h3>
+            <p className="typography-micro text-muted-foreground">{t('settings.sharedDb.problems.description')}</p>
+          </div>
           <div className="space-y-2">
             {problems.map((problem, index) => (
               <div key={`${index}:${problem}`} className="flex items-start gap-2 rounded-lg border border-border px-3 py-2">
