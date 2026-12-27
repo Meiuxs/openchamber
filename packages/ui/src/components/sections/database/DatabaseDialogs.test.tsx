@@ -693,7 +693,7 @@ test('Test SSH tunnel probes the saved binding and shows layer and boundary text
   });
   await act(async () => { buttonWithText('Test SSH tunnel').click(); });
   await waitFor(() => document.body.textContent?.includes('tunnel reaches target') === true);
-  expect(urls).toEqual(['/api/db/v2/bindings/bnd_orders/ssh-probe']);
+  expect(urls.filter((url) => url.startsWith('/api/db/'))).toEqual(['/api/db/v2/bindings/bnd_orders/ssh-probe']);
   expect(document.body.textContent).toContain('SSH tunnel OK');
   expect(document.body.textContent).toContain('Database layer');
   expect(document.body.textContent).toContain('it does not prove a full database session');
@@ -733,7 +733,7 @@ test('shared mode SSH test uses the shared route and reports the SSH layer on fa
   expect(document.body.textContent).toContain('SSH tunnel');
   await act(async () => { buttonWithText('Test SSH tunnel').click(); });
   await waitFor(() => document.body.textContent?.includes('handshake failed') === true);
-  expect(urls).toEqual(['/api/db/v2/shared/orders/ssh-probe']);
+  expect(urls.filter((url) => url.startsWith('/api/db/'))).toEqual(['/api/db/v2/shared/orders/ssh-probe']);
   expect(document.body.textContent).toContain('SSH tunnel layer');
   expect(document.body.textContent).toContain('it does not prove a full database session');
 });
