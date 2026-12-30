@@ -69,7 +69,7 @@ const backfillTurn = (turn: TurnRecord, stats: ReadonlyMap<string, TurnDiffStats
     return next;
 };
 
-export const fetchTurnDiffStats = async (
+const fetchTurnDiffStats = async (
     sessionId: string,
     turnId: string,
     directory?: string | null,
@@ -78,7 +78,7 @@ export const fetchTurnDiffStats = async (
     return parseTurnDiffStats(entries);
 };
 
-export const TURN_DIFF_BACKFILL_CONCURRENCY = 2;
+const TURN_DIFF_BACKFILL_CONCURRENCY = 2;
 
 type FetchTurnDiffStats = typeof fetchTurnDiffStats;
 
