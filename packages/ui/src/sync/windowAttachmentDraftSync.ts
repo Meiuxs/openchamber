@@ -1,5 +1,6 @@
 import { isElectronShell } from '@/lib/desktop';
 import type { AttachedFile } from '@/stores/types/sessionTypes';
+import { keepFromBefore } from './start-chat';
 import { readWindowAttachmentDraft, saveWindowAttachmentDrafts, type WindowAttachmentEdit } from './windowAttachmentDrafts';
 
 const NO_ATTACHMENTS: AttachedFile[] = [];
@@ -39,7 +40,7 @@ export const hydrateWindowAttachmentDraft = (key: string, currentFiles: () => At
         hydratingWindowAttachments = true;
         try {
             const names = new Set(currentFiles().map((file) => file.filename.toLowerCase()));
-            applyRestored(stored.filter((file) => !names.has(file.filename.toLowerCase())));
+            applyRestored(keepFromBefore(stored.filter((file) => !names.has(file.filename.toLowerCase()))));
         } finally {
             hydratingWindowAttachments = false;
         }

@@ -1,4 +1,4 @@
-import { countPatch } from './liveActivitySummary';
+import { countPatch } from '../toolChanges';
 import type { TurnChangedFile } from './types';
 
 const patchContradictsTurnCounts = (patch: string, file: TurnChangedFile): boolean => {

@@ -4,8 +4,6 @@ import { isEphemeralGenerationMetadata } from "@/lib/sessionEphemeralMetadata"
 import { subscribeRuntimeEndpointWillChange } from "@/lib/runtime-switch"
 import type { SyncEvent } from "../events"
 import type {
-  FilePart,
-  JsonValue,
   Message,
   Metadata,
   ModelRef,
@@ -41,12 +39,7 @@ export type MessagePatch = {
   shell?: { status: "running" | "exited" | "timeout" | "killed"; exit?: number; signal?: string; output?: Extract<Message, { role: "shell" }>["output"] }
 }
 
-export type ToolTransition =
-  | { kind: "input"; raw: string }
-  | { kind: "called"; input: Record<string, JsonValue>; executed: boolean; start: number }
-  | { kind: "progress"; metadata: Metadata }
-  | { kind: "success"; output: string; attachments?: FilePart[]; metadata?: Metadata; executed: boolean; end: number }
-  | { kind: "failed"; error: string; errorType?: string; output?: string; metadata?: Metadata; executed: boolean; end: number }
+export type { ToolTransition } from "../model"
 
 export type ForkSyncEvent =
   | { type: "openchamber.permission-auto-accept"; properties: { sessions: Record<string, boolean>; modes?: Record<string, "ask" | "safety" | "auto">; revision?: number; spaceId?: string } }

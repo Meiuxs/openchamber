@@ -1,5 +1,5 @@
 import { opencodeClient } from '@/lib/opencode/client';
-import { countPatch } from './liveActivitySummary';
+import { countPatch } from '../toolChanges';
 import { projectTurnIndexes } from './projectTurnIndexes';
 import { normalizeDiffPath, selectDiffPathMatch } from './diffPaths';
 import type { TurnChangedFile, TurnProjectionResult, TurnRecord } from './types';

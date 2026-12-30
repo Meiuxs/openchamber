@@ -1,4 +1,5 @@
 import { tourI18n } from './tour.i18n';
+import type { LocaleDictionary } from './en';
 import { settingsDict } from './fr.settings';
 import { linearIssuePickerI18n } from './linear-issue-picker.i18n';
 import { machineWorkI18n } from './machine-work.i18n';
@@ -75,6 +76,7 @@ import { sidebarSectionsI18n } from './sidebar-sections.i18n';
 import { worktreeArchiveI18n } from './worktree-archive.i18n';
 import { operatorChildrenI18n } from './operator-children.i18n';
 import { leadI18n } from './lead.i18n';
+import { leadBoardI18n } from './leadBoard.i18n';
 import { squadI18n } from './squad.i18n';
 import { syncedItemsI18n } from './synced-items.i18n';
 import { omniSearchI18n } from './omni-search.i18n';
@@ -120,7 +122,14 @@ import { tooltipsWorkspaceI18n } from './tooltips-workspace.i18n';
 import { tooltipsPanelI18n } from './tooltips-panel.i18n';
 import { tooltipsChatI18n } from './tooltips-chat.i18n';
 
-export const dict = {
+export const dict: LocaleDictionary = {
+  'chat.activity.title': 'Activité de la session',
+  'chat.activity.permission': 'Autorisation',
+  'chat.activity.question': 'Question',
+  'chat.activity.queue': '{count} en attente',
+  'chat.activity.jobs': '{count} en cours',
+  'chat.activity.done': 'Travail apparemment terminé',
+  'chat.activity.review': 'Prêt pour la revue',
   'agents.builtin.build': 'Développement',
   'agents.builtin.plan': 'Planification',
   'agents.builtin.general': 'Généraliste',
@@ -322,6 +331,7 @@ export const dict = {
   ...worktreeArchiveI18n.fr,
   ...operatorChildrenI18n.fr,
   ...leadI18n.fr,
+  ...leadBoardI18n.fr,
   ...squadI18n.fr,
   ...syncedItemsI18n.fr,
   ...omniSearchI18n.fr,
@@ -628,8 +638,7 @@ export const dict = {
   'sessions.sidebar.footer.actions.updateApp': 'Mettre à jour l’app',
   'sessions.sidebar.empty.noSessions.title': 'Aucune session pour l\'instant',
   'sessions.sidebar.empty.noSessions.description': 'Créez votre première session pour commencer à coder.',
-  'sessions.sidebar.empty.noProjects.title': 'Aucun projet pour l’instant',
-  'sessions.sidebar.empty.noProjects.description': 'Ajoutez un projet pour commencer à coder.',
+  'sessions.sidebar.empty.noProjects.description': 'Choisissez un dossier contenant votre code.',
   'sessions.sidebar.empty.noMatches.title': 'Aucune session correspondante',
   'sessions.sidebar.empty.noMatches.description': 'Essayez un autre titre ou une autre branche.',
   'sessions.sidebar.activity.chatsTitle': 'Discussions',
@@ -3176,8 +3185,6 @@ export const dict = {
   'mobile.menu.instances': 'Machines',
   'mobile.menu.update': 'Mettre à jour',
   'mobile.menu.settings': 'Paramètres',
-  'mobile.sessions.empty.noProjectsTitle': 'Aucun projet pour le moment',
-  'mobile.sessions.empty.noProjectsDescription': 'Ajoutez un projet pour commencer à discuter avec votre code.',
   'mobile.sessions.newChat': 'Nouveau chat',
   'mobile.sessions.editOrder': 'Réordonner les projets',
   'mobile.sessions.doneEditing': 'Terminé',

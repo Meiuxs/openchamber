@@ -16,7 +16,7 @@ import {
   type StructuredError,
   type TokenUsageInfo,
 } from "./model"
-import { projectInboxMessage, sessionParentID, structuredErrorText, toolAttachments, toolOutputText } from "./projection"
+import { projectInboxMessage, projectToolNative, sessionParentID, structuredErrorText, toolAttachments, toolOutputText } from "./projection"
 import { runningShellFromWire, type RunningShell, type ShellEnd } from "./background-shell"
 import { mediaJobUpdate, type MediaJobUpdate } from "./background-image"
 import type { CatalogKind } from "./catalog-kind"
@@ -491,12 +491,13 @@ export const translateWireEvent = withForkWireEventFilter((event: OpenCodeEvent)
       return [toolTransition(event.data.sessionID, event.data.assistantMessageID, event.data.id, { kind: "input", raw: event.data.text })]
     case "session.tool.called":
       return [
-        toolTransition(event.data.sessionID, event.data.assistantMessageID, event.data.id, {
+        toolTransition(event.data.sessionID, event.data.assistantMessageID, event.data.id, compact({
           kind: "called",
           input: event.data.input,
           executed: event.data.executed,
+          native: projectToolNative(event.data.native),
           start: event.created,
-        }),
+        })),
       ]
     case "session.tool.progress":
       return [toolTransition(event.data.sessionID, event.data.assistantMessageID, event.data.id, { kind: "progress", metadata: event.data.metadata })]
@@ -508,6 +509,7 @@ export const translateWireEvent = withForkWireEventFilter((event: OpenCodeEvent)
           event.data.id,
           compact({
             kind: "success",
+            native: projectToolNative(event.data.native),
             output: toolOutputText(event.data.content),
             attachments: toolAttachments(event.data.content, {
               sessionID: event.data.sessionID,
@@ -528,6 +530,7 @@ export const translateWireEvent = withForkWireEventFilter((event: OpenCodeEvent)
           event.data.id,
           compact({
             kind: "failed",
+            native: projectToolNative(event.data.native),
             error: structuredErrorText(event.data.error),
             errorType: event.data.error.type,
             output: toolOutputText(event.data.content) || undefined,
