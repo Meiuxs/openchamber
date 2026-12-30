@@ -342,7 +342,8 @@ test('a local save failure keeps the dialog open and reports the server error', 
   const calls: Array<{ url: string; method: string; body: string }> = [];
   // SAFETY: the test fetch returns the error shape the dialog reads.
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-    calls.push({ url: String(input), method: init?.method ?? 'GET', body: String(init?.body ?? '') });
+    const url = String(input);
+    if (url.startsWith('/api/db/')) calls.push({ url, method: init?.method ?? 'GET', body: String(init?.body ?? '') });
     return Response.json({ ok: false, error: 'update denied' }, { status: 400 });
   }) as typeof fetch;
   const errorSpy = spyOn(toast, 'error').mockImplementation(() => 'toast');
@@ -385,8 +386,9 @@ test('a test probe response that arrives after the draft changed is ignored', as
   const probeCalls: Array<{ url: string; headers: Headers }> = [];
   // SAFETY: the test fetch returns valid Response objects for the dialog's v2 probe.
   globalThis.fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-    probeCalls.push({ url: String(input), headers: new Headers(init?.headers) });
-    if (String(input).includes('/api/db/v2/bindings/bnd_orders/probe')) {
+    const url = String(input);
+    if (url.startsWith('/api/db/')) probeCalls.push({ url, headers: new Headers(init?.headers) });
+    if (url.includes('/api/db/v2/bindings/bnd_orders/probe')) {
       await new Promise<void>((resolve) => { release = resolve; });
       return Response.json({ ok: true, detail: 'OK-STALE' });
     }
