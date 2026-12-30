@@ -132,6 +132,27 @@ move_sdk_modules() {
   fi
 }
 
+session_pids() {
+  local sid="$1"
+  ps -eo pid=,sid= | awk -v sid="$sid" '$2 == sid { print $1 }'
+}
+
+descendants() {
+  local parent="$1" child
+  for child in $(ps -eo pid=,ppid= | awk -v parent="$parent" '$2 == parent { print $1 }'); do
+    descendants "$child"
+    printf '%s\n' "$child"
+  done
+}
+
+process_groups() {
+  local p
+  for p in "$@"; do
+    [ -n "$p" ] || continue
+    ps -o pgid= -p "$p" 2>/dev/null | tr -d ' '
+  done | sort -u
+}
+
 status() {
   local pid stat code
   if [ -f "$pid_file" ]; then
@@ -171,22 +192,60 @@ status() {
 }
 
 stop() {
-  local pid pgid
+  local pid sid pids pgids p pg deadline alive extra
   if [ -f "$pid_file" ]; then
     pid="$(cat "$pid_file" 2>/dev/null || true)"
     if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
-      pgid="$(ps -o pgid= -p "$pid" 2>/dev/null | tr -d ' ')"
-      [ -n "$pgid" ] || pgid="$pid"
-      kill -TERM -- "-$pgid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
-      for _ in $(seq 1 100); do
-        kill -0 "$pid" 2>/dev/null || break
+      sid="$(ps -o sid= -p "$pid" 2>/dev/null | tr -d ' ')"
+      [ -n "$sid" ] || sid="$pid"
+      pids="$(session_pids "$sid"; descendants "$pid"; printf '%s\n' "$pid")"
+      pgids="$(process_groups $pids)"
+      for pg in $pgids; do
+        [ -n "$pg" ] && kill -TERM -- "-$pg" 2>/dev/null || true
+      done
+      for p in $pids; do
+        [ -n "$p" ] && kill -TERM "$p" 2>/dev/null || true
+      done
+      deadline=$((SECONDS + 10))
+      alive=1
+      while [ "$alive" -ne 0 ] && [ "$SECONDS" -lt "$deadline" ]; do
+        alive=0
+        for p in $pids; do
+          if kill -0 "$p" 2>/dev/null; then
+            alive=1
+            break
+          fi
+        done
+        if [ "$alive" -eq 0 ]; then
+          for p in $(session_pids "$sid"); do
+            if kill -0 "$p" 2>/dev/null; then
+              alive=1
+              break
+            fi
+          done
+        fi
+        [ "$alive" -eq 0 ] && break
         sleep 0.1
       done
-      if kill -0 "$pid" 2>/dev/null; then
-        kill -KILL -- "-$pgid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
-        printf 'killed process group %s\n' "$pgid"
+      if [ "$alive" -ne 0 ]; then
+        pids="$pids $(session_pids "$sid")"
+        for p in $pids; do
+          [ -n "$p" ] || continue
+          if kill -0 "$p" 2>/dev/null; then
+            extra="$(descendants "$p")" || true
+            [ -n "$extra" ] && pids="$pids $extra"
+          fi
+        done
+        pgids="$(process_groups $pids)"
+        for pg in $pgids; do
+          [ -n "$pg" ] && kill -KILL -- "-$pg" 2>/dev/null || true
+        done
+        for p in $pids; do
+          [ -n "$p" ] && kill -KILL "$p" 2>/dev/null || true
+        done
+        printf 'killed process tree rooted at %s\n' "$pid"
       else
-        printf 'stopped process group %s\n' "$pgid"
+        printf 'stopped process tree rooted at %s\n' "$pid"
       fi
     else
       printf 'not running\n'
