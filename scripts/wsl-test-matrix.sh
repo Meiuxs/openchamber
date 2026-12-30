@@ -107,27 +107,41 @@ pid_file="$state/pid"
 exit_file="$state/exit"
 target_file="$state/target"
 head_file="$state/head"
+identity_file="$state/identity"
+lock_file="$state/lock"
 sdk_modules="$root/packages/sdk/node_modules"
 sdk_backup="$state/sdk-node_modules"
 
-mkdir -p "$state"
+mkdir -p "$state" || exit 1
+if ! command -v flock >/dev/null 2>&1; then
+  printf 'error: flock is required to serialize launcher state changes\n' >&2
+  exit 1
+fi
+exec 9>"$lock_file" || exit 1
+flock 9
 
 restore_sdk_modules() {
   if [ ! -d "$sdk_backup" ]; then
     return 0
   fi
   if [ -e "$sdk_modules" ]; then
-    printf 'warning: both %s and %s exist; keeping the backup for inspection\n' "$sdk_modules" "$sdk_backup" >&2
-    return 0
+    printf 'error: both %s and %s exist; inspect and remove one before continuing\n' "$sdk_modules" "$sdk_backup" >&2
+    return 1
   fi
-  mv "$sdk_backup" "$sdk_modules"
+  if ! mv "$sdk_backup" "$sdk_modules"; then
+    printf 'error: failed to restore %s from %s\n' "$sdk_modules" "$sdk_backup" >&2
+    return 1
+  fi
   printf 'restored packages/sdk/node_modules\n'
 }
 
 move_sdk_modules() {
-  restore_sdk_modules
+  restore_sdk_modules || return 1
   if [ -e "$sdk_modules" ]; then
-    mv "$sdk_modules" "$sdk_backup"
+    if ! mv "$sdk_modules" "$sdk_backup"; then
+      printf 'error: failed to move %s aside to %s\n' "$sdk_modules" "$sdk_backup" >&2
+      return 1
+    fi
     printf 'moved packages/sdk/node_modules aside so npm pack tests do not follow its zod link\n'
   fi
 }
@@ -153,11 +167,35 @@ process_groups() {
   done | sort -u
 }
 
+run_identity_matches() {
+  local pid="$1" boot_now start_now boot_saved="" start_saved=""
+  [ -n "$pid" ] || return 1
+  [ -r "/proc/$pid/stat" ] || return 1
+  [ -r "$identity_file" ] || return 1
+  boot_now="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || true)"
+  start_now="$(awk '{ print $22 }' "/proc/$pid/stat" 2>/dev/null || true)"
+  read -r boot_saved start_saved < "$identity_file" || return 1
+  [ -n "$start_now" ] && [ -n "$start_saved" ] || return 1
+  if [ -n "$boot_saved" ] && [ -n "$boot_now" ] && [ "$boot_saved" != "$boot_now" ]; then
+    return 1
+  fi
+  [ "$start_now" = "$start_saved" ]
+}
+
+current_pid() {
+  local pid
+  [ -f "$pid_file" ] || return 1
+  pid="$(cat "$pid_file" 2>/dev/null || true)"
+  run_identity_matches "$pid" || return 1
+  kill -0 "$pid" 2>/dev/null || return 1
+  printf '%s\n' "$pid"
+}
+
 status() {
   local pid stat code
   if [ -f "$pid_file" ]; then
-    pid="$(cat "$pid_file" 2>/dev/null || true)"
-    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+    pid="$(current_pid || true)"
+    if [ -n "$pid" ]; then
       printf 'running: %s pid %s' "$(cat "$target_file" 2>/dev/null || echo unknown)" "$pid"
       if [ -f "$head_file" ]; then
         printf ' (HEAD %s)' "$(cat "$head_file")"
@@ -173,6 +211,7 @@ status() {
       [ -f "$log" ] && tail -n 25 "$log"
       exit 0
     fi
+    rm -f "$pid_file" "$identity_file"
   fi
   if [ -f "$exit_file" ]; then
     code="$(tr -d '[:space:]' < "$exit_file")"
@@ -194,8 +233,8 @@ status() {
 stop() {
   local pid sid pids pgids p pg deadline alive extra
   if [ -f "$pid_file" ]; then
-    pid="$(cat "$pid_file" 2>/dev/null || true)"
-    if [ -n "$pid" ] && kill -0 "$pid" 2>/dev/null; then
+    pid="$(current_pid || true)"
+    if [ -n "$pid" ]; then
       sid="$(ps -o sid= -p "$pid" 2>/dev/null | tr -d ' ')"
       [ -n "$sid" ] || sid="$pid"
       pids="$(session_pids "$sid"; descendants "$pid"; printf '%s\n' "$pid")"
@@ -248,9 +287,9 @@ stop() {
         printf 'stopped process tree rooted at %s\n' "$pid"
       fi
     else
-      printf 'not running\n'
+      printf 'not running (ignored stale pid file)\n'
     fi
-    rm -f "$pid_file" "$exit_file"
+    rm -f "$pid_file" "$identity_file" "$exit_file"
   else
     printf 'not running\n'
   fi
@@ -305,7 +344,15 @@ if [ ! -f "$root/scripts/run-test-matrix.sh" ]; then
 fi
 
 if [ "$command_name" = "preflight" ]; then
-  restore_sdk_modules
+  if [ -f "$pid_file" ]; then
+    active_pid="$(current_pid || true)"
+    if [ -n "$active_pid" ]; then
+      printf 'error: %s is running as pid %s; use status or stop before preflight\n' "$(cat "$target_file" 2>/dev/null || echo a target)" "$active_pid" >&2
+      exit 1
+    fi
+    rm -f "$pid_file" "$identity_file"
+  fi
+  restore_sdk_modules || exit 1
   cd "$root" || exit 1
   bash scripts/run-test-matrix.sh preflight
   exit $?
@@ -328,12 +375,12 @@ case "$target" in
 esac
 
 if [ -f "$pid_file" ]; then
-  old_pid="$(cat "$pid_file" 2>/dev/null || true)"
-  if [ -n "$old_pid" ] && kill -0 "$old_pid" 2>/dev/null; then
+  old_pid="$(current_pid || true)"
+  if [ -n "$old_pid" ]; then
     printf 'error: %s is already running as pid %s; use status or stop first\n' "$(cat "$target_file" 2>/dev/null || echo a target)" "$old_pid" >&2
     exit 1
   fi
-  rm -f "$pid_file"
+  rm -f "$pid_file" "$identity_file"
 fi
 
 if ! command -v setsid >/dev/null 2>&1; then
@@ -341,9 +388,9 @@ if ! command -v setsid >/dev/null 2>&1; then
   exit 1
 fi
 
-move_sdk_modules
+move_sdk_modules || exit 1
 : > "$log"
-rm -f "$pid_file" "$exit_file" "$head_file"
+rm -f "$pid_file" "$identity_file" "$exit_file" "$head_file"
 head="$(git -C "$root" rev-parse --short HEAD 2>/dev/null || printf unknown)"
 printf '%s\n' "$target" > "$target_file"
 printf '%s\n' "$head" > "$head_file"
@@ -357,12 +404,29 @@ setsid bash -c '
   state="$OC_WSL_STATE"
   root="$OC_WSL_ROOT"
   printf "%s\n" "$$" > "$state/pid"
+  boot_id="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || true)"
+  start_ticks="$(awk "{ print \$22 }" "/proc/$$/stat" 2>/dev/null || true)"
+  if [ -z "$start_ticks" ]; then
+    printf "error: cannot read process identity from /proc/$$/stat\n" >&2
+    exit 1
+  fi
+  printf "%s %s\n" "$boot_id" "$start_ticks" > "$state/identity"
   restore_sdk() {
     if [ -d "$state/sdk-node_modules" ] && [ ! -e "$root/packages/sdk/node_modules" ]; then
-      mv "$state/sdk-node_modules" "$root/packages/sdk/node_modules" || true
+      if ! mv "$state/sdk-node_modules" "$root/packages/sdk/node_modules"; then
+        printf "warning: failed to restore packages/sdk/node_modules from %s\n" "$state/sdk-node_modules" >&2
+      fi
+    elif [ -d "$state/sdk-node_modules" ] && [ -e "$root/packages/sdk/node_modules" ]; then
+      printf "warning: both %s and %s exist; backup left for inspection\n" "$root/packages/sdk/node_modules" "$state/sdk-node_modules" >&2
     fi
   }
-  trap restore_sdk EXIT
+  cleanup() {
+    restore_sdk
+    if [ "$(cat "$state/pid" 2>/dev/null || true)" = "$$" ]; then
+      rm -f "$state/pid" "$state/identity"
+    fi
+  }
+  trap cleanup EXIT
   trap "exit 143" TERM INT HUP
   cd "$root" || exit 1
   printf "target: %s\n" "$OC_WSL_TARGET"
@@ -375,17 +439,29 @@ setsid bash -c '
   status=$?
   printf "%s\n" "$status" > "$state/exit"
   exit "$status"
-' >> "$log" 2>&1 < /dev/null &
+' >> "$log" 2>&1 < /dev/null 9>&- &
 disown 2>/dev/null || true
 
 for _ in $(seq 1 100); do
-  [ -s "$pid_file" ] && break
+  if [ -s "$pid_file" ] && [ -s "$identity_file" ]; then
+    break
+  fi
+  [ -f "$exit_file" ] && break
   sleep 0.1
 done
-if [ ! -s "$pid_file" ]; then
+if [ ! -s "$pid_file" ] || [ ! -s "$identity_file" ]; then
+  if [ -f "$exit_file" ]; then
+    code="$(tr -d '[:space:]' < "$exit_file")"
+    case "$code" in
+      ''|*[!0-9]*) code=1 ;;
+    esac
+    printf 'target finished before PID capture (exit %s); log: %s\n' "$code" "$log"
+    restore_sdk_modules || exit 1
+    exit "$code"
+  fi
   printf 'error: launcher exited before recording a PID; log: %s\n' "$log" >&2
   tail -n 20 "$log" >&2 || true
-  restore_sdk_modules
+  restore_sdk_modules || exit 1
   exit 1
 fi
 
