@@ -176,7 +176,7 @@ run_identity_matches() {
   start_now="$(awk '{ print $22 }' "/proc/$pid/stat" 2>/dev/null || true)"
   read -r boot_saved start_saved < "$identity_file" || return 1
   [ -n "$start_now" ] && [ -n "$start_saved" ] || return 1
-  if [ -n "$boot_saved" ] && [ -n "$boot_now" ] && [ "$boot_saved" != "$boot_now" ]; then
+  if [ "$boot_saved" != "-" ] && [ -n "$boot_saved" ] && [ -n "$boot_now" ] && [ "$boot_saved" != "$boot_now" ]; then
     return 1
   fi
   [ "$start_now" = "$start_saved" ]
@@ -405,6 +405,7 @@ setsid bash -c '
   root="$OC_WSL_ROOT"
   printf "%s\n" "$$" > "$state/pid"
   boot_id="$(cat /proc/sys/kernel/random/boot_id 2>/dev/null || true)"
+  [ -n "$boot_id" ] || boot_id="-"
   start_ticks="$(awk "{ print \$22 }" "/proc/$$/stat" 2>/dev/null || true)"
   if [ -z "$start_ticks" ]; then
     printf "error: cannot read process identity from /proc/$$/stat\n" >&2
