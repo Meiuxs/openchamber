@@ -6,8 +6,12 @@ description: Use when bringing upstream/main into this fork, when resolving conf
 # Upstream merge
 
 `upstream` is the source repository and stays read-only. Work lands on `main` and is
-pushed to `fork`. Upstream releases several hundred commits a week, so merges happen
-often and each one should be routine.
+pushed to `fork`. Upstream releases several hundred commits a week, so merge weekly or
+when upstream publishes a release; letting hundreds of commits accumulate turns routine
+conflicts into a long merge. Keep moving fork logic out of upstream-owned files per
+`fork-layering` and `references/upstream-deltas.md`, starting with the files that
+conflict most: `runtime.ts`, the composer submission path, the source board, the
+Git/GitLab service modules and the settings registry.
 
 ## Before merging
 
@@ -64,25 +68,36 @@ go away: that silently freezes upstream's fix out of the fork.
 ## After resolving
 
 ```sh
-bun install                          # regenerates the lock
-bun run check:changed                # gate for the changed files
-node scripts/fork-deltas.mjs --min 20  # review the footprint the merge moved
+bun install                              # regenerates the lock
+bun run check:changed -- --base HEAD     # gate for the changed files
+node scripts/fork-deltas.mjs --check --base HEAD
+node scripts/fork-deltas.mjs --min 20    # review the footprint the merge moved
 ```
 
 The last command lists every upstream-owned file the fork still occupies. Check that the
 merge did not leave a conflict resolved by restoring an inline fork copy, and record any
 file that now carries fork code without a seam in `references/upstream-deltas.md`.
 
-Then run the focused tests for the fork features the merge touched. A merge that resolves
-cleanly but drops a registration (a route, a settings field, an i18n fragment) still
-passes type-check; run the feature's own tests, not only the gate.
+Then run the post-merge smoke before the full matrix:
 
-Finish every edit before starting the full matrix below: each result only proves the tree
-it ran against. Follow [references/merge-test-matrix.md](references/merge-test-matrix.md)
-for the isolated WSL environment, preflight checks and the order: `check:changed` and
-`fork-deltas`, `bash scripts/run-test-matrix.sh all`, then the intranet gate when it
-applies. Run tests through the runner so the real exit status and per-suite timeouts are
-recorded.
+```sh
+node scripts/fork-merge-smoke.mjs
+```
+
+The smoke covers i18n loading, the settings registry, composer and workspace seams,
+draft/diff/database UI, relay message counts, Git 2.20 and worktree helpers, GitLab,
+skills sources and install, enterprise policy, and VS Code bridge/Git tests. It catches
+seam breaks faster than the full matrix; run it in the isolated WSL environment through
+the launcher (`bash scripts/wsl-test-matrix.sh start smoke`, then `status`). A merge
+that resolves cleanly but drops a registration (a route, a settings field, an i18n
+fragment) still passes type-check, so run these feature tests rather than only the gate.
+
+Follow [references/merge-test-matrix.md](references/merge-test-matrix.md) for the
+isolated WSL environment, launcher, preflight checks and the order: `check:changed` and
+`fork-deltas`, smoke, `bash scripts/wsl-test-matrix.sh start all`, then the intranet
+gate when it applies. Finish every edit before starting the final matrix: each result
+only proves the tree it ran against. Run tests through the runner so the real exit
+status and per-suite timeouts are recorded.
 
 For any merge touching host Git, GitLab, enterprise policy, or `corpctl`, run the
 intranet regression gate and work through
@@ -95,6 +110,23 @@ node .agents/skills/upstream-merge/scripts/intranet-regression.mjs
 This repository has no `origin` remote; pass the pre-merge `HEAD` explicitly:
 `bun run check:changed -- --base HEAD`.
 
+## Keep main still while verifying
+
+Record `main`'s commit before starting the final matrix and ask other sessions not to
+land until this merge is pushed. Check `git rev-parse main` again immediately before
+landing. If `main` moved, merge it into the merge branch, resolve any conflicts, and
+rerun the static gate, smoke and full matrix on the new candidate; do not report
+results from the earlier tree.
+
+## Review before landing
+
+Arrange one independent review of the finished merge diff before publishing it. Tell
+the reviewer to compare suspicious changes with the merge base and `upstream/main`
+first: upstream deleting an old guard, rewriting an interface or dropping a legacy
+overload is not a fork regression unless a fork caller still depends on that behavior.
+Ask for the concrete fork caller or failing test, and report only behavior regressions
+the fork still relies on.
+
 ## Landing
 
 - Merge commits go to `main`; push `main` to `fork`.
@@ -102,6 +134,25 @@ This repository has no `origin` remote; pass the pre-merge `HEAD` explicitly:
 - Do not rebase the fork onto upstream. The fork carries long-lived customizations; one
   merge per upstream update resolves them once, while a rebase replays every fork commit
   against a changed base.
+
+## Delivery after landing
+
+When the merge ships as an offline package or the local service must run it, finish
+from the landed `main`:
+
+- Build with Bun 1.5 on Linux/WSL: `node scripts/offline-package.mjs`. The Windows Bun is
+  older than required, so build there and copy `openchamber-intranet-<version>.zip` and
+  the SDK, web and corpctl tarballs back to the delivery checkout.
+- On the delivery machine, stop the old instance on the target port, install the three
+  tarballs, start with the existing host and port, and verify `/health` reports the
+  expected OpenChamber version and runtime. Compare the installed build with the built
+  artifact when timestamps are ambiguous.
+- Build and verify after the final commit; an earlier package or a still-running old
+  process is not evidence for this merge.
+
+`scripts/offline-package.mjs` can also install and restart with
+`--install --stop --start --port <port>` where Bun 1.5 is available. On Windows, build
+in WSL, copy the artifacts, then stop, install and start locally.
 
 ## Where the fork stores its claims
 

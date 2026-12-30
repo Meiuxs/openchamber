@@ -49,8 +49,17 @@ const start = async (create) => {
   cleanups.push(client.close);
   // One round trip: whatever was sent before it has reached the relay.
   const settle = async () => { await (await client.fetch('/api/settle')).text(); };
+  // `settle` only proves the frame reached the relay. A notify has no answer to
+  // wait for, and the host handles HTTP requests concurrently, so wait for the
+  // test handler to finish reading the body before asserting on it.
+  const waitForBodies = async (count, timeoutMs = 1000) => {
+    const deadline = Date.now() + timeoutMs;
+    while (bodies.length < count && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
+  };
   await settle();
-  return { client, counts, stream, bodies, settle, reset: () => { counts.up = 0; counts.down = 0; } };
+  return { client, counts, stream, bodies, settle, waitForBodies, reset: () => { counts.up = 0; counts.down = 0; } };
 };
 
 for (const [name, create] of [['the UI client', createUiClient], ['the server client', createServerClient]]) {
@@ -68,10 +77,11 @@ for (const [name, create] of [['the UI client', createUiClient], ['the server cl
 
     if (create === createUiClient) {
       test('a request that needs no answer brings none, and shares a message with what is sent next', async () => {
-        const { client, counts, bodies, settle, reset } = await start(create);
+        const { client, counts, bodies, settle, waitForBodies, reset } = await start(create);
         reset();
         await client.notify?.('/api/push/visibility', { method: 'POST', body: '{"visible":true}' });
         await settle();
+        await waitForBodies(1);
         expect(bodies).toEqual(['{"visible":true}']);
         expect(counts).toEqual({ up: 1, down: 1 });
       });

@@ -23,6 +23,9 @@ plugin({
   name: 'openchamber-i18n-locale-slices',
   setup(build) {
     build.onResolve({ filter: /\.i18n$/ }, ({ path: specifier, importer }) => {
+      // fork.i18n re-exports all languages and imports other fragments itself.
+      // Loading it through the slice namespace breaks its relative imports.
+      if (path.basename(specifier) === 'fork.i18n') return undefined;
       const locale = LOCALE_DICTIONARY.exec(importer)?.[1];
       if (!locale) return undefined;
       return { path: `${path.resolve(path.dirname(importer), specifier)}.ts?${locale}`, namespace: NAMESPACE };
